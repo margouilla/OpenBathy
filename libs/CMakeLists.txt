@@ -32,10 +32,16 @@ elseif(UNIX)
   add_compile_options(-Wall -Wextra -Wno-psabi)
 endif()
 
-# ---- util : ouverture de fichiers (chemins UTF-8, positions 64 bits) ; ne dépend de rien
+# ---- util : ouverture de fichiers (chemins UTF-8, positions 64 bits), nombres, JSON, SHA-256 ; ne dépend de rien
 add_library(bathycore_util STATIC
   util/include/bathycore/util/FileOpen.h
-  util/src/FileOpen.cpp)
+  util/include/bathycore/util/Json.h
+  util/include/bathycore/util/Number.h
+  util/include/bathycore/util/Sha256.h
+  util/src/FileOpen.cpp
+  util/src/Json.cpp
+  util/src/Number.cpp
+  util/src/Sha256.cpp)
 target_include_directories(bathycore_util PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/util/include)
 set_target_properties(bathycore_util PROPERTIES POSITION_INDEPENDENT_CODE ON)
 add_library(bathycore::util ALIAS bathycore_util)

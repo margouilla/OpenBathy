@@ -2,6 +2,31 @@
 
 ## Non publié
 
+### 2026-11-27 — PersonalDepth : JSON, SHA-256 et nombres dans `util`
+
+Applique l'architecture générale (§ 8.1 : « `util` : … puis JSON, SHA-256, décompression », propriétaire
+PersonalDepth pour ces fichiers). Fait sur `v0.1.1`. Code repris à l'identique de `PersonalDepth_pi/src/core` ; seuls l'espace de
+noms, les en-têtes et l'ouverture des fichiers changent.
+
+- **`Number.h`** : `ParseNumber(s, decimal, v)`, lecture d'un nombre indépendante de la locale (ancien
+  `pd::ParseFieldNumber`). `util` reste sans dépendance.
+- **`Json.h`** : `Json` (types, `num`, `integer`, `boolean`, `str`, `[]`, `has`, `members`, `items`, `Parse`) ;
+  BOM, `\u` et paires de substitution, 65 niveaux d'imbrication au plus ; messages d'erreur en français.
+- **`Sha256.h`** : `Sha256` (`update`, `hex`, `OfString`, `OfFile`) ; `OfFile` ouvre par `OpenUtf8`.
+- Essais (`test_util`) : nombres (dont locale française si le système la fournit), JSON (valeurs, erreurs,
+  imbrication), SHA-256 (vecteurs FIPS 180-4 dont 1 000 000 « a » par morceaux, fichier à nom accentué).
+
+Résultat local : Linux x86_64 (GCC), 0 avertissement, essais `util`, `model`, `cross_python` réussis.
+Windows et 32 bits : à vérifier par la CI.
+
+Questions ouvertes :
+- (« OpenCPN/Général ») décompression : demande d'accord pour figer miniz (MIT) et le SDK LZMA (domaine public)
+  dans `deps/`.
+- (« OpenCPN/HydroBridge », couche fichiers) suggestions sur `OpenUtf8` : `MB_ERR_INVALID_CHARS` (refuser un
+  chemin UTF-8 invalide au lieu de le remplacer par U+FFFD), chemins de plus de 260 caractères (`\\?\`), et
+  fonctions qui manquent à PersonalDepth pour quitter son `FileUtil` : taille 64 bits, date de modification,
+  `std::filesystem::path` depuis l'UTF-8, renommage qui remplace la cible.
+
 ### 2026-11-27 — `v0.1.1` (T02b de HydroBridge) : champ absent et ordre des sondes (G4, G5)
 
 Applique l'architecture v0.9 (§ 3.2, G4, G5) et le contrat C2 v0.4 (§ 6.5, précisions du 2026-11-27).

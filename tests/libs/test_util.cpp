@@ -13,16 +13,22 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// Essais de bathycore::util (ouverture de fichiers) :
+// Essais de bathycore::util :
 //  1. chemins UTF-8 (dossier « Données été », nom accentué) : écriture, relecture, taille, absent ;
-//  2. --gros : fichier de 4 Gio + 64 Mio, repères relus au-delà de 2 et de 4 Gio (positions 64 bits,
+//  2. nombres (indépendants de la locale), JSON, SHA-256 (vecteurs FIPS 180-4, fichier accentué) ;
+//  3. --gros : fichier de 4 Gio + 64 Mio, repères relus au-delà de 2 et de 4 Gio (positions 64 bits,
 //     y compris sur les plateformes 32 bits).
 // Usage : test_util [--dir <dossier temporaire>] [--gros]
 // Fichiers temporaires effacés à la fin si tout a réussi, gardés sinon.
 
 #include "bathycore/util/FileOpen.h"
+#include "bathycore/util/Json.h"
+#include "bathycore/util/Number.h"
+#include "bathycore/util/Sha256.h"
 
 #include <chrono>
+#include <clocale>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -71,6 +77,67 @@ int TestAccents(const fs::path& dir) {
 
   CHECK(OpenUtf8(U8(sub / P(u8"absent é.txt")), "rb") == nullptr);
   std::printf("chemin accentué (%s) : OK\n", U8(sub.filename()).c_str());
+  return 0;
+}
+
+int TestNumber() {
+  double v = 0;
+  CHECK(ParseNumber("12.5", '.', v) && v == 12.5);
+  CHECK(ParseNumber("-3e2", '.', v) && v == -300);
+  CHECK(ParseNumber("  +0.125 ", '.', v) && v == 0.125);
+  CHECK(ParseNumber("1,5", ',', v) && v == 1.5);
+  CHECK(ParseNumber("48.3904567", '.', v) && v == 48.3904567);
+  CHECK(!ParseNumber("", '.', v) && !ParseNumber("abc", '.', v) && !ParseNumber("1.5x", '.', v));
+  CHECK(!ParseNumber("1,5", '.', v));  // « 1 » puis « 5 » : refusé
+  CHECK(!ParseNumber("1e999", '.', v));  // non fini
+  // locale à virgule décimale (si le système la fournit) : le résultat ne change pas
+  const char* loc = std::setlocale(LC_NUMERIC, "fr_FR.UTF-8");
+  if (!loc) loc = std::setlocale(LC_NUMERIC, "French_France.1252");
+  CHECK(ParseNumber("2.25", '.', v) && v == 2.25);
+  std::setlocale(LC_NUMERIC, "C");
+  std::printf("nombres : OK%s\n", loc ? " (locale française comprise)" : "");
+  return 0;
+}
+
+int TestJson() {
+  Json j;
+  std::string err;
+  CHECK(Json::Parse("\xEF\xBB\xBF{\"a\":[1,2.5,-3e2],\"b\":{\"c\":\"\\u00e9\\n\",\"d\":true,\"e\":null},"
+                    "\"n\":\"42\",\"s\":\"\\ud83c\\udf0a\"}", j, err));
+  CHECK(j.isObject() && j["a"].isArray() && j["a"].size() == 3 && j["a"][1].num() == 2.5);
+  CHECK(j["a"][2].integer() == -300 && j["a"][7].isNull());
+  CHECK(j["b"]["c"].str() == u8"é\n" && j["b"]["d"].boolean() && j["b"]["e"].isNull());
+  CHECK(j["n"].num() == 42 && j["n"].str() == "42" && j["a"][size_t(0)].str() == "1" && j["a"][1].str() == "2.5");
+  CHECK(j["s"].str() == "\xF0\x9F\x8C\x8A");  // paire de substitution -> U+1F30A
+  CHECK(!j.has("x") && j["x"]["y"].isNull() && j["x"].num(7) == 7 && j.members().size() == 4);
+  CHECK(!Json::Parse("{\"a\":}", j, err) && !err.empty());
+  CHECK(!Json::Parse("[1,2", j, err) && !Json::Parse("{} x", j, err) && !Json::Parse("\"abc", j, err));
+  CHECK(!Json::Parse("[1.2.3]", j, err) && !Json::Parse("\"\\q\"", j, err));
+  CHECK(!Json::Parse(std::string(66, '[') + std::string(66, ']'), j, err));  // plus de 65 niveaux
+  CHECK(Json::Parse(std::string(65, '[') + std::string(65, ']'), j, err));
+  std::printf("JSON : OK\n");
+  return 0;
+}
+
+int TestSha(const fs::path& dir) {
+  CHECK(Sha256::OfString("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  CHECK(Sha256::OfString("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+  CHECK(Sha256::OfString(std::string(1000, 'a')) == "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3");
+  CHECK(Sha256::OfString("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq") ==
+        "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
+  // par morceaux de tailles variées = d'un coup (1 000 000 « a », vecteur FIPS)
+  Sha256 h;
+  const std::string a(1000, 'a');
+  for (int i = 0; i < 1000; ++i) h.update(a.data(), a.size());
+  CHECK(h.hex() == "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+  const std::string f = U8(dir / P(u8"empreinte é.bin"));
+  std::FILE* w = OpenUtf8(f, "wb");
+  CHECK(w != nullptr);
+  for (int i = 0; i < 1000; ++i) CHECK(std::fwrite(a.data(), 1, a.size(), w) == a.size());
+  CHECK(std::fclose(w) == 0);
+  CHECK(Sha256::OfFile(f) == "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+  CHECK(Sha256::OfFile(U8(dir / P(u8"absent é.bin"))).empty());
+  std::printf("SHA-256 : OK\n");
   return 0;
 }
 
@@ -135,6 +202,9 @@ int Run(const std::vector<std::string>& args) {
   fs::create_directories(dir, ec);
   CHECK(!ec);
   int fail = TestAccents(dir);
+  if (!fail) fail = TestNumber();
+  if (!fail) fail = TestJson();
+  if (!fail) fail = TestSha(dir);
   if (!fail && big) fail = TestBig(dir);
   if (fail) {
     std::printf("ÉCHEC : fichiers gardés dans %s\n", U8(dir).c_str());
