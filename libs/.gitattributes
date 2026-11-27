@@ -1,0 +1,6 @@
+*.sh text eol=lf
+*.yml text eol=lf
+*.py text eol=lf
+*.hbj binary
+# données de référence gardées octet pour octet
+tests/data/** -text

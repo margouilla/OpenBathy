@@ -1,0 +1,37 @@
+# Données de référence de `bathycore::model` (journal `.hbj`)
+
+**Données simulées** (HydroSim), publiables. Aucune donnée réelle (`DATAtest`) dans ce dossier.
+
+## `truth_depth.csv` : vérité terrain HydroSim
+
+Les 300 premières lignes de données (et l'entête, toutes colonnes) du `truth_depth.csv` d'une exécution courte
+de HydroSim 0.1.0 (session `bd3215a8`), lancée le 2026-11-27 sans rien écrire dans le dossier de HydroSim :
+
+```powershell
+cd D:\Bathymetry\Projets\HydroSim
+python -B -m hydrosim run sets\reference_dst810_hs75_hds.json --fast --duration 60 `
+  --start 2026-11-27T12:00:00Z --out <dossier temporaire> --quiet
+```
+
+(Python 3.13 avec `numpy` et `pyproj`, demandés par le set de référence.) Contenu : 200 mesures du sondeur
+`dst810`, 100 du `hds`, dont 5 marquées `outlier` (aération, double écho).
+
+## Fichiers `.hbj` et CSV attendus
+
+Produits par `tools/make_refdata.py`, qui n'utilise que `tools/hbj.py` (implémentation Python écrite d'après le
+contrat, sans le code C++) ; `make_refdata.py --check` vérifie qu'ils sont reproduits octet pour octet.
+
+| Fichier | Contenu | Lecture attendue |
+|---|---|---|
+| `ref_36.hbj` / `.csv` | les 300 mesures : `z` = `seabed_below_surface_m` (`zref = surface`), `outlier` non vide → « douteux », drapeau **simulé** ; flux 0 = `hds`, 1 = `dst810` (ordre d'apparition) ; ni `tvu` ni `fix` (masque 0), enregistrements de 36 octets | 300 sondes |
+| `ref_52.hbj` / `.csv` | mêmes sondes, masque complet (0x7F), 52 octets ; valeurs **inventées** (index *i* de la sonde) : `tvu = 0,05 + 0,01·z`, `fix = 8` (simulateur), `bi = −20 − 0,5·z`, `e1 = 100 + (i mod 50)`, `e2 = 0,25·e1`, `f_khz` = 200 (`dst810`) ou 83 (`hds`), `chan` = 0 | 300 sondes |
+| `ref_tronque.hbj` / `.csv` | 40 premières sondes de `ref_36`, 17 octets coupés (arrêt brutal au milieu d'un enregistrement) | 39 sondes |
+| `ref_60.hbj` / `.csv` | 40 premières sondes de `ref_52`, enregistrements de **60** octets (extension future : 8 octets `0xA5` à sauter) | 40 sondes, comme `ref_52` |
+| `ref_masque.hbj` / `.csv` | 40 premières sondes de `ref_52`, bit `tvu` du masque mis à 0 alors que les octets portent une valeur | 40 sondes, `tvu` absent |
+| `ref_32.hbj` | entête de `ref_36` avec une taille d'enregistrement de 32 | refusé (< 36) |
+| `ref_v2.hbj` | entête de `ref_36` avec la version de format 2 | refusé (G3) |
+
+Identifiant de session de tous les fichiers : `3f2a0000-0000-4000-8000-0000000000b1`.
+
+CSV : colonnes `t_us,lat,lon,z,tvu,state,simulated,dr,replay,edited,stream,fix,bi,e1,e2,f_khz,chan` ; champ vide =
+valeur absente ; flottants écrits exactement (`repr` de Python), comparés au bit près.

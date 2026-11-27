@@ -1,0 +1,6 @@
+build/
+build-ci/
+build.log
+.vs/
+*.pdb
+__pycache__/
