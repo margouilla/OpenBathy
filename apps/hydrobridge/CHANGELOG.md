@@ -2,6 +2,19 @@
 
 ## Non publié
 
+### 2026-11-27 — T02b : `bathycore` `v0.1.1` (G4, G5)
+
+- `bathycore` `v0.1.1` (étiquette sur `0c76b52`, CI verte sur 6 plateformes) : champ absent (G4 : `fix` et `chan`
+  rendus 255 quels que soient les octets) ; ordre par flux dans `HbjWriter` (G5 : lot refusé sans écriture,
+  message détaillé, `lastTime()`) ; `hbj.py check` ; données de référence régénérées (triées) ; format inchangé.
+- Sous-module `extern/bathycore` passé de `v0.1.0` à `v0.1.1`, dans un commit à part (architecture § 8.1) ;
+  documents (architecture v0.9, contrat v0.4 précisé pour G3–G5, consignes T02b et T03) dans le commit précédent.
+- Constat pour HydroSim : sa vérité terrain n'est pas en ordre par sondeur (`dst810` : 3 mesures par cycle de
+  200 ms, dont une 38,6 ms plus ancienne que la précédente). En direct, HydroBridge devra trier ou compter
+  (`order_refused`) de telles sondes.
+
+Question réglée : ordre des sondes dans un `.hbj` → G5 (croissant par flux).
+
 ### 2026-11-27 — T02 : `bathycore` en sous-module (V0, étape 3)
 
 Applique l'architecture v0.8 (§ 8.1, D12, G1–G3), le contrat v0.4 (§ 2, § 6 ; correction G3 vérifiée au § 6.5).
@@ -30,9 +43,6 @@ dans un environnement Python jetable (`numpy`, `pyproj` demandés par le set de 
 - Contrat v0.4, § 6.5 : précision « `fix` absent = 255 dans l'API, 0 dans le fichier » (accord de l'utilisateur,
   sans changement de format).
 
-Questions ouvertes (« OpenCPN/HydroBridge ») :
-- Ordre des sondes dans un `.hbj` : le contrat ne dit pas si `t` doit être croissant (deux sondeurs mêlés dans la
-  vérité terrain) ; aucun contrôle aujourd'hui.
 
 ### 2026-11-27 — T01 : création du dépôt (V0, étape 2)
 
