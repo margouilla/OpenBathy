@@ -23,6 +23,7 @@
 #include "bathycore/model/Hbj.h"
 #include "bathycore/util/FileOpen.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -482,7 +483,105 @@ int TestLive(const fs::path& dir) {
   return 0;
 }
 
-// ---------------------------------------------------------------- 7. chemin accentué
+// ---------------------------------------------------------------- 7. ordre par flux (G5)
+Sounding At(uint16_t stream, int64_t t) {
+  Sounding s = Sample(0);
+  s.stream = stream;
+  s.t_us = t;
+  return s;
+}
+
+int TestOrder(const fs::path& dir) {
+  const std::string f = U8(dir / "ordre.hbj");
+  std::string err;
+  HbjWriter w;
+  CHECK(w.create(f, SampleHeader(0), err));
+  CHECK(!w.lastTime(0) && !w.lastTime(4095));
+  // égalité acceptée, flux entremêlés acceptés (le flux 2 peut être « en retard » sur le flux 1)
+  std::vector<Sounding> lot = {At(1, 100), At(1, 100), At(2, 50), At(1, 120), At(2, 50), At(2, 60)};
+  CHECK(w.append(lot, err));
+  CHECK(w.lastTime(1) == 120 && w.lastTime(2) == 60 && !w.lastTime(3));
+  CHECK(w.flush(err));
+  const uint64_t size = fs::file_size(P(f));
+  // recul dans un lot : refusé en entier, message détaillé
+  lot = {At(3, 10), At(1, 130), At(1, 125)};
+  CHECK(!w.append(lot, err));
+  CHECK(err == u8"flux 1 : sonde 2 du lot à t = 125 µs, antérieure à la précédente du même flux (t = 130 µs)");
+  CHECK(!w.lastTime(3) && w.lastTime(1) == 120);  // rien retenu du lot refusé
+  // recul d'un lot au suivant (par rapport à la dernière sonde écrite du flux)
+  lot = {At(2, 70), At(1, 119)};
+  CHECK(!w.append(lot, err));
+  CHECK(err == u8"flux 1 : sonde 1 du lot à t = 119 µs, antérieure à la précédente du même flux (t = 120 µs)");
+  CHECK(w.count() == 6);
+  CHECK(w.flush(err) && fs::file_size(P(f)) == size);  // fichier inchangé après les refus
+  // l'appelant filtre avec lastTime puis écrit le reste
+  lot = {At(1, 119), At(1, 121), At(2, 59), At(2, 61)};
+  std::vector<Sounding> keep;
+  int refused = 0;
+  for (const auto& s : lot) {
+    const auto lt = w.lastTime(s.stream);
+    if (lt && s.t_us < *lt) { ++refused; continue; }
+    keep.push_back(s);
+  }
+  CHECK(refused == 2 && w.append(keep, err) && w.count() == 8 && w.lastTime(1) == 121 && w.lastTime(2) == 61);
+  CHECK(w.close(err));
+  // un nouveau journal repart de zéro
+  CHECK(w.create(f, SampleHeader(0), err) && !w.lastTime(1));
+  CHECK(w.append(lot.data(), 1, err) && w.close(err));
+  // le lecteur ne contrôle pas l'ordre : un fichier aux sondes en ordre décroissant (écrit hors de
+  // HbjWriter, comme les .hbj de v0.1.0 tirés de la vérité terrain non triée) est lu tel quel
+  {
+    std::FILE* a = bathycore::util::OpenUtf8(f, "ab");
+    CHECK(a != nullptr);
+    uint8_t rec[36];
+    for (int64_t t : {300, 200, 100}) {
+      EncodeRecord(At(1, t), 0, 36, rec);
+      CHECK(std::fwrite(rec, 1, sizeof rec, a) == sizeof rec);
+    }
+    CHECK(std::fclose(a) == 0);
+  }
+  HbjReader r;
+  std::vector<Sounding> ss;
+  CHECK(r.open(f, err) && r.read(0, 10, ss, err) && ss.size() == 4);
+  CHECK(ss[1].t_us == 300 && ss[3].t_us == 100);
+  std::printf("ordre par flux (égalité, entremêlés, reculs refusés sans écriture, lastTime) : OK\n");
+  return 0;
+}
+
+// ---------------------------------------------------------------- 8. champ absent (G4)
+int TestAbsent(const fs::path& dir) {
+  const std::string f = U8(dir / "absent.hbj");
+  std::string err;
+  HbjWriter w;
+  CHECK(w.create(f, SampleHeader(mask::kAll), err));
+  Sounding s = Sample(5);
+  s.fix = 7;
+  s.chan = 3;
+  CHECK(w.append(&s, 1, err) && w.close(err));
+  std::vector<uint8_t> b;
+  CHECK(ReadAll(f, b));
+  const uint32_t m = mask::kAll & ~(mask::kFix | mask::kChan);  // bits fix et chan mis à 0, octets gardés
+  for (int i = 0; i < 4; ++i) b[12 + i] = static_cast<uint8_t>(m >> (8 * i));
+  const uint32_t hs = b[8] | (b[9] << 8) | (b[10] << 16) | (static_cast<uint32_t>(b[11]) << 24);
+  CHECK((b[hs + 35] >> 4) == 7 && b[hs + 50] == 3);  // les octets portent bien 7 et 3
+  CHECK(WriteAll(f, b));
+  HbjReader r;
+  Sounding got;
+  CHECK(r.open(f, err) && r.read(0, got, err));
+  CHECK(got.fix == kFixUnknown && got.fix == 255 && got.chan == kChanUnknown && got.chan == 255);
+  CHECK(got.stream == s.stream && SameF(got.bi, s.bi) && got.f_khz == s.f_khz);  // le reste intact
+  // tous les bits facultatifs à 0 : NaN, f_khz 0, fix et chan 255
+  for (int i = 0; i < 4; ++i) b[12 + i] = 0;
+  CHECK(WriteAll(f, b));
+  r.close();
+  CHECK(r.open(f, err) && r.read(0, got, err));
+  CHECK(std::isnan(got.tvu) && std::isnan(got.bi) && std::isnan(got.e1) && std::isnan(got.e2));
+  CHECK(got.f_khz == 0 && got.fix == 255 && got.chan == 255);
+  std::printf("champ absent (fix et chan à 255 quels que soient les octets) : OK\n");
+  return 0;
+}
+
+// ---------------------------------------------------------------- 9. chemin accentué
 int TestAccents(const fs::path& dir) {
   const fs::path sub = dir / P(u8"Données été");
   std::error_code ec;
@@ -507,8 +606,10 @@ int TestAccents(const fs::path& dir) {
 int WriteFromCsv(const std::vector<std::string>& a) {
   if (a.size() < 4) return 2;
   HbjHeader h;
+  size_t lot = 0;  // 0 : un seul lot
   for (size_t i = 4; i < a.size(); ++i) {
-    if (a[i] == "--mask" && i + 1 < a.size()) h.fieldMask = static_cast<uint32_t>(std::strtoul(a[++i].c_str(), nullptr, 0));
+    if (a[i] == "--lot" && i + 1 < a.size()) lot = std::strtoul(a[++i].c_str(), nullptr, 10);
+    else if (a[i] == "--mask" && i + 1 < a.size()) h.fieldMask = static_cast<uint32_t>(std::strtoul(a[++i].c_str(), nullptr, 0));
     else if (a[i] == "--simulated") h.simulated = true;
     else if (a[i] == "--datum") h.zrefDatum = true;
     else if (a[i] == "--json" && i + 1 < a.size()) h.json = a[++i];
@@ -517,7 +618,18 @@ int WriteFromCsv(const std::vector<std::string>& a) {
   std::string err;
   std::vector<Sounding> ss;
   HbjWriter w;
-  if (!ReadCsv(a[2], ss, err) || !w.create(a[3], h, err) || !w.append(ss, err) || !w.close(err)) {
+  if (!ReadCsv(a[2], ss, err) || !w.create(a[3], h, err)) {
+    std::printf("ÉCHEC %s\n", err.c_str());
+    return 1;
+  }
+  const size_t step = lot ? lot : (ss.empty() ? 1 : ss.size());
+  for (size_t k = 0; k < ss.size(); k += step) {
+    if (!w.append(ss.data() + k, std::min(step, ss.size() - k), err)) {
+      std::printf("ÉCHEC %s\n", err.c_str());
+      return 1;
+    }
+  }
+  if (!w.close(err)) {
     std::printf("ÉCHEC %s\n", err.c_str());
     return 1;
   }
@@ -549,6 +661,8 @@ int Run(const std::vector<std::string>& args) {
   if (!fail) fail = TestRefused(dir);
   if (!fail) fail = TestReference(dir);
   if (!fail) fail = TestLive(dir);
+  if (!fail) fail = TestOrder(dir);
+  if (!fail) fail = TestAbsent(dir);
   if (!fail) fail = TestAccents(dir);
   if (fail) {
     std::printf("ÉCHEC : fichiers gardés dans %s\n", U8(dir).c_str());

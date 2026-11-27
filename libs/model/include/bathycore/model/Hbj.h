@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <limits>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -86,6 +87,9 @@ struct HbjHeader {
 };
 
 // Écriture d'un journal. L'appelant appelle flush() (HydroBridge : chaque seconde).
+// Ordre (G5, contrat § 6.5) : dans un même flux, t croissant ou égal ; les flux peuvent s'entremêler.
+// Un lot qui ferait reculer t dans un flux est refusé en entier (rien n'est écrit, `err` détaille) ;
+// lastTime() permet à l'appelant de filtrer avant d'écrire et de compter ses refus.
 class HbjWriter {
  public:
   HbjWriter() = default;
@@ -96,7 +100,8 @@ class HbjWriter {
   // Crée le fichier (chemin UTF-8) et écrit l'entête une fois. version, recordSize et headerSize de
   // `header` sont ignorés (calculés). false + `err` si le fichier ne peut être créé.
   bool create(const std::string& path, const HbjHeader& header, std::string& err);
-  // Ajoute un lot ; rien n'est écrit si une sonde est invalide (flux > 4095, fix > 15 avec le bit fix).
+  // Ajoute un lot ; rien n'est écrit si une sonde est invalide (flux > 4095, fix > 15 avec le bit fix,
+  // t antérieur à la sonde précédente du même flux, dans le lot ou déjà écrite).
   bool append(const Sounding* soundings, size_t count, std::string& err);
   bool append(const std::vector<Sounding>& soundings, std::string& err) {
     return append(soundings.data(), soundings.size(), err);
@@ -107,15 +112,22 @@ class HbjWriter {
   bool isOpen() const { return f_ != nullptr; }
   const HbjHeader& header() const { return header_; }
   uint64_t count() const { return count_; }
+  // Temps de la dernière sonde écrite du flux ; vide si le flux n'a encore rien écrit.
+  std::optional<int64_t> lastTime(uint16_t stream) const;
 
  private:
   std::FILE* f_ = nullptr;
   HbjHeader header_;
   uint64_t count_ = 0;
   std::vector<uint8_t> buf_;
+  std::vector<int64_t> last_;  // par flux (0 à 4095) ; kNoTime = rien d'écrit
+  static constexpr int64_t kNoTime = std::numeric_limits<int64_t>::min();
 };
 
-// Lecture d'un journal, complet ou en cours d'écriture.
+// Lecture d'un journal, complet ou en cours d'écriture. L'ordre n'est pas contrôlé à la lecture :
+// un lecteur qui a besoin de l'ordre global trie lui-même (G5).
+// Champ absent (G4) : bit du masque à 0 ⇒ inconnu quels que soient ses octets : NaN, f_khz 0,
+// fix et chan 255.
 class HbjReader {
  public:
   HbjReader() = default;

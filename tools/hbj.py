@@ -21,6 +21,7 @@ lecture croisée. Python >= 3.10, bibliothèque standard seule.
 Commandes :
   hbj.py dump <fichier.hbj> [--csv sortie.csv]        entête sur stderr, sondes en CSV
   hbj.py compare <fichier.hbj> <attendu.csv>          code 0 si les sondes sont identiques au bit près
+  hbj.py check <fichier.hbj>                          liste les reculs de t dans un flux (G5) ; code 1 s'il y en a
   hbj.py write <entree.csv> <sortie.hbj> [--mask N] [--simulated] [--datum] [--json TEXTE] [--uuid HEX]
   hbj.py from-truth <truth_depth.csv> <sortie.hbj>    vérité terrain HydroSim -> .hbj (données simulées)
 
@@ -95,6 +96,12 @@ class Header:
     extra: dict = field(default_factory=dict)
 
 
+def dataclasses_replace(s: "Sounding", **kw) -> "Sounding":
+    """Copie d'une sonde avec des champs changés."""
+    import dataclasses
+    return dataclasses.replace(s, **kw)
+
+
 def f32(x: float) -> float:
     """Valeur exacte d'un float32 (arrondi comme à l'écriture)."""
     return struct.unpack("<f", struct.pack("<f", x))[0]
@@ -141,13 +148,61 @@ def encode_record(s: Sounding, mask: int, record_size: int, fill: int = 0) -> by
     return rec + bytes([fill]) * (record_size - len(rec))
 
 
+def order_message(stream: int, index: int, t: int, prev: int) -> str:
+    """Motif d'un refus d'ordre (G5) ; même texte que l'écrivain C++."""
+    return (f"flux {stream} : sonde {index} du lot à t = {t} µs, antérieure à la précédente "
+            f"du même flux (t = {prev} µs)")
+
+
+class Writer:
+    """Écriture par lots (§ 6.5) : dans un même flux, t croissant ou égal (G5), contrôlé dans le lot et par
+    rapport à la dernière sonde écrite du flux ; un lot refusé n'écrit rien (ValueError)."""
+
+    def __init__(self, path: str, h: Header, fill: int = 0):
+        if h.record_size == 0:
+            h.record_size = EXT_RECORD if h.mask & M_EXTENSION else BASE_RECORD
+        self.h, self.fill = h, fill
+        self.last: dict[int, int] = {}
+        self.fh = open(path, "wb")
+        self.fh.write(encode_header(h))
+
+    def last_time(self, stream: int) -> int | None:
+        return self.last.get(stream)
+
+    def append(self, soundings: list[Sounding]) -> None:
+        seen: dict[int, int] = {}
+        for i, s in enumerate(soundings):
+            prev = seen.get(s.stream, self.last.get(s.stream))
+            if prev is not None and s.t_us < prev:
+                raise ValueError(order_message(s.stream, i, s.t_us, prev))
+            seen[s.stream] = s.t_us
+        data = b"".join(encode_record(s, self.h.mask, self.h.record_size, self.fill) for s in soundings)
+        self.fh.write(data)
+        self.last.update(seen)
+
+    def close(self) -> None:
+        self.fh.close()
+
+
 def write_hbj(path: str, soundings: list[Sounding], h: Header, fill: int = 0) -> None:
-    if h.record_size == 0:
-        h.record_size = EXT_RECORD if h.mask & M_EXTENSION else BASE_RECORD
-    with open(path, "wb") as fh:
-        fh.write(encode_header(h))
-        for s in soundings:
-            fh.write(encode_record(s, h.mask, h.record_size, fill))
+    w = Writer(path, h, fill)
+    try:
+        w.append(soundings)
+    finally:
+        w.close()
+
+
+def order_violations(soundings: list[Sounding]) -> list[str]:
+    """Reculs de t dans un même flux (G5), pour un fichier existant ; la lecture ne les refuse pas."""
+    last: dict[int, int] = {}
+    out = []
+    for i, s in enumerate(soundings):
+        prev = last.get(s.stream)
+        if prev is not None and s.t_us < prev:
+            out.append(f"flux {s.stream} : sonde {i} à t = {s.t_us} µs, antérieure à la précédente "
+                       f"du même flux (t = {prev} µs)")
+        last[s.stream] = s.t_us
+    return out
 
 
 # ---------------------------------------------------------------- lecture
@@ -259,7 +314,8 @@ TRUTH_JSON_KEYS = ("hb_version", "proto", "datum", "recipe", "hydrosim_session",
 
 def from_truth(path: str) -> tuple[list[Sounding], list[str]]:
     """truth_depth.csv -> sondes : z = fond sous la surface (zref surface), outlier -> douteux, simulé.
-    Un flux par sondeur, numéroté dans l'ordre d'apparition ; ni tvu ni fix (absents de la vérité)."""
+    Un flux par sondeur, numéroté dans l'ordre d'apparition ; ni tvu ni fix (absents de la vérité).
+    Export de post-traitement : sondes triées par t (tri stable), donc chaque flux croissant (G5)."""
     devices: list[str] = []
     out = []
     with open(path, newline="", encoding="utf-8") as fh:
@@ -271,6 +327,7 @@ def from_truth(path: str) -> tuple[list[Sounding], list[str]]:
                                 lon=float(row["footprint_lon"]), z=float(row["seabed_below_surface_m"]),
                                 state=DOUBTFUL if row["outlier"] else VALID, simulated=True,
                                 stream=devices.index(dev)))
+    out.sort(key=lambda s: s.t_us)
     return out, devices
 
 
@@ -313,6 +370,9 @@ def main(argv: list[str] | None = None) -> int:
     w.add_argument("--datum", action="store_true")
     w.add_argument("--json", default="{}")
     w.add_argument("--uuid", default="00" * 16)
+    w.add_argument("--lot", type=int, default=0, help="taille des lots (0 : un seul lot)")
+    k = sub.add_parser("check")
+    k.add_argument("hbj")
     t = sub.add_parser("from-truth")
     t.add_argument("truth")
     t.add_argument("hbj")
@@ -343,10 +403,23 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"ÉCHEC : sonde {i} différente\n  lue     {x}\n  attendue {y}", file=sys.stderr)
                     return 1
             print(f"{a.hbj} : {len(got)} sondes identiques")
+        elif a.cmd == "check":
+            _, ss = read_hbj(a.hbj)
+            bad = order_violations(ss)
+            for line in bad:
+                print(line)
+            print(f"{a.hbj} : {len(ss)} sondes, {len(bad)} recul(s) de t dans un flux")
+            return 1 if bad else 0
         elif a.cmd == "write":
             ss = soundings_from_csv(a.csv)
-            write_hbj(a.hbj, ss, Header(mask=a.mask, record_size=0, simulated=a.simulated,
-                                        zref_datum=a.datum, session=bytes.fromhex(a.uuid), json_text=a.json))
+            wr = Writer(a.hbj, Header(mask=a.mask, record_size=0, simulated=a.simulated,
+                                      zref_datum=a.datum, session=bytes.fromhex(a.uuid), json_text=a.json))
+            try:
+                step = a.lot or max(len(ss), 1)
+                for k in range(0, len(ss), step):
+                    wr.append(ss[k:k + step])
+            finally:
+                wr.close()
         elif a.cmd == "from-truth":
             ss, devs = from_truth(a.truth)
             sess = bytes.fromhex(a.uuid) if a.uuid else bytes(16)
@@ -356,6 +429,9 @@ def main(argv: list[str] | None = None) -> int:
     except HbjError as e:
         print(f"refusé : {e}", file=sys.stderr)
         return 3
+    except ValueError as e:  # écriture refusée (flux, fix, ordre G5) : rien n'a été écrit après l'entête
+        print(f"écriture refusée : {e}", file=sys.stderr)
+        return 4
     return 0
 
 

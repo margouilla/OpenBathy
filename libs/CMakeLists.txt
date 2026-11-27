@@ -4,7 +4,7 @@
 # Une cible statique par partie (architecture § 8.1) : bathycore::util, bathycore::model.
 # Utilisable seul (essais) ou depuis un module par add_subdirectory(extern/bathycore).
 cmake_minimum_required(VERSION 3.16)
-project(bathycore VERSION 0.1.0 LANGUAGES CXX)
+project(bathycore VERSION 0.1.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

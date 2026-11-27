@@ -17,6 +17,7 @@
 
 #include <cmath>
 #include <cstring>
+#include <utility>
 
 #include "bathycore/util/FileOpen.h"
 
@@ -152,6 +153,7 @@ bool HbjWriter::create(const std::string& path, const HbjHeader& header, std::st
   header_.recordSize = (header.fieldMask & mask::kExtension) ? kRecordExtended : kRecordBase;
   header_.headerSize = Align8(kHeaderFixed + static_cast<uint32_t>(header.json.size()));
   count_ = 0;
+  last_.assign(kStreamMax + 1u, kNoTime);
 
   std::vector<uint8_t> h(header_.headerSize, 0);
   std::memcpy(h.data(), "HBJ1", 4);
@@ -202,6 +204,22 @@ bool HbjWriter::append(const Sounding* soundings, size_t count, std::string& err
       return false;
     }
   }
+  // ordre par flux (G5) : temps du lot retenus à part, last_ n'est mis à jour qu'après l'écriture
+  std::vector<std::pair<uint16_t, int64_t>> seen;  // peu de flux par lot : recherche linéaire
+  for (size_t i = 0; i < count; ++i) {
+    const Sounding& s = soundings[i];
+    auto it = seen.begin();
+    while (it != seen.end() && it->first != s.stream) ++it;
+    const int64_t prev = it != seen.end() ? it->second : last_[s.stream];
+    if (prev != kNoTime && s.t_us < prev) {
+      err = "flux " + std::to_string(s.stream) + " : sonde " + std::to_string(i) + u8" du lot à t = " +
+            std::to_string(s.t_us) + u8" µs, antérieure à la précédente du même flux (t = " +
+            std::to_string(prev) + u8" µs)";
+      return false;
+    }
+    if (it != seen.end()) it->second = s.t_us;
+    else seen.emplace_back(s.stream, s.t_us);
+  }
   const size_t rs = header_.recordSize;
   buf_.resize(count * rs);
   for (size_t i = 0; i < count; ++i) EncodeRecord(soundings[i], header_.fieldMask, header_.recordSize, &buf_[i * rs]);
@@ -210,7 +228,13 @@ bool HbjWriter::append(const Sounding* soundings, size_t count, std::string& err
     return false;
   }
   count_ += count;
+  for (const auto& st : seen) last_[st.first] = st.second;
   return true;
+}
+
+std::optional<int64_t> HbjWriter::lastTime(uint16_t stream) const {
+  if (stream >= last_.size() || last_[stream] == kNoTime) return std::nullopt;
+  return last_[stream];
 }
 
 bool HbjWriter::flush(std::string& err) {

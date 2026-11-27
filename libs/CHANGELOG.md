@@ -2,7 +2,31 @@
 
 ## Non publié
 
-### 2026-11-27 — T02 de HydroBridge : amorce du dépôt (`util`, `model`), futur `v0.1.0`
+### 2026-11-27 — `v0.1.1` (T02b de HydroBridge) : champ absent et ordre des sondes (G4, G5)
+
+Applique l'architecture v0.9 (§ 3.2, G4, G5) et le contrat C2 v0.4 (§ 6.5, précisions du 2026-11-27).
+**Aucun changement de format** : les fichiers `v0.1.0` sont relus à l'identique (vérifié sur les 5 fichiers de
+référence de `v0.1.0`, aux sondes non triées).
+
+- **G4 — champ absent** : comportement déjà en place depuis `v0.1.0`, désormais écrit et essayé : bit du masque à 0 ⇒
+  inconnu quels que soient les octets ; `fix` et `chan` rendus **255**, flottants NaN, `f_khz` 0. Essai : masque
+  sans `fix` ni `chan`, octets 7 et 3 ⇒ 255 et 255 (C++ et Python).
+- **G5 — ordre par flux** dans `HbjWriter::append` : `t` croissant ou égal par flux, dans le lot et par rapport à la
+  dernière sonde écrite du flux ; flux entremêlés acceptés. Lot refusé en entier (rien n'est écrit), `err` donne le
+  flux, l'indice dans le lot et les deux temps. Nouveau : `lastTime(stream)` pour filtrer avant d'écrire. Le
+  lecteur ne contrôle pas l'ordre.
+- `tools/hbj.py` : même refus à l'écriture (`ValueError`, **même message** que le C++), classe `Writer` par lots,
+  `order_violations()`, commande **`check`** ; `write --lot N`. `from-truth` **trie les sondes par `t`** (export de
+  post-traitement, § 6.5).
+- **Données de référence régénérées** : la vérité terrain HydroSim n'est pas en ordre par sondeur (`dst810` écrit
+  3 mesures par cycle de 200 ms, dont une 38,6 ms plus ancienne que la précédente : 20 reculs sur 300 lignes). Les
+  `.hbj` et CSV de `tests/data/` sont refaits depuis le même `truth_depth.csv`, triés ; mêmes nombres (300 sondes,
+  5 « douteux » ; 39 et 40 pour les cas limites) ; tous passent `hbj.py check`.
+- Essais : `TestOrder` (égalité, entremêlés, recul dans un lot et d'un lot au suivant, fichier inchangé, `lastTime`,
+  lecture d'un fichier non trié), `TestAbsent` ; lecture croisée : mêmes refus et mêmes motifs côté C++ et Python.
+- Résultats locaux : Windows 32 bits et Linux x86_64 : 0 erreur, 0 avertissement, tous les essais réussis.
+
+### 2026-11-27 — T02 de HydroBridge : amorce du dépôt (`util`, `model`), `v0.1.0`
 
 Applique l'architecture générale v0.8 (§ 8.1, D9, D10, D12, G1–G3) et le contrat C2 v0.4 (§ 2, § 6).
 
@@ -27,9 +51,4 @@ Applique l'architecture générale v0.8 (§ 8.1, D9, D10, D12, G1–G3) et le co
 Résultats locaux : Windows 32 bits (MSVC 19.51, `msvcp140.dll` d'OpenCPN) et Linux x86_64 (WSL, GCC 12.2,
 Python 3.14) : 0 erreur, **0 avertissement**, essais `util`, `model`, `cross_python` et `--gros` réussis.
 
-Questions ouvertes :
-- (« OpenCPN/HydroBridge ») `fix` absent : la valeur 255 de `Sounding` est une convention de l'API ; le
-  contrat pourrait la mentionner.
-- (« OpenCPN/HydroBridge ») le contrat (§ 6.1) ne dit pas si un `.hbj` peut contenir des sondes en ordre de
-  temps non croissant (la vérité terrain HydroSim mêle deux sondeurs : `t_us` non monotone) ; rien n'est
-  contrôlé aujourd'hui.
+Questions de cette version, fermées en `v0.1.1` : `fix` absent (G4), ordre des sondes (G5).
