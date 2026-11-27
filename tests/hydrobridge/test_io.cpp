@@ -26,7 +26,7 @@
 //   HB_TEST_LIGHT=1 : essais allégés (émulation qemu) : 60 s au lieu de 600 s.
 // Les fichiers temporaires sont effacés à la fin si tout a réussi, gardés sinon.
 
-#include "io/FileOpen.h"
+#include "bathycore/util/FileOpen.h"
 #include "io/McapFile.h"
 
 #include <chrono>
@@ -320,7 +320,7 @@ int TestAccents(const fs::path& dir) {
   CHECK(r.total == 609 && r.badChecksum == 1 && r.hasSummary);
   // la fonction d'ouverture seule, en lecture et en écriture
   const std::string g = U8(sub / P(u8"crème brûlée.txt"));
-  std::FILE* w = hb::fileio::OpenUtf8(g, "wb");
+  std::FILE* w = bathycore::util::OpenUtf8(g, "wb");
   CHECK(w != nullptr);
   CHECK(std::fputs(u8"Données été", w) >= 0);
   CHECK(std::fclose(w) == 0);

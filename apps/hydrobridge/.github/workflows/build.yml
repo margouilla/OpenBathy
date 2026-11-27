@@ -27,6 +27,11 @@ jobs:
             image: debian:bookworm
             platform: linux/amd64
             tests: 1
+          - name: Debian 12 i686 (32 bits)
+            runner: ubuntu-24.04
+            image: debian:bookworm
+            platform: linux/386
+            tests: 1
           - name: Debian 12 / Raspberry Pi OS bookworm arm64
             runner: ubuntu-24.04-arm
             image: debian:bookworm
@@ -39,6 +44,8 @@ jobs:
             tests: light   # émulation qemu : lente, essais allégés
     steps:
       - uses: actions/checkout@v5
+        with:
+          submodules: true   # extern/bathycore (dépôt public, épinglé sur une étiquette)
       - name: Émulation ARM 32 bits
         if: matrix.platform == 'linux/arm/v7'
         uses: docker/setup-qemu-action@v4
@@ -54,6 +61,8 @@ jobs:
       MACOSX_DEPLOYMENT_TARGET: '11.0'
     steps:
       - uses: actions/checkout@v5
+        with:
+          submodules: true   # extern/bathycore (dépôt public, épinglé sur une étiquette)
       - name: Compilation et essais
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
@@ -76,6 +85,8 @@ jobs:
       OCPN_MSVCP_SHA256: FA21058E50D0D6860DA87D784F573670BF5D3EFD65158145954EF96D0CD403CF
     steps:
       - uses: actions/checkout@v5
+        with:
+          submodules: true   # extern/bathycore (dépôt public, épinglé sur une étiquette)
       - name: Cache msvcp140.dll d'OpenCPN
         id: ocpncache
         uses: actions/cache@v5

@@ -5,6 +5,8 @@ Statut : brouillon du 2026-11-27, à valider ; rien d'implémenté côté plugin
 (`OpenCPN-architecture-generale.md`, § 3.1, § 3.2, § 10). Documents liés : conception v0.3, fichiers
 d'acquisition et de traitement v0.2. Points à trancher : voir la dernière partie.
 
+Correction du 2026-11-27 (architecture v0.8, G3, sans nouvelle version) : règle de version du `.hbj` (§ 6.5).
+Précision du 2026-11-27 (T02, sans changement de format) : `fix` absent rendu 255 par l'API (§ 6.5).
 Révision du 2026-11-27 (architecture v0.5) : points 5 (MCAP retenu, règles en vigueur), 12 (D7) et 13 (D8) fermés ;
 format de la recette déplacé au point 16.
 
@@ -344,6 +346,12 @@ bits 0–1 état (0 valide, 1 douteux, 2 rejeté, 3 interpolé) · bit 2 simulé
 bit 5 édité (état forcé par l'utilisateur) · bits 6 à 15 réservés.
 
 ### 6.5 Règles de lecture et d'écriture
+- **Version du format** (G3, architecture § 3.2) : elle ne change que pour une modification **incompatible** ; un
+  lecteur **refuse** un fichier de version inconnue (≠ 1 aujourd'hui) avec un message clair, sans lecture partielle.
+  Les ajouts compatibles passent **uniquement** par la taille d'enregistrement et le masque des champs.
+- **`fix` absent** (bit 1 du masque à 0) : le fichier porte 0 dans les 4 bits hauts du mot de flux ; l'API de
+  `bathycore/model` (`Sounding::fix`) rend alors **255** (`kFixUnknown`), pour ne pas confondre avec le code 0
+  « aucun fix ». Un écrivain refuse un `fix` > 15 quand le bit est à 1.
 - Tout lecteur avance de **la taille d'enregistrement de l'entête** et ignore les octets qu'il ne connaît pas ;
   il ignore les bits réservés. Une taille plus petite que 36 ⇒ fichier refusé.
 - Nombre d'enregistrements = ⌊(taille du fichier − taille de l'entête) / taille d'enregistrement⌋ : après un arrêt

@@ -1,6 +1,12 @@
 # Architecture générale des projets OpenCPN (bathymétrie, marée, instruments)
 
-Statut : **v0.6 du 2026-11-27** (discussion Général). Remplace la v0.5 du même jour.
+> Copie de référence du 2026-11-27 (**v0.8**), prise dans le Projet claude.ai « OPENcpn »
+> (`claude/OpenCPN-architecture-generale.md`). **Ne pas modifier ici** : la source est la discussion
+> « OpenCPN/Général » ; remplacer cette copie quand une nouvelle version paraît.
+
+Statut : **v0.8 du 2026-11-27** (discussion Général). Remplace la v0.7 du même jour.
+v0.8 : `bathycore` public dès sa création, nom confirmé (G1) ; amorçage de `util` (G2) ; version du `.hbj` (G3).
+v0.7 : essai MCAP complet (macOS) ; contournement `std::mutex` vérifié ; amorçage de `bathycore` par HydroBridge (D12).
 v0.6 : chaîne de compilation Windows de référence (D10) ; copie de référence des documents (D11).
 v0.5 : **MCAP retenu pour C1** (D5 clos) ; règles MCAP et convention d'ouverture des fichiers (§ 3, § 7).
 v0.4 : retour HydroBridge (contrat v0.4, conception v0.3, essai MCAP) ; décisions D7 (version du format C3) et
@@ -57,8 +63,8 @@ Distribution retenue pour la suite (sans rien casser) :
   **Format : MCAP** (profil `hydrobridge`, extension `.hbr.mcap`, note HydroBridge « fichiers » v0.2 § 2) —
   **retenu le 2026-11-27** après l'essai de compilation (`HydroBridge_pi-essai-mcap.md`) : MSVC x86 (Visual
   Studio 2026, `msvcp140.dll` d'OpenCPN 5.14), MinGW 32 bits, Linux x86_64 / i686 / arm64 / armhf ; écriture,
-  relecture, fichier tronqué récupéré, lecture par l'outil `mcap` et par Python. macOS : contrôlé par la CI du
-  dépôt. Bibliothèque **MCAP C++ 2.2.0** (MIT), en-têtes figés dans `deps/`, sans lz4 ni zstd ; changer de
+  relecture, fichier tronqué récupéré, lecture par l'outil `mcap` et par Python ; **macOS universel** (x86_64 +
+  arm64) en CI. Tous les critères sont remplis. Bibliothèque **MCAP C++ 2.2.0** (MIT), en-têtes figés dans `deps/`, sans lz4 ni zstd ; changer de
   version = annonce ici. La compression des canaux, si elle vient, n'utilise que les compressions standard de
   MCAP (lz4, zstd), pour rester lisible sans notre code.
   Règles pour **tout module** qui lit ou écrit du MCAP :
@@ -130,6 +136,10 @@ Règles d'écriture par un autre module que PersonalDepth (traitement en direct 
   sert de cette taille (il saute ce qu'il ne connaît pas). Extension de 16 octets après les 36 octets actuels :
   `bi`, `e1`, `e2` (float32, NaN si absent), `f_khz` (uint16), `chan` (uint8), réservé (uint8). Mise en forme
   détaillée : contrat HydroBridge v0.4.
+- **Version du `.hbj`** (G3) : le champ « version du format » de l'entête ne change que pour une modification
+  incompatible ; un lecteur **refuse** un fichier de version inconnue (≠ 1 aujourd'hui), avec un message clair.
+  Les ajouts compatibles passent **uniquement** par la taille d'enregistrement et le masque des champs (bits
+  réservés ignorés). Même principe que les versions majeures de C3 (§ 3.1, règle 7).
 - PersonalDepth : les attributs ne vont **pas** dans les tuiles de profondeur `.pdb` ; ils sont mis en grille en
   couches d'imagerie (§ 3.1), affichées avec les réglages de l'imagerie.
 - Le sonar latéral ne produit pas de sondes C2 (seulement de l'imagerie) ; sa hauteur au-dessus du fond sert au
@@ -182,8 +192,9 @@ formats `.pdfmt` de l'import PersonalDepth rejoignent la bibliothèque de traite
   OpenCPN) ; le poste (Visual Studio 2026) sert au développement. Un plugin ne doit pas exiger une
   `msvcp140.dll` plus récente que celle livrée avec OpenCPN : chaque paquet Windows est essayé chargé avec la
   `msvcp140.dll` de la plus ancienne version d'OpenCPN visée (5.14 aujourd'hui), et le code multitâche est
-  compilé avec `_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR` (plantage de `std::mutex` connu chez d'autres plugins
-  OpenCPN quand les en-têtes MSVC sont plus récents que la DLL).
+  compilé avec `_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR` (**vérifié** le 2026-11-27 : sans la macro, `std::mutex`
+  plante, 0xC0000005, avec la DLL d'OpenCPN 5.14 ; avec, sans erreur). La CI contrôle l'empreinte de la
+  `msvcp140.dll` utilisée.
 - **Unités** SI dans les cœurs ; lat / lon en degrés décimaux WGS84 dans les échanges. Imagerie : unité
   toujours déclarée (dB, niveau) ; une valeur sans unité est un « niveau ».
 - **Repère navire** : PR, x avant, y tribord, z bas ; roulis + tribord bas, tangage + étrave haute, cap vrai
@@ -211,7 +222,7 @@ toute décision qui touche un contrat, une convention ou un autre module.
 | Module | Rôle | Dossier | Documents du module |
 |---|---|---|---|
 | **Général** | architecture, contrats C1–C3, niveaux, conventions, code partagé | `Projets\` | ce document |
-| bathycore | code partagé (ci-dessous) | `bathycore\` (à créer) | — |
+| bathycore | code partagé (ci-dessous) | `bathycore\` (dépôt public `margouilla/bathycore`) | `bathycore-*` |
 | HydroBridge_pi | acquisition + traitement en direct ; service autonome ; échogramme | `OpenCPN_HydroBridge\` (documents dans `docs\`) | `HydroBridge_pi-*` (conception v0.3, contrat v0.4, fichiers v0.2, essai MCAP) |
 | Post-traitement | traitement L0→L3, éditions, données extérieures | à créer | — |
 | PersonalDepth_pi | base + affichage | `OpenCPN_PersonnalDepth\` | `PersonalDepth_pi-*` |
@@ -234,9 +245,10 @@ Règles :
    annoncé ici avant d'être appliqué.
 4. Code partagé : dépôt `bathycore` (ci-dessous).
 
-### 8.1 Code partagé : dépôt `bathycore` (nom provisoire)
+### 8.1 Code partagé : dépôt `bathycore`
 
-- **Un dépôt GitHub à part**, public, GPL v2+, C++17 sans wxWidgets, avec ses tests et sa CI. Chaque module
+- **Un dépôt GitHub à part**, **public dès sa création** (la CI des modules et les dépôts publics récupèrent le
+  sous-module sans clé d'accès), GPL v2+, C++17 sans wxWidgets, avec ses tests et sa CI. Chaque module
   l'inclut en **sous-module git épinglé sur une étiquette** (`v0.x.y`) ; une mise à jour = changer d'étiquette,
   dans un commit à part. La CI des modules récupère les sous-modules.
 - **Règle d'entrée** : une bibliothèque utilisée par au moins deux dépôts va dans `bathycore` ; utilisée par un
@@ -252,10 +264,23 @@ Règles :
 | `tide` | marée (`TideFES`, `TideField`, atlas `.pdtide`) | PersonalDepth | PersonalDepth (en lien avec AtlasMaree) |
 | `geo` | projections, géodésie | PersonalDepth (`Projection`) | PersonalDepth |
 | `sonar` | lecture des journaux d'écran (`.sl2` / `.sl3`, puis Humminbird, `.RSD`), mosaïque latérale, décalage sonde / GPS | `SideScan` de PersonalDepth | HydroBridge (traitement), après le transfert |
-| `util` | JSON, SHA-256, décompression, ouverture de fichiers (UTF-8, 64 bits) | PersonalDepth | Général |
+| `util` | ouverture de fichiers (UTF-8, 64 bits) ; puis JSON, SHA-256, décompression | HydroBridge (fichiers), PersonalDepth (le reste) | Général |
 
-- Ordre : PersonalDepth sort d'abord `c3`, `vref`, `tide`, `geo`, `util` (sans changer son comportement, tests
-  inchangés) ; HydroBridge part de `model` et `sonar`.
+- Ordre (D12) : **HydroBridge amorce le dépôt** avec `util` (couche d'ouverture de fichiers) et `model` (`.hbj`),
+  étiquette `v0.1.0` ; PersonalDepth y verse ensuite `c3`, `vref`, `tide`, `geo` et le reste de `util` (sans
+  changer son comportement, tests inchangés) et passe sur la couche de fichiers commune ; `sonar` vient après.
+- Règles d'amorçage, pour que l'arrivée de PersonalDepth ne casse rien :
+  - dépôt public `margouilla/bathycore`, dossier `D:\Bathymetry\Projets\bathycore\`, GPL v2+, code du seul
+    auteur (§ 9, point 8 non tranché) ; nom vérifié sans collision (G1) ;
+  - `util` amorcé avec l'**ouverture de fichiers seule** (`FileOpen`) ;
+  - un dossier, un espace de noms (`bathycore::util`, `bathycore::model`…) et une cible CMake par partie ; aucune
+    partie ne dépend d'une partie qui n'existe pas encore ; `util` ne dépend de rien ;
+  - CI dès la première étiquette : Windows x86 (VS 2022, `msvcp140.dll` d'OpenCPN 5.14, macro `std::mutex`),
+    Linux x86_64 / i686 / arm64 / armhf, macOS universel ; tests des chemins UTF-8 et des fichiers > 2 Go ;
+  - pas de `JSON`, `SHA-256` ni décompression écrits par HydroBridge entre-temps : il les prend de PersonalDepth
+    quand ils arrivent (une seule implémentation) ;
+  - le changement d'une partie se fait par son propriétaire ; HydroBridge propose, PersonalDepth relit avant
+    d'adopter la couche de fichiers.
 - Une seule bibliothèque de marée pour tous les modules (§ 9, point 4 : partie code tranchée).
 
 ### 8.2 Projets extérieurs (hors de ce Projet)
@@ -280,7 +305,7 @@ Règles :
    d'atlas corrigés au format `.pdtide` ?).
 5. Place de BathyCleanAI dans la chaîne (et classification des fonds : couche d'imagerie C3 ?).
 6. ~~Rangement des documents HydroBridge~~ → fait le 2026-11-27 (`OpenCPN_HydroBridge\docs\`).
-7. Nom définitif de `bathycore` (vérifier les collisions sur GitHub).
+7. ~~Nom de `bathycore`~~ → retenu, sans collision (G1).
 8. Contributions extérieures à `bathycore` : accord de double licence ou non (§ 8.2).
 
 ## 10. Journal des décisions
@@ -342,6 +367,11 @@ Règles :
   relu, aucun symbole exporté ; restent 11 avertissements C4244 de la bibliothèque (conversions 64 → 32 bits de
   tailles bornées), acceptés.
 
+- **D9 — ouverture des fichiers.** Généralisée en convention (§ 7) : une seule couche, dans `bathycore/util`,
+  pour tous les formats et tous les modules. À faire : PersonalDepth, vérifier que ses lectures de `.pdb` /
+  `.pdi` / XYZ passent déjà des chemins UTF-8 sous Windows et n'ont pas de limite à 2 Go, puis basculer sur la
+  couche commune au moment de la sortie de `bathycore`.
+
 **2026-11-27 — questions ouvertes de HydroBridge**
 
 - **D10 — chaîne Windows.** L'essai du poste (VS 2026 avec la `msvcp140.dll` d'OpenCPN 5.14) **reste la référence
@@ -351,7 +381,26 @@ Règles :
 - **D11 — copie de référence des documents.** Le dépôt git du module fait foi (§ 8, règle 2) ; pour HydroBridge :
   les copies de `docs/` du dépôt, plus récentes, font foi ; `..\docs\` et `..\essais\mcap\LISEZMOI.md` sont
   remplacés par un renvoi (le rapport d'essai rejoint `docs/` du dépôt).
-- **D9 — ouverture des fichiers.** Généralisée en convention (§ 7) : une seule couche, dans `bathycore/util`,
-  pour tous les formats et tous les modules. À faire : PersonalDepth, vérifier que ses lectures de `.pdb` /
-  `.pdi` / XYZ passent déjà des chemins UTF-8 sous Windows et n'ont pas de limite à 2 Go, puis basculer sur la
-  couche commune au moment de la sortie de `bathycore`.
+
+**2026-11-27 — fin de l'essai MCAP ; amorçage de `bathycore`**
+
+- **D5** : macOS universel réussi en CI ; tous les critères du § 3 sont remplis.
+- **D10** : appliqué dans la CI de HydroBridge (VS 2022, `msvcp140.dll` d'OpenCPN 5.14 à empreinte contrôlée) ;
+  contournement `std::mutex` vérifié (§ 7).
+- **D12 — amorçage de `bathycore` par HydroBridge.** Accepté : HydroBridge crée le dépôt avec `util` (sa couche
+  d'ouverture de fichiers, essayée sur les 5 plateformes) et `model` (`.hbj`), sans attendre PersonalDepth, aux
+  règles d'amorçage du § 8.1. `util` reste de propriété Général ; PersonalDepth y apporte JSON, SHA-256 et
+  décompression, puis adopte la couche de fichiers. À faire : PersonalDepth, relire la couche avant d'y basculer.
+
+**2026-11-27 — demandes HydroBridge pour T02 (après T01)**
+
+- T01 pris en compte : dépôt `margouilla/HydroBridge_pi`, CI verte sur 5 plateformes, D10 et D11 appliqués. Le dépôt
+  est **privé** pendant le développement ; il devient public au plus tard à la première version distribuée (règle
+  § 7 : plugins libres, sources publiées avec les paquets).
+- **G1 — accepté.** `bathycore` créé par HydroBridge dans `D:\Bathymetry\Projets\bathycore\`, dépôt GitHub
+  **public dès T02** ; nom retenu (pas de collision) ; § 9 point 7 clos.
+- **G2 — accepté** (précise D12). `util` amorcé avec `FileOpen` seul ; JSON, SHA-256 et décompression apportés par
+  PersonalDepth ; `util` reste propriété de Général.
+- **G3 — accepté.** Précision du contrat C2, § 6.5 : `.hbj` de version de format inconnue (≠ 1) refusé ;
+  extensions par la taille d'enregistrement et le masque seulement (§ 3.2). À faire : HydroBridge, l'écrire dans
+  le contrat (v0.4 → v0.5, ou correction sans nouvelle version si rien d'autre ne change).

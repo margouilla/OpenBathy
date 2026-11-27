@@ -1,0 +1,3 @@
+[submodule "extern/bathycore"]
+	path = extern/bathycore
+	url = https://github.com/margouilla/bathycore.git

@@ -31,15 +31,20 @@ endif()
 # ---- dépendance figée : MCAP C++ 2.2.0 (MIT, en-têtes seuls), voir deps/THIRD_PARTY.md
 set(HB_MCAP_INCLUDE ${CMAKE_CURRENT_SOURCE_DIR}/deps/mcap-cpp-2.2.0/cpp/mcap/include)
 
-# ---- hb_io : couche fichier (chemins UTF-8, positions 64 bits) et adaptateurs MCAP
+# ---- code partagé : bathycore, sous-module épinglé sur une étiquette (architecture § 8.1)
+if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/extern/bathycore/CMakeLists.txt)
+  message(FATAL_ERROR "sous-module extern/bathycore absent : git submodule update --init")
+endif()
+add_subdirectory(extern/bathycore)
+
+# ---- hb_io : adaptateurs MCAP sur la couche de fichiers de bathycore::util
 add_library(hb_io STATIC
-  src/io/FileOpen.h
-  src/io/FileOpen.cpp
   src/io/McapFile.h
   src/io/McapFile.cpp)
 target_include_directories(hb_io PUBLIC
   ${CMAKE_CURRENT_SOURCE_DIR}/src
   ${HB_MCAP_INCLUDE})
+target_link_libraries(hb_io PUBLIC bathycore::util)
 # Règles MCAP (CLAUDE.md) : PUBLIC pour que tout fichier qui inclut MCAP les voie à l'identique.
 #  - MCAP_PUBLIC vide : aucun symbole MCAP exporté par le futur plugin ;
 #  - ni lz4 ni zstd (compression None dans les options d'écriture).

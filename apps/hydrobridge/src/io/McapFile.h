@@ -16,7 +16,7 @@
 // Couche fichier de HydroBridge pour MCAP (règles MCAP de CLAUDE.md, architecture § 3, D5 / D9) :
 // les fichiers MCAP sont toujours ouverts par HbFileWriter / HbFileReader, jamais par
 // mcap::FileWriter, mcap::FileReader, McapWriter::open(nom) ni McapReader::open(nom).
-//  - chemins UTF-8 sous Windows, positions 64 bits partout (voir FileOpen.h) ;
+//  - chemins UTF-8 sous Windows, positions 64 bits partout (bathycore::util, convention D9) ;
 //  - MCAP_PUBLIC vide, MCAP_COMPRESSION_NO_LZ4 et MCAP_COMPRESSION_NO_ZSTD : définitions portées
 //    par la cible hb_io (CMakeLists.txt), donc identiques dans tous les fichiers qui incluent MCAP.
 #pragma once

@@ -23,7 +23,12 @@ if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
 }
 Set-Location $root
 
-# 2. Configuration (seulement la première fois, ou avec -Clean)
+# 2. Sous-module bathycore (code partagé, épinglé sur une étiquette), puis configuration
+#    (seulement la première fois, ou avec -Clean)
+if (-not (Test-Path extern\bathycore\CMakeLists.txt)) {
+  git submodule update --init
+  if ($LASTEXITCODE) { Write-Host "ÉCHEC de la récupération du sous-module extern\bathycore" -ForegroundColor Red; exit 1 }
+}
 if ($Clean -and (Test-Path build)) { Remove-Item build -Recurse -Force }
 if (-not (Test-Path build\CMakeCache.txt)) {
   Write-Host "== Configuration ==" -ForegroundColor Cyan

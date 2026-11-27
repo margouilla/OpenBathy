@@ -21,7 +21,7 @@
 #define MCAP_IMPLEMENTATION
 #include "McapFile.h"
 
-#include "FileOpen.h"
+#include "bathycore/util/FileOpen.h"
 
 namespace hb::io {
 
@@ -33,7 +33,7 @@ bool HbFileWriter::open(const std::string& path) {
   end();
   size_ = 0;
   failed_ = false;
-  f_ = fileio::OpenUtf8(path, "wb");
+  f_ = bathycore::util::OpenUtf8(path, "wb");
   return f_ != nullptr;
 }
 
@@ -67,11 +67,11 @@ HbFileReader::~HbFileReader() { close(); }
 
 bool HbFileReader::open(const std::string& path) {
   close();
-  f_ = fileio::OpenUtf8(path, "rb");
+  f_ = bathycore::util::OpenUtf8(path, "rb");
   if (!f_) return false;
   int64_t end = -1;
-  if (fileio::Seek64(f_, 0, SEEK_END) == 0) end = fileio::Tell64(f_);
-  if (end < 0 || fileio::Seek64(f_, 0, SEEK_SET) != 0) {
+  if (bathycore::util::Seek64(f_, 0, SEEK_END) == 0) end = bathycore::util::Tell64(f_);
+  if (end < 0 || bathycore::util::Seek64(f_, 0, SEEK_SET) != 0) {
     close();
     return false;
   }
@@ -94,7 +94,7 @@ uint64_t HbFileReader::read(std::byte** output, uint64_t offset, uint64_t size) 
   // un enregistrement MCAP plus grand que l'espace adressable (32 bits) ne peut pas être lu
   if (size > static_cast<uint64_t>(SIZE_MAX / 2)) return 0;
   if (offset != pos_) {
-    if (fileio::Seek64(f_, static_cast<int64_t>(offset), SEEK_SET) != 0) return 0;
+    if (bathycore::util::Seek64(f_, static_cast<int64_t>(offset), SEEK_SET) != 0) return 0;
     pos_ = offset;
   }
   if (buf_.size() < size) buf_.resize(static_cast<size_t>(size));

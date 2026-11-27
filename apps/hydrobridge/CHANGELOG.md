@@ -2,6 +2,38 @@
 
 ## Non publié
 
+### 2026-11-27 — T02 : `bathycore` en sous-module (V0, étape 3)
+
+Applique l'architecture v0.8 (§ 8.1, D12, G1–G3), le contrat v0.4 (§ 2, § 6 ; correction G3 vérifiée au § 6.5).
+
+Fait :
+- Dépôt **public** `margouilla/bathycore` créé (`D:\Bathymetry\Projets\bathycore\`, accord de l'utilisateur) :
+  `bathycore::util` (ouverture de fichiers, reprise à l'identique de `src/io/FileOpen`) et `bathycore::model`
+  (`Sounding`, `HbjWriter`, `HbjReader`, `refresh()`), `tools/hbj.py` (implémentation Python indépendante),
+  données de référence HydroSim (simulées) et cas limites, lecture croisée C++ / Python, CI sur 6 plateformes.
+  Détail : `CHANGELOG.md` de `bathycore`.
+- HydroBridge : sous-module `extern/bathycore` (étiquette `v0.1.0`), `add_subdirectory` ; `hb_io` lié à
+  `bathycore::util` ; `src/io/FileOpen.*` supprimés ; `test_io` : seuls l'inclusion et l'espace de noms de
+  `OpenUtf8` changent. `build.ps1` récupère le sous-module s'il manque. CI : `submodules: true`, **Linux i686**
+  ajouté (règle § 8.1).
+- Documents : conception v0.3 § 12 (étape 3 faite) ; `docs/LISEZMOI.md` (architecture v0.8, contrat corrigé
+  pour G3), copies de l'utilisateur vérifiées.
+
+Résultats : `build.ps1 -Clean -Gros` : 0 erreur, 10 avertissements (C4244 de MCAP seulement), `test_io` réussi
+(6063 / 6062 / 609 messages, fichier > 4 Gio). `bathycore` : 0 avertissement, essais réussis sous Windows 32 bits
+et Linux x86_64.
+
+Écarts : un flux par sondeur dans la vérité terrain (deux sondeurs : `hds` = 0, `dst810` = 1) ; HydroSim lancé
+dans un environnement Python jetable (`numpy`, `pyproj` demandés par le set de référence), sortie hors de
+`HydroSim\`.
+
+- Contrat v0.4, § 6.5 : précision « `fix` absent = 255 dans l'API, 0 dans le fichier » (accord de l'utilisateur,
+  sans changement de format).
+
+Questions ouvertes (« OpenCPN/HydroBridge ») :
+- Ordre des sondes dans un `.hbj` : le contrat ne dit pas si `t` doit être croissant (deux sondeurs mêlés dans la
+  vérité terrain) ; aucun contrôle aujourd'hui.
+
 ### 2026-11-27 — T01 : création du dépôt (V0, étape 2)
 
 Fait :

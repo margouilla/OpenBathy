@@ -230,7 +230,7 @@ Interface commune ; chaque traitement déclare s'il est **causal** (direct) et s
 
 | Étape | Contenu |
 |---|---|
-| V0 | **1. essai MCAP** (fait le 2026-11-27 : réussi sous MSVC x86 avec la `msvcp140.dll` d'OpenCPN, Linux x86_64 / i686 / arm64 / armhf ; couche fichier propre UTF-8 / 64 bits, `MCAP_PUBLIC` vide) ; 2. dépôt `HydroBridge_pi` (CMake, CI, couche fichier MCAP `hb_io` ; fait en T01 le 2026-11-27) ; 3. `bathycore` en sous-module et `bathycore/model` : lecture / écriture `.hbj` (contrat v0.4, § 6) (T02 ; `bathycore/c3` attend que PersonalDepth le sorte de son code) ; 4. brut MCAP ; 5. NMEA 0183 direct (série / UDP / TCP) et renvoi vers OpenCPN ; 6. plugin minimal (état des sources, messages `HELLO` / `STATUS` / `SOUNDINGS`) ; 7. ligne de commande (rejeu, inspection, export CSV) |
+| V0 | **1. essai MCAP** (fait le 2026-11-27 : réussi sous MSVC x86 avec la `msvcp140.dll` d'OpenCPN, Linux x86_64 / i686 / arm64 / armhf ; couche fichier propre UTF-8 / 64 bits, `MCAP_PUBLIC` vide) ; 2. dépôt `HydroBridge_pi` (CMake, CI, couche fichier MCAP `hb_io` ; fait en T01 le 2026-11-27) ; 3. `bathycore` en sous-module et `bathycore/model` : lecture / écriture `.hbj` (contrat v0.4, § 6) (**fait en T02** le 2026-11-27 : dépôt public `margouilla/bathycore` `v0.1.0`, `util` + `model`, lecture croisée avec `tools/hbj.py` ; `bathycore/c3` attend que PersonalDepth le sorte de son code) ; 4. brut MCAP ; 5. NMEA 0183 direct (série / UDP / TCP) et renvoi vers OpenCPN ; 6. plugin minimal (état des sources, messages `HELLO` / `STATUS` / `SOUNDINGS`) ; 7. ligne de commande (rejeu, inspection, export CSV) |
 | V1 | NMEA 2000 (passerelles YD RAW, Actisense ASCII / NGT-1, SocketCAN), Signal K, qualité GNSS et estime, modèles d'horloge, corrections navire, recette « direct », service autonome |
 | V2 | **reprise du code sonar de PersonalDepth** (§ 7.4) : `bathycore/sonar` à l'identique, lecteur unique `SonarLog`, recalage journal ↔ navigation, mosaïque en post-traitement avec la navigation HydroBridge, attributs de fond (`proto` 1.2), base `.pdi` de session + `TILES`, panneau échogramme en relecture |
 | V3 | mosaïque en direct (égalisation causale), sonars ouverts en direct (Omniscan, Ping), contacts + `CONTACTS`, Humminbird / `.RSD` puis XTF / JSF, exports recherche, classification |
@@ -257,3 +257,5 @@ Interface commune ; chaque traitement déclare s'il est **causal** (direct) et s
    même auteur : réutilisables après publication sous GPL v2+, architecture § 7).
 7. Qui fait le transfert de l'étape 2 du § 7.4 (proposé : HydroBridge, dans le dépôt `bathycore`, avec relecture
    dans la discussion PersonalDepth).
+8. Dépôt `margouilla/HydroBridge_pi` privé pendant le développement ; **public au plus tard à la première version
+   distribuée** (architecture v0.8, § 7 « plugins libres » et § 10). `bathycore` est public dès T02 (G1).
