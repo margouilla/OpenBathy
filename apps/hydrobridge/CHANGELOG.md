@@ -1,0 +1,65 @@
+# Journal des modifications / Changelog
+
+## Non publié
+
+### 2026-11-27 — T01 : création du dépôt (V0, étape 2)
+
+Fait :
+- Dépôt git local (branche `main`) ; `LICENSE` (GPL v2, copie de PersonalDepth), `README.md` bilingue,
+  `.gitignore`, `.gitattributes` (`deps/**` gardé octet pour octet), `docs/LISEZMOI.md` (une ligne par document).
+- `deps/mcap-cpp-2.2.0/` : copie à l'identique de l'essai MCAP (MIT), décrite dans `deps/THIRD_PARTY.md`.
+- Bibliothèque statique `hb_io` (sans wxWidgets) :
+  - `src/io/FileOpen.h/.cpp` : `hb::fileio::OpenUtf8`, `Seek64`, `Tell64` (chemins UTF-8 sous Windows,
+    positions 64 bits) — isolé pour passer ensuite dans `bathycore/util` ;
+  - `src/io/McapFile.h/.cpp` : `hb::io::HbFileWriter` / `HbFileReader` ; seul fichier qui définit
+    `MCAP_IMPLEMENTATION` ; `MCAP_PUBLIC=`, `MCAP_COMPRESSION_NO_LZ4`, `MCAP_COMPRESSION_NO_ZSTD` portés
+    par la cible (PUBLIC), avec un `#error` si elles manquent.
+  - Ajouts par rapport à l'essai : écriture par morceaux (≤ 1 Gio, `size_t` 32 bits), drapeau `failed()`
+    (disque plein), refus d'ouvrir si la taille ne peut être lue.
+- `tests/test_io.cpp` (`ctest` : `io`) : 10 min au profil `hydrobridge` → 6063 messages, 1 phrase à somme
+  fausse conservée ; arrêt brutal + 37 octets coupés → 6062 ; dossier `Données été` → 609 ; contrôles
+  supplémentaires : décompte par canal, ordre des `log_time`, marque `simulated`, métadonnée `session` et
+  pièce jointe `registry.json`, `std::mutex` avec la `msvcp140.dll` d'OpenCPN. `--gros` : fichier de
+  4,06 Gio (16 640 messages de 256 Kio) écrit et relu, lecture directe au-delà de 4 Gio.
+  `HB_TEST_LIGHT=1` : 60 s au lieu de 600 s.
+- `CMakeLists.txt` (C++17, réglages MSVC / Unix, `HB_BUILD_TESTS`), `build.ps1` (UTF-8 avec BOM ; `-Clean`,
+  `-Gros` ; décompte des avertissements en séparant les C4244 de MCAP), CI `.github/workflows/build.yml` et
+  `tools/ci/build-linux.sh` (Windows x86 MSVC, Debian 12 x86_64 / arm64 / armhf sous qemu, macOS universel)
+  — préparée, **non vérifiée** (pas de push).
+
+Résultats :
+- Windows 32 bits, MSVC 19.51 x86 (VS 2026), `msvcp140.dll` d'OpenCPN : 0 erreur, 10 avertissements, tous
+  C4244 de MCAP ; essais réussis, `-Gros` compris (≈ 30 s en tout).
+- Linux x86_64 (WSL kali, GCC 12.2, CMake 3.31.6 installé dans `~/opt` de WSL) : 0 avertissement
+  (`-Wall -Wextra`) ; essais réussis, `--gros` et `HB_TEST_LIGHT=1` compris.
+
+Écarts par rapport à la consigne T01 :
+- Fichiers temporaires gardés en cas d'échec (accord de l'utilisateur).
+- Option `-Gros` ajoutée à `build.ps1` (accord de l'utilisateur).
+- Arrêt brutal simulé sans `_Exit` : un adaptateur d'essai cesse d'écrire sur le disque (même fichier que
+  l'essai : blocs fermés, ni résumé ni pied), puis coupure de 37 octets.
+- CI Windows avec Visual Studio 2022 (pas de VS 2026 sur les runners GitHub).
+
+Suite des décisions de « OpenCPN/Général » (architecture v0.6) :
+- **D10** (CI VS 2022, essais avec la `msvcp140.dll` d'OpenCPN 5.14) : la CI Windows tire `msvcp140.dll` et
+  `vcruntime140.dll` de l'installeur officiel d'OpenCPN 5.14.2 (`gh release download` + `7z`), contrôle le
+  SHA-256 (`FA21058E…D403CF`, version 14.12.25810.0, identique à celle du poste), les pose à côté des essais
+  et lance `ctest`. `build.ps1` copie aussi `vcruntime140.dll` et affiche la version de la DLL.
+- **Contournement `_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR` vérifié** sur le poste (VS 2026, MSVC 19.51 x86) :
+  `std::mutex` verrouillé avec la `msvcp140.dll` d'OpenCPN → **plantage** sans la macro (code 0xC0000005),
+  OK avec ; OK sans la macro avec la DLL du système. `test_io` verrouille un `std::mutex` : la CI le détecterait.
+- **D11** (le dépôt fait foi) : `docs/` du dépôt fait foi ; le rapport d'essai y est déjà
+  (`docs/HydroBridge_pi-essai-mcap.md`). Versions anciennes (conception v0.2, fichiers v0.1, contrat v0, v0.2,
+  v0.3) copiées à l'identique dans `docs/archives/`. Hors dépôt (accord de l'utilisateur) : les 8 documents de
+  `..\docs\` et `..\` ainsi que `..\essais\mcap\LISEZMOI.md` remplacés par des renvois vers le dépôt (les états
+  hors dépôt de conception v0.3, contrat v0.4 et fichiers v0.2 étaient antérieurs aux copies du dépôt).
+
+Questions ouvertes :
+- Copie de l'architecture **v0.6** à mettre dans `docs/` (la copie actuelle est la v0.5 ; aucune copie
+  locale de la v0.6, Projet claude.ai non accessible depuis Claude Code).
+- Conception v0.3 révisée (accord de l'utilisateur) : citation « architecture v0.6 », renvoi vers
+  `HydroBridge_pi-essai-mcap.md`, § 12 : étape 2 = dépôt `HydroBridge_pi` (fait, T01), `bathycore` en
+  sous-module à l'étape 3 (T02), `bathycore/c3` attend PersonalDepth.
+- Essai de chargement de chaque paquet Windows avec la `msvcp140.dll` d'OpenCPN (D10) : à ajouter avec le
+  premier paquet (T05).
+- Essai i686 (32 bits Linux) non relancé ici (pas de multilib dans WSL) : couvert par armhf dans la CI.
