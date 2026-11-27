@@ -54,9 +54,16 @@ Suite des décisions de « OpenCPN/Général » (architecture v0.6) :
   `..\docs\` et `..\` ainsi que `..\essais\mcap\LISEZMOI.md` remplacés par des renvois vers le dépôt (les états
   hors dépôt de conception v0.3, contrat v0.4 et fichiers v0.2 étaient antérieurs aux copies du dépôt).
 
+- Architecture générale **v0.6** copiée dans `docs/` depuis le Projet « OPENcpn » (D10 au § 7 et au § 10,
+  D11 au § 8 règle 2) : cohérente avec ce que le dépôt applique.
+
+Publication (accord de l'utilisateur) : dépôt GitHub **privé** `margouilla/HydroBridge_pi`, branche `main`.
+Première CI (run 46059764569) **réussie sur les 5 plateformes** : Windows 32 bits VS 2022 avec la
+`msvcp140.dll` 14.12.25810.0 d'OpenCPN 5.14.2 (empreinte contrôlée), Debian 12 x86_64, arm64, armhf (qemu,
+essais allégés), macOS universel (`test_io` : x86_64 + arm64). **macOS couvert** : dernier critère de l'essai
+MCAP (architecture § 3) rempli — à signaler dans « OpenCPN/Général ».
+
 Questions ouvertes :
-- Copie de l'architecture **v0.6** à mettre dans `docs/` (la copie actuelle est la v0.5 ; aucune copie
-  locale de la v0.6, Projet claude.ai non accessible depuis Claude Code).
 - Conception v0.3 révisée (accord de l'utilisateur) : citation « architecture v0.6 », renvoi vers
   `HydroBridge_pi-essai-mcap.md`, § 12 : étape 2 = dépôt `HydroBridge_pi` (fait, T01), `bathycore` en
   sous-module à l'étape 3 (T02), `bathycore/c3` attend PersonalDepth.

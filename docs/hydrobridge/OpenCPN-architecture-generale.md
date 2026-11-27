@@ -1,10 +1,7 @@
 # Architecture générale des projets OpenCPN (bathymétrie, marée, instruments)
 
-> Copie de référence du 2026-11-27 (v0.5), prise dans le Projet claude.ai « OPENcpn »
-> (`claude/OpenCPN-architecture-generale.md`). **Ne pas modifier ici** : la source est la discussion
-> « OpenCPN/Général » ; remplacer cette copie quand une nouvelle version paraît.
-
-Statut : **v0.5 du 2026-11-27** (discussion Général). Remplace la v0.4 du même jour.
+Statut : **v0.6 du 2026-11-27** (discussion Général). Remplace la v0.5 du même jour.
+v0.6 : chaîne de compilation Windows de référence (D10) ; copie de référence des documents (D11).
 v0.5 : **MCAP retenu pour C1** (D5 clos) ; règles MCAP et convention d'ouverture des fichiers (§ 3, § 7).
 v0.4 : retour HydroBridge (contrat v0.4, conception v0.3, essai MCAP) ; décisions D7 (version du format C3) et
 D8 (contacts modifiés depuis PersonalDepth) ; § 9 point 6 fait.
@@ -181,6 +178,12 @@ formats `.pdfmt` de l'import PersonalDepth rejoignent la bibliothèque de traite
 - **Fichiers** : tout module ouvre ses fichiers par la couche commune de `bathycore/util` (chemins UTF-8, y
   compris sous Windows ; tailles et positions 64 bits), quel que soit le format (`.hbr.mcap`, `.hbj`, `.pdb`,
   `.pdi`…).
+- **Compilation Windows** (D10) : paquets publiés compilés par la **CI** (Visual Studio 2022, x86, comme
+  OpenCPN) ; le poste (Visual Studio 2026) sert au développement. Un plugin ne doit pas exiger une
+  `msvcp140.dll` plus récente que celle livrée avec OpenCPN : chaque paquet Windows est essayé chargé avec la
+  `msvcp140.dll` de la plus ancienne version d'OpenCPN visée (5.14 aujourd'hui), et le code multitâche est
+  compilé avec `_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR` (plantage de `std::mutex` connu chez d'autres plugins
+  OpenCPN quand les en-têtes MSVC sont plus récents que la DLL).
 - **Unités** SI dans les cœurs ; lat / lon en degrés décimaux WGS84 dans les échanges. Imagerie : unité
   toujours déclarée (dB, niveau) ; une valeur sans unité est un « niveau ».
 - **Repère navire** : PR, x avant, y tribord, z bas ; roulis + tribord bas, tangage + étrave haute, cap vrai
@@ -221,7 +224,12 @@ toute décision qui touche un contrat, une convention ou un autre module.
 Règles :
 1. Ce qui est **dans ce document** (contrats, niveaux, conventions, découpage, code partagé) se décide dans la
    discussion **Général**, puis ce document est mis à jour (nouvelle version datée).
-2. Chaque module garde ses documents **dans son dossier** (`docs\`) et dans ce Projet, préfixés par son nom.
+2. Chaque module garde ses documents **dans son dépôt git** (`docs/`) et dans ce Projet, préfixés par son nom
+   (D11). **La copie du dépôt fait foi** ; celle du Projet en est le miroir, mise à jour à chaque changement. Les
+   copies hors dépôt (`<module>\docs\`, dossiers d'essai) sont retirées ou remplacées par un renvoi. Exception :
+   les notes qui citent des données à ne pas diffuser restent hors dépôt (dossier du module), et le disent en tête.
+   Un document cite l'architecture générale avec la version qu'il applique (« architecture v0.6 ») ; une citation
+   ancienne n'est pas une erreur tant que rien de ce qu'il dit n'a changé depuis.
 3. Un contrat a **un seul propriétaire** : C1 et C2 → HydroBridge ; C3 → PersonalDepth ; tout changement est
    annoncé ici avant d'être appliqué.
 4. Code partagé : dépôt `bathycore` (ci-dessous).
@@ -333,6 +341,16 @@ Règles :
   Règles **vérifiées sur le poste** (version 2 de l'essai, MSVC x86) : chemin accentué (`Données été`) écrit et
   relu, aucun symbole exporté ; restent 11 avertissements C4244 de la bibliothèque (conversions 64 → 32 bits de
   tailles bornées), acceptés.
+
+**2026-11-27 — questions ouvertes de HydroBridge**
+
+- **D10 — chaîne Windows.** L'essai du poste (VS 2026 avec la `msvcp140.dll` d'OpenCPN 5.14) **reste la référence
+  de D5** : il a été fait dans les conditions d'un plugin chargé par OpenCPN. Pour les paquets : la CI (VS 2022)
+  est la chaîne de production ; elle **rejoue l'essai MCAP** avec la `msvcp140.dll` d'OpenCPN 5.14, puis chaque
+  plugin a son essai de chargement (§ 7). Écart entre poste et CI : à signaler ici s'il apparaît.
+- **D11 — copie de référence des documents.** Le dépôt git du module fait foi (§ 8, règle 2) ; pour HydroBridge :
+  les copies de `docs/` du dépôt, plus récentes, font foi ; `..\docs\` et `..\essais\mcap\LISEZMOI.md` sont
+  remplacés par un renvoi (le rapport d'essai rejoint `docs/` du dépôt).
 - **D9 — ouverture des fichiers.** Généralisée en convention (§ 7) : une seule couche, dans `bathycore/util`,
   pour tous les formats et tous les modules. À faire : PersonalDepth, vérifier que ses lectures de `.pdb` /
   `.pdi` / XYZ passent déjà des chemins UTF-8 sous Windows et n'ont pas de limite à 2 Go, puis basculer sur la
