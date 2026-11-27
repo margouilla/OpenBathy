@@ -1,10 +1,11 @@
 # Architecture générale des projets OpenCPN (bathymétrie, marée, instruments)
 
-> Copie de référence du 2026-11-27 (**v0.8**), prise dans le Projet claude.ai « OPENcpn »
+> Copie de référence du 2026-11-27 (**v0.9**), prise dans le Projet claude.ai « OPENcpn »
 > (`claude/OpenCPN-architecture-generale.md`). **Ne pas modifier ici** : la source est la discussion
 > « OpenCPN/Général » ; remplacer cette copie quand une nouvelle version paraît.
 
-Statut : **v0.8 du 2026-11-27** (discussion Général). Remplace la v0.7 du même jour.
+Statut : **v0.9 du 2026-11-27** (discussion Général). Remplace la v0.8 du même jour.
+v0.9 : `bathycore` v0.1.0 publié ; précisions C2 sur les champs absents et l'ordre des sondes (G4, G5).
 v0.8 : `bathycore` public dès sa création, nom confirmé (G1) ; amorçage de `util` (G2) ; version du `.hbj` (G3).
 v0.7 : essai MCAP complet (macOS) ; contournement `std::mutex` vérifié ; amorçage de `bathycore` par HydroBridge (D12).
 v0.6 : chaîne de compilation Windows de référence (D10) ; copie de référence des documents (D11).
@@ -140,6 +141,15 @@ Règles d'écriture par un autre module que PersonalDepth (traitement en direct 
   incompatible ; un lecteur **refuse** un fichier de version inconnue (≠ 1 aujourd'hui), avec un message clair.
   Les ajouts compatibles passent **uniquement** par la taille d'enregistrement et le masque des champs (bits
   réservés ignorés). Même principe que les versions majeures de C3 (§ 3.1, règle 7).
+- **Champ absent** (G4) : bit du masque à 0 ⇒ inconnu, quels que soient ses octets (0 pour `fix`, 255 pour
+  `chan`). L'API de `bathycore/model` rend **255** pour un code inconnu (`fix`, `chan`) : un `fix` absent ne doit
+  jamais être lu comme le code 0 « aucun fix ».
+- **Ordre des sondes** (G5) : dans un même flux, `t` croissant ou égal ; les flux peuvent s'entremêler ; un
+  lecteur qui veut l'ordre global trie lui-même. L'écrivain de `bathycore/model` **refuse** (erreur rendue à
+  l'appelant, jamais d'abandon silencieux) une sonde plus ancienne que la précédente du même flux ; un export de
+  post-traitement trie chaque flux avant d'écrire. En direct, la recette garantit cet ordre : une correction du
+  modèle d'horloge ou de latence s'applique **progressivement** (sans retour en arrière de `t`), et une sonde
+  refusée est comptée et signalée dans `STATUS`. Même règle proposée pour les lots `SOUNDINGS` d'un flux.
 - PersonalDepth : les attributs ne vont **pas** dans les tuiles de profondeur `.pdb` ; ils sont mis en grille en
   couches d'imagerie (§ 3.1), affichées avec les réglages de l'imagerie.
 - Le sonar latéral ne produit pas de sondes C2 (seulement de l'imagerie) ; sa hauteur au-dessus du fond sert au
@@ -404,3 +414,14 @@ Règles :
 - **G3 — accepté.** Précision du contrat C2, § 6.5 : `.hbj` de version de format inconnue (≠ 1) refusé ;
   extensions par la taille d'enregistrement et le masque seulement (§ 3.2). À faire : HydroBridge, l'écrire dans
   le contrat (v0.4 → v0.5, ou correction sans nouvelle version si rien d'autre ne change).
+
+**2026-11-27 — T02 fait ; précisions C2 avant `bathycore` v0.1.1**
+
+- T02 pris en compte : `margouilla/bathycore` public, étiquette `v0.1.0` (`util` = ouverture de fichiers,
+  `model` = `.hbj`), CI verte sur 6 plateformes (i686 compris, fichier > 4 Gio relu en 32 bits), lecture croisée
+  C++ / Python indépendante aux octets identiques ; HydroBridge l'utilise en sous-module.
+- **G4 — validé.** `fix` absent : 0 dans le fichier, 255 par l'API, comme `chan` (§ 3.2).
+- **G5 — validé, avec une condition.** Ordre par flux, refus par l'écrivain (§ 3.2). Condition : en direct, la
+  recette ne fait jamais reculer `t` dans un flux (corrections d'horloge progressives) et une sonde refusée n'est
+  pas perdue en silence (compteur dans `STATUS`). Proposé : même règle pour `SOUNDINGS`. À faire : HydroBridge,
+  contrat § 6.5 (et § 4 si la règle `SOUNDINGS` est reprise), puis `bathycore` `v0.1.1`.

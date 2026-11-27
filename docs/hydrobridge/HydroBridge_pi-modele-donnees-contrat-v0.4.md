@@ -5,8 +5,10 @@ Statut : brouillon du 2026-11-27, à valider ; rien d'implémenté côté plugin
 (`OpenCPN-architecture-generale.md`, § 3.1, § 3.2, § 10). Documents liés : conception v0.3, fichiers
 d'acquisition et de traitement v0.2. Points à trancher : voir la dernière partie.
 
+Précisions du 2026-11-27 (architecture v0.9, G4 et G5, sans changement de format) : champ absent (§ 6.5) ; ordre des
+sondes par flux dans le `.hbj` (§ 6.5) et dans les lots `SOUNDINGS` (§ 4) ; compteur `order_refused` dans
+`STATUS.streams` (ajout mineur, `proto` 1.2).
 Correction du 2026-11-27 (architecture v0.8, G3, sans nouvelle version) : règle de version du `.hbj` (§ 6.5).
-Précision du 2026-11-27 (T02, sans changement de format) : `fix` absent rendu 255 par l'API (§ 6.5).
 Révision du 2026-11-27 (architecture v0.5) : points 5 (MCAP retenu, règles en vigueur), 12 (D7) et 13 (D8) fermés ;
 format de la recette déplacé au point 16.
 
@@ -183,7 +185,7 @@ Les commentaires `//` des exemples sont illustratifs : ils ne figurent pas dans 
 
 **`HYDROBRIDGE_HELLO_V1`** (tout plugin → HydroBridge) : demande d'état ; corps `{"proto":"1.2","from":"PersonalDepth","version":"0.1.0-beta.9"}`.
 
-**`HYDROBRIDGE_STATUS_V1`** (HydroBridge → tous) : au démarrage, à chaque changement (dont un changement de qualité du fix) et en réponse à HELLO.
+**`HYDROBRIDGE_STATUS_V1`** (HydroBridge → tous) : au démarrage, à chaque changement (dont un changement de qualité du fix, et une hausse de `order_refused`, au plus une fois toutes les 5 s) et en réponse à HELLO.
 ```json
 {"proto":"1.2","hb_version":"0.1.0",
  "session":"3f2a…uuid","state":"live",            // idle | live | replay | simulation
@@ -192,7 +194,8 @@ Les commentaires `//` des exemples sont illustratifs : ils ne figurent pas dans 
  "gnss":[{"sensor":1,"fix":4,"valid":true,"sats_used":15,"hdop":0.7,"dr_since":null}],
  "streams":[{"id":1,"kind":"soundings","sensor":"Sondeur proue (DPT, COM3)",
              "zref":"surface","rate_hz":5.0,"simulated":false,
-             "chan":0,"f_khz":200}],                // facultatifs (proto 1.2) : si constants pour le flux
+             "chan":0,"f_khz":200,                  // facultatifs (proto 1.2) : si constants pour le flux
+             "order_refused":0}],                   // proto 1.2 (G5) : sondes refusées pour ordre, depuis le début de session
  "products":[{"base":"D:/…/Sessions/2026-11-27_0930_3f2a/imagerie",   // proto 1.2
               "kind":"mosaic","chan":5,"f_khz":455,"unit":"niveau","simulated":false},
              {"base":"D:/…/Sessions/2026-11-27_0930_3f2a/imagerie",
@@ -217,6 +220,9 @@ Les commentaires `//` des exemples sont illustratifs : ils ne figurent pas dans 
  "chan":[0,0,0],"f_khz":[200,200,200]}          // facultatifs si donnés par flux dans STATUS
 ```
 - `seq` croît de 1 par message et par session : un trou signale une perte (PersonalDepth complète alors depuis le journal).
+- **Ordre** (G5, même règle que le `.hbj`, § 6.5) : dans un lot, `dt` est croissant ou égal ; d'un lot au suivant du
+  même flux, le premier `t` n'est jamais antérieur au dernier `t` du lot précédent. Les flux sont indépendants.
+  HydroBridge n'envoie pas une sonde qui violerait cet ordre : il la compte dans `STATUS.streams[].order_refused`.
 - `simulated` d'un lot est vrai dès que l'une des sources ayant servi à calculer ces sondes (sondeur, position, attitude…) est simulée.
 - `simulated:true` : PersonalDepth affiche « SIMULATION » et ne mélange jamais ces sondes aux sources réelles.
 - Les sondes « rejeté » sont envoyées (pour l'affichage et le contrôle) ; PersonalDepth ne les met pas en grille.
@@ -349,9 +355,18 @@ bit 5 édité (état forcé par l'utilisateur) · bits 6 à 15 réservés.
 - **Version du format** (G3, architecture § 3.2) : elle ne change que pour une modification **incompatible** ; un
   lecteur **refuse** un fichier de version inconnue (≠ 1 aujourd'hui) avec un message clair, sans lecture partielle.
   Les ajouts compatibles passent **uniquement** par la taille d'enregistrement et le masque des champs.
-- **`fix` absent** (bit 1 du masque à 0) : le fichier porte 0 dans les 4 bits hauts du mot de flux ; l'API de
-  `bathycore/model` (`Sounding::fix`) rend alors **255** (`kFixUnknown`), pour ne pas confondre avec le code 0
+- **Champ absent** (G4, architecture § 3.2) : un champ dont le bit du masque est à 0 est **inconnu, quels que soient
+  ses octets** (l'écrivain y met 0 pour `fix`, 255 pour `chan`, NaN pour les flottants). L'API de `bathycore/model`
+  rend **255** pour un code inconnu (`fix` : `kFixUnknown` ; `chan`) : un `fix` absent n'est jamais lu comme le code 0
   « aucun fix ». Un écrivain refuse un `fix` > 15 quand le bit est à 1.
+- **Ordre des sondes** (G5, architecture § 3.2) : dans un même flux (`stream`), les sondes sont écrites par `t`
+  **croissant ou égal** ; des flux différents peuvent s'entremêler. Un lecteur qui a besoin de l'ordre global trie
+  lui-même, ou lit flux par flux. L'écrivain de `bathycore/model` **refuse** une sonde plus ancienne que la précédente
+  du même flux : erreur rendue à l'appelant, jamais d'abandon silencieux. Un **export de post-traitement trie chaque
+  flux** avant d'écrire. **En direct**, la recette garantit l'ordre : une correction du modèle d'horloge ou de
+  latence s'applique **progressivement**, sans faire reculer `t` dans un flux ; une sonde refusée malgré tout n'est
+  ni écrite ni envoyée, elle est **comptée** (`STATUS.streams[].order_refused`, § 4) et reste récupérable par le
+  post-traitement à partir du brut.
 - Tout lecteur avance de **la taille d'enregistrement de l'entête** et ignore les octets qu'il ne connaît pas ;
   il ignore les bits réservés. Une taille plus petite que 36 ⇒ fichier refusé.
 - Nombre d'enregistrements = ⌊(taille du fichier − taille de l'entête) / taille d'enregistrement⌋ : après un arrêt
@@ -402,3 +417,5 @@ bit 5 édité (état forcé par l'utilisateur) · bits 6 à 15 réservés.
 14. Fréquence des messages `TILES` (au plus 1 / s par base, proposé) et taille des lots de tuiles.
 15. Codes de voie (`chan`) : table du § 2 à confirmer pour Humminbird et Garmin (décodeurs).
 16. Format de la recette (liste des étapes, paramètres, empreinte) : à définir (conception v0.3, § 13).
+17. ~~Ordre des sondes, champ absent~~ → **fermés par G4 et G5** (architecture v0.9, § 3.2) : § 4 et § 6.5 ; écrivain
+    de `bathycore/model` `v0.1.1`.
