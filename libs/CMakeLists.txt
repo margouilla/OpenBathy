@@ -1,10 +1,11 @@
 # bathycore - code partagé de la chaîne libre de bathymétrie OpenCPN
 # Copyright (C) 2026 Marcaurelio Franzetti - GPL-2.0-or-later
 #
-# Une cible statique par partie (architecture § 8.1) : bathycore::util, bathycore::model.
+# Une cible statique par partie (architecture § 8.1) : bathycore::util, bathycore::model ; code tiers dans deps/
+# (D13), en cibles à part.
 # Utilisable seul (essais) ou depuis un module par add_subdirectory(extern/bathycore).
 cmake_minimum_required(VERSION 3.16)
-project(bathycore VERSION 0.1.1 LANGUAGES CXX)
+project(bathycore VERSION 0.1.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -32,18 +33,50 @@ elseif(UNIX)
   add_compile_options(-Wall -Wextra -Wno-psabi)
 endif()
 
-# ---- util : ouverture de fichiers (chemins UTF-8, positions 64 bits), nombres, JSON, SHA-256 ; ne dépend de rien
+# ---- code tiers (deps/, D13) : copies sans modification, cibles à part, avertissements du code tiers seuls
+# coupés, aucun symbole visible hors du plugin, pas de noms compatibles zlib, aucune ouverture de fichier
+add_library(bathycore_deps_miniz STATIC deps/miniz-3.1.2/miniz.c)
+target_include_directories(bathycore_deps_miniz SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/deps/miniz-3.1.2)
+target_compile_definitions(bathycore_deps_miniz PUBLIC
+  MINIZ_NO_STDIO MINIZ_NO_TIME MINIZ_NO_ARCHIVE_APIS MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
+
+add_library(bathycore_deps_lzma STATIC
+  deps/lzma-26.06/7zAlloc.c deps/lzma-26.06/7zArcIn.c deps/lzma-26.06/7zBuf.c deps/lzma-26.06/7zCrc.c
+  deps/lzma-26.06/7zCrcOpt.c deps/lzma-26.06/7zDec.c deps/lzma-26.06/7zStream.c deps/lzma-26.06/Bcj2.c
+  deps/lzma-26.06/Bra.c deps/lzma-26.06/Bra86.c deps/lzma-26.06/BraIA64.c deps/lzma-26.06/CpuArch.c
+  deps/lzma-26.06/Delta.c deps/lzma-26.06/Lzma2Dec.c deps/lzma-26.06/LzmaDec.c)
+target_include_directories(bathycore_deps_lzma SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/deps/lzma-26.06)
+
+foreach(_d bathycore_deps_miniz bathycore_deps_lzma)
+  set_target_properties(${_d} PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
+  if(MSVC)
+    target_compile_options(${_d} PRIVATE /W0)
+  else()
+    target_compile_options(${_d} PRIVATE -w)
+  endif()
+endforeach()
+
+# ---- util : ouverture de fichiers (chemins UTF-8, positions 64 bits), nombres, JSON, SHA-256, décompression
+# (zlib, archives zip / 7z) ; ne dépend que de deps/
 add_library(bathycore_util STATIC
+  util/include/bathycore/util/Archive.h
   util/include/bathycore/util/FileOpen.h
   util/include/bathycore/util/Json.h
   util/include/bathycore/util/Number.h
   util/include/bathycore/util/Sha256.h
+  util/include/bathycore/util/Text.h
+  util/include/bathycore/util/Zlib.h
+  util/src/Archive.cpp
   util/src/FileOpen.cpp
   util/src/Json.cpp
   util/src/Number.cpp
-  util/src/Sha256.cpp)
+  util/src/Sha256.cpp
+  util/src/Text.cpp
+  util/src/Zlib.cpp)
 target_include_directories(bathycore_util PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/util/include)
-set_target_properties(bathycore_util PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_link_libraries(bathycore_util PRIVATE bathycore_deps_miniz bathycore_deps_lzma)
+set_target_properties(bathycore_util PROPERTIES POSITION_INDEPENDENT_CODE ON
+  CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 add_library(bathycore::util ALIAS bathycore_util)
 
 # ---- model : journal de session .hbj (contrat C2) ; dépend de util
@@ -60,8 +93,26 @@ if(BATHYCORE_BUILD_TESTS)
   enable_testing()
   add_executable(test_util tests/test_util.cpp)
   target_link_libraries(test_util PRIVATE bathycore::util)
+  target_compile_definitions(test_util PRIVATE BATHYCORE_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
   # --gros (fichier > 4 Gio) : lancé à part (build.ps1 -Gros, CI des plateformes 32 bits)
   add_test(NAME util COMMAND test_util --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_util)
+
+  # cohabitation avec un autre plugin qui exporte miniz / zlib / LZMA (D13) : aucun symbole de deps/ visible
+  add_library(test_plugin_a MODULE tests/plugin/plugin_a.cpp)
+  target_link_libraries(test_plugin_a PRIVATE bathycore::util)
+  add_library(test_plugin_b MODULE tests/plugin/plugin_b.c)
+  add_executable(test_plugin_host tests/plugin/host.cpp)
+  target_link_libraries(test_plugin_host PRIVATE ${CMAKE_DL_LIBS})
+  set(_bc_plugin_args $<TARGET_FILE:test_plugin_a> $<TARGET_FILE:test_plugin_b>
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/archives/simule_deflate.zip
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/archives/simule_lzma2.7z)
+  find_package(ZLIB QUIET)
+  if(ZLIB_FOUND)
+    add_library(test_plugin_c MODULE tests/plugin/plugin_c.c)
+    target_link_libraries(test_plugin_c PRIVATE ZLIB::ZLIB)
+    list(APPEND _bc_plugin_args $<TARGET_FILE:test_plugin_c>)
+  endif()
+  add_test(NAME plugins COMMAND test_plugin_host ${_bc_plugin_args})
 
   add_executable(test_model tests/test_model.cpp)
   target_link_libraries(test_model PRIVATE bathycore::model)
@@ -71,13 +122,15 @@ if(BATHYCORE_BUILD_TESTS)
   # lecture croisée avec l'implémentation Python indépendante (tools/hbj.py)
   find_package(Python3 3.10 COMPONENTS Interpreter)
   if(Python3_Interpreter_FOUND)
+    # deps/ : copies sans modification, empreintes de deps/README.md (D13)
+    add_test(NAME deps COMMAND ${Python3_EXECUTABLE} -I -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_deps.py)
     add_test(NAME cross_python
       COMMAND ${Python3_EXECUTABLE} -I -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/cross_check.py
               --exe $<TARGET_FILE:test_model> --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_cross)
   elseif(BATHYCORE_REQUIRE_PYTHON)
-    message(FATAL_ERROR "Python >= 3.10 introuvable : la lecture croisée « cross_python » est obligatoire")
+    message(FATAL_ERROR "Python >= 3.10 introuvable : la lecture croisée « cross_python » et le contrôle « deps » sont obligatoires")
   else()
-    message(WARNING "Python >= 3.10 introuvable : essai de lecture croisée « cross_python » non lancé")
+    message(WARNING "Python >= 3.10 introuvable : essais « cross_python » et « deps » non lancés")
   endif()
   set_tests_properties(util model PROPERTIES TIMEOUT 300)
 endif()

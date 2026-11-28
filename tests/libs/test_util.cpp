@@ -16,8 +16,12 @@
 // Essais de bathycore::util :
 //  1. chemins UTF-8 (dossier « Données été », nom accentué) : écriture, relecture, taille, absent ;
 //  2. nombres (indépendants de la locale), JSON, SHA-256 (vecteurs FIPS 180-4, fichier accentué) ;
-//  3. --gros : fichier de 4 Gio + 64 Mio, repères relus au-delà de 2 et de 4 Gio (positions 64 bits,
-//     y compris sur les plateformes 32 bits).
+//  3. zlib (aller-retour, adler32, flux abîmés, flux sans fin refusé), CRC-32, traduction des messages ;
+//  4. archives .zip et .7z d'essai (tests/data/archives, simulées) copiées sous un chemin accentué : liste,
+//     extraction comparée à attendu.txt, sans sous-dossiers, filtre, noms dangereux, archive tronquée ;
+//  5. --gros : fichier de 4 Gio + 64 Mio, repères relus au-delà de 2 et de 4 Gio (positions 64 bits,
+//     y compris sur les plateformes 32 bits) ; archive zip (ZIP64) de plus de 4 Gio, entrée au-delà de 4 Gio
+//     extraite.
 // Usage : test_util [--dir <dossier temporaire>] [--gros]
 // Fichiers temporaires effacés à la fin si tout a réussi, gardés sinon.
 
@@ -25,6 +29,9 @@
 #include "bathycore/util/Json.h"
 #include "bathycore/util/Number.h"
 #include "bathycore/util/Sha256.h"
+#include "bathycore/util/Archive.h"
+#include "bathycore/util/Text.h"
+#include "bathycore/util/Zlib.h"
 
 #include <chrono>
 #include <clocale>
@@ -32,6 +39,9 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <map>
+#include <sstream>
 #include <mutex>
 #include <string>
 #include <system_error>
@@ -47,6 +57,11 @@ namespace fs = std::filesystem;
 using namespace bathycore::util;
 
 namespace {
+
+std::error_code& ec_ignore() {
+  static thread_local std::error_code ec;
+  return ec;
+}
 
 fs::path P(const std::string& u8) { return fs::u8path(u8); }
 std::string U8(const fs::path& p) { return p.u8string(); }
@@ -141,6 +156,292 @@ int TestSha(const fs::path& dir) {
   return 0;
 }
 
+std::vector<uint8_t> Pattern(size_t n, uint32_t seed) {
+  std::vector<uint8_t> v(n);
+  uint32_t x = seed;
+  for (size_t i = 0; i < n; ++i) {
+    x = x * 1103515245u + 12345u;
+    v[i] = static_cast<uint8_t>((i % 7 < 3) ? (x >> 24) & 3 : 'a' + (i / 64) % 26);  // en partie compressible
+  }
+  return v;
+}
+
+const char* FakeTr(const char* fr) {
+  static const std::map<std::string, std::string> t = {{"Archive zip illisible", "Unreadable zip archive"},
+                                                       {"Impossible d'ouvrir ", "Cannot open "}};
+  auto it = t.find(fr);
+  return it == t.end() ? nullptr : it->second.c_str();
+}
+
+int TestZlib() {
+  const std::vector<uint8_t> d = Pattern(300000, 7);
+  std::vector<uint8_t> z, back;
+  for (int lvl = 0; lvl <= 10; ++lvl) {
+    CHECK(ZlibCompress(d.data(), d.size(), lvl, z));
+    CHECK(ZlibInflate(z.data(), z.size(), back) && back == d);
+    CHECK(ZlibInflate(z.data(), z.size(), back, d.size(), true) && back == d);
+    std::vector<uint8_t> exact(d.size());
+    CHECK(ZlibUncompress(z.data(), z.size(), exact.data(), exact.size()) && exact == d);
+    CHECK(!ZlibUncompress(z.data(), z.size(), exact.data(), exact.size() - 1));
+  }
+  CHECK(ZlibCompress(nullptr, 0, 6, z) && ZlibInflate(z.data(), z.size(), back) && back.empty());
+  // adler32 faux : accepté sans contrôle (comme l'ancien décodeur), refusé avec
+  CHECK(ZlibCompress(d.data(), d.size(), 6, z));
+  std::vector<uint8_t> y = z;
+  y.back() ^= 1;
+  CHECK(ZlibInflate(y.data(), y.size(), back) && back == d);
+  CHECK(!ZlibInflate(y.data(), y.size(), back, 0, true) && back.empty());
+  // données après la fin du flux : ignorées
+  y = z;
+  y.insert(y.end(), {'f', 'i', 'n'});
+  CHECK(ZlibInflate(y.data(), y.size(), back, 0, true) && back == d);
+  // en-têtes refusés : méthode, somme de l'en-tête, dictionnaire, trop court
+  for (int k = 0; k < 3; ++k) {
+    y = z;
+    if (k == 0) y[0] = 0x79;
+    if (k == 1) y[1] ^= 1;
+    if (k == 2) y[1] |= 0x20;
+    CHECK(!ZlibInflate(y.data(), y.size(), back));
+  }
+  CHECK(!ZlibInflate(z.data(), 5, back));
+  // flux tronqué : refusé, jamais complété par des zéros
+  for (size_t cut : {z.size() / 3, z.size() / 2, z.size() - 5}) CHECK(!ZlibInflate(z.data(), cut, back, 0, true));
+  // table de Huffman dégénérée : tinfl produirait sans fin ; refusée au plafond (1032 octets par octet)
+  const uint8_t bomb[] = {0x48, 0x0d, 0x8d, 0x01, 0x00, 0x00, 0xff, 0xff, 0x00, 0x00, 0x00, 0x01};
+  CHECK(!ZlibInflate(bomb, sizeof bomb, back) && back.empty());
+  // deflate brut et CRC-32
+  std::vector<uint8_t> raw(z.begin() + 2, z.end() - 4);
+  CHECK(RawInflate(raw.data(), raw.size(), back) && back == d);
+  CHECK(Crc32(0, "123456789", 9) == 0xCBF43926u);
+  CHECK(Crc32(Crc32(0, "1234", 4), "56789", 5) == 0xCBF43926u);
+  std::printf("zlib : OK\n");
+  return 0;
+}
+
+std::map<std::string, std::pair<uint64_t, std::string>> Expected(const fs::path& dir) {
+  std::map<std::string, std::pair<uint64_t, std::string>> m;
+  std::ifstream f(dir / "attendu.txt", std::ios::binary);
+  std::string line;
+  while (std::getline(f, line)) {  // « nom taille sha256 », le nom peut contenir des espaces
+    const size_t b = line.rfind(' '), a = line.rfind(' ', b - 1);
+    if (a == std::string::npos || b == std::string::npos) continue;
+    m[line.substr(0, a)] = {std::stoull(line.substr(a + 1, b - a - 1)), line.substr(b + 1)};
+  }
+  return m;
+}
+
+int TestArchive(const fs::path& dir) {
+  const fs::path data = P(BATHYCORE_TEST_DATA) / "archives";
+  const auto expect = Expected(data);
+  CHECK(expect.size() == 5);
+  const fs::path in = dir / P(u8"Archives été");
+  std::error_code ec;
+  fs::create_directories(in, ec);
+  CHECK(!ec);
+  int n = 0;
+  for (const char* name : {"simule_deflate.zip", "simule_stocke.zip", "simule_lzma2.7z", "simule_lzma_bcj.7z",
+                           "simule_copie.7z", "simule_delta.7z"}) {
+    const bool zip = std::strstr(name, ".zip") != nullptr;
+    const fs::path a = in / P(std::string(u8"archive é ") + name);
+    fs::copy_file(data / name, a, fs::copy_options::overwrite_existing, ec);
+    CHECK(!ec);
+    CHECK(DetectArchive(U8(a)) == (zip ? ArchiveKind::Zip : ArchiveKind::SevenZip));
+    std::vector<ArchiveEntry> list;
+    std::string err;
+    CHECK(ListArchive(U8(a), list, err));
+    size_t files = 0;
+    for (const auto& e : list) {
+      if (e.dir) continue;
+      ++files;
+      CHECK(expect.count(e.name) && expect.at(e.name).first == e.size);
+    }
+    CHECK(files == expect.size());
+    // extraction complète, chemin de sortie accentué
+    const fs::path out = dir / P(std::string(u8"sortie é/") + name);
+    std::vector<std::string> written;
+    CHECK(ExtractArchive(U8(a), U8(out), nullptr, false, written, err));
+    CHECK(written.size() == expect.size());
+    for (const auto& kv : expect) CHECK(Sha256::OfFile(U8(out / P(kv.first))) == kv.second.second);
+    // sans sous-dossiers, et filtre
+    const fs::path flat = dir / P(std::string(u8"à plat/") + name);
+    CHECK(ExtractArchive(U8(a), U8(flat), [](const std::string& s) { return s.find(".txt") != std::string::npos; },
+                         true, written, err));
+    CHECK(written.size() == 4);
+    CHECK(Sha256::OfFile(U8(flat / P(u8"données été.txt"))) == expect.at(u8"sous/dossier/données été.txt").second);
+    CHECK(!fs::exists(flat / "grille.bin"));
+    ++n;
+  }
+  // noms dangereux : jamais écrits hors de la destination
+  {
+    std::vector<ArchiveEntry> list;
+    std::vector<std::string> written;
+    std::string err;
+    const fs::path out = dir / "danger" / "dest";
+    CHECK(ListArchive(U8(data / "simule_noms_dangereux.zip"), list, err));
+    for (const auto& e : list) CHECK(e.name.find("..") == std::string::npos && e.name.find(':') == std::string::npos);
+    CHECK(ExtractArchive(U8(data / "simule_noms_dangereux.zip"), U8(out), nullptr, false, written, err));
+    CHECK(!fs::exists(dir / "danger" / "dehors.txt") && !fs::exists(dir / "dehors.txt"));
+    for (const auto& w : written) CHECK(U8(P(w)).rfind(U8(out), 0) == 0);
+  }
+  CHECK(SafeEntryName("a/./b//c.txt") == "a/b/c.txt" && SafeEntryName("a\\b") == "a/b");
+  CHECK(SafeEntryName("../x").empty() && SafeEntryName("C:/x").empty() && SafeEntryName("a\nb").empty());
+  // archive tronquée : erreur, aucun fichier laissé à moitié écrit
+  {
+    std::ifstream f(data / "simule_lzma2.7z", std::ios::binary);
+    std::vector<char> b((std::istreambuf_iterator<char>(f)), {});
+    for (const char* name : {"tronque.7z", "tronque.zip"}) {
+      if (std::strstr(name, ".zip")) {
+        std::ifstream g(data / "simule_deflate.zip", std::ios::binary);
+        b.assign(std::istreambuf_iterator<char>(g), {});
+        // corrompt les données de la première entrée compressée, garde le répertoire central
+        for (size_t i = 200; i < 260 && i < b.size(); ++i) b[i] = static_cast<char>(b[i] ^ 0x5A);
+      } else {
+        b.resize(b.size() / 2);
+      }
+      const fs::path t = in / name;
+      std::ofstream(t, std::ios::binary).write(b.data(), static_cast<std::streamsize>(b.size()));
+      std::vector<std::string> written;
+      std::string err;
+      const fs::path out = dir / "abime" / name;
+      CHECK(!ExtractArchive(U8(t), U8(out), nullptr, false, written, err) && !err.empty());
+      for (const auto& w : written) CHECK(fs::exists(P(w)));  // seuls les fichiers complets restent
+      size_t left = 0;
+      if (fs::exists(out))
+        for (const auto& e : fs::recursive_directory_iterator(out)) left += e.is_regular_file() ? 1 : 0;
+      CHECK(left == written.size());
+    }
+  }
+  // ni archive ni fichier
+  {
+    std::vector<ArchiveEntry> list;
+    std::string err;
+    CHECK(DetectArchive(U8(data / "attendu.txt")) == ArchiveKind::None);
+    CHECK(!ListArchive(U8(data / "attendu.txt"), list, err) && err.find(".zip ou .7z") != std::string::npos);
+    CHECK(!ListArchive(U8(dir / P(u8"absente é.zip")), list, err));
+  }
+  // traduction des messages
+  {
+    std::vector<ArchiveEntry> list;
+    std::string err;
+    const fs::path t = in / "illisible.zip";
+    std::ofstream(t, std::ios::binary) << "PK\x03\x04 rien d'autre";
+    CHECK(!ListArchive(U8(t), list, err) && err == u8"Archive zip illisible");
+    SetTranslator(FakeTr);
+    CHECK(!ListArchive(U8(t), list, err) && err == "Unreadable zip archive");
+    CHECK(std::string(Tr("Sans traduction")) == "Sans traduction");
+    SetTranslator(nullptr);
+    CHECK(std::string(Tr("Archive zip illisible")) == u8"Archive zip illisible");
+  }
+  std::printf("archives (%d, chemins accentués) : OK\n", n);
+  return 0;
+}
+
+// Écrit une archive zip ZIP64 de `count` entrées stockées de `entry` octets, puis « fin.txt »
+void Le(std::vector<uint8_t>& b, uint64_t v, int n) {
+  for (int i = 0; i < n; ++i) b.push_back(static_cast<uint8_t>(v >> (8 * i)));
+}
+
+int TestBigZip(const fs::path& dir) {
+  const auto t0 = std::chrono::steady_clock::now();
+  const std::string f = U8(dir / P(u8"grosse archive é.zip"));
+  constexpr uint32_t kBlock = 1u << 20;
+  constexpr uint64_t kEntry = 1100ull * kBlock;  // 4 entrées de 1100 Mio : la 4e franchit 4 Gio
+  constexpr int kCount = 4;
+  const std::string last = u8"fin é.txt", lastText = u8"dernière entrée, après 4 Gio\n";
+  std::vector<uint8_t> central;
+  uint64_t pos = 0;
+  std::vector<uint8_t> block(kBlock);
+  {
+    std::FILE* w = OpenUtf8(f, "wb");
+    CHECK(w != nullptr);
+    auto entry = [&](const std::string& name, uint64_t size, bool pattern, const std::string& text) -> bool {
+      // CRC calculé d'avance : contenu reproductible
+      uint32_t crc = 0;
+      if (pattern) {
+        for (uint64_t b = 0; b < size / kBlock; ++b) {
+          std::memset(block.data(), 0x5A, kBlock);
+          const uint64_t id = b;
+          std::memcpy(block.data(), &id, sizeof id);
+          crc = Crc32(crc, block.data(), kBlock);
+        }
+      } else {
+        crc = Crc32(0, text.data(), text.size());
+      }
+      std::vector<uint8_t> h;
+      Le(h, 0x04034b50, 4); Le(h, 45, 2); Le(h, 0x0800, 2); Le(h, 0, 2); Le(h, 0, 4); Le(h, crc, 4);
+      Le(h, 0xFFFFFFFFu, 4); Le(h, 0xFFFFFFFFu, 4); Le(h, name.size(), 2); Le(h, 20, 2);
+      h.insert(h.end(), name.begin(), name.end());
+      Le(h, 1, 2); Le(h, 16, 2); Le(h, size, 8); Le(h, size, 8);
+      if (std::fwrite(h.data(), 1, h.size(), w) != h.size()) return false;
+      const uint64_t local = pos;
+      pos += h.size();
+      if (pattern) {
+        for (uint64_t b = 0; b < size / kBlock; ++b) {
+          std::memset(block.data(), 0x5A, kBlock);
+          const uint64_t id = b;
+          std::memcpy(block.data(), &id, sizeof id);
+          if (std::fwrite(block.data(), 1, kBlock, w) != kBlock) return false;
+        }
+      } else if (std::fwrite(text.data(), 1, text.size(), w) != text.size()) {
+        return false;
+      }
+      pos += size;
+      Le(central, 0x02014b50, 4); Le(central, 45, 2); Le(central, 45, 2); Le(central, 0x0800, 2); Le(central, 0, 2);
+      Le(central, 0, 4); Le(central, crc, 4); Le(central, 0xFFFFFFFFu, 4); Le(central, 0xFFFFFFFFu, 4);
+      Le(central, name.size(), 2); Le(central, 28, 2); Le(central, 0, 2); Le(central, 0, 2); Le(central, 0, 2);
+      Le(central, 0, 4); Le(central, 0xFFFFFFFFu, 4);
+      central.insert(central.end(), name.begin(), name.end());
+      Le(central, 1, 2); Le(central, 24, 2); Le(central, size, 8); Le(central, size, 8); Le(central, local, 8);
+      return true;
+    };
+    for (int i = 0; i < kCount; ++i) CHECK(entry("bloc" + std::to_string(i) + ".bin", kEntry, true, ""));
+    CHECK(entry(last, lastText.size(), false, lastText));
+    const uint64_t cd = pos;
+    std::vector<uint8_t> e = central;
+    const uint64_t eocd64 = cd + central.size();
+    Le(e, 0x06064b50, 4); Le(e, 44, 8); Le(e, 45, 2); Le(e, 45, 2); Le(e, 0, 4); Le(e, 0, 4);
+    Le(e, kCount + 1, 8); Le(e, kCount + 1, 8); Le(e, central.size(), 8); Le(e, cd, 8);
+    Le(e, 0x07064b50, 4); Le(e, 0, 4); Le(e, eocd64, 8); Le(e, 1, 4);
+    Le(e, 0x06054b50, 4); Le(e, 0, 2); Le(e, 0, 2); Le(e, 0xFFFF, 2); Le(e, 0xFFFF, 2);
+    Le(e, 0xFFFFFFFFu, 4); Le(e, 0xFFFFFFFFu, 4); Le(e, 0, 2);
+    CHECK(std::fwrite(e.data(), 1, e.size(), w) == e.size());
+    CHECK(std::fclose(w) == 0);
+  }
+  std::vector<ArchiveEntry> list;
+  std::string err;
+  CHECK(ListArchive(f, list, err));
+  CHECK(list.size() == kCount + 1 && list[3].size == kEntry && list[4].name == last);
+  // entrée qui commence après 4 Gio, et entrée qui franchit 4 Gio
+  std::vector<std::string> written;
+  const fs::path out = dir / P(u8"sortie grosse é");
+  CHECK(ExtractArchive(f, U8(out), [&](const std::string& n) { return n == last || n == "bloc3.bin"; }, false,
+                       written, err));
+  CHECK(written.size() == 2);
+  {
+    std::FILE* r = OpenUtf8(U8(out / P(last)), "rb");
+    CHECK(r != nullptr);
+    char buf[64] = {};
+    const size_t n = std::fread(buf, 1, sizeof buf, r);
+    std::fclose(r);
+    CHECK(std::string(buf, n) == lastText);
+  }
+  {
+    std::FILE* r = OpenUtf8(U8(out / "bloc3.bin"), "rb");
+    CHECK(r != nullptr);
+    CHECK(Seek64(r, 0, SEEK_END) == 0 && Tell64(r) == static_cast<int64_t>(kEntry));
+    for (uint64_t b : {0ull, 549ull, 1099ull}) {
+      uint64_t got = 0;
+      CHECK(Seek64(r, static_cast<int64_t>(b * kBlock), SEEK_SET) == 0 && std::fread(&got, 1, 8, r) == 8 && got == b);
+    }
+    std::fclose(r);
+  }
+  fs::remove(P(f), ec_ignore());
+  fs::remove_all(out, ec_ignore());
+  const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+  std::printf("archive zip > 4 Gio (ZIP64) : OK (%.0f s)\n", s);
+  return 0;
+}
+
 int TestBig(const fs::path& dir) {
   const auto t0 = std::chrono::steady_clock::now();
   const std::string f = U8(dir / "gros.bin");
@@ -205,13 +506,16 @@ int Run(const std::vector<std::string>& args) {
   if (!fail) fail = TestNumber();
   if (!fail) fail = TestJson();
   if (!fail) fail = TestSha(dir);
+  if (!fail) fail = TestZlib();
+  if (!fail) fail = TestArchive(dir);
   if (!fail && big) fail = TestBig(dir);
+  if (!fail && big) fail = TestBigZip(dir);
   if (fail) {
     std::printf("ÉCHEC : fichiers gardés dans %s\n", U8(dir).c_str());
     return 1;
   }
   fs::remove_all(dir, ec);
-  std::printf("tous les essais util réussis%s\n", big ? " (fichier > 4 Gio compris)" : "");
+  std::printf("tous les essais util réussis%s\n", big ? " (fichier et archive > 4 Gio compris)" : "");
   return 0;
 }
 

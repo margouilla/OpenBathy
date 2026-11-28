@@ -2,6 +2,50 @@
 
 ## Non publié
 
+### 2026-11-27 — PersonalDepth : décompression dans `util`, code tiers `deps/` (D13)
+
+Applique l'architecture générale v0.13 (§ 8.1 « code tiers », D13).
+
+- **`deps/`** : miniz **3.1.2** (MIT, archive officielle `miniz-3.1.2.zip`, version d'un seul tenant) et SDK LZMA
+  **26.06** (domaine public, 30 fichiers du décodeur 7z, dossier `C/` de 7-Zip), **sans modification** ; origine,
+  commit et SHA-256 dans `deps/README.md`, contrôlés par `tools/check_deps.py` (essai `deps`). Note : la copie
+  de miniz de PersonalDepth n'était pas intacte (commentaires retirés, `MZ_FORCEINLINE` changé) ; celle de
+  `deps/` est l'originale. Le SDK LZMA de PersonalDepth est identique à 7-Zip 26.06.
+- Cibles `bathycore_deps_miniz` et `bathycore_deps_lzma` : avertissements du code tiers seuls coupés, symboles
+  cachés (`C_VISIBILITY_PRESET hidden`), `MINIZ_NO_STDIO`, `MINIZ_NO_TIME`, `MINIZ_NO_ARCHIVE_APIS`,
+  `MINIZ_NO_ZLIB_COMPATIBLE_NAMES` ; `util` les lie en privé et cache aussi ses propres symboles. Le projet
+  CMake déclare désormais le langage C.
+- **`Zlib.h`** : `ZlibInflate` (mêmes règles que l'ancien `pd::ZlibInflate` ; `checkAdler` en option),
+  `ZlibUncompress` (taille exacte, adler32 contrôlé), `ZlibCompress`, `RawInflate`, `Crc32`. Deux défauts de
+  miniz neutralisés : entrée épuisée complétée par des zéros (refusée), table de Huffman dégénérée qui produit
+  sans fin (plafond de 1 032 octets par octet d'entrée).
+- **`Archive.h`** : `DetectArchive`, `ListArchive`, `ExtractArchive`, `SafeEntryName` repris de PersonalDepth ;
+  lecture **en flux** par `FileOpen` (plus de lecture de l'archive entière en mémoire), entrées zip décompressées
+  par morceaux, **ZIP64** (archives et entrées de plus de 4 Gio, plus de 65 535 entrées), fichier en cours
+  effacé en cas d'échec. 7z par un flux `ISeekInStream` posé sur `FileOpen`.
+- **`Text.h`** : `SetTranslator` / `Tr` ; messages de `util` en français, traduits par la fonction du module
+  (PersonalDepth : `pd::tr`).
+- Comparaison avec l'ancien code (question de Général) : `docs/bathycore-util-comparaison-decompression.md`.
+  Flux valides : **identiques** (1 309) ; archives : **154 / 155 identiques**, la seule différence étant une
+  archive ZIP64 désormais lue.
+- Essais : `test_util` (zlib ; 6 archives d'essai simulées sous chemins accentués ; noms dangereux ; archives
+  abîmées ; traduction ; `--gros` : archive ZIP64 de 4,3 Gio, entrée au-delà de 4 Gio extraite) ; **`plugins`** :
+  un plugin qui embarque `util` chargé après un « plugin » qui exporte de faux miniz / zlib / LZMA, et après un
+  plugin lié à la vraie zlib : aucune collision, aucun symbole de `deps/` visible (contre-essai : sans symboles
+  cachés, l'essai échoue) ; `deps`. Archives d'essai : `tools/make_archives.py` (`tests/data/archives/`).
+
+Résultat local : Linux x86_64 (GCC 13), 0 avertissement, 5 essais réussis, `--gros` réussi. Windows x86 et
+i686 : à vérifier (`build.ps1 -Gros`, CI) ; pas de chaîne 32 bits ici.
+
+Questions ouvertes :
+- (« OpenCPN/Général ») les essais `plugins` et `deps` s'ajoutent tout seuls à la CI (ctest) ; l'archive > 4 Gio
+  passe par `--gros`, déjà lancé sur i686 et Windows x86 : rien à changer dans `.github/`, sauf si Général veut
+  un essai 7z > 4 Gio (non fait : pas d'écrivain 7z sans dépendance).
+- (« OpenCPN/Général ») `util` cache maintenant ses symboles (`CXX_VISIBILITY_PRESET hidden`) ; `model` ne le
+  fait pas encore : à proposer à HydroBridge pour toutes les parties.
+- (« OpenCPN/PersonalDepth ») contrôler l'adler32 par défaut dans une version suivante (fichiers abîmés
+  détectés).
+
 ### 2026-11-27 — PersonalDepth : JSON, SHA-256 et nombres dans `util`
 
 Applique l'architecture générale (§ 8.1 : « `util` : … puis JSON, SHA-256, décompression », propriétaire

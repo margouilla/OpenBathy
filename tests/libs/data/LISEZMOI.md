@@ -1,4 +1,4 @@
-# Données de référence de `bathycore::model` (journal `.hbj`)
+# Données de référence des essais de `bathycore`
 
 **Données simulées** (HydroSim), publiables. Aucune donnée réelle (`DATAtest`) dans ce dossier.
 
@@ -35,3 +35,16 @@ Identifiant de session de tous les fichiers : `3f2a0000-0000-4000-8000-000000000
 
 CSV : colonnes `t_us,lat,lon,z,tvu,state,simulated,dr,replay,edited,stream,fix,bi,e1,e2,f_khz,chan` ; champ vide =
 valeur absente ; flottants écrits exactement (`repr` de Python), comparés au bit près.
+
+## Archives de `bathycore::util` (`archives/`)
+
+**Contenu simulé** (texte de sondes inventées, octets pseudo-aléatoires), produit par `tools/make_archives.py` :
+`.zip` par Python (`zipfile`), `.7z` par l'outil `7zr` de 7-Zip 26.06 (même version que `deps/lzma-26.06`),
+passé par `--7zr`. `attendu.txt` : nom, taille et SHA-256 de chaque fichier extrait ; `make_archives.py --check`
+vérifie qu'il est à jour.
+
+| Fichier | Contenu |
+|---|---|
+| `simule_deflate.zip`, `simule_stocke.zip` | 5 fichiers (dont `sous/dossier/données été.txt` et un fichier vide) et un dossier vide ; deflate / stockés |
+| `simule_lzma2.7z`, `simule_lzma_bcj.7z`, `simule_copie.7z`, `simule_delta.7z` | mêmes fichiers ; LZMA2 solide, LZMA + BCJ, copie, Delta non solide |
+| `simule_noms_dangereux.zip` | les mêmes, plus `../dehors.txt`, `/absolu.txt`, `C:/lecteur.txt`, `a/../../b.txt` (jamais écrits) |
