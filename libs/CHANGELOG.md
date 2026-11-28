@@ -11,6 +11,9 @@ Applique l'architecture générale v0.13 (§ 8.1 « code tiers », D13).
   commit et SHA-256 dans `deps/README.md`, contrôlés par `tools/check_deps.py` (essai `deps`). Note : la copie
   de miniz de PersonalDepth n'était pas intacte (commentaires retirés, `MZ_FORCEINLINE` changé) ; celle de
   `deps/` est l'originale. Le SDK LZMA de PersonalDepth est identique à 7-Zip 26.06.
+- `.gitattributes` : `deps/** -text`, pour que git garde le code tiers octet pour octet (le `LICENSE` de miniz a
+  des fins de ligne CRLF ; converties en LF au premier commit, elles faisaient échouer l'essai `deps` sur les
+  6 plateformes de la CI).
 - Cibles `bathycore_deps_miniz` et `bathycore_deps_lzma` : avertissements du code tiers seuls coupés, symboles
   cachés (`C_VISIBILITY_PRESET hidden`), `MINIZ_NO_STDIO`, `MINIZ_NO_TIME`, `MINIZ_NO_ARCHIVE_APIS`,
   `MINIZ_NO_ZLIB_COMPATIBLE_NAMES` ; `util` les lie en privé et cache aussi ses propres symboles. Le projet
