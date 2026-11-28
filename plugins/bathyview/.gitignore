@@ -1,0 +1,9 @@
+build/
+build.log
+dist/
+*.pdpc
+*.pdb
+*.pdtide
+__pycache__/
+.vs/
+build-ci/
