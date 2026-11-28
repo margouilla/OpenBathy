@@ -55,3 +55,22 @@ ne doivent jamais écrire dans la même base en même temps.
      marée…), **sauf** le dossier de la base.
 - **Recommandation** : option 1 (aucun changement de comportement ; PersonalDepth intact).
 - **Réponse** (2026-11-28) : **départ vierge**.
+
+## Q5 — 2026-11-28 — Accès réseau au service HydroBridge (§ 6.2, point 5 : partage des données, vie privée)
+
+Contrat C2 v0.5 (`contrat-C2.md`, § 4.2) : HydroBridge offre une seule interface WebSocket (port 10120). Elle
+porte la position du bateau, les sondes et l'imagerie, et elle reçoit aussi les commandes de la page web
+(réglages, début / fin d'enregistrement). BathyView ne fait que lire. Sur un Raspberry Pi sans écran,
+HydroBridge doit être joignable depuis le réseau du bord (Wi-Fi).
+
+- **Options** :
+  1. **Réseau du bord ; lecture libre, commandes avec code** : tout appareil du réseau du bord lit l'état, les
+     sondes et l'imagerie (BathyView s'y branche sans rien saisir) ; changer les réglages ou lancer un
+     enregistrement demande un code d'appairage, saisi une fois par appareil (code affiché par HydroBridge, ou
+     écrit dans un fichier de la carte SD d'un Raspberry Pi sans écran).
+  2. Réseau du bord ; tout avec code : même la lecture demande l'appairage (BathyView compris, une fois).
+  3. Machine seule (`localhost`) par défaut ; réseau du bord à activer dans un fichier de réglage (le plus
+     fermé ; un Raspberry Pi sans écran demande alors une manipulation de la carte SD).
+- Dans tous les cas : rien n'est envoyé hors du réseau local, aucun service extérieur.
+- **Recommandation** : option 1.
+- **Réponse** (2026-11-28) : **réseau du bord ; lecture libre, commandes avec code**.

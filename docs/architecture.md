@@ -47,8 +47,8 @@ Le découpage reste réversible : les fonctions sont des bibliothèques communes
   estime, attributs de fond facultatifs `bi`, `e1`, `e2`, `chan`, `f_khz`, recette). Fichier `.hbj` (entête avec
   version, taille d'enregistrement et masque ; ordre croissant par flux ; champ absent = inconnu). En direct :
   **messages JSON sur le réseau local** (HydroBridge → BathyView), mêmes contenus que les anciens messages de
-  plugin `HYDROBRIDGE_*` (`STATUS`, `SOUNDINGS`, produits, contacts). Détail : contrat HydroBridge v0.4 (à
-  réviser pour le transport réseau).
+  plugin `HYDROBRIDGE_*` (`STATUS`, `SOUNDINGS`, produits, contacts). Détail : [`contrat-C2.md`](contrat-C2.md)
+  v0.5 (WebSocket, protocole 2.0, révisé le 2026-11-28).
 - **Base (C3)** : tuiles `.pdb` (surfaces), `.pdi` (imagerie, couches d'attributs de fond, couverture,
   contacts). **BathyView est le seul écrivain de la base**, y compris pour la mosaïque en direct reçue de
   HydroBridge ; HydroBridge n'écrit jamais dans la base. Les modifications de contacts par l'utilisateur sont

@@ -9,7 +9,7 @@ sondes, BathyView seul écrivain de la base). L'ancienne architecture générale
 | Document | Rôle | Version | Origine |
 |---|---|---|---|
 | [`HydroBridge_pi-conception-v0.3.md`](HydroBridge_pi-conception-v0.3.md) | Conception du module, étapes V0–V3 | v0.3 (2026-11-27, révisée pour l'architecture v0.6) | discussion « OpenCPN/HydroBridge » |
-| [`HydroBridge_pi-modele-donnees-contrat-v0.4.md`](HydroBridge_pi-modele-donnees-contrat-v0.4.md) | Contrat C2 (sondes, messages `HYDROBRIDGE_*_V1`, journal `.hbj`), dont HydroBridge est propriétaire | v0.4 (2026-11-27, brouillon ; précisé pour G3, G4, G5) | discussion « OpenCPN/HydroBridge » |
+| [`../contrat-C2.md`](../contrat-C2.md) | Contrat C2 (sondes, échanges HydroBridge → BathyView par WebSocket, journal `.hbj`) | v0.5 (2026-11-28 : transport réseau, BathyView seul écrivain) | OpenBathy ; v0.4 dans l'historique git |
 | [`HydroBridge_pi-fichiers-acquisition-traitement-v0.2.md`](HydroBridge_pi-fichiers-acquisition-traitement-v0.2.md) | Brut C1 (MCAP), base de temps, projet de traitement | v0.2 (2026-11-27) | discussion « OpenCPN/HydroBridge » |
 | [`HydroBridge_pi-essai-mcap.md`](HydroBridge_pi-essai-mcap.md) | Compte rendu de l'essai MCAP (V0, étape 1) : résultats par plateforme, règles MCAP | version 2 (2026-11-27) | essai `..\essais\mcap\` (sources et script restent là-bas) |
 | [`taches/`](taches/) | Consignes des tâches confiées à Claude Code (`Tnn-*.md`) | — | discussion « OpenCPN/HydroBridge » |

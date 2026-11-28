@@ -1,32 +1,26 @@
-# HydroBridge_pi — Modèle de données et contrat d'échange avec PersonalDepth (v0.4, brouillon)
+# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.5)
 
-Statut : brouillon du 2026-11-27, à valider ; rien d'implémenté côté plugin. Remplace la v0.3 du même jour
-(conservée à côté). Applique les décisions D1 à D5 de l'architecture générale v0.3
-(`OpenCPN-architecture-generale.md`, § 3.1, § 3.2, § 10). Documents liés : conception v0.3, fichiers
-d'acquisition et de traitement v0.2. Points à trancher : voir la dernière partie.
+Statut : **v0.5 du 2026-11-28**, première version d'OpenBathy (architecture v0.1, § 3 et § 8 étape 5). Remplace la
+v0.4 (`docs/hydrobridge/HydroBridge_pi-modele-donnees-contrat-v0.4.md`, dans l'historique git ; v0 à v0.3 dans
+`hydrobridge/archives/`). Rien n'est encore implémenté des échanges.
 
-Précisions du 2026-11-27 (architecture v0.9, G4 et G5, sans changement de format) : champ absent (§ 6.5) ; ordre des
-sondes par flux dans le `.hbj` (§ 6.5) et dans les lots `SOUNDINGS` (§ 4) ; compteur `order_refused` dans
-`STATUS.streams` (ajout mineur, `proto` 1.2).
-Correction du 2026-11-27 (architecture v0.8, G3, sans nouvelle version) : règle de version du `.hbj` (§ 6.5).
-Révision du 2026-11-27 (architecture v0.5) : points 5 (MCAP retenu, règles en vigueur), 12 (D7) et 13 (D8) fermés ;
-format de la recette déplacé au point 16.
+Changements depuis la v0.4 :
+- **Transport réseau** (§ 4) : HydroBridge est une application autonome (PC ou Raspberry Pi), plus un plugin. Les
+  messages de plugin `HYDROBRIDGE_*_V1` d'OpenCPN sont remplacés par des **messages JSON sur WebSocket**, sur la
+  seule interface réseau du service ; BathyView en est un client. Mêmes contenus ; version de protocole **2.0**
+  (changement de transport et de noms, incompatible avec 1.x).
+- **BathyView seul écrivain de la base** (§ 4 bis) : HydroBridge n'écrit plus de base `.pdi` de session ; il
+  envoie les tuiles d'imagerie et les contacts (vignettes comprises) **dans les messages**, et BathyView les
+  range dans sa base. HydroBridge n'écrit que ses propres fichiers : brut `.hbr.mcap`, journal `.hbj`, projet,
+  exports (GeoTIFF, GPX, CSV).
+- **Rattrapage par le réseau** (§ 4) : BathyView ne lit plus le `.hbj` de HydroBridge en direct (il peut être sur
+  une autre machine) ; il redemande ce qui manque (`fetch`).
+- « PersonalDepth » devient « BathyView » partout (rôle d'afficheur et d'écrivain de la base).
+- Les décisions D1 à D8 et G3 à G5 restent appliquées ; D2 (« le traitement écrit des tuiles dans ses propres
+  fichiers ») et la règle 3 de l'ancien § 4 bis (transport interne Raspberry Pi → plugin) sont remplacées.
 
-Ce document est le **contrat C2** (propriétaire : HydroBridge). Toute modification est annoncée dans la
-discussion « OpenCPN/Général » avant d'être appliquée.
-
-Changements depuis la v0.3 :
-- § 2 : la sonde porte des **attributs de fond** facultatifs (`bi`, `e1`, `e2`, `chan`, `f_khz`) ; codes de voie ;
-  nouveaux objets **produit d'imagerie** et **contact** (rangés dans la base C3, § 4 bis).
-- § 2 bis : la qualité GNSS est lue sur les **connexions propres** de HydroBridge (liaison directe, architecture
-  § 6), l'API d'OpenCPN restant un mode de secours.
-- § 4 : `proto` **1.2** — colonnes d'attributs de fond dans `SOUNDINGS`, `chan` / `f_khz` par flux et liste des
-  **produits** dans `STATUS` ; nouveaux messages **`HYDROBRIDGE_TILES_V1`** et **`HYDROBRIDGE_CONTACTS_V1`**.
-- § 4 bis (nouveau) : écriture des produits dans des fichiers C3 propres à HydroBridge (règles D2).
-- § 6 : `.hbj` entièrement spécifié — entête avec **taille d'enregistrement** et **masque des champs**,
-  enregistrement de base de 36 octets + **extension de 16 octets** (52 octets), bits de qualité.
-- § 7 : comportement attendu de PersonalDepth pour les attributs, les tuiles et les contacts.
-- § 8 : points 2, 5, 10 et 11 tranchés ; nouveaux points 12 à 15.
+Ce document est le **contrat C2**. Il se change dans la session de développement qui en a besoin, noté au journal
+(`docs/DECISIONS.md`), en même temps que le code des deux côtés (architecture § 3).
 
 ## 1. Conventions générales
 - **Temps** : entier 64 bits, microsecondes depuis 1970-01-01 UTC (pas de secondes intercalaires ; les temps GPS sont convertis à la lecture). Trois temps possibles par observation : instrument (s'il en donne un), réception (horloge du PC), corrigé (après latence).
@@ -41,7 +35,7 @@ Changements depuis la v0.3 :
 ### Capteur (registre)
 `SensorId` (entier) → nom, type (GNSS, sondeur, compas, centrale d'attitude, célérimètre, thermomètre, pilote…), fabricant / modèle si connus, transport (bus OpenCPN, COM3, UDP:10110, fichier…), identifiant sur le transport (talker NMEA, adresse source et instance N2K, source Signal K), bras de levier, angles de montage, latence connue, **`simulated`** (vrai si la source est simulée, voir § 5).
 
-Le registre peut être **importé d'un fichier de set HydroSim** (`hydrosim-set/1`) : mêmes conventions de repère, mêmes champs (`mount.lever_arm_m`, `mount.angles_deg`, `transducer`, talker déduit du code de message, `address` / `instance` N2K, `lag_s`). Une seule saisie pour le simulateur et pour le plugin.
+Le registre peut être **importé d'un fichier de set HydroSim** (`hydrosim-set/1`) : mêmes conventions de repère, mêmes champs (`mount.lever_arm_m`, `mount.angles_deg`, `transducer`, talker déduit du code de message, `address` / `instance` N2K, `lag_s`). Une seule saisie pour le simulateur et pour HydroBridge.
 
 ### Observation (valeur ponctuelle)
 | Champ | Contenu |
@@ -97,13 +91,13 @@ Remarque : un sondeur à faisceau large mesure la **portée minimale** dans son 
 ### Recette
 Liste ordonnée des traitements appliqués (nom, version, paramètres) + configuration du navire (bras de levier, tirant d'eau) ; identifiant = empreinte (hachage) du contenu. Enregistrée avec toute donnée traitée.
 
-### Produit d'imagerie (rangé dans la base C3)
-Mosaïque de sonar latéral ou couche d'attribut de fond, écrite par HydroBridge dans **sa propre base `.pdi`**
-(§ 4 bis) : nature (`mosaic`, `bottom_intensity`, `hardness`), voie(s) et fréquence, unité (`dB` ou `niveau`),
+### Produit d'imagerie (calculé par HydroBridge, rangé par BathyView dans sa base C3)
+Mosaïque de sonar latéral ou couche d'attribut de fond, envoyée en tuiles par les messages `tiles` (§ 4.3) et
+rangée par BathyView, seul écrivain de la base (§ 4 bis) : nature (`mosaic`, `bottom_intensity`, `hardness`), voie(s) et fréquence, unité (`dB` ou `niveau`),
 valeur absente, étirement 2–98 %, pas du pixel, emprise, couverture (polygone GeoJSON WGS84), session, recette,
-date, **simulé**. Le format des fichiers et des tuiles est celui de PersonalDepth (`bathycore/c3`).
+date, **simulé**. Le format des fichiers de la base est celui de BathyView (futur `libs/c3`).
 
-### Contact (rangé dans la base C3)
+### Contact (envoyé par HydroBridge, rangé par BathyView dans sa base C3)
 | Champ | Contenu |
 |---|---|
 | id | UUID |
@@ -115,7 +109,7 @@ date, **simulé**. Le format des fichiers et des tuiles est celui de PersonalDep
 | origin | `operator` (repéré à la main) ou `detection` |
 | state | `proposed`, `validated`, `rejected` |
 | confidence | 0 à 1 (détection), facultative |
-| thumb | vignette PNG + emprise (dans le fichier, pas dans les messages) |
+| thumb | vignette PNG + emprise (message binaire joint, § 4.4) |
 | session, recipe, simulated | provenance |
 
 ## 2 bis. Qualité GNSS
@@ -165,47 +159,76 @@ parcourue). Le bit `estime` reste posé sur ces sondes même si l'utilisateur fo
 réduction utilise la hauteur ellipsoïdale, § 3).
 
 ## 3. Qui réduit au zéro hydrographique ?
-- Par défaut, **HydroBridge envoie des profondeurs sous la surface** (`zref = surface`) avec leur temps exact ; **PersonalDepth réduit au ZH** avec son module de marée (stations OpenCPN, FES2022, hauteurs observées). Même logique que crowd-depth : corrections navire à l'acquisition, marée en aval.
-- Option : HydroBridge réduit lui-même (`zref = datum`, `datum` = « ZH », « IGN69 »…) quand il dispose d'une meilleure information (marégraphe en direct, GNSS RTK en hauteur ellipsoïdale). PersonalDepth n'applique alors aucune marée. Cette option exige un fix 4 (RTK fixe) ; en 5 la réduction est faite mais la sonde passe « douteux » ; en dessous, retour à `zref = surface`.
-- PersonalDepth ne doit jamais deviner : sans `zref`, le message est refusé.
+- Par défaut, **HydroBridge envoie des profondeurs sous la surface** (`zref = surface`) avec leur temps exact ; **BathyView réduit au ZH** avec son module de marée (stations OpenCPN, FES2022, hauteurs observées). Même logique que crowd-depth : corrections navire à l'acquisition, marée en aval.
+- Option : HydroBridge réduit lui-même (`zref = datum`, `datum` = « ZH », « IGN69 »…) quand il dispose d'une meilleure information (marégraphe en direct, GNSS RTK en hauteur ellipsoïdale). BathyView n'applique alors aucune marée. Cette option exige un fix 4 (RTK fixe) ; en 5 la réduction est faite mais la sonde passe « douteux » ; en dessous, retour à `zref = surface`.
+- BathyView ne doit jamais deviner : sans `zref`, le message est refusé.
 
-## 4. Contrat d'échange HydroBridge ↔ PersonalDepth
+## 4. Échanges HydroBridge → BathyView (protocole 2.0)
 
 ### Canaux
-1. **Messages de plugin** (`SendPluginMessage` / `SetPluginMessage`), JSON UTF-8, envoyés depuis le fil principal (le fil d'acquisition passe par `CallAfter`). Lots toutes les 1 s par défaut (0,2 à 5 s réglable), au plus 2 000 sondes par message.
-2. **Journal de session** (fichier `.hbj`, § 6) pour la persistance et les débits trop élevés pour les messages : PersonalDepth le relit à partir de la position annoncée.
-3. **Fichiers de la base C3** (`.pdi`) écrits par HydroBridge pour l'imagerie et les contacts (§ 4 bis) : les messages `TILES` et `CONTACTS` signalent seulement ce qui a changé ; on ne dessine jamais à partir d'un message.
+1. **WebSocket** du service HydroBridge (architecture § 2 : une seule interface réseau, JSON). Adresse
+   `ws://<hôte>:<port>/v2`, port réglable, **10120** par défaut. Messages texte = un objet JSON UTF-8 ; messages
+   binaires = données jointes à un message texte (§ 4.4). La page web, la ligne de commande et BathyView sont des
+   clients de la même interface ; ce contrat ne décrit que ce dont BathyView a besoin.
+2. **Fichiers** pour le post-traitement : journal `.hbj` (§ 6), mosaïques GeoTIFF, contacts GPX, importés par
+   BathyView par son import habituel. HydroBridge ne dépose rien dans la base de BathyView.
+3. Navigation vers OpenCPN : NMEA 0183 par UDP (hors de ce contrat).
 
-### Versions
-- Identifiant de message avec la version majeure : `HYDROBRIDGE_<NOM>_V1`.
-- Champ `proto` (`"1.0"`) : les champs ajoutés dans une version mineure sont ignorés par un lecteur plus ancien ; un changement incompatible crée `_V2` (les deux peuvent coexister un temps). La colonne `fix` et le bloc `gnss` de `STATUS` sont des ajouts mineurs (`proto` « 1.1 ») ; les attributs de fond, `streams[].chan` / `f_khz`, `STATUS.products` et les messages `TILES` / `CONTACTS` sont des ajouts mineurs (`proto` « 1.2 »). Un lecteur 1.1 ignore les colonnes et les messages qu'il ne connaît pas.
+### 4.1 Enveloppe et versions
+- Chaque message texte : `{"type":"<nom>","proto":"2.0", …}`. Noms en minuscules (`hello`, `status`,
+  `soundings`, `journal`, `session_end`, `tiles`, `contacts`, `fetch`, `fetch_end`, `error`).
+- `proto` `majeure.mineure` : un lecteur ignore les champs et les types inconnus de même majeure ; une majeure
+  inconnue ferme la connexion avec `error` (`"code":"proto"`). La v0.4 (`proto` 1.x, messages de plugin) n'a
+  jamais été implémentée : aucune compatibilité à garder.
+- Temps en µs UTC (entiers), lat / lon en degrés décimaux WGS84, profondeurs en m positives vers le bas (§ 1).
 
-### Messages
-Les commentaires `//` des exemples sont illustratifs : ils ne figurent pas dans le JSON réel.
+### 4.2 Connexion
+- BathyView ouvre la connexion (hôte et port réglés par l'utilisateur ; `localhost:10120` par défaut) et envoie :
+  ```json
+  {"type":"hello","proto":"2.0","from":"BathyView","version":"0.1.0",
+   "client":"7c41…uuid",                                  // identifiant stable de l'installation de BathyView
+   "subscribe":["status","soundings","journal","tiles","contacts"],
+   "resume":{"session":"3f2a…","soundings":{"1":4182},"tiles":{"b81e…":57},"contacts":{"c02d…":4}}}
+  ```
+  `resume` (facultatif) donne les derniers `seq` reçus.
+- HydroBridge répond par `status`, puis envoie les messages des types demandés. Avec `resume` et la même session,
+  il renvoie d'abord ce qui manque (comme `fetch`) ; session différente ⇒ `resume` ignoré.
+- Connexion perdue : BathyView affiche « HydroBridge : déconnecté » et réessaie toutes les 5 s ; rien n'est perdu
+  (rattrapage par `resume`). HydroBridge garde en mémoire au moins les 10 dernières minutes de sondes, de tuiles
+  et de contacts de la session ; au-delà, les sondes sont relues dans son `.hbj`, les tuiles recalculées depuis la
+  mosaïque de la session.
+- **Sens unique pour la donnée** : BathyView n'envoie à HydroBridge que `hello` et `fetch` ; aucune commande de
+  configuration ni d'acquisition (règle de la v0.4 conservée ; D8).
+- **Accès** (A-VALIDER Q5, validé par l'auteur) : le service écoute sur le **réseau du bord** ; la **lecture**
+  (`hello`, `fetch` et les messages de ce contrat) est **libre**, sans saisie, pour tout appareil du réseau local ;
+  les **commandes** de la page web (réglages, début / fin d'enregistrement, édition) demandent un **code
+  d'appairage**, saisi une fois par appareil (code affiché par HydroBridge, ou écrit dans un fichier de la carte SD
+  d'un Raspberry Pi sans écran). Rien n'est envoyé hors du réseau local. BathyView n'a donc jamais besoin du code.
 
-**`HYDROBRIDGE_HELLO_V1`** (tout plugin → HydroBridge) : demande d'état ; corps `{"proto":"1.2","from":"PersonalDepth","version":"0.1.0-beta.9"}`.
+### 4.3 Messages
+Les commentaires `//` sont illustratifs : ils ne figurent pas dans le JSON réel.
 
-**`HYDROBRIDGE_STATUS_V1`** (HydroBridge → tous) : au démarrage, à chaque changement (dont un changement de qualité du fix, et une hausse de `order_refused`, au plus une fois toutes les 5 s) et en réponse à HELLO.
+**`status`** (HydroBridge → BathyView) : à la connexion, à chaque changement (dont la qualité du fix, et une
+hausse de `order_refused`, au plus une fois toutes les 5 s).
 ```json
-{"proto":"1.2","hb_version":"0.1.0",
+{"type":"status","proto":"2.0","hb_version":"0.1.0","host":"raspberrypi",
  "session":"3f2a…uuid","state":"live",            // idle | live | replay | simulation
  "simulated":false,                                // vrai si AU MOINS une source active est simulée
  "sources":[{"sensor":3,"name":"Sondeur proue (DPT, UDP:10110)","simulated":false}],
  "gnss":[{"sensor":1,"fix":4,"valid":true,"sats_used":15,"hdop":0.7,"dr_since":null}],
  "streams":[{"id":1,"kind":"soundings","sensor":"Sondeur proue (DPT, COM3)",
              "zref":"surface","rate_hz":5.0,"simulated":false,
-             "chan":0,"f_khz":200,                  // facultatifs (proto 1.2) : si constants pour le flux
-             "order_refused":0}],                   // proto 1.2 (G5) : sondes refusées pour ordre, depuis le début de session
- "products":[{"base":"D:/…/Sessions/2026-11-27_0930_3f2a/imagerie",   // proto 1.2
-              "kind":"mosaic","chan":5,"f_khz":455,"unit":"niveau","simulated":false},
-             {"base":"D:/…/Sessions/2026-11-27_0930_3f2a/imagerie",
-              "kind":"contacts","simulated":false}],
- "journal":{"path":"D:/…/2026-11-11_0930.hbj","records":12345}}
+             "chan":0,"f_khz":200,                  // facultatifs : si constants pour le flux
+             "order_refused":0}],                   // G5 : sondes refusées pour ordre, depuis le début de session
+ "products":[{"id":"b81e…uuid","kind":"mosaic","chan":5,"f_khz":455,"unit":"niveau",
+              "pixel_m":0.10,"level":19,"simulated":false},
+             {"id":"c02d…uuid","kind":"contacts","simulated":false}],
+ "journal":{"name":"2026-11-28_0930_3f2a.hbj","records":12345}}   // nom seul : le fichier reste chez HydroBridge
 ```
 
-**`HYDROBRIDGE_SOUNDINGS_V1`** (HydroBridge → tous) : lot de sondes, en colonnes pour rester compact.
+**`soundings`** : lot de sondes en colonnes ; mêmes champs et mêmes règles que la v0.4.
 ```json
-{"proto":"1.2","session":"3f2a…","stream":1,"seq":4182,
+{"type":"soundings","proto":"2.0","session":"3f2a…","stream":1,"seq":4182,
  "zref":"surface","datum":null,"simulated":false,
  "t0":1794393000123456,                       // µs UTC
  "dt":[0,200000,400000],                       // µs depuis t0
@@ -213,81 +236,97 @@ Les commentaires `//` des exemples sont illustratifs : ils ne figurent pas dans 
  "lon":[-4.49231,-4.49229,-4.49227],
  "z":[12.43,12.40,12.38],
  "q":[0,0,1],                                   // 0 valide, 1 douteux, 2 rejeté
- "fix":[4,4,6],                                 // facultatif (proto 1.1) : code § 2 bis
+ "fix":[4,4,6],                                 // facultatif : code § 2 bis
  "tvu":[0.15,0.15,0.20],                        // facultatif
- "bi":[-21.4,-21.9,null],                       // facultatif (proto 1.2) : intensité du fond, dB
- "e1":[0.62,0.60,null],"e2":[0.18,0.17,null],   // facultatifs (proto 1.2) : 1er et 2e écho
- "chan":[0,0,0],"f_khz":[200,200,200]}          // facultatifs si donnés par flux dans STATUS
+ "bi":[-21.4,-21.9,null],                       // facultatif : intensité du fond, dB
+ "e1":[0.62,0.60,null],"e2":[0.18,0.17,null],   // facultatifs : 1er et 2e écho
+ "chan":[0,0,0],"f_khz":[200,200,200]}          // facultatifs si donnés par flux dans status
 ```
-- `seq` croît de 1 par message et par session : un trou signale une perte (PersonalDepth complète alors depuis le journal).
-- **Ordre** (G5, même règle que le `.hbj`, § 6.5) : dans un lot, `dt` est croissant ou égal ; d'un lot au suivant du
+- Lots toutes les 1 s par défaut (0,2 à 5 s réglable), au plus 2 000 sondes par message.
+- `seq` croît de 1 par message, par flux et par session : un trou signale une perte (BathyView envoie `fetch`).
+- **Ordre** (G5, même règle que le `.hbj`, § 6.5) : dans un lot, `dt` croissant ou égal ; d'un lot au suivant du
   même flux, le premier `t` n'est jamais antérieur au dernier `t` du lot précédent. Les flux sont indépendants.
-  HydroBridge n'envoie pas une sonde qui violerait cet ordre : il la compte dans `STATUS.streams[].order_refused`.
-- `simulated` d'un lot est vrai dès que l'une des sources ayant servi à calculer ces sondes (sondeur, position, attitude…) est simulée.
-- `simulated:true` : PersonalDepth affiche « SIMULATION » et ne mélange jamais ces sondes aux sources réelles.
-- Les sondes « rejeté » sont envoyées (pour l'affichage et le contrôle) ; PersonalDepth ne les met pas en grille.
+  HydroBridge n'envoie pas une sonde qui violerait cet ordre : il la compte dans `status.streams[].order_refused`.
+- `simulated` d'un lot est vrai dès que l'une des sources ayant servi à ces sondes est simulée ; BathyView affiche
+  alors « SIMULATION » et ne mélange jamais ces sondes aux sources réelles.
+- Les sondes « rejeté » sont envoyées (affichage, contrôle) ; BathyView ne les met pas en grille.
 - Colonnes facultatives : absentes = inconnues pour tout le lot ; `null` = inconnue pour cette sonde. Toutes les
   colonnes présentes ont la même longueur que `z`. `chan` / `f_khz` d'une colonne priment sur ceux du flux.
+- Un lot sans `zref` est ignoré par BathyView, qui ne devine jamais (§ 3).
 
-**`HYDROBRIDGE_JOURNAL_V1`** (HydroBridge → tous, toutes les ~5 s) : `{"session":"…","path":"…","records":N}` — nombre d'enregistrements complets écrits.
+**`journal`** (toutes les ~5 s) : `{"type":"journal","proto":"2.0","session":"…","name":"…","records":N}`.
 
-**`HYDROBRIDGE_SESSION_END_V1`** : fin d'enregistrement ; `{"session":"…","records":N,"recipe":"…"}`.
+**`session_end`** : `{"type":"session_end","proto":"2.0","session":"…","records":N,"recipe":"…"}`.
 
-**`HYDROBRIDGE_TILES_V1`** (HydroBridge → tous, `proto` 1.2) : un lot de tuiles d'imagerie vient d'être validé
-dans une base `.pdi` de HydroBridge (au plus un message par seconde et par base).
+**`tiles`** : tuiles d'imagerie au niveau natif qui viennent de changer (au plus un message par seconde et par
+produit). Les pixels suivent en messages binaires (§ 4.4), un par tuile, dans l'ordre de `tiles`.
 ```json
-{"proto":"1.2","session":"3f2a…","seq":57,
- "base":"D:/…/Sessions/2026-11-27_0930_3f2a/imagerie",   // dossier de la base .pdi (lecture seule pour l'afficheur)
- "source":1,                                              // identifiant de la source dans cette base
+{"type":"tiles","proto":"2.0","session":"3f2a…","product":"b81e…uuid","seq":57,
  "kind":"mosaic",                                         // mosaic | bottom_intensity | hardness
- "cells":["…nom de cellule….pdi"],                        // fichiers touchés (noms du format C3)
+ "level":19,                                              // niveau WebMercator natif (pyramide : BathyView)
+ "tiles":[{"x":258412,"y":180023,"bin":1}],               // bin : numéro du message binaire joint (§ 4.4)
  "bbox":[-4.4950,48.3790,-4.4870,48.3830],                // ouest, sud, est, nord (WGS84) de la partie changée
- "level":19,                                              // niveau natif écrit ; la pyramide au-dessus est à jour
- "final":false,                                           // vrai : la source ne changera plus (fin de mosaïque)
+ "final":false,                                           // vrai : le produit ne changera plus
  "simulated":false}
 ```
-- `seq` croît de 1 par base et par session ; un trou ⇒ l'afficheur relit toute l'emprise de la source.
-- Sans ces messages (plugin absent, démarrage tardif), l'afficheur relit la base à l'ouverture : rien n'est perdu.
-- Les champs `base`, `session`, `seq`, `bbox`, `level` sont obligatoires ; les autres facultatifs.
+- Tuile : 256 × 256 pixels sur 8 bits (0 = absent, 1 à 255 = niveau après étirement). Unité, étirement et pas du
+  pixel : `status.products`.
+- `seq` croît de 1 par produit et par session ; un trou ⇒ `fetch` de l'emprise du produit.
+- BathyView range les tuiles dans **sa** base (source « Direct » de la session, marquée simulée si besoin),
+  calcule la pyramide, et redessine l'emprise `bbox`.
 
-**`HYDROBRIDGE_CONTACTS_V1`** (HydroBridge → tous, `proto` 1.2) : contacts ajoutés, modifiés ou retirés dans la
-table `contacts` d'une base `.pdi` de HydroBridge.
+**`contacts`** : contacts ajoutés, modifiés ou retirés par HydroBridge.
 ```json
-{"proto":"1.2","session":"3f2a…","seq":4,
- "base":"D:/…/Sessions/2026-11-27_0930_3f2a/imagerie",
+{"type":"contacts","proto":"2.0","session":"3f2a…","product":"c02d…uuid","seq":4,
  "op":"upsert",                                           // upsert | delete
  "contacts":[{"id":"9b1c…uuid","t":1794393012400000,"lat":48.38101,"lon":-4.49077,
               "kind":"wreck","label":"Épave ?","size_m":[14.0,4.5,2.1],
               "origin":"operator","state":"proposed","confidence":null,
-              "thumb":true,"simulated":false}]}
+              "thumb":{"bin":1,"bbox":[-4.49085,48.38096,-4.49069,48.38106]},   // vignette PNG jointe (§ 4.4)
+              "simulated":false}]}
 ```
-- Le message donne de quoi afficher tout de suite ; la référence reste la table du fichier (vignette comprise).
-- `delete` ne porte que `id` ; un contact « rejected » n'est pas retiré (il reste visible si l'afficheur le permet).
-- Les validations / rejets faits dans PersonalDepth restent dans **sa** base (surcouche par UUID, D8) ; ils ne
-  reviennent pas à HydroBridge par message.
-- `seq` : comme `TILES`, compteur propre aux contacts de la base.
+- `delete` ne porte que `id` ; un contact « rejected » n'est pas retiré.
+- BathyView range le contact et sa vignette dans sa base ; les validations / rejets faits dans BathyView restent
+  dans **sa** surcouche (UUID, D8) et ne reviennent pas à HydroBridge.
+- `seq` : compteur propre au produit.
 
-Aucune commande de PersonalDepth vers HydroBridge en v1 (hormis HELLO) : HydroBridge reste seul maître de l'acquisition.
+**`fetch`** (BathyView → HydroBridge) : redemande de ce qui manque.
+```json
+{"type":"fetch","proto":"2.0","session":"3f2a…","req":12,
+ "soundings":{"stream":1,"from_seq":4170},           // ou "from_t" : µs UTC ; facultatif
+ "tiles":{"product":"b81e…","bbox":[…]},             // facultatif : toutes les tuiles de l'emprise
+ "contacts":{"product":"c02d…"}}                     // facultatif : tous les contacts
+```
+Réponse : les messages demandés, avec `"replay":true` et `"req":12`, puis `{"type":"fetch_end","req":12}`.
+Une session entière se redemande par `"from_t":0` ; HydroBridge relit alors son `.hbj`. Les messages `replay`
+peuvent arriver mêlés aux messages en direct : BathyView les reconnaît par `seq`.
 
-## 4 bis. Produits écrits dans la base C3 (imagerie, couverture, contacts)
+**`error`** : `{"type":"error","proto":"2.0","code":"proto|session|busy|…","message":"…","req":12}` (message
+en français ; la traduction est faite par le client).
 
-Application des règles D2 de l'architecture générale (§ 3.1) :
-1. HydroBridge écrit **sa propre base `.pdi`** par session (dossier `imagerie` de la session) avec la bibliothèque
-   `bathycore/c3` ; il n'écrit jamais dans une base créée par PersonalDepth. PersonalDepth la **rattache** en
-   lecture seule (annoncée par `STATUS.products`) et peut ensuite l'intégrer à sa propre base.
-2. **Un seul écrivain** par base : HydroBridge (plugin) sur la machine d'OpenCPN. SQLite en mode WAL ; validation
-   par lot de tuiles, puis message `TILES`.
-3. Service autonome sur une autre machine (Raspberry Pi) : il transmet les produits au plugin, qui écrit la base
-   locale (transport interne à HydroBridge, hors contrat).
-4. Mosaïque en direct : tuiles au niveau natif écrites au fil des pings (plus souvent par lot d'une seconde), pyramide
-   recalculée sur l'emprise changée avant le message ; `final` à la fin de la session ou de la mosaïque.
-5. Couches d'attributs de fond : **pas** écrites par HydroBridge en v1 — PersonalDepth les met en grille à partir des
-   sondes C2 (architecture § 3.2). HydroBridge peut en écrire plus tard en post-traitement (`kind` prévu).
-6. Exports : GeoTIFF pour toute mosaïque ; GPX des contacts à la demande (jamais automatique).
-7. Tout est marqué **simulé** si une source simulée y a contribué (sondeur, position, attitude).
-8. Le schéma `.pdi` (unité, couverture, table `contacts`, base rattachée) est fixé par **PersonalDepth** ; ce
-   contrat n'en reprend que ce qui est nécessaire aux messages. Version du format exigée par HydroBridge : à
-   annoncer par PersonalDepth (§ 8, point 12).
+### 4.4 Messages binaires joints
+Un message texte qui annonce des données jointes (`bin` : 1, 2, …) est suivi **immédiatement**, sur la même
+connexion, d'autant de messages binaires, dans l'ordre. Chaque message binaire : entête de 8 octets
+petit-boutien `uint32 bin`, `uint32 taille`, puis les octets. Tuile : 65 536 octets compressés zlib (zlib de
+`libs/util`, adler32 contrôlé) ; vignette : PNG. Un message binaire inattendu ou incomplet ferme la connexion
+(BathyView se reconnecte et rattrape par `resume`).
+
+## 4 bis. Base de BathyView : seul écrivain
+
+1. **BathyView est le seul écrivain de sa base** (`.pdb`, `.pdi`, surcouches), y compris pour la mosaïque en
+   direct reçue de HydroBridge (architecture § 3, C3). HydroBridge n'ouvre jamais un fichier de cette base, même
+   sur la même machine.
+2. HydroBridge écrit seulement ses propres fichiers : brut `.hbr.mcap` (C1), journal `.hbj` (§ 6), projet de
+   session, exports à la demande (GeoTIFF des mosaïques, GPX des contacts, CSV des sondes).
+3. Direct : BathyView range sondes, tuiles et contacts reçus dans une source temporaire « Direct » de la
+   session ; à la fin (`session_end`), il propose d'en faire une source normale (§ 7).
+4. Post-traitement (ligne de commande de HydroBridge) : le résultat est un `.hbj` réduit et qualifié (L3), des
+   GeoTIFF et des GPX ; BathyView les importe comme toute donnée extérieure. Plus tard, le même résultat pourra
+   être envoyé par la WebSocket (mêmes messages, `"replay":true`).
+5. Couches d'attributs de fond : mises en grille par BathyView à partir des sondes (inchangé).
+6. Tout est marqué **simulé** si une source simulée y a contribué.
+7. Le schéma de la base (`.pdb`, `.pdi`, table `contacts`, surcouches, versions D7) est celui de BathyView ;
+   ce contrat n'en dépend pas : les tuiles et contacts sont décrits par les messages.
 
 ## 5. Sources simulées (HydroSim)
 
@@ -374,28 +413,33 @@ bit 5 édité (état forcé par l'utilisateur) · bits 6 à 15 réservés.
 - Écriture par blocs avec `flush` toutes les secondes ; l'entête est écrit une fois, à la création, et n'est
   plus modifié (le nombre d'enregistrements n'y figure pas).
 - Un écrivain qui n'a pas d'attributs de fond écrit des enregistrements de 36 octets (masque bits 2 à 6 à 0).
-- Lecture et écriture : `bathycore/model` (une seule implémentation pour HydroBridge et PersonalDepth).
-- La ligne de commande exporte en CSV (lisible par l'import « format personnalisé » de PersonalDepth).
+- Lecture et écriture : `bathycore/model` (une seule implémentation pour HydroBridge et BathyView).
+- La ligne de commande exporte en CSV (lisible par l'import « format personnalisé » de BathyView).
 - L'archive brute (C1) est un fichier séparé au format **MCAP** (`.hbr.mcap`, retenu, architecture D5), pour le
   post-traitement ; elle suit les **règles MCAP** de l'architecture (§ 3) : `MCAP_PUBLIC` vide, ouverture par notre
   propre couche de fichiers (note fichiers v0.2, § 2.0). HydroSim pourra en produire pour servir de référence de rejeu.
 - Le `.hbj` lui-même est ouvert par la même couche (`bathycore/util` : chemins UTF-8 sous Windows, positions 64 bits,
   convention D9).
 
-## 7. Côté PersonalDepth (comportement attendu, v1)
-- Déclare `WANTS_PLUGIN_MESSAGING`, envoie HELLO à l'activation ; sans réponse, fonctionnement normal sans direct.
-- Couche « direct » : sondes de la session affichées tout de suite (points colorés par la palette, trace), réduction au ZH par le module de marée si `zref = surface`. Sondes « douteux » et « rejeté » dessinées autrement (contour, gris) ; bandeau « GNSS À L'ESTIME » quand `STATUS.gnss` l'annonce.
-- Mise en grille périodique dans une source temporaire « Direct » (classe dédiée), sans interpolation ou avec la règle des levés en lignes ; seules les sondes « valide » (et « douteux » si l'utilisateur le choisit) y entrent.
-- **Attributs de fond** (`proto` 1.2) : lus dans `SOUNDINGS` et `.hbj` ; **pas** mis dans les tuiles de profondeur
-  `.pdb` ; mis en grille en couches d'imagerie (intensité du fond, dureté) séparées par appareil, voie et fréquence,
-  affichées avec les réglages de la couche *Imagerie*.
-- **Imagerie et contacts** : à `STATUS.products`, rattacher la base annoncée (lecture seule) ; à chaque `TILES`,
-  relire les tuiles de l'emprise ; à chaque `CONTACTS`, mettre à jour l'affichage (symbole par nature, libellé,
-  vignette au clic lue dans le fichier, filtre par état) ; export GPX à la demande.
-- En fin de session : proposer de convertir la session en source normale par l'import habituel (relecture du journal, analyse du levé, interpolation, priorités). **Refuser** la conversion en source normale d'une session simulée, sauf demande explicite (elle reste marquée simulée).
+## 7. Côté BathyView (comportement attendu, v1)
+- Client de la WebSocket de HydroBridge (hôte et port réglés, `localhost:10120` par défaut) ; sans service
+  joignable, fonctionnement normal sans direct, état « HydroBridge : déconnecté ».
+- Couche « direct » : sondes de la session affichées tout de suite (points colorés par la palette, trace),
+  réduction au ZH par le module de marée si `zref = surface`. Sondes « douteux » et « rejeté » dessinées
+  autrement (contour, gris) ; bandeau « GNSS À L'ESTIME » quand `status.gnss` l'annonce.
+- Mise en grille périodique dans la source temporaire « Direct », sans interpolation ou avec la règle des levés
+  en lignes ; seules les sondes « valide » (et « douteux » si l'utilisateur le choisit) y entrent.
+- **Attributs de fond** : lus dans `soundings` et `.hbj` ; **pas** mis dans les tuiles de profondeur `.pdb` ; mis
+  en grille en couches d'imagerie séparées par appareil, voie et fréquence.
+- **Imagerie et contacts** : tuiles et contacts reçus rangés dans la base (pyramide calculée par BathyView),
+  emprise redessinée ; symbole par nature, libellé, vignette au clic, filtre par état ; export GPX à la demande.
+- Trou de `seq` ou reconnexion : `fetch` ou `resume`.
+- En fin de session : proposer de convertir la session en source normale (relecture complète par `fetch` ou
+  import du `.hbj`, analyse du levé, interpolation, priorités). **Refuser** la conversion en source normale d'une
+  session simulée, sauf demande explicite (elle reste marquée simulée).
 
 ## 8. Points à trancher
-1. Réduction au ZH : par défaut côté PersonalDepth (proposé), option côté HydroBridge.
+1. Réduction au ZH : par défaut côté BathyView (proposé), option côté HydroBridge.
 2. ~~Journal binaire `.hbj`~~ → retenu (§ 6).
 3. JSON en colonnes et lots de 1 s (proposé) ; plafond de 2 000 sondes par message.
 4. Préfixe des messages `HYDROBRIDGE_` (à changer si le nom change).
@@ -410,8 +454,8 @@ bit 5 édité (état forcé par l'utilisateur) · bits 6 à 15 réservés.
     l'extension annoncée dans l'entête.
 11. ~~Accès aux messages bruts~~ → connexions propres (liaison directe, architecture § 6) ; API en secours.
 12. ~~Version du format `.pdi`~~ → **fermé par D7** : versions `majeure.mineure` dans `.pdb` et `.pdi`, document de
-    format tenu par PersonalDepth (`PersonalDepth_pi-format-c3`) ; HydroBridge écrit une version annoncée.
-13. ~~Modification des contacts depuis PersonalDepth~~ → **fermé par D8** : surcouche dans la base de PersonalDepth,
+    format tenu par BathyView (`BathyView_pi-format-c3`) ; HydroBridge écrit une version annoncée.
+13. ~~Modification des contacts depuis BathyView~~ → **fermé par D8** : surcouche dans la base de BathyView,
     repérée par l'UUID du contact, reprise par le post-traitement comme éditions ; ni écriture dans le fichier de
     HydroBridge, ni commande vers HydroBridge.
 14. Fréquence des messages `TILES` (au plus 1 / s par base, proposé) et taille des lots de tuiles.
@@ -419,3 +463,8 @@ bit 5 édité (état forcé par l'utilisateur) · bits 6 à 15 réservés.
 16. Format de la recette (liste des étapes, paramètres, empreinte) : à définir (conception v0.3, § 13).
 17. ~~Ordre des sondes, champ absent~~ → **fermés par G4 et G5** (architecture v0.9, § 3.2) : § 4 et § 6.5 ; écrivain
     de `bathycore/model` `v0.1.1`.
+18. Transport (v0.5) : port 10120, entête binaire de 8 octets, tuiles 256 × 256 sur 8 bits compressées zlib,
+    mémoire de 10 min : proposés, à confirmer à l'implémentation (essai de débit sur Raspberry Pi).
+19. ~~Accès réseau au service~~ → **fermé** (A-VALIDER Q5) : réseau du bord, lecture libre, commandes avec code
+    d'appairage (§ 4.2). Forme du code et de son stockage : à la page web (tâche de l'interface).
+20. Préfixe `HYDROBRIDGE_` (point 4) : sans objet en 2.0 (noms de type `soundings`…).

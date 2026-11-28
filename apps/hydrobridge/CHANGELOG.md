@@ -10,6 +10,9 @@
   refusée en 32 bits ; plus de sous-module `extern/bathycore` (lié à `bathycore::util` de `libs/`).
 - `hb_io` cache ses symboles ; en-têtes MCAP en `SYSTEM`. Essai renommé `hydrobridge_io`.
 - CI et `build.ps1` : ceux de la racine (`build.ps1 -Cible hydrobridge`).
+- Contrat C2 **v0.5** (`docs/contrat-C2.md`) : échanges avec BathyView par la WebSocket du service (protocole 2.0),
+  BathyView seul écrivain de la base (tuiles et contacts envoyés dans les messages), rattrapage par `fetch` ;
+  accès : réseau du bord, lecture libre, commandes avec code d'appairage. Rien d'implémenté encore.
 
 ### 2026-11-27 — T02b : `bathycore` `v0.1.1` (G4, G5)
 
