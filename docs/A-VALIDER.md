@@ -74,3 +74,23 @@ HydroBridge doit être joignable depuis le réseau du bord (Wi-Fi).
 - Dans tous les cas : rien n'est envoyé hors du réseau local, aucun service extérieur.
 - **Recommandation** : option 1.
 - **Réponse** (2026-11-28) : **réseau du bord ; lecture libre, commandes avec code**.
+- Étape 6 (archivage, 2026-11-28) : **accord de l'auteur pour tout**. Fait : `margouilla/bathycore` et
+  `margouilla/HydroBridge_pi` archivés sur GitHub (README de renvoi, lecture seule ; HydroBridge_pi reste privé).
+  Essai réel de BathyView par l'auteur : compilation, lecture des bases de PersonalDepth, import Litto3D 1 m : OK.
+
+## Q6 — 2026-11-28 — Tri de `OpenCPN_HydroBridge\` avant archivage (§ 6.2, point 6)
+
+Hors du dépôt `HydroBridge_pi` (déjà repris), le dossier contient :
+
+| Élément | Contenu | Proposé |
+|---|---|---|
+| `essais\mcap\` | sources de l'essai MCAP du 2026-11-27 (D5) : `hb_mcap_essai.cpp`, `CMakeLists.txt`, `essai.ps1`, `resultats\resultat.txt` ; plus `build\`, une copie de MCAP et des `.mcap` d'essai | **utile** : sources et `resultat.txt` copiés dans `OpenBathy/tests/hydrobridge/essai-mcap/` (référence de D5, cité par `docs/hydrobridge/HydroBridge_pi-essai-mcap.md`) ; `build\`, la copie de MCAP et les `.mcap` non repris |
+| `docs\`, `HydroBridge_pi-modele-donnees-contrat*.md` | renvois vers le dépôt, sans contenu | archivés tels quels |
+| `Claude outputs\` | deux images d'aperçu (conception, schéma) | archivées (pas dans le dépôt public) |
+| `Gemini\Emulateur\` | base SQLite d'équipements marins, scripts de collecte, interface de simulateur, photos d'appareils (23 fichiers, 3 Mo) | archivé, **pas** dans le dépôt public : photos et données collectées de sources tierces, licences inconnues ; la simulation est le rôle de HydroSim |
+
+Archivage : le dossier entier (dépôt `HydroBridge_pi` compris) reste à sa place, passé en **lecture seule**
+(attribut Windows), avec un `ARCHIVE-LISEZMOI.md` de renvoi vers OpenBathy. Rien n'est supprimé.
+
+- **Recommandation** : comme proposé.
+- **Réponse** (2026-11-28) : **comme proposé**.

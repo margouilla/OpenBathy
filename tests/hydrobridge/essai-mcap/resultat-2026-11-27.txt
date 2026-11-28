@@ -1,0 +1,6 @@
+﻿ecriture : code 0
+relecture : messages: 6063 ; phrases ├á somme fausse conserv├®es: 1
+arret brutal : code 0
+relecture du fichier tronque : messages: 6062 ; phrases ├á somme fausse conserv├®es: 1
+ecriture, chemin accentue : code 0
+relecture, chemin accentue : messages: 609 ; phrases ├á somme fausse conserv├®es: 1
