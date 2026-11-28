@@ -111,7 +111,7 @@ jobs:
     name: macOS 11+ universel (libs, HydroBridge, BathyView)
     runs-on: macos-15
     env:
-      WX_VERSION: 3.2.6
+      WX_VERSION: 3.2.8   # 3.2.6 ne compile plus avec le SDK de Xcode 16.4 ; ABI 3.2 : le plugin utilise le wx d'OpenCPN
       MACOSX_DEPLOYMENT_TARGET: '11.0'
     steps:
       - uses: actions/checkout@v5
@@ -123,7 +123,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/wx-universal
-          key: wx-${{ env.WX_VERSION }}-universal-macos11-v2
+          key: wx-${{ env.WX_VERSION }}-universal-macos11-v1
       - name: wxWidgets universel (arm64 + x86_64, macOS 11)
         if: steps.wxcache.outputs.cache-hit != 'true'
         run: |
@@ -135,7 +135,7 @@ jobs:
             --with-osx_cocoa --enable-universal_binary=arm64,x86_64 \
             --with-macosx-version-min=11.0 --with-opengl \
             --with-libpng=builtin --with-libjpeg=builtin --with-libtiff=builtin \
-            --with-zlib=sys --with-expat=builtin --with-regex=builtin \
+            --with-zlib=builtin --with-expat=builtin --with-regex=builtin \
             --without-liblzma --disable-webview --disable-mediactrl
           make -j"$(sysctl -n hw.ncpu)"
           make install
