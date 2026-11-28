@@ -8,3 +8,5 @@ dist/
 *.pdtide
 *.mcap
 __pycache__/
+# notes gardées hors du dépôt public (décision de l'auteur)
+docs/note-format-deeprey.md
