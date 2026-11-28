@@ -259,3 +259,10 @@ Interface commune ; chaque traitement déclare s'il est **causal** (direct) et s
    dans la discussion PersonalDepth).
 8. Dépôt `margouilla/HydroBridge_pi` privé pendant le développement ; **public au plus tard à la première version
    distribuée** (architecture v0.8, § 7 « plugins libres » et § 10). `bathycore` est public dès T02 (G1).
+9. **Flux de sondes et chemins multiples** (constat T02b, 2026-11-27) : un même sondeur arrive souvent par plusieurs
+   chemins (ex. DST810 : NMEA 0183 `DPT` / `DBT` à 2 Hz, latence 0,2 s ; NMEA 2000 PGN 128267 à 5 Hz, latence
+   0,08 s). Mêlées dans un seul flux, ces mesures reculent dans le temps (vérité HydroSim : 20 reculs sur 300
+   lignes) et seraient en double. **Proposé** : un flux C2 = un sondeur × un chemin × un message ; la recette
+   « direct » choisit **un chemin par sondeur** (par défaut : PGN 128267, sinon `DPT`, sinon `DBT` ; réglable), les
+   autres restent dans le brut seulement ; l'ordre G5 est alors naturel dans chaque flux. Deux chemins gardés
+   ensemble = deux flux. À appliquer en T04.

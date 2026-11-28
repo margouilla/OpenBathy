@@ -1,7 +1,14 @@
 # T03 — Enregistreur du brut MCAP (V0, étape 4)
 
-Date : 2026-11-27. Applique : architecture v0.8 (§ 3 C1, § 7, § 8.1), note fichiers v0.2 (§ 2 et § 3),
+Date : 2026-11-27, mise à jour le 2026-11-28 (architecture v0.14 : JSON et SHA-256 disponibles dans
+`bathycore/util`, symboles cachés partout, D13–D14). Applique : architecture v0.14 (§ 3 C1, § 7, § 8.1), note fichiers v0.2 (§ 2 et § 3),
 contrat v0.4. Précède T04 (NMEA 0183 direct), qui branchera de vraies connexions sur cet enregistreur.
+
+**Préalable** : `bathycore` **`v0.2.0`** étiqueté (JSON, SHA-256, décompression, symboles cachés). Premier commit de
+la tâche, à part : sous-module passé à `v0.2.0`, essais T01 / T02 inchangés et réussis. Si `v0.2.0` n'est pas encore
+étiqueté, faire le reste sur `v0.1.1` et garder pour la fin ce qui utilise JSON et SHA-256 (points marqués ★).
+Messages de `bathycore` : en français ; HydroBridge n'a pas encore de table de traduction (`util::SetTranslator`
+viendra avec l'interface, T05).
 
 **Commence par un plan** (mode plan) et attends sa validation avant d'écrire.
 
@@ -27,15 +34,17 @@ octets viennent des essais (ou de HydroSim rejoué en T04).
    - **canal `/hb/clock`** : repère `{mono_ns, system_utc_ns}` à l'ouverture puis toutes les 10 s (la saisie des
      repères GNSS arrivera en T04) ;
    - **canal `/hb/events`** : début / fin de session, début / fin de ligne (numéro), perte / retour d'une source,
-     changement de configuration (avec nouvelle pièce jointe `registry.json`). **Pas de texte libre** dans les
-     événements tant que le JSON de `bathycore/util` n'existe pas (G2) : champs numériques et valeurs d'une liste
-     fixe seulement, mis en forme par une petite fonction locale clairement limitée à ces cas ; la note de
-     l'opérateur attendra le JSON commun ;
+     changement de configuration (avec nouvelle pièce jointe `registry.json`), **note de l'opérateur** (texte libre).
+     ★ Événements et repères mis en forme **avec le JSON de `bathycore/util`** (une seule implémentation, G2) :
+     aucune fonction JSON locale ;
    - **découpage** : nouveau fichier au-delà de 60 min ou 500 Mo (seuils réglables, essais avec de petits seuils),
      même session, numéro croissant, nom `<AAAAMMJJ_hhmmss>_<session8>_<n°>.hbr.mcap` ; chaque fichier a ses
      métadonnées, sa pièce jointe et ses canaux ; événement de passage au fichier suivant ;
-   - fermeture : résumé MCAP écrit. **Empreinte SHA-256** des fichiers fermés : **pas calculée ici** (SHA-256
-     viendra de `bathycore/util`, G2) ; prévoir l'endroit où elle sera ajoutée.
+   - fermeture : résumé MCAP écrit. ★ **Empreinte SHA-256** de chaque fichier fermé (SHA-256 de `bathycore/util`,
+     fichier relu par la couche de fichiers) : rendue à l'appelant (nom, taille, empreinte), et notée dans le fichier
+     **suivant** de la session par un événement `previous_file` (un fichier ne peut pas porter sa propre empreinte) ;
+     celle du dernier fichier est seulement rendue à l'appelant (le projet de session la gardera, note fichiers § 4).
+     Essai : empreinte recalculée à la relecture identique à celle annoncée.
 2. **`RawReader`** (`src/io/RawReader.h/.cpp`) : ouverture par `HbFileReader`, lecture du résumé avec repli par
    balayage (fichier sans pied), canaux et métadonnées, pièce jointe, itération des messages par temps ou par
    canal, lecture d'une **suite de fichiers** d'une même session.
@@ -62,4 +71,4 @@ octets viennent des essais (ou de HydroSim rejoué en T04).
 ## Hors champ
 
 Connexions réelles et décodage (T04), qualité GNSS et repères GNSS (T04), plugin (T05), ligne de commande (T06),
-SHA-256 et JSON (attendent `bathycore/util`).
+décompression (inutile au brut, pas de compression en v0).

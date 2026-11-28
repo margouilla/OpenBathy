@@ -79,7 +79,7 @@ Référence : `essais/mcap/` (essai réussi le 2026-11-27) et `docs/HydroBridge_
 | Projet | Emplacement | Pour |
 |---|---|---|
 | PersonalDepth_pi | `D:\Bathymetry\Projets\OpenCPN_PersonnalDepth\PersonalDepth_pi` | modèle de dépôt ; code sonar (`src/core/Tracks`, `SideScan`) à reprendre en V2 via `bathycore/sonar` |
-| HydroSim | `D:\Bathymetry\Projets\HydroSim` | banc d'essai : sets d'instruments, flux NMEA / N2K / Signal K, journaux sonar, vérité terrain ; lecteurs Python de référence |
+| HydroSim | `D:\Bathymetry\Projets\HydroSim` | banc d'essai : sets d'instruments, flux NMEA / N2K / Signal K, journaux sonar, vérité terrain ; lecteurs Python de référence. Environnement : `pip install -e ".[env]"` (ou `".[all]"`, ou `-r requirements-dev.txt` : numpy, pyproj, scipy pour le set de référence) ; `python -m hydrosim check SET` dit ce qui manque, la simulation refuse de démarrer sinon. Lancé seulement, jamais modifié |
 | DATAtest | `D:\Bathymetry\Projets\DATAtest` | données de test (**jamais dans le dépôt**) |
 | bathycore | à créer | code partagé, en sous-module git épinglé (architecture § 8.1) |
 
