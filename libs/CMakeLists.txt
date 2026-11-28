@@ -1,27 +1,6 @@
-# bathycore - code partagé de la chaîne libre de bathymétrie OpenCPN
+# OpenBathy - bibliothèques communes (libs/) : bathycore::util, bathycore::model ; code tiers dans deps/ (D13),
+# en cibles à part. Construit depuis le CMakeLists.txt de la racine (OPENBATHY_ROOT).
 # Copyright (C) 2026 Marcaurelio Franzetti - GPL-2.0-or-later
-#
-# Une cible statique par partie (architecture § 8.1) : bathycore::util, bathycore::model ; code tiers dans deps/
-# (D13), en cibles à part.
-# Utilisable seul (essais) ou depuis un module par add_subdirectory(extern/bathycore).
-cmake_minimum_required(VERSION 3.16)
-project(bathycore VERSION 0.2.0 LANGUAGES C CXX)
-
-set(CMAKE_CXX_STANDARD 17)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS OFF)
-
-# Essais seulement quand bathycore est le projet principal (pas depuis un module)
-if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-  set(_bc_top ON)
-else()
-  set(_bc_top OFF)
-endif()
-option(BATHYCORE_BUILD_TESTS "Essais de bathycore" ${_bc_top})
-option(BATHYCORE_REQUIRE_PYTHON "Erreur si Python >= 3.10 manque (lecture croisée obligatoire, CI)" OFF)
-if(_bc_top AND NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
-  set(CMAKE_BUILD_TYPE Release CACHE STRING "Type de compilation" FORCE)
-endif()
 
 # Réglages communs (architecture § 7), limités aux cibles de ce dossier
 if(MSVC)
@@ -35,17 +14,18 @@ endif()
 
 # ---- code tiers (deps/, D13) : copies sans modification, cibles à part, avertissements du code tiers seuls
 # coupés, aucun symbole visible hors du plugin, pas de noms compatibles zlib, aucune ouverture de fichier
-add_library(bathycore_deps_miniz STATIC deps/miniz-3.1.2/miniz.c)
-target_include_directories(bathycore_deps_miniz SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/deps/miniz-3.1.2)
+add_library(bathycore_deps_miniz STATIC ${OPENBATHY_ROOT}/deps/miniz-3.1.2/miniz.c)
+target_include_directories(bathycore_deps_miniz SYSTEM PUBLIC ${OPENBATHY_ROOT}/deps/miniz-3.1.2)
 target_compile_definitions(bathycore_deps_miniz PUBLIC
   MINIZ_NO_STDIO MINIZ_NO_TIME MINIZ_NO_ARCHIVE_APIS MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
 
+set(_lz ${OPENBATHY_ROOT}/deps/lzma-26.06)
 add_library(bathycore_deps_lzma STATIC
-  deps/lzma-26.06/7zAlloc.c deps/lzma-26.06/7zArcIn.c deps/lzma-26.06/7zBuf.c deps/lzma-26.06/7zCrc.c
-  deps/lzma-26.06/7zCrcOpt.c deps/lzma-26.06/7zDec.c deps/lzma-26.06/7zStream.c deps/lzma-26.06/Bcj2.c
-  deps/lzma-26.06/Bra.c deps/lzma-26.06/Bra86.c deps/lzma-26.06/BraIA64.c deps/lzma-26.06/CpuArch.c
-  deps/lzma-26.06/Delta.c deps/lzma-26.06/Lzma2Dec.c deps/lzma-26.06/LzmaDec.c)
-target_include_directories(bathycore_deps_lzma SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/deps/lzma-26.06)
+  ${_lz}/7zAlloc.c ${_lz}/7zArcIn.c ${_lz}/7zBuf.c ${_lz}/7zCrc.c
+  ${_lz}/7zCrcOpt.c ${_lz}/7zDec.c ${_lz}/7zStream.c ${_lz}/Bcj2.c
+  ${_lz}/Bra.c ${_lz}/Bra86.c ${_lz}/BraIA64.c ${_lz}/CpuArch.c
+  ${_lz}/Delta.c ${_lz}/Lzma2Dec.c ${_lz}/LzmaDec.c)
+target_include_directories(bathycore_deps_lzma SYSTEM PUBLIC ${OPENBATHY_ROOT}/deps/lzma-26.06)
 
 foreach(_d bathycore_deps_miniz bathycore_deps_lzma)
   set_target_properties(${_d} PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
@@ -90,50 +70,50 @@ set_target_properties(bathycore_model PROPERTIES POSITION_INDEPENDENT_CODE ON
 add_library(bathycore::model ALIAS bathycore_model)
 
 # ---- essais
-if(BATHYCORE_BUILD_TESTS)
-  enable_testing()
+if(OPENBATHY_LIBS_TESTS)
+  set(_t ${OPENBATHY_ROOT}/tests/libs)
   find_package(Python3 3.10 COMPONENTS Interpreter)
-  add_executable(test_util tests/test_util.cpp)
+  add_executable(test_util ${_t}/test_util.cpp)
   target_link_libraries(test_util PRIVATE bathycore::util)
-  target_compile_definitions(test_util PRIVATE BATHYCORE_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
+  target_compile_definitions(test_util PRIVATE BATHYCORE_TEST_DATA="${_t}/data")
   # --gros (fichier > 4 Gio) : lancé à part (build.ps1 -Gros, CI des plateformes 32 bits)
   add_test(NAME util COMMAND test_util --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_util)
 
   # cohabitation avec un autre plugin qui exporte miniz / zlib / LZMA (D13) : aucun symbole de deps/ visible
-  add_library(test_plugin_a MODULE tests/plugin/plugin_a.cpp)
+  add_library(test_plugin_a MODULE ${_t}/plugin/plugin_a.cpp)
   target_link_libraries(test_plugin_a PRIVATE bathycore::util bathycore::model)
-  add_library(test_plugin_b MODULE tests/plugin/plugin_b.c)
-  add_executable(test_plugin_host tests/plugin/host.cpp)
+  add_library(test_plugin_b MODULE ${_t}/plugin/plugin_b.c)
+  add_executable(test_plugin_host ${_t}/plugin/host.cpp)
   target_link_libraries(test_plugin_host PRIVATE ${CMAKE_DL_LIBS})
   set(_bc_plugin_args $<TARGET_FILE:test_plugin_a> $<TARGET_FILE:test_plugin_b>
-      ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/archives/simule_deflate.zip
-      ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/archives/simule_lzma2.7z)
+      ${_t}/data/archives/simule_deflate.zip
+      ${_t}/data/archives/simule_lzma2.7z)
   find_package(ZLIB QUIET)
   if(ZLIB_FOUND)
-    add_library(test_plugin_c MODULE tests/plugin/plugin_c.c)
+    add_library(test_plugin_c MODULE ${_t}/plugin/plugin_c.c)
     target_link_libraries(test_plugin_c PRIVATE ZLIB::ZLIB)
     list(APPEND _bc_plugin_args $<TARGET_FILE:test_plugin_c>)
   endif()
   add_test(NAME plugins COMMAND test_plugin_host ${_bc_plugin_args})
   # export de symboles : le plugin A (util + model + deps/) n'exporte que bc_plugin_a_check
   if(Python3_Interpreter_FOUND)
-    add_test(NAME exports COMMAND ${Python3_EXECUTABLE} -I -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_exports.py
+    add_test(NAME exports COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/check_exports.py
              $<TARGET_FILE:test_plugin_a> --allow bc_plugin_a_check)
   endif()
 
-  add_executable(test_model tests/test_model.cpp)
+  add_executable(test_model ${_t}/test_model.cpp)
   target_link_libraries(test_model PRIVATE bathycore::model)
-  target_compile_definitions(test_model PRIVATE BATHYCORE_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
+  target_compile_definitions(test_model PRIVATE BATHYCORE_TEST_DATA="${_t}/data")
   add_test(NAME model COMMAND test_model --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_model)
 
   # lecture croisée avec l'implémentation Python indépendante (tools/hbj.py)
   if(Python3_Interpreter_FOUND)
     # deps/ : copies sans modification, empreintes de deps/README.md (D13)
-    add_test(NAME deps COMMAND ${Python3_EXECUTABLE} -I -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_deps.py)
+    add_test(NAME deps COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/check_deps.py)
     add_test(NAME cross_python
-      COMMAND ${Python3_EXECUTABLE} -I -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/cross_check.py
+      COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/cross_check.py
               --exe $<TARGET_FILE:test_model> --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_cross)
-  elseif(BATHYCORE_REQUIRE_PYTHON)
+  elseif(OPENBATHY_REQUIRE_PYTHON)
     message(FATAL_ERROR "Python >= 3.10 introuvable : les essais « cross_python », « deps » et « exports » sont obligatoires")
   else()
     message(WARNING "Python >= 3.10 introuvable : essais « cross_python », « deps » et « exports » non lancés")

@@ -2,7 +2,15 @@
 
 ## Non publié
 
-(rien)
+### 2026-11-28 — Passage dans OpenBathy (architecture OpenBathy v0.1, § 8, étapes 1 à 3)
+
+- Dépôt `bathycore` repris avec son historique dans `margouilla/OpenBathy` : `libs/util`, `libs/model`,
+  `tests/libs/`, `tools/`, `docs/libs/` ; `deps/` inchangé (MCAP de HydroBridge ajouté, empreintes notées).
+- Plus de sous-module ni d'étiquette propre : une seule version du dépôt. La v0.2.0 ci-dessous, jamais
+  étiquetée dans `bathycore`, est finie ici (contrôles par défaut, 7z > 4 Gio, symboles cachés de `model`,
+  essai `exports`) et vérifiée par la CI d'OpenBathy.
+- CMake : construit depuis la racine (`OPENBATHY_LIBS_TESTS`, `OPENBATHY_REQUIRE_PYTHON` remplacent
+  `BATHYCORE_BUILD_TESTS`, `BATHYCORE_REQUIRE_PYTHON`) ; espace de noms et cibles `bathycore::` gardés.
 
 ## v0.2.0 — 2026-11-28
 

@@ -17,7 +17,7 @@
 
   cross_check.py --exe <test_model> --dir <dossier temporaire>
 
-1. les fichiers de référence de tests/data/ sont reproduits à l'identique par make_refdata.py ;
+1. les fichiers de référence de tests/libs/data/ sont reproduits à l'identique par make_refdata.py ;
 2. C++ -> Python : test_model écrit un .hbj depuis un CSV, hbj.py le relit et le compare ;
 3. Python -> C++ : hbj.py écrit un .hbj (masques complet et partiel), test_model le relit et le compare.
 Lancé par ctest (essai « cross_python »). Fichiers temporaires effacés si tout a réussi.

@@ -13,13 +13,13 @@
 # GNU General Public License for more details.
 #
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Fabrique les fichiers .hbj de référence de tests/data/ à partir de tests/data/truth_depth.csv
+"""Fabrique les fichiers .hbj de référence de tests/libs/data/ à partir de tests/libs/data/truth_depth.csv
 (vérité terrain HydroSim, données simulées), avec tools/hbj.py seul (pas de code C++).
 
-  make_refdata.py            écrit les fichiers dans tests/data/
+  make_refdata.py            écrit les fichiers dans tests/libs/data/
   make_refdata.py --check    vérifie que les fichiers rangés sont identiques octet pour octet
   make_refdata.py --out DIR  écrit ailleurs
-Voir tests/data/LISEZMOI.md pour le contenu de chaque fichier.
+Voir tests/libs/data/LISEZMOI.md pour le contenu de chaque fichier.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hbj  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DATA = os.path.join(ROOT, "tests", "data")
+DATA = os.path.join(ROOT, "tests", "libs", "data")
 SESSION = bytes.fromhex("3f2a00000000400080000000000000b1")
 HYDROSIM_SESSION = "bd3215a8"   # run.json de l'exécution HydroSim (voir LISEZMOI.md)
 EDGE_COUNT = 40                 # sondes des fichiers de cas limites

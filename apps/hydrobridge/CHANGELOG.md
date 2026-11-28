@@ -2,6 +2,15 @@
 
 ## Non publié
 
+### 2026-11-28 — Passage dans OpenBathy (architecture OpenBathy v0.1, § 8)
+
+- Dépôt `HydroBridge_pi` repris avec son historique dans `margouilla/OpenBathy` : `apps/hydrobridge/` (code),
+  `tests/hydrobridge/`, `docs/hydrobridge/`, MCAP dans `deps/` (empreintes ajoutées à `deps/README.md`).
+- HydroBridge devient une **application autonome 64 bits** (plus un plugin) : construite en x64 sous Windows,
+  refusée en 32 bits ; plus de sous-module `extern/bathycore` (lié à `bathycore::util` de `libs/`).
+- `hb_io` cache ses symboles ; en-têtes MCAP en `SYSTEM`. Essai renommé `hydrobridge_io`.
+- CI et `build.ps1` : ceux de la racine (`build.ps1 -Cible hydrobridge`).
+
 ### 2026-11-27 — T02b : `bathycore` `v0.1.1` (G4, G5)
 
 - `bathycore` `v0.1.1` (étiquette sur `0c76b52`, CI verte sur 6 plateformes) : champ absent (G4 : `fix` et `chan`

@@ -1,4 +1,5 @@
-cmake_minimum_required(VERSION 3.16)
+# OpenBathy - BathyView : plugin OpenCPN (constitution de la base et affichage), parti de PersonalDepth_pi.
+# Construit depuis le CMakeLists.txt de la racine (OPENBATHY_ROOT).
 project(PersonalDepth_pi VERSION 0.1.0 LANGUAGES C CXX)
 
 if(MSVC)
@@ -105,9 +106,9 @@ target_include_directories(pd_core PUBLIC src third_party)
 # catalogue des données externes intégré (data/catalog.json -> tableau d'octets)
 file(READ ${CMAKE_CURRENT_SOURCE_DIR}/data/catalog.json PD_CATALOG_HEX HEX)
 string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," PD_CATALOG_HEX "${PD_CATALOG_HEX}")
-file(WRITE ${CMAKE_BINARY_DIR}/generated/CatalogBuiltin.inc "${PD_CATALOG_HEX}\n")
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/generated/CatalogBuiltin.inc "${PD_CATALOG_HEX}\n")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/data/catalog.json)
-target_include_directories(pd_core PRIVATE ${CMAKE_BINARY_DIR}/generated)
+target_include_directories(pd_core PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 # Triangulation (delaunator) : pas de fusion multiplication-addition (FMA,
 # active par défaut sur ARM) dans les tests géométriques ; conversions netCDF :
 # mêmes arrondis que les scripts Python (numpy)
@@ -131,14 +132,14 @@ endif()
 
 if(PD_BUILD_TESTS)
   enable_testing()
-  add_executable(test_core tests/test_core.cpp)
+  add_executable(test_core ${OPENBATHY_ROOT}/tests/bathyview/test_core.cpp)
   target_link_libraries(test_core PRIVATE pd_core)
-  target_compile_definitions(test_core PRIVATE PD_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
-  add_test(NAME core COMMAND test_core 400000)
+  target_compile_definitions(test_core PRIVATE PD_TEST_DATA="${OPENBATHY_ROOT}/tests/bathyview/data")
+  add_test(NAME bathyview_core COMMAND test_core 400000)
   # un blocage (ex. boucle sans fin de la triangulation) fait échouer le test
   # au lieu de tenir la compilation des heures ; PD_TEST_LIGHT=1 : version
   # allégée (émulation armhf)
-  set_tests_properties(core PROPERTIES TIMEOUT 1200)
+  set_tests_properties(bathyview_core PROPERTIES TIMEOUT 1200)
 endif()
 
 # --------------------------------------------------------------- plugin
@@ -174,7 +175,7 @@ if(PD_BUILD_PLUGIN)
       target_compile_definitions(PersonalDepth_pi PRIVATE GL_SILENCE_DEPRECATION)
       add_custom_command(TARGET PersonalDepth_pi POST_BUILD
         COMMAND ${CMAKE_COMMAND} -DDYLIB=$<TARGET_FILE:PersonalDepth_pi>
-                -P ${CMAKE_SOURCE_DIR}/cmake/PdMacFixWx.cmake
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/PdMacFixWx.cmake
         COMMAND codesign --force -s - $<TARGET_FILE:PersonalDepth_pi>
         VERBATIM)
     endif()
@@ -202,7 +203,7 @@ if(PD_BUILD_PLUGIN)
     if(PD_PRE)
       set(PD_VERSION "${PROJECT_VERSION}-${PD_PRE}")
     endif()
-    configure_file(packaging/metadata.xml.in ${CMAKE_BINARY_DIR}/metadata.xml @ONLY)
+    configure_file(packaging/metadata.xml.in ${CMAKE_CURRENT_BINARY_DIR}/metadata.xml @ONLY)
     if(PD_TARGET MATCHES "^msvc")
       set(_layout msvc)
     elseif(PD_TARGET MATCHES "^darwin")
@@ -238,9 +239,9 @@ if(PD_BUILD_PLUGIN)
       set(PD_PACKAGE_NAME "PersonalDepth-${PD_VERSION}_${PD_TARGET}-${_tvf}-${_arch}")
     endif()
     add_custom_target(pd-package
-      COMMAND ${CMAKE_COMMAND} -DLIB=$<TARGET_FILE:PersonalDepth_pi> -DSRC=${CMAKE_SOURCE_DIR}
-              -DBIN=${CMAKE_BINARY_DIR} -DNAME=${PD_PACKAGE_NAME} -DLAYOUT=${_layout}
-              -DOUT=${CMAKE_SOURCE_DIR}/dist -P ${CMAKE_SOURCE_DIR}/cmake/PdPackage.cmake
+      COMMAND ${CMAKE_COMMAND} -DLIB=$<TARGET_FILE:PersonalDepth_pi> -DSRC=${CMAKE_CURRENT_SOURCE_DIR} -DLICENSE=${OPENBATHY_ROOT}/LICENSE
+              -DBIN=${CMAKE_CURRENT_BINARY_DIR} -DNAME=${PD_PACKAGE_NAME} -DLAYOUT=${_layout}
+              -DOUT=${OPENBATHY_ROOT}/dist -P ${CMAKE_SOURCE_DIR}/cmake/PdPackage.cmake
       DEPENDS PersonalDepth_pi VERBATIM)
     message(STATUS "PersonalDepth : paquet ${PD_PACKAGE_NAME} (cible ${PD_TARGET} ${PD_TARGET_VERSION} ${PD_TARGET_ARCH})")
   endif()

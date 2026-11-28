@@ -1,0 +1,46 @@
+# OpenBathy - chaîne libre de bathymétrie (instruments → HydroBridge → BathyView dans OpenCPN)
+# Copyright (C) 2026 Marcaurelio Franzetti - GPL-2.0-or-later
+#
+# Un seul dépôt, une seule version, une seule CI (docs/architecture.md § 4) :
+#   libs/              bibliothèques C++17 sans wxWidgets (toujours construites, essais compris)
+#   apps/hydrobridge/  application HydroBridge : 64 bits seulement
+#   plugins/bathyview/ plugin OpenCPN : plateformes d'OpenCPN (Windows x86, Linux, macOS, Raspberry Pi)
+# Sous Windows, BathyView (x86, comme OpenCPN) et HydroBridge (x64) se construisent dans deux dossiers distincts
+# (build.ps1 -Cible bathyview | hydrobridge).
+cmake_minimum_required(VERSION 3.16)
+project(OpenBathy VERSION 0.1.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "Type de compilation" FORCE)
+endif()
+set(OPENBATHY_ROOT ${CMAKE_CURRENT_SOURCE_DIR})
+# exécutables (essais) et DLL Windows au même endroit : la msvcp140.dll d'OpenCPN se copie une seule fois
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+
+if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+  set(_ob_64 ON)
+else()
+  set(_ob_64 OFF)
+endif()
+option(OPENBATHY_LIBS_TESTS "Essais des bibliothèques (libs/)" ON)
+option(OPENBATHY_HYDROBRIDGE "Construire HydroBridge (64 bits seulement)" ${_ob_64})
+option(OPENBATHY_BATHYVIEW "Construire BathyView (plugin OpenCPN ; wxWidgets requis pour le plugin)" ON)
+option(OPENBATHY_REQUIRE_PYTHON "Erreur si Python >= 3.10 manque (essais Python obligatoires, CI)" OFF)
+
+enable_testing()
+
+add_subdirectory(libs)
+
+if(OPENBATHY_HYDROBRIDGE)
+  if(NOT _ob_64)
+    message(FATAL_ERROR "HydroBridge se construit en 64 bits seulement (architecture § 4) : -DOPENBATHY_HYDROBRIDGE=OFF")
+  endif()
+  add_subdirectory(apps/hydrobridge)
+endif()
+
+if(OPENBATHY_BATHYVIEW)
+  add_subdirectory(plugins/bathyview)
+endif()

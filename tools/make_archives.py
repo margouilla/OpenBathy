@@ -2,7 +2,7 @@
 # bathycore - code partagé de la chaîne libre de bathymétrie OpenCPN
 # Copyright (C) 2026 Marcaurelio Franzetti - GPL-2.0-or-later
 #
-# Archives d'essai de bathycore::util (tests/data/archives/) : contenu SIMULÉ, reproductible.
+# Archives d'essai de bathycore::util (tests/libs/data/archives/) : contenu SIMULÉ, reproductible.
 #  - .zip : Python (zipfile), toujours régénérables ;
 #  - .7z : outil 7zr de 7-Zip (même version que deps/lzma-26.06), donné par --7zr ; sans lui, les .7z
 #    existants sont gardés et leur contenu est seulement vérifié.
@@ -11,7 +11,7 @@
 import argparse, hashlib, io, os, shutil, subprocess, sys, tempfile, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(HERE, "..", "tests", "data", "archives")
+OUT = os.path.join(HERE, "..", "tests", "libs", "data", "archives")
 FIXED_TIME = (2026, 11, 27, 12, 0, 0)
 
 def lcg_bytes(n, seed):

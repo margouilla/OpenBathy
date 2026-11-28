@@ -1,7 +1,10 @@
 build/
-build-ci/
+build-*/
 build.log
+dist/
 .vs/
 *.pdb
+*.pdpc
+*.pdtide
 *.mcap
 __pycache__/

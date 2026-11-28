@@ -1,0 +1,43 @@
+# Journal des décisions
+
+Une ligne par décision : date, décision, raison. Le détail de D1 à D14 est dans l'archive de l'ancienne
+architecture (`OpenBathy-archive-ancienne-architecture.md`, Projet Claude Desktop) ; la v0.9 est dans le dépôt
+(`docs/archives/OpenCPN-architecture-generale.md`). Les questions qui reviennent à l'auteur (§ 6.2) sont dans
+`A-VALIDER.md`.
+
+## Avant OpenBathy : architecture générale OpenCPN (v0.1 à v0.15), résumé
+
+| Date | Décision | Raison |
+|---|---|---|
+| 2026-11-27 | **D1** — C2 : attributs de fond facultatifs `bi`, `e1`, `e2`, `chan`, `f_khz` (`proto` 1.2) ; `.hbj` avec taille d'enregistrement et masque dans l'entête | imagerie et nature du fond sans casser le format |
+| 2026-11-27 | **D2** — C3 : imagerie, couverture et contacts dans `.pdi` (format d'imagerie existant), pas dans les tuiles de profondeur ; un seul écrivain | réutiliser le format de PersonalDepth |
+| 2026-11-27 | **D3** — rendu des mosaïques, attributs et contacts par l'afficheur (BathyView) ; échogramme par HydroBridge | la colonne d'eau n'entre ni dans la base ni sur la carte ; seul HydroBridge a les pings |
+| 2026-11-27 | **D4** — code partagé (ex-`bathycore`, désormais `libs/`) ; le code sonar de PersonalDepth (`.sl2` / `.sl3`) devient le point de départ de `libs/sonar` | une seule implémentation |
+| 2026-11-27 | **D5** — C1 = MCAP (essai réussi MSVC x86, Linux 4 architectures, macOS) ; `MCAP_PUBLIC` vide, fichiers ouverts par notre couche | format ouvert, outils existants, aucune dépendance |
+| 2026-11-27 | **D6** — Estran hors du projet ; tout le code de la chaîne est libre (GPL v2+) | licence |
+| 2026-11-27 | **D7** — formats C3 versionnés `majeure.mineure` ; majeure inconnue refusée | compatibilité |
+| 2026-11-27 | **D8** — contacts modifiés par l'utilisateur : surcouche dans la base de l'afficheur (UUID), reprise par le post-traitement comme éditions | aucune écriture chez l'autre produit |
+| 2026-11-27 | **D9** — une seule couche d'ouverture de fichiers (`libs/util` : chemins UTF-8, positions 64 bits) | chemins accentués sous Windows, fichiers > 4 Gio |
+| 2026-11-27 | **D10** — Windows : `_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR`, essais avec la `msvcp140.dll` d'OpenCPN 5.14 (empreinte contrôlée en CI) | OpenCPN 5.14 livre une `msvcp140.dll` de 2017 : `std::mutex` plante sans la macro |
+| 2026-11-27 | **D11** — le dépôt fait foi pour les documents ; les copies hors dépôt sont des miroirs | une seule source |
+| 2026-11-27 | **D12** — `bathycore` amorcé par HydroBridge (`util` fichiers, `model` `.hbj`) ; JSON, SHA-256 et décompression apportés par PersonalDepth | ne pas attendre |
+| 2026-11-27 | **G1–G5** — `bathycore` public ; `util` amorcé avec `FileOpen` ; `.hbj` de version inconnue refusé (G3) ; champ absent = inconnu (G4) ; sondes en ordre croissant par flux (G5) | précisions du contrat C2 |
+| 2026-11-27 | **D13** — code tiers figé dans `deps/` sans modification (miniz 3.1.2, SDK LZMA 26.06), empreintes contrôlées, symboles cachés, pas de noms compatibles zlib | cohabitation avec les autres plugins d'OpenCPN |
+| 2026-11-28 | **D14** — symboles cachés dans toutes les bibliothèques ; contrôles d'intégrité par défaut (adler32, CRC-32) (résumé reconstitué d'après T03 et le journal de `bathycore` ; à corriger d'après l'archive v0.15 si besoin) | aucun symbole visible hors du plugin ; fichiers abîmés détectés |
+
+## OpenBathy
+
+| Date | Décision | Raison |
+|---|---|---|
+| 2026-11-28 | Réorganisation : un seul dépôt `margouilla/OpenBathy` (architecture v0.1), HydroBridge application autonome 64 bits, BathyView seul plugin, PersonalDepth gelé | fin des sous-modules, des étiquettes entre bibliothèques et des relais entre discussions |
+| 2026-11-28 | Dépôt **public** dès sa création ; historique de `HydroBridge_pi` (privé jusque-là) rendu public avec le reste (A-VALIDER Q1, Q2 : validé par l'auteur) | CI gratuite, testeurs, GPL |
+| 2026-11-28 | Reprise des trois dépôts par `git filter-repo` (chemins réécrits vers l'arborescence finale), puis fusion `--allow-unrelated-histories` ; chaque commit repris porte « (origine : dépôt@commit) » ; étiquettes préfixées `bathycore/…`, `personaldepth/…` | `git log` et `git blame` suivent les fichiers à leur nouvelle place sans `--follow` ; les étiquettes `v*` d'origine ne déclenchent rien |
+| 2026-11-28 | Modifications non committées de `bathycore` (v0.2.0) et de `HydroBridge_pi` (documents T03, conception) reprises telles quelles dans deux commits à part | rien de perdu ; les dossiers d'origine restent intacts |
+| 2026-11-28 | Arborescence : `libs/` (util, model), `apps/hydrobridge/`, `plugins/bathyview/` (ex-`PersonalDepth_pi` entier), `deps/` (miniz, LZMA, MCAP), `tests/<libs|hydrobridge|bathyview>/`, `tools/` (outils Python des libs, `ci/`), `docs/<libs|hydrobridge>/`, `docs/archives/` | § 4 ; essais regroupés dans `tests/` |
+| 2026-11-28 | Espace de noms C++ `bathycore::`, en-têtes `bathycore/…` et cibles `bathycore::util` / `bathycore::model` gardés | pas de changement sans gain ; renommage possible plus tard en un seul commit |
+| 2026-11-28 | Un seul `CMakeLists.txt` racine ; options `OPENBATHY_HYDROBRIDGE` (par défaut en 64 bits seulement, refusé en 32 bits), `OPENBATHY_BATHYVIEW`, `OPENBATHY_LIBS_TESTS`, `OPENBATHY_REQUIRE_PYTHON` ; exécutables dans `build/bin` | une seule version et une seule configuration ; HydroBridge 64 bits (§ 4) |
+| 2026-11-28 | Windows : deux dossiers de compilation (`build-x86` : libs + BathyView ; `build-x64` : libs + HydroBridge) par `build.ps1 -Cible` | BathyView suit OpenCPN (x86), HydroBridge est en 64 bits |
+| 2026-11-28 | Une seule CI (`.github/workflows/build.yml`) : libs partout, BathyView sur Windows x86 / Debian 12-13 x86_64 et arm64 / armhf / macOS, HydroBridge sur Windows x64 / Debian 12 x86_64 et arm64 / macOS ; libs seules sur i686 (fichier > 4 Gio) ; paquets en « Artifacts » ; **aucune release** (le brouillon de release de PersonalDepth est retiré) | § 4 ; publication = § 6.2 point 3 |
+| 2026-11-28 | BathyView garde provisoirement ses copies de code tiers (`plugins/bathyview/third_party/` : SQLite 3.38.2, miniz modifié, SDK LZMA, delaunator) et son cœur `src/core` (JSON, SHA-256, archives, fichiers en double avec `libs/util`) | étape 4 : comportement inchangé ; le passage sur `libs/` (une seule implémentation) est une tâche à part, avec ses propres essais |
+| 2026-11-28 | Modèles d'issues et de pull request de PersonalDepth non repris à la racine | textes publics propres à PersonalDepth ; à refaire quand BathyView sera proposé aux testeurs |
+| 2026-11-28 | CI : 0 avertissement exigé pour `libs/`, `apps/hydrobridge/` et leurs essais ; BathyView affiche les siens sans bloquer (MSVC x86 : C4996 `fopen` / `getenv`, C4244 / C4267 conversions 64 → 32 bits dans `src/core` : `BathyDb`, `NcConvert`, `NetCdf`, `PointCloud`…) | code de PersonalDepth jamais contrôlé ; certaines conversions peuvent tronquer au-delà de 4 Gio en 32 bits : à corriger lors du passage sur `libs/` |

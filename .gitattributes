@@ -2,7 +2,9 @@
 *.yml text eol=lf
 *.py text eol=lf
 *.hbj binary
-# données de référence gardées octet pour octet
-tests/data/** -text
+*.mcap binary
+*.nc binary
+# données de référence des essais gardées octet pour octet
+tests/libs/data/** -text
 # code tiers (deps/, D13) : copies gardées octet pour octet (empreintes de deps/README.md)
 deps/** -text

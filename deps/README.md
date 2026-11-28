@@ -1,17 +1,29 @@
-# Code tiers de bathycore (`deps/`)
+# Code tiers d'OpenBathy (`deps/`)
 
-Règles (architecture générale v0.13, § 8.1 « code tiers », décision D13) : licence compatible GPL v2+, aucune
-dépendance, **copie sans modification**, licence, version, origine et empreinte SHA-256 de chaque fichier notées
-ici. Une mise à jour s'annonce dans la discussion « OpenCPN/Général » ; le dossier porte la version.
+Règles (`docs/architecture.md` § 4, décision D13) : licence compatible GPL v2+, **copie sans modification**,
+licence, version, origine et empreinte SHA-256 de chaque fichier notées ici et contrôlées par
+`tools/check_deps.py` (essai `deps`). Toute mise à jour est notée dans `docs/DECISIONS.md` ; le dossier porte la
+version.
 
-Compilé en cibles à part (`bathycore_deps_miniz`, `bathycore_deps_lzma`) : avertissements du code tiers seuls
-désactivés, **aucun symbole visible** (`-fvisibility=hidden`), pas de noms compatibles zlib
+| Code tiers | Version | Licence | Dossier | Utilisé par |
+|---|---|---|---|---|
+| miniz | 3.1.2 | MIT | `miniz-3.1.2/` | `libs/util` |
+| SDK LZMA (7-Zip) | 26.06 | domaine public | `lzma-26.06/` | `libs/util` |
+| MCAP C++ (Foxglove) | 2.2.0 | MIT | `mcap-cpp-2.2.0/` | `apps/hydrobridge` |
+
+miniz et SDK LZMA : compilés en cibles à part (`bathycore_deps_miniz`, `bathycore_deps_lzma`) : avertissements
+du code tiers seuls désactivés, **aucun symbole visible** (`-fvisibility=hidden`), pas de noms compatibles zlib
 (`MINIZ_NO_ZLIB_COMPATIBLE_NAMES`), aucune ouverture de fichier par le code tiers (`MINIZ_NO_STDIO` ; les
 archives 7z sont lues par un flux `ISeekInStream` posé sur `bathycore::util` `FileOpen`). Seule la partie
 `util` en dépend.
 
-Avis à reprendre dans les paquets des plugins qui incluent `bathycore::util` : `miniz-3.1.2/LICENSE` (MIT). Le
-SDK LZMA est dans le domaine public (aucun avis exigé ; on le mentionne quand même).
+Avis à reprendre dans les paquets qui incluent `bathycore::util` : `miniz-3.1.2/LICENSE` (MIT) ; ceux qui
+incluent MCAP : `mcap-cpp-2.2.0/LICENSE` (MIT). Le SDK LZMA est dans le domaine public (aucun avis exigé ; on le
+mentionne quand même).
+
+Le plugin BathyView garde pour l'instant ses propres copies de PersonalDepth (`plugins/bathyview/third_party/` :
+SQLite 3.38.2, miniz, SDK LZMA, delaunator), hors de ce contrôle, jusqu'à son passage sur `libs/` (voir
+`docs/DECISIONS.md`).
 
 ## miniz 3.1.2 — `miniz-3.1.2/`
 
@@ -31,6 +43,19 @@ SDK LZMA est dans le domaine public (aucun avis exigé ; on le mentionne quand m
   dossier `C/`, de Igor Pavlov.
 - Fichiers repris sans modification : le décodeur d'archives 7z (LZMA, LZMA2, BCJ, BCJ2, Delta).
 - Emploi : lecture des archives `.7z` des données externes (`bathycore/util/Archive.h`).
+
+## MCAP C++ 2.2.0 — `mcap-cpp-2.2.0/`
+
+- Licence : **MIT** (`LICENSE`).
+- Origine : <https://github.com/foxglove/mcap>, étiquette `releases/cpp/v2.2.0`, dossier `cpp/mcap/include`.
+- Fichiers : en-têtes seuls (13 fichiers, ≈ 250 Ko) et `LICENSE`, copiés **sans modification** depuis l'essai
+  MCAP du 2026-11-27 (`docs/hydrobridge/HydroBridge_pi-essai-mcap.md`) ; empreintes ci-dessous relevées le
+  2026-11-28 sur la copie reprise de HydroBridge_pi.
+- Emploi : format du brut d'acquisition (contrat C1, décision D5). Réglages portés par la cible `hb_io`
+  (`apps/hydrobridge/CMakeLists.txt`) : `MCAP_PUBLIC=` (vide, aucun symbole exporté), `MCAP_COMPRESSION_NO_LZ4`,
+  `MCAP_COMPRESSION_NO_ZSTD` (compression `None`). `MCAP_IMPLEMENTATION` est défini dans un seul fichier :
+  `apps/hydrobridge/src/io/McapFile.cpp`. Les fichiers sont ouverts par `HbFileWriter` / `HbFileReader`, jamais
+  par `mcap::FileWriter` / `mcap::FileReader`.
 
 ## Empreintes SHA-256
 
@@ -65,9 +90,23 @@ a4b97083c3817d3e1e3049f8b1abc0b4ca3e91192606497c02bb5351b57422c7  lzma-26.06/Lzm
 3aaf07b4ae4173a2d103179455dc7089b5ddbc7fc3db3c0e40964a7499c69266  lzma-26.06/LzmaDec.h
 c8903f2e36a771a272d8981e1e9ffed5ba16ca3d2f3dca6d1414d2340a6829d0  lzma-26.06/Precomp.h
 9bc3ff572bec5611c5c2508b7d0c18706a1dc4c908ea3bd432237c33056e1f28  lzma-26.06/RotateDefs.h
+da11235665c17d4c1634072dae92b8ba1b38d6fdde2ccf19a6bbede33253f58d  mcap-cpp-2.2.0/LICENSE
+90be0096e2189dd5b9ca610cd351409e1d0993a458a9a739e110dde5596b3bb4  mcap-cpp-2.2.0/cpp/mcap/include/mcap/crc32.hpp
+698c82eb71c7db4a8a31a40e6e4b66785d08372bcbc97ba4b2b5a9a02f378e14  mcap-cpp-2.2.0/cpp/mcap/include/mcap/errors.hpp
+334e8a4c8d5a4d02f256d460bbef1f2c71fe944a9f934989dc51ad77eb0d93b4  mcap-cpp-2.2.0/cpp/mcap/include/mcap/internal.hpp
+62c17bb11e811b8ef7ca72b3eca5f4014f4e27049125ac065bc60fcc2f605016  mcap-cpp-2.2.0/cpp/mcap/include/mcap/intervaltree.hpp
+996cd1457e8ca5fbfcb0a178f765e1ec1f1a8c389a56aa7f0f2d4bc9fc806cc7  mcap-cpp-2.2.0/cpp/mcap/include/mcap/mcap.hpp
+d4faab3749c538f7a57f9e84ddaf1036a2ee6d9500fcf553715ed0ca51ce4b1a  mcap-cpp-2.2.0/cpp/mcap/include/mcap/read_job_queue.hpp
+e657be312d5804de760a2b9e5fb5be70f942af2736488b58bf46ca0b0a687637  mcap-cpp-2.2.0/cpp/mcap/include/mcap/reader.hpp
+5f8f60e6b7b80dd015862bb3e75d290e50efbf7a43872d7117ea0ac5af9191e1  mcap-cpp-2.2.0/cpp/mcap/include/mcap/reader.inl
+832070c2c25c083ac9a91d0241359601f8ac047fdffc80169bb2242b43d17a03  mcap-cpp-2.2.0/cpp/mcap/include/mcap/types.hpp
+25ab0ee3cf5440f8996ff363097d256065b75c20abfc5a3f510aeaccce4715db  mcap-cpp-2.2.0/cpp/mcap/include/mcap/types.inl
+a15790192eea49af509addd30047efa9e6c344554c5b2e4cf52d0ed3881a2a80  mcap-cpp-2.2.0/cpp/mcap/include/mcap/visibility.hpp
+dd79ceb86d2749d619ce55c024b6a2e208ebb7c55d2f89061602b80a6b68c420  mcap-cpp-2.2.0/cpp/mcap/include/mcap/writer.hpp
+8bf4f1c763815de401745f179f531575b27b5061664ebfa2a1350e3acbd61f5c  mcap-cpp-2.2.0/cpp/mcap/include/mcap/writer.inl
 0115478d567121238cf6cc1c0c361926cf07a49d9e4c9e66da97fac6a01646b3  miniz-3.1.2/LICENSE
 e2c1aeb66eef9191d8c3feb164db2def2335a61d039bf04ed849f6b042433b30  miniz-3.1.2/miniz.c
 b53b62ed122e559b8f679e3cb787a0b0035fe87a58f909da0e44931678f4e85f  miniz-3.1.2/miniz.h
 ```
 
-Contrôle (PowerShell) : `Get-FileHash -Algorithm SHA256 deps\*\* | Format-Table Hash, Path`
+Contrôle (PowerShell) : `Get-ChildItem deps -Recurse -File | Get-FileHash -Algorithm SHA256 | Format-Table Hash, Path` (ou `python tools/check_deps.py`)
