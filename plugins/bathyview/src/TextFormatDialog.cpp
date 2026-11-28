@@ -268,7 +268,7 @@ TextFormatDialog::TextFormatDialog(wxWindow* parent, const std::string& path, co
   });
   save->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
     wxFileDialog fd(this, U8("Enregistrer le format"), "", "format.pdfmt",
-                    U8("Format PersonalDepth (*.pdfmt)|*.pdfmt"), wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
+                    U8("Format BathyView (*.pdfmt)|*.pdfmt"), wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
     if (fd.ShowModal() != wxID_OK) return;
     std::ofstream o(U8Path(fd.GetPath().ToStdString(wxConvUTF8)));
     o << m_fmt.serialize() << "\n";
@@ -276,7 +276,7 @@ TextFormatDialog::TextFormatDialog(wxWindow* parent, const std::string& path, co
   });
   load->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
     wxFileDialog fd(this, U8("Charger un format"), "", "",
-                    U8("Format PersonalDepth (*.pdfmt)|*.pdfmt"), wxFD_OPEN | wxFD_FILE_MUST_EXIST);
+                    U8("Format BathyView (*.pdfmt)|*.pdfmt"), wxFD_OPEN | wxFD_FILE_MUST_EXIST);
     if (fd.ShowModal() != wxID_OK) return;
     std::ifstream in(U8Path(fd.GetPath().ToStdString(wxConvUTF8)));
     std::string s;

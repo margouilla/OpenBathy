@@ -48,7 +48,7 @@ static std::string Ymd(long long t) {
 }
 
 std::string DataUrl(const std::string& id, long long t0, long long t1) {
-  return "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=water_level&application=PersonalDepth"
+  return "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=water_level&application=BathyView"
          "&begin_date=" + Ymd(t0) + "&end_date=" + Ymd(t1 - 86400) + "&datum=MLLW&station=" + id +
          "&time_zone=gmt&units=metric&format=csv";
 }

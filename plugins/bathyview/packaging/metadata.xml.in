@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <plugin version="1">
-  <name>PersonalDepth</name>
+  <name>BathyView</name>
   <version>@PD_VERSION@</version>
   <release>1</release>
   <summary>Personal bathymetry: XYZ, grids and TIN with a live colour ramp</summary>
   <api-version>1.18</api-version>
   <open-source>yes</open-source>
   <author>Marcaurelio Franzetti (margouilla)</author>
-  <source>https://github.com/margouilla/PersonalDepth_pi</source>
-  <info-url>https://github.com/margouilla/PersonalDepth_pi</info-url>
+  <source>https://github.com/margouilla/OpenBathy</source>
+  <info-url>https://github.com/margouilla/OpenBathy</info-url>
   <description>
 Displays large personal bathymetric
 surveys (XYZ, ESRI ASCII, LandXML) as

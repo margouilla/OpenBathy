@@ -1,3 +1,8 @@
+> **Ce dossier est BathyView** (nom provisoire), le plugin OpenCPN d'[OpenBathy](../../README.md), parti du code de
+> PersonalDepth_pi. Le texte ci-dessous est encore celui de PersonalDepth ; le plugin distribué aux testeurs reste
+> [PersonalDepth_pi](https://github.com/margouilla/PersonalDepth_pi). / *This folder is BathyView (provisional name),
+> the OpenCPN plugin of OpenBathy, started from PersonalDepth_pi; the text below is still PersonalDepth's.*
+
 # PersonalDepth_pi
 
 **Personal high-resolution bathymetry for OpenCPN — bathymétrie personnelle haute résolution pour OpenCPN**

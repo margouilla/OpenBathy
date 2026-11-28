@@ -1,4 +1,4 @@
-// PersonalDepth_pi - personal bathymetry plugin for OpenCPN
+// BathyView_pi - personal bathymetry plugin for OpenCPN
 // Copyright (C) 2026 Marcaurelio Franzetti <marcaurelio.franzetti@gmail.com>
 //
 // This program is free software; you can redistribute it and/or modify
@@ -17,7 +17,7 @@
 #include "core/WaterLevel.h"
 #include "GaugeManager.h"
 #include "core/FileUtil.h"
-#include "PersonalDepth_pi.h"
+#include "BathyView_pi.h"
 
 #include <wx/dir.h>
 #include <wx/file.h>
@@ -60,20 +60,20 @@ static std::string JobLabel(const char* fmt, size_t n) {
 using namespace pd;
 
 extern "C" DECL_EXP opencpn_plugin* create_pi(void* ppimgr) {
-  return new PersonalDepth_pi(ppimgr);
+  return new BathyView_pi(ppimgr);
 }
 extern "C" DECL_EXP void destroy_pi(opencpn_plugin* p) { delete p; }
 
-class PersonalDepth_pi::Ticker : public wxTimer {
+class BathyView_pi::Ticker : public wxTimer {
  public:
-  explicit Ticker(PersonalDepth_pi* pi) : m_pi(pi) {}
+  explicit Ticker(BathyView_pi* pi) : m_pi(pi) {}
   void Notify() override { m_pi->OnTick(); }
  private:
-  PersonalDepth_pi* m_pi;
+  BathyView_pi* m_pi;
 };
 
 // Redessin différé pour l'étiquette du curseur (au plus ~25 par seconde)
-class PersonalDepth_pi::CursorRefresh : public wxTimer {
+class BathyView_pi::CursorRefresh : public wxTimer {
  public:
   void Notify() override { RequestRefresh(GetOCPNCanvasWindow()); }
 };
@@ -90,16 +90,16 @@ static wxBitmap MakeIcon() {  // petite rampe bleue, sans fichier image
   return wxBitmap(img);
 }
 
-PersonalDepth_pi::PersonalDepth_pi(void* ppimgr)
+BathyView_pi::BathyView_pi(void* ppimgr)
     : opencpn_plugin_118(ppimgr), m_icon(MakeIcon()) {}
 
-PersonalDepth_pi::~PersonalDepth_pi() = default;
+BathyView_pi::~BathyView_pi() = default;
 
-wxString PersonalDepth_pi::GetShortDescription() {
+wxString BathyView_pi::GetShortDescription() {
   return U8("Bathymétrie personnelle dynamique (nuages XYZ, grilles, TIN)");
 }
 
-wxString PersonalDepth_pi::GetLongDescription() {
+wxString BathyView_pi::GetLongDescription() {
   return U8("Affiche de volumineux levés bathymétriques personnels (XYZ, ESRI ASCII, "
             "LandXML TIN, GeoTIFF, BAG avec GDAL) sous forme de surface colorée ombrée "
             "et de sondes chiffrées exactes. Palette, seuils de profondeur, zone "
@@ -107,7 +107,7 @@ wxString PersonalDepth_pi::GetLongDescription() {
             "données — à la manière du module PBG de TimeZero.");
 }
 
-int PersonalDepth_pi::Init() {
+int BathyView_pi::Init() {
   m_renderer = std::make_unique<BathyRenderer>();
   m_imgRenderer = std::make_unique<BathyRenderer>();
   LoadConfig();
@@ -118,19 +118,19 @@ int PersonalDepth_pi::Init() {
   WriteBuiltinPalettes(false);  // dossier de palettes unique : intégrées comprises
   DbOpen();
 
-  wxString svg = GetPluginDataDir("PersonalDepth_pi") + wxFileName::GetPathSeparator() +
-                 "data" + wxFileName::GetPathSeparator() + "personaldepth.svg";
+  wxString svg = GetPluginDataDir("BathyView_pi") + wxFileName::GetPathSeparator() +
+                 "data" + wxFileName::GetPathSeparator() + "bathyview.svg";
   if (wxFileExists(svg))
-    m_toolId = InsertPlugInToolSVG("PersonalDepth", svg, svg, svg, wxITEM_CHECK,
+    m_toolId = InsertPlugInToolSVG("BathyView", svg, svg, svg, wxITEM_CHECK,
                                    U8("Bathymétrie personnelle"), "", nullptr, -1, 0, this);
   else
-    m_toolId = InsertPlugInTool("PersonalDepth", &m_icon, &m_icon, wxITEM_CHECK,
+    m_toolId = InsertPlugInTool("BathyView", &m_icon, &m_icon, wxITEM_CHECK,
                                 U8("Bathymétrie personnelle"), "", nullptr, -1, 0, this);
 
   SetToolbarItemState(m_toolId, m_set.toolbarMode == 1 && m_set.shown);
   // menu contextuel de la carte : accès au panneau, utile quand l'icône
   // bascule l'affichage
-  m_ctxMenuId = AddCanvasContextMenuItem(new wxMenuItem(nullptr, wxID_ANY, U8("PersonalDepth…")), this);
+  m_ctxMenuId = AddCanvasContextMenuItem(new wxMenuItem(nullptr, wxID_ANY, U8("BathyView…")), this);
 
   m_timer = std::make_unique<Ticker>(this);
   m_timer->Start(250);
@@ -141,7 +141,7 @@ int PersonalDepth_pi::Init() {
          WANTS_MOUSE_EVENTS | INSTALLS_CONTEXTMENU_ITEMS;
 }
 
-bool PersonalDepth_pi::DeInit() {
+bool BathyView_pi::DeInit() {
   SaveConfig();
   if (m_ctxMenuId >= 0) RemoveCanvasContextMenuItem(m_ctxMenuId);
   if (m_timer) m_timer->Stop();
@@ -172,7 +172,7 @@ bool PersonalDepth_pi::DeInit() {
 // Icône de la barre d'outils : ouvre / ferme le panneau, ou (réglage) affiche
 // / masque tout le plugin ; le panneau reste accessible par le menu du clic
 // droit sur la carte, la roue du bandeau et Options › Plugins › Préférences
-void PersonalDepth_pi::OnToolbarToolCallback(int) {
+void BathyView_pi::OnToolbarToolCallback(int) {
   if (m_set.toolbarMode == 1) {
     SetShown(!m_set.shown);
     return;
@@ -184,7 +184,7 @@ void PersonalDepth_pi::OnToolbarToolCallback(int) {
   SetToolbarItemState(m_toolId, show);
 }
 
-void PersonalDepth_pi::ShowPanel(int tab) {
+void BathyView_pi::ShowPanel(int tab) {
   if (!m_dlg) m_dlg = new BathyDialog(GetOCPNCanvasWindow(), this);
   if (tab >= 0) m_dlg->SelectTab(tab);
   m_dlg->Show();
@@ -192,13 +192,13 @@ void PersonalDepth_pi::ShowPanel(int tab) {
   if (m_set.toolbarMode == 0) SetToolbarItemState(m_toolId, true);
 }
 
-void PersonalDepth_pi::ShowPreferencesDialog(wxWindow*) { ShowPanel(); }
+void BathyView_pi::ShowPreferencesDialog(wxWindow*) { ShowPanel(); }
 
-void PersonalDepth_pi::OnContextMenuItemCallback(int id) {
+void BathyView_pi::OnContextMenuItemCallback(int id) {
   if (id == m_ctxMenuId) ShowPanel();
 }
 
-void PersonalDepth_pi::SetShown(bool on) {
+void BathyView_pi::SetShown(bool on) {
   m_set.shown = on;
   if (m_set.toolbarMode == 1) SetToolbarItemState(m_toolId, on);
   if (!on) {
@@ -210,7 +210,7 @@ void PersonalDepth_pi::SetShown(bool on) {
   RequestRefresh(GetOCPNCanvasWindow());
 }
 
-void PersonalDepth_pi::ToolbarModeChanged() {
+void BathyView_pi::ToolbarModeChanged() {
   // icône enfoncée : panneau ouvert (mode 0) ou plugin affiché (mode 1)
   if (m_set.toolbarMode == 1) SetToolbarItemState(m_toolId, m_set.shown);
   else {
@@ -220,12 +220,12 @@ void PersonalDepth_pi::ToolbarModeChanged() {
   SaveConfig();
 }
 
-void PersonalDepth_pi::OnDialogClose() {
+void BathyView_pi::OnDialogClose() {
   if (m_set.toolbarMode == 0) SetToolbarItemState(m_toolId, false);
   SaveConfig();
 }
 
-void PersonalDepth_pi::AddLayer(const LayerParams& p) {
+void BathyView_pi::AddLayer(const LayerParams& p) {
   auto l = std::make_shared<BathyLayer>(p);
   l->startLoad();
   m_layers.push_back(l);
@@ -233,7 +233,7 @@ void PersonalDepth_pi::AddLayer(const LayerParams& p) {
   SaveConfig();
 }
 
-void PersonalDepth_pi::RemoveLayer(size_t i) {
+void BathyView_pi::RemoveLayer(size_t i) {
   if (i >= m_layers.size()) return;
   m_layers[i]->cancel();
   m_layers.erase(m_layers.begin() + i);
@@ -242,7 +242,7 @@ void PersonalDepth_pi::RemoveLayer(size_t i) {
   ColorsChanged();
 }
 
-void PersonalDepth_pi::ZoomToLayer(size_t i) {
+void BathyView_pi::ZoomToLayer(size_t i) {
   if (i >= m_layers.size() || m_layers[i]->state() != BathyLayer::Ready) return;
   const PointCloud& c = m_layers[i]->cloud;
   double lat = 0.5 * (c.latMin + c.latMax), lon = 0.5 * (c.lonMin + c.lonMax);
@@ -254,19 +254,19 @@ void PersonalDepth_pi::ZoomToLayer(size_t i) {
   JumpToPosition(lat, lon, ppm);
 }
 
-void PersonalDepth_pi::ColorsChanged() {
+void BathyView_pi::ColorsChanged() {
   ++m_set.version;  // la LUT et les tuiles visibles seront recolorées au prochain rendu
   SaveConfig();
   if (!m_set.bathyShow) UpdateDbView();
   RequestRefresh(GetOCPNCanvasWindow());
 }
 
-void PersonalDepth_pi::InterpDisplayChanged() {
+void BathyView_pi::InterpDisplayChanged() {
   ++m_dbEpoch;  // vue de la base reconstruite (zones interpolées omises ou non)
   ColorsChanged();
 }
 
-void PersonalDepth_pi::ExaggerationChanged() {
+void BathyView_pi::ExaggerationChanged() {
   wxBusyCursor busy;
   for (auto& l : DrawLayers())
     if (l->state() == BathyLayer::Ready) {
@@ -279,7 +279,7 @@ void PersonalDepth_pi::ExaggerationChanged() {
   ColorsChanged();
 }
 
-void PersonalDepth_pi::ViewChanged() {
+void BathyView_pi::ViewChanged() {
   SaveConfig();
   if (!m_set.bathyShow) UpdateDbView();  // isobathes / sondes sans les couleurs : vue à charger ou libérer
   RequestRefresh(GetOCPNCanvasWindow());
@@ -287,7 +287,7 @@ void PersonalDepth_pi::ViewChanged() {
 
 // Unités choisies dans Options › Affichage › Unités d'OpenCPN. Les brasses ne
 // sont pas gérées : une profondeur en brasses est affichée en pieds.
-bool PersonalDepth_pi::UpdateUnits() {
+bool BathyView_pi::UpdateUnits() {
   const double kd = toUsrDepth_Plugin(1.0), kh = toUsrHeight_Plugin(1.0);
   const bool depthFeet = std::fabs(kd - 1.0) > 1e-3, heightFeet = std::fabs(kh - 1.0) > 1e-3;
   const float dK = depthFeet ? 1.f / 0.3048f : 1.f, hK = heightFeet ? 1.f / 0.3048f : 1.f;
@@ -299,7 +299,7 @@ bool PersonalDepth_pi::UpdateUnits() {
   return true;
 }
 
-void PersonalDepth_pi::EncContours(float& shallow, float& safety, float& deep) {
+void BathyView_pi::EncContours(float& shallow, float& safety, float& deep) {
   double sh = 2, sa = 3, de = 6;  // valeurs par défaut d'OpenCPN
   if (wxFileConfig* c = GetOCPNConfigObject()) {
     const wxString old = c->GetPath();
@@ -317,10 +317,10 @@ void PersonalDepth_pi::EncContours(float& shallow, float& safety, float& deep) {
 // Langue choisie dans Options › Utilisateur › Options générales › Langue
 // d'OpenCPN : français si la locale commence par « fr », anglais sinon.
 // Langue de l'interface d'OpenCPN : français, anglais, russe, ou toute langue
-// dont un fichier de traduction PersonalDepth_<code>.po est présent (sinon
+// dont un fichier de traduction BathyView_<code>.po est présent (sinon
 // anglais). Fichiers lus : celui livré avec le plugin (data/lang), puis la copie
 // de l'utilisateur (dossier lang du dossier utilisateur du plugin), prioritaire.
-bool PersonalDepth_pi::UpdateLanguage() {
+bool BathyView_pi::UpdateLanguage() {
   const wxString loc = GetLocaleCanonicalName().Lower();
   const wxString code = loc.Left(2);
   if (code == m_langCode && m_lang >= 0) return false;
@@ -329,16 +329,16 @@ bool PersonalDepth_pi::UpdateLanguage() {
   pd::ClearTranslations();
   if (lang == pd::kOther) {
     const wxString sep = wxFileName::GetPathSeparator();
-    const wxString name = "PersonalDepth_" + code + ".po";
+    const wxString name = "BathyView_" + code + ".po";
     const wxString files[] = {
-        GetPluginDataDir("PersonalDepth_pi") + sep + "data" + sep + "lang" + sep + name,
+        GetPluginDataDir("BathyView_pi") + sep + "data" + sep + "lang" + sep + name,
         wxFileName(DefaultPaletteDir()).GetPath() + sep + "lang" + sep + name};
     std::vector<std::string> paths;
     for (const wxString& f : files)
       if (wxFileExists(f)) paths.push_back(f.ToUTF8().data());
     std::string notes;
     if (!paths.empty() && pd::LoadTranslations(paths, &notes) > 0) {
-      if (!notes.empty()) wxLogMessage("PersonalDepth_pi: %s", wxString::FromUTF8(notes.c_str()));
+      if (!notes.empty()) wxLogMessage("BathyView_pi: %s", wxString::FromUTF8(notes.c_str()));
     } else {
       pd::ClearTranslations();
     }
@@ -350,9 +350,9 @@ bool PersonalDepth_pi::UpdateLanguage() {
   return true;
 }
 
-// Journal des temps (PerfLog=1 dans opencpn.ini, section [PlugIns/PersonalDepth]) :
+// Journal des temps (PerfLog=1 dans opencpn.ini, section [PlugIns/BathyView]) :
 // une ligne toutes les 3 s d'activité dans le journal d'OpenCPN
-void PersonalDepth_pi::PerfLogTick() {
+void BathyView_pi::PerfLogTick() {
   if (!m_set.perfLog || !m_renderer) return;
   const wxLongLong now = wxGetLocalTimeMillis();
   if (m_perfLast == 0) m_perfLast = now;
@@ -362,7 +362,7 @@ void PersonalDepth_pi::PerfLogTick() {
   if (p.frames || m_perfViewsStarted) {
     const double n = std::max(1, p.frames);
     wxLogMessage(
-        "PersonalDepth_pi perf: %d images en %.1f s (%.1f/s) ; plugin moy %.1f ms, max %.1f ms ; "
+        "BathyView_pi perf: %d images en %.1f s (%.1f/s) ; plugin moy %.1f ms, max %.1f ms ; "
         "fond %.1f ms/image dont envoi de %d tuiles %.0f ms ; isobathes %.1f ms/image ; "
         "sondes et valeurs recalculées %d fois, %.0f ms ; vues : %d lancées, %d arrêtées, %d prêtes "
         "(calcul moy %.0f ms, max %.0f ms) ; niveau visé %d",
@@ -377,7 +377,7 @@ void PersonalDepth_pi::PerfLogTick() {
   m_perfLast = now;
 }
 
-void PersonalDepth_pi::OnTick() {
+void BathyView_pi::OnTick() {
   PerfLogTick();
   // sondes et valeurs décalées pendant le déplacement : nouvelle sélection à l'arrêt
   if (m_renderer && m_renderer->LabelsShifted() && (wxGetLocalTimeMillis() - m_vpMoveTime).ToDouble() > 300) {
@@ -500,25 +500,25 @@ void PersonalDepth_pi::OnTick() {
 }
 
 // Dossier des palettes de l'utilisateur (créé au premier enregistrement)
-wxString PersonalDepth_pi::DefaultPaletteDir() {
+wxString BathyView_pi::DefaultPaletteDir() {
   const wxString sep = wxFileName::GetPathSeparator();
   wxString local;
   if (wxGetEnv("LOCALAPPDATA", &local))
-    return local + sep + "opencpn" + sep + "plugins" + sep + "PersonalDepth_pi" + sep + "palettes";
+    return local + sep + "opencpn" + sep + "plugins" + sep + "BathyView_pi" + sep + "palettes";
   const wxString* priv = GetpPrivateApplicationDataLocation();
   if (priv && !priv->empty())
-    return *priv + sep + "plugins" + sep + "PersonalDepth_pi" + sep + "palettes";
-  return GetPluginDataDir("PersonalDepth_pi") + sep + "palettes";
+    return *priv + sep + "plugins" + sep + "BathyView_pi" + sep + "palettes";
+  return GetPluginDataDir("BathyView_pi") + sep + "palettes";
 }
 
 // Dossier de palettes unique : les palettes intégrées y sont écrites en .cpt (on
 // peut les modifier ou les supprimer) ; seule la palette ENC (S-52), calculée
 // d'après les isobathes d'OpenCPN, reste à part.
-bool PersonalDepth_pi::WriteBuiltinPalettes(bool restore, wxString* err) {
+bool BathyView_pi::WriteBuiltinPalettes(bool restore, wxString* err) {
   const wxString dir = W8(m_set.paletteDir.c_str());
   if (dir.empty()) return false;
   const wxString sep = wxFileName::GetPathSeparator();
-  const wxString marker = dir + sep + ".personaldepth-builtin";
+  const wxString marker = dir + sep + ".bathyview-builtin";
   if (!restore && wxFileExists(marker)) return true;  // déjà fait : suppressions respectées
   if (!wxDirExists(dir) && !wxFileName::Mkdir(dir, wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL)) {
     if (err) *err = U8("Impossible de créer le dossier ") + dir;
@@ -534,12 +534,12 @@ bool PersonalDepth_pi::WriteBuiltinPalettes(bool restore, wxString* err) {
     ok = ColorRamp::Preset(n).saveCPT(path.ToUTF8().data()) && ok;
   }
   wxFile m;
-  if (m.Create(marker, true)) m.Write(wxString("PersonalDepth_pi: built-in palettes written\n"));
+  if (m.Create(marker, true)) m.Write(wxString("BathyView_pi: built-in palettes written\n"));
   if (!ok && err) *err = U8("Échec de l'écriture");
   return ok;
 }
 
-std::vector<PersonalDepth_pi::PaletteEntry> PersonalDepth_pi::PaletteList() const {
+std::vector<BathyView_pi::PaletteEntry> BathyView_pi::PaletteList() const {
   std::vector<PaletteEntry> v;
   v.push_back({U8(ColorRamp::kEncName), ColorRamp::kEncName});
   const wxString dir = W8(m_set.paletteDir.c_str());
@@ -555,28 +555,28 @@ std::vector<PersonalDepth_pi::PaletteEntry> PersonalDepth_pi::PaletteList() cons
 
 // -------------------------------------------------------------- marée
 // Dossier des références verticales livrées avec le plugin
-wxString PersonalDepth_pi::DefaultReferenceDir() {
+wxString BathyView_pi::DefaultReferenceDir() {
   const wxString sep = wxFileName::GetPathSeparator();
-  wxString a = GetPluginDataDir("PersonalDepth_pi") + sep + "references";
+  wxString a = GetPluginDataDir("BathyView_pi") + sep + "references";
   if (wxDirExists(a)) return a;
   wxString local;  // Windows : dossier des plugins de l'utilisateur
   if (wxGetEnv("LOCALAPPDATA", &local))
-    return local + sep + "opencpn" + sep + "plugins" + sep + "PersonalDepth_pi" + sep + "references";
+    return local + sep + "opencpn" + sep + "plugins" + sep + "BathyView_pi" + sep + "references";
   // Linux, Flatpak, macOS : dossier de données privé d'OpenCPN
   const wxString* priv = GetpPrivateApplicationDataLocation();
   if (priv && !priv->empty())
-    return *priv + sep + "plugins" + sep + "PersonalDepth_pi" + sep + "references";
+    return *priv + sep + "plugins" + sep + "BathyView_pi" + sep + "references";
   return a;
 }
 
-wxString PersonalDepth_pi::ExternalDir() {
+wxString BathyView_pi::ExternalDir() {
   if (m_set.vrefFranceDir.empty()) m_set.vrefFranceDir = DefaultReferenceDir().ToUTF8().data();
   const wxString d = W8(m_set.vrefFranceDir.c_str());
   if (!wxDirExists(d)) wxFileName::Mkdir(d, wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL);
   return d;
 }
 
-bool PersonalDepth_pi::Download(const wxString& url, const wxString& dest, const wxString& title,
+bool BathyView_pi::Download(const wxString& url, const wxString& dest, const wxString& title,
                                 const wxString& message, wxWindow* parent, wxString& err, bool* aborted) {
   if (aborted) *aborted = false;
   const wxFileName fn(dest);
@@ -604,14 +604,14 @@ bool PersonalDepth_pi::Download(const wxString& url, const wxString& dest, const
   return true;
 }
 
-bool PersonalDepth_pi::ViewCenter(double& lat, double& lon) const {
+bool BathyView_pi::ViewCenter(double& lat, double& lon) const {
   if (!m_vpValid) return false;
   lat = m_vpCenter[0];
   lon = m_vpCenter[1];
   return true;
 }
 
-GaugeManager& PersonalDepth_pi::Gauges() {
+GaugeManager& BathyView_pi::Gauges() {
   if (!m_gauges) {
     m_gauges = std::make_unique<GaugeManager>(this);
     // nouvelles mesures (tâche de fond) : marée et courbe mises à jour
@@ -622,7 +622,7 @@ GaugeManager& PersonalDepth_pi::Gauges() {
   return *m_gauges;
 }
 
-void PersonalDepth_pi::TideChanged() {
+void BathyView_pi::TideChanged() {
   UpdateTide(true);
   SaveConfig();
   if (m_dlg) m_dlg->RefreshDatum();  // avec la marée : zéro des cartes + hauteur d'eau
@@ -630,7 +630,7 @@ void PersonalDepth_pi::TideChanged() {
 
 // Prépare en tâche de fond la marée maillée de la zone des couches : lecture
 // des constantes FES et calcul de Z0 (niveau moyen au-dessus du ZH).
-void PersonalDepth_pi::StartFes(const std::string& key, const std::string& atlas,
+void BathyView_pi::StartFes(const std::string& key, const std::string& atlas,
                                 const double bbox[4], const TideZ0Params& z0) {
   if (m_fesThread.joinable()) return;  // une préparation à la fois
   m_fesCancel = false;
@@ -653,7 +653,7 @@ void PersonalDepth_pi::StartFes(const std::string& key, const std::string& atlas
   });
 }
 
-void PersonalDepth_pi::StopFes() {
+void BathyView_pi::StopFes() {
   m_fesCancel = true;
   if (m_fesThread.joinable()) m_fesThread.join();
   m_fesNext.reset();
@@ -668,7 +668,7 @@ void PersonalDepth_pi::StopFes() {
 // Canada donnaient un centre au milieu de l'Atlantique) ; sans source à
 // l'écran, la carte elle-même (arrondie au 1/20° pour limiter les calculs).
 // `sig` : signature de la zone, pour la recalculer quand elle change.
-bool PersonalDepth_pi::TideZone(double box[4], std::string* sig) const {
+bool BathyView_pi::TideZone(double box[4], std::string* sig) const {
   double la0 = 1e9, la1 = -1e9, lo0 = 1e9, lo1 = -1e9;
   const double* v = m_vpBox;
   auto inView = [&](double x0, double x1, double y0, double y1) {
@@ -703,7 +703,7 @@ bool PersonalDepth_pi::TideZone(double box[4], std::string* sig) const {
   return true;
 }
 
-void PersonalDepth_pi::UpdateTide(bool findStation) {
+void BathyView_pi::UpdateTide(bool findStation) {
   DisplaySettings& s = m_set;
   const float oldH = s.tideH;
   const bool oldOk = s.tideOk;
@@ -932,7 +932,7 @@ void PersonalDepth_pi::UpdateTide(bool findStation) {
 }
 
 // ------------------------------------------------------------------ rendu
-bool PersonalDepth_pi::ShouldDraw(int priority) {
+bool BathyView_pi::ShouldDraw(int priority) {
   if (priority == OVERLAY_CHARTS) {  // sous les navires, routes et AIS
     m_hostHasChartsPriority = true;
     return true;
@@ -943,14 +943,14 @@ bool PersonalDepth_pi::ShouldDraw(int priority) {
 
 // Passe d'interface : l'étiquette du curseur, redessinée à chaque image.
 // La passe OVERLAY_CHARTS est mise en cache par OpenCPN avec les cartes.
-wxString PersonalDepth_pi::CursorTextFor(int priority) const {
+wxString BathyView_pi::CursorTextFor(int priority) const {
   if (!m_set.legend) return wxString();
   if (m_hostHasChartsPriority) return priority == OVERLAY_OVER_UI ? m_cursorText : wxString();
   return m_cursorText;  // hôte ancien : tout est dessiné dans la passe LEGACY
 }
 
 // Emprise de l'écran : rectangle lon/lat et, carte tournée, ses 4 coins
-void PersonalDepth_pi::StoreViewport(PlugIn_ViewPort* vp) {
+void BathyView_pi::StoreViewport(PlugIn_ViewPort* vp) {
   if (vp->clat != m_vpCenter[0] || vp->clon != m_vpCenter[1]) {  // carte déplacée
     m_vpCenter[0] = vp->clat;
     m_vpCenter[1] = vp->clon;
@@ -981,7 +981,7 @@ void PersonalDepth_pi::StoreViewport(PlugIn_ViewPort* vp) {
 // Bathymétrie et imagerie : l'imagerie dessous (par défaut) ou au-dessus des
 // couleurs de profondeur ; isobathes, sondes, bandeau et curseur toujours
 // au-dessus de tout
-bool PersonalDepth_pi::RenderOverlayMultiCanvas(wxDC& dc, PlugIn_ViewPort* vp, int,
+bool BathyView_pi::RenderOverlayMultiCanvas(wxDC& dc, PlugIn_ViewPort* vp, int,
                                                 int priority) {
   if (!vp) return false;
   StoreViewport(vp);
@@ -1020,7 +1020,7 @@ bool PersonalDepth_pi::RenderOverlayMultiCanvas(wxDC& dc, PlugIn_ViewPort* vp, i
   return true;
 }
 
-bool PersonalDepth_pi::RenderGLOverlayMultiCanvas(wxGLContext*, PlugIn_ViewPort* vp, int,
+bool BathyView_pi::RenderGLOverlayMultiCanvas(wxGLContext*, PlugIn_ViewPort* vp, int,
                                                   int priority) {
   if (!vp) return false;
   StoreViewport(vp);
@@ -1063,7 +1063,7 @@ bool PersonalDepth_pi::RenderGLOverlayMultiCanvas(wxGLContext*, PlugIn_ViewPort*
   return true;
 }
 
-void PersonalDepth_pi::SetCursorLatLon(double lat, double lon) {
+void BathyView_pi::SetCursorLatLon(double lat, double lon) {
   m_curLat = lat; m_curLon = lon;
   if (!m_set.legend || (DrawLayers().empty() && ImgLayers().empty())) {
     if (!m_cursorText.empty()) {
@@ -1098,7 +1098,7 @@ void PersonalDepth_pi::SetCursorLatLon(double lat, double lon) {
   }
 }
 
-void PersonalDepth_pi::UpdateCursorText() {
+void BathyView_pi::UpdateCursorText() {
   m_cursorText.clear();
   const double radiusDeg = 12.0 / std::max(m_lastPpd, 1e-3);  // ~12 px autour du curseur
   const auto layers = DrawLayers();
@@ -1136,11 +1136,11 @@ void PersonalDepth_pi::UpdateCursorText() {
 }
 
 // ---------------------------------------------------------- configuration
-void PersonalDepth_pi::SaveConfig() {
+void BathyView_pi::SaveConfig() {
   wxFileConfig* c = GetOCPNConfigObject();
   if (!c) return;
-  c->DeleteGroup("/PlugIns/PersonalDepth");
-  c->SetPath("/PlugIns/PersonalDepth");
+  c->DeleteGroup("/PlugIns/BathyView");
+  c->SetPath("/PlugIns/BathyView");
   c->Write("Ramp", W8(m_set.ramp.serialize().c_str()));
   c->Write("Opacity", m_set.opacity);
   c->Write("Hillshade", m_set.hillshade);
@@ -1271,10 +1271,10 @@ void PersonalDepth_pi::SaveConfig() {
   c->SetPath("/");
 }
 
-void PersonalDepth_pi::LoadConfig() {
+void BathyView_pi::LoadConfig() {
   wxFileConfig* c = GetOCPNConfigObject();
   if (!c) return;
-  c->SetPath("/PlugIns/PersonalDepth");
+  c->SetPath("/PlugIns/BathyView");
   wxString ramp;
   if (c->Read("Ramp", &ramp)) m_set.ramp.deserialize(ramp.ToUTF8().data());
   double d;
@@ -1442,7 +1442,7 @@ void PersonalDepth_pi::LoadConfig() {
 // ================================================================ base
 // Couches de profondeur : couleurs (interrupteur Bathymétrie), mais aussi
 // isobathes et sondes, affichées même quand les couleurs sont masquées
-std::vector<LayerPtr> PersonalDepth_pi::DrawLayers() const {
+std::vector<LayerPtr> BathyView_pi::DrawLayers() const {
   std::vector<LayerPtr> v;
   if (!BathyNeeded()) return v;
   if (m_vd.view && m_vd.view->state() == BathyLayer::Ready) v.push_back(m_vd.view);  // dessous
@@ -1450,7 +1450,7 @@ std::vector<LayerPtr> PersonalDepth_pi::DrawLayers() const {
   return v;
 }
 
-wxString PersonalDepth_pi::DbStatus() {
+wxString BathyView_pi::DbStatus() {
   std::lock_guard<std::mutex> lk(m_dbMx);
   if (m_dbBusy)
     return U8((m_dbTitle + " — " + m_dbStep).c_str()) +
@@ -1458,7 +1458,7 @@ wxString PersonalDepth_pi::DbStatus() {
   return U8(m_dbLast.c_str());
 }
 
-void PersonalDepth_pi::DbOpen() {
+void BathyView_pi::DbOpen() {
   m_dbSources.clear();
   m_dbCells.clear();
   m_imgSources.clear();
@@ -1504,7 +1504,7 @@ void PersonalDepth_pi::DbOpen() {
                [](BathyDb& b, std::string& e, const DbProgress&) { return b.repairStats(e); });
 }
 
-void PersonalDepth_pi::StartDbJob(
+void BathyView_pi::StartDbJob(
     const std::string& title,
     std::function<bool(BathyDb&, std::string&, const DbProgress&)> job, DbKind kind) {
   if (m_dbBusy || m_dbThread.joinable() || m_set.dbFolder.empty()) return;
@@ -1578,7 +1578,7 @@ void PersonalDepth_pi::StartDbJob(
 static constexpr uintmax_t kStreamBytes = 200ull << 20;
 static constexpr size_t kStreamBlock = 4u << 20;  // sondes par bloc (~50 Mo)
 
-void PersonalDepth_pi::DbImport(const std::vector<LayerParams>& files, const std::string& group,
+void BathyView_pi::DbImport(const std::vector<LayerParams>& files, const std::string& group,
                                 const std::vector<std::vector<int64_t>>& replace) {
   const DbPriority prio = (DbPriority)m_set.dbPriority;
   const std::atomic<bool>* cancel = &m_dbCancel;
@@ -1724,7 +1724,7 @@ void PersonalDepth_pi::DbImport(const std::vector<LayerParams>& files, const std
              });
 }
 
-void PersonalDepth_pi::DbEditMeta(const std::vector<int64_t>& ids, const std::string& date,
+void BathyView_pi::DbEditMeta(const std::vector<int64_t>& ids, const std::string& date,
                                   const std::string& group, const std::string& params) {
   if (ids.empty() || (date.empty() && group.empty() && params.empty())) return;
   const DbPriority prio = (DbPriority)m_set.dbPriority;
@@ -1742,7 +1742,7 @@ void PersonalDepth_pi::DbEditMeta(const std::vector<int64_t>& ids, const std::st
              });
 }
 
-void PersonalDepth_pi::DbSetCellsVisible(const std::vector<std::string>& names, bool visible) {
+void BathyView_pi::DbSetCellsVisible(const std::vector<std::string>& names, bool visible) {
   bool changed = false;
   for (const auto& n : names)
     changed |= visible ? m_set.dbHidden.erase(n) > 0 : m_set.dbHidden.insert(n).second;
@@ -1752,7 +1752,7 @@ void PersonalDepth_pi::DbSetCellsVisible(const std::vector<std::string>& names, 
   UpdateDbView();
 }
 
-void PersonalDepth_pi::DbZoomToCells(const std::vector<std::string>& names) {
+void BathyView_pi::DbZoomToCells(const std::vector<std::string>& names) {
   double lo0 = 1e9, lo1 = -1e9, la0 = 1e9, la1 = -1e9;
   for (const auto& c : m_dbCells)
     if (std::find(names.begin(), names.end(), c.name) != names.end()) {
@@ -1767,7 +1767,7 @@ void PersonalDepth_pi::DbZoomToCells(const std::vector<std::string>& names) {
   JumpToPosition(lat, lon, 0.9 * std::min(sz.x / std::max(wm, 1.0), sz.y / std::max(hm, 1.0)));
 }
 
-void PersonalDepth_pi::DbResplit(double deg) {
+void BathyView_pi::DbResplit(double deg) {
   const std::atomic<bool>* cancel = &m_dbCancel;
   char t[96];
   std::snprintf(t, sizeof t, "%s %g°", U8("Redécoupage des fichiers en cellules de").ToStdString(wxConvUTF8).c_str(), deg);
@@ -1778,7 +1778,7 @@ void PersonalDepth_pi::DbResplit(double deg) {
   });
 }
 
-void PersonalDepth_pi::DbRemove(const std::vector<int64_t>& ids) {
+void BathyView_pi::DbRemove(const std::vector<int64_t>& ids) {
   if (ids.empty()) return;
   const DbPriority prio = (DbPriority)m_set.dbPriority;
   StartDbJob(JobLabel("Retrait de %d source(s)", ids.size()),
@@ -1787,7 +1787,7 @@ void PersonalDepth_pi::DbRemove(const std::vector<int64_t>& ids) {
              });
 }
 
-void PersonalDepth_pi::DbClean(const std::vector<int64_t>& ids, float zMin, float zMax) {
+void BathyView_pi::DbClean(const std::vector<int64_t>& ids, float zMin, float zMax) {
   if (ids.empty() || !(zMax > zMin)) return;
   m_set.boundMin = zMin;  // mêmes bornes que l'import
   m_set.boundMax = zMax;
@@ -1800,7 +1800,7 @@ void PersonalDepth_pi::DbClean(const std::vector<int64_t>& ids, float zMin, floa
              });
 }
 
-void PersonalDepth_pi::DbSetVisible(const std::vector<int64_t>& ids, bool visible) {
+void BathyView_pi::DbSetVisible(const std::vector<int64_t>& ids, bool visible) {
   if (ids.empty()) return;
   const DbPriority prio = (DbPriority)m_set.dbPriority;
   StartDbJob(JobLabel(visible ? "Affichage de %d source(s)" : "Masquage de %d source(s)", ids.size()),
@@ -1810,7 +1810,7 @@ void PersonalDepth_pi::DbSetVisible(const std::vector<int64_t>& ids, bool visibl
 }
 
 // Déplace le bloc sélectionné d'un cran dans l'ordre des rangs
-void PersonalDepth_pi::DbMove(const std::vector<int64_t>& ids, int delta) {
+void BathyView_pi::DbMove(const std::vector<int64_t>& ids, int delta) {
   std::vector<int64_t> order;
   for (const auto& d : m_dbSources) order.push_back(d.id);  // déjà triées par rang
   if (order.size() < 2) return;
@@ -1831,7 +1831,7 @@ void PersonalDepth_pi::DbMove(const std::vector<int64_t>& ids, int delta) {
              });
 }
 
-void PersonalDepth_pi::DbSetGroup(const std::vector<int64_t>& ids, const std::string& group) {
+void BathyView_pi::DbSetGroup(const std::vector<int64_t>& ids, const std::string& group) {
   if (ids.empty() || group.empty()) return;
   StartDbJob(U8("Classe ").ToStdString(wxConvUTF8) + group,
              [ids, group](BathyDb& db, std::string& err, const DbProgress&) {
@@ -1839,7 +1839,7 @@ void PersonalDepth_pi::DbSetGroup(const std::vector<int64_t>& ids, const std::st
              });
 }
 
-void PersonalDepth_pi::DbSetPriority(int prio) {
+void BathyView_pi::DbSetPriority(int prio) {
   if (prio == m_set.dbPriority) return;
   m_set.dbPriority = prio;
   SaveConfig();
@@ -1850,7 +1850,7 @@ void PersonalDepth_pi::DbSetPriority(int prio) {
 }
 
 // ================================================== référence verticale
-float PersonalDepth_pi::SourceDisplayOffset(const DbSource& d) {
+float BathyView_pi::SourceDisplayOffset(const DbSource& d) {
   const Datum vk = ViewDatum();
   if (d.datum == (int)Datum::Legacy || d.datum == (int)Datum::Free || !DatumHasSurface(vk)) return 0.f;
   if (m_srcOffsetEpoch != m_dbEpoch || m_srcOffsetDatum != (int)vk) {
@@ -1869,7 +1869,7 @@ float PersonalDepth_pi::SourceDisplayOffset(const DbSource& d) {
   return it == m_srcOffset.end() ? 0.f : it->second;
 }
 
-DatumConfig PersonalDepth_pi::DatumCfg() const {
+DatumConfig BathyView_pi::DatumCfg() const {
   DatumConfig c;
   const wxString dir = W8(m_set.vrefFranceDir.c_str());
   if (!dir.empty() && wxDirExists(dir)) {  // BathyElli v2.1 : NM/ell et ZH/ell
@@ -1890,7 +1890,7 @@ DatumConfig PersonalDepth_pi::DatumCfg() const {
   return c;
 }
 
-void PersonalDepth_pi::NationalChanged() {
+void BathyView_pi::NationalChanged() {
   m_natDir = "\x01";  // relire le dossier
   SaveConfig();
   ++m_dbEpoch;
@@ -1901,18 +1901,18 @@ void PersonalDepth_pi::NationalChanged() {
   RequestRefresh(GetOCPNCanvasWindow());
 }
 
-bool PersonalDepth_pi::DbNeedsMigration() const {
+bool BathyView_pi::DbNeedsMigration() const {
   for (const auto& d : m_dbSources)
     if (d.datum == (int)Datum::Legacy) return true;
   return false;
 }
 
-Datum PersonalDepth_pi::ViewDatum() const {
+Datum BathyView_pi::ViewDatum() const {
   // avec la marée : hauteur d'eau = profondeur au zéro des cartes + marée
   return m_set.tideMode != 0 ? Datum::Cd : DisplayDatumOf(m_set.dispDatum);
 }
 
-wxString PersonalDepth_pi::DatumShort() const {
+wxString BathyView_pi::DatumShort() const {
   switch (ViewDatum()) {
     case Datum::Lat: return "LAT";
     case Datum::Msl: return U8("NM");
@@ -1921,7 +1921,7 @@ wxString PersonalDepth_pi::DatumShort() const {
   }
 }
 
-wxString PersonalDepth_pi::DatumInfo() const {
+wxString BathyView_pi::DatumInfo() const {
   if (DbNeedsMigration())
     return U8("Base d'une version antérieure : profondeurs au zéro des cartes, à migrer vers le "
               "niveau moyen (bouton « Migrer la base… »).");
@@ -1956,7 +1956,7 @@ wxString PersonalDepth_pi::DatumInfo() const {
   return t;
 }
 
-void PersonalDepth_pi::DatumChanged() {
+void BathyView_pi::DatumChanged() {
   SaveConfig();
   ++m_dbEpoch;
   if (m_renderer) m_renderer->Invalidate();
@@ -1976,7 +1976,7 @@ void PersonalDepth_pi::DatumChanged() {
   RequestRefresh(GetOCPNCanvasWindow());
 }
 
-void PersonalDepth_pi::DbMigrate(bool ask) {
+void BathyView_pi::DbMigrate(bool ask) {
   if (!DbNeedsMigration() || m_dbBusy) return;
   wxFileName bak(W8(m_set.dbFolder.c_str()), "");
   bak.AppendDir("backup_before_MSL");
@@ -1993,7 +1993,7 @@ void PersonalDepth_pi::DbMigrate(bool ask) {
            "maintenant ? Les fichiers de la base (%.0f Mo) sont d'abord copiés dans :\n%s\n\nSans "
            "migration, la base reste affichée telle quelle, mais l'import est bloqué."),
         bytes / 1e6, dir);
-    if (wxMessageBox(msg, "PersonalDepth", wxYES_NO | wxICON_QUESTION) != wxYES) return;
+    if (wxMessageBox(msg, "BathyView", wxYES_NO | wxICON_QUESTION) != wxYES) return;
   }
   const std::string backup = dir.ToUTF8().data();
   const DbPriority prio = (DbPriority)m_set.dbPriority;
@@ -2004,14 +2004,14 @@ void PersonalDepth_pi::DbMigrate(bool ask) {
              });
 }
 
-std::string PersonalDepth_pi::LandMaskFile(std::string* name) const {
+std::string BathyView_pi::LandMaskFile(std::string* name) const {
   std::string file, nm;
   if (!m_set.landMaskOn || !LandMask::Find(m_set.landMask, file, nm)) file.clear(), nm.clear();
   if (name) *name = nm;
   return file;
 }
 
-std::vector<std::string> PersonalDepth_pi::ShoreFileList(const std::string& s) {
+std::vector<std::string> BathyView_pi::ShoreFileList(const std::string& s) {
   std::vector<std::string> v;
   size_t a = 0;
   while (a <= s.size()) {
@@ -2027,7 +2027,7 @@ std::vector<std::string> PersonalDepth_pi::ShoreFileList(const std::string& s) {
   return v;
 }
 
-PersonalDepth_pi::LandCfg PersonalDepth_pi::LandConfig() const {
+BathyView_pi::LandCfg BathyView_pi::LandConfig() const {
   LandCfg c;
   if (!m_set.landMaskOn) return c;
   c.base = LandMaskFile();
@@ -2037,7 +2037,7 @@ PersonalDepth_pi::LandCfg PersonalDepth_pi::LandConfig() const {
 }
 
 // fond et traits personnels ; erreurs ajoutées à `errors` (le reste est gardé)
-void PersonalDepth_pi::OpenLand(const LandCfg& c, LandMask& m, std::string& errors) {
+void BathyView_pi::OpenLand(const LandCfg& c, LandMask& m, std::string& errors) {
   std::string le;
   if (!c.base.empty() && !m.open(c.base, le)) errors += le + "\n";
   for (const std::string& f : c.custom) {
@@ -2046,7 +2046,7 @@ void PersonalDepth_pi::OpenLand(const LandCfg& c, LandMask& m, std::string& erro
   }
 }
 
-void PersonalDepth_pi::DbApplyLandMask() {
+void BathyView_pi::DbApplyLandMask() {
   if (m_dbBusy || DbNeedsMigration() || m_dbSources.empty()) return;
   const LandCfg landCfg = LandConfig();
   if (!landCfg.any()) return;
@@ -2069,7 +2069,7 @@ void PersonalDepth_pi::DbApplyLandMask() {
              });
 }
 
-void PersonalDepth_pi::DbUpdateDatum() {
+void BathyView_pi::DbUpdateDatum() {
   if (m_dbBusy || DbNeedsMigration()) return;
   const DbPriority prio = (DbPriority)m_set.dbPriority;
   const std::atomic<bool>* cancel = &m_dbCancel;
@@ -2084,7 +2084,7 @@ void PersonalDepth_pi::DbUpdateDatum() {
 
 // Vue de la base : reconstruite en tâche de fond quand la carte sort de la
 // zone déjà préparée (marge de 50 %) ou quand le niveau de détail change
-void PersonalDepth_pi::UpdateView(DbViewSlot& V, DbKind kind, BathyRenderer& R) {
+void BathyView_pi::UpdateView(DbViewSlot& V, DbKind kind, BathyRenderer& R) {
   const bool depth = kind == DbKind::Depth;
   const auto& sources = depth ? m_dbSources : m_imgSources;
   if (m_set.dbFolder.empty() || sources.empty() || (depth ? !BathyNeeded() : !(m_set.shown && m_set.imgShow))) {
@@ -2271,12 +2271,12 @@ void PersonalDepth_pi::UpdateView(DbViewSlot& V, DbKind kind, BathyRenderer& R) 
   }
 }
 
-void PersonalDepth_pi::UpdateDbView() {
+void BathyView_pi::UpdateDbView() {
   UpdateView(m_vd, DbKind::Depth, *m_renderer);
   UpdateView(m_vi, DbKind::Imagery, *m_imgRenderer);
 }
 
-void PersonalDepth_pi::ResetView(DbViewSlot& V, BathyRenderer* R) {
+void BathyView_pi::ResetView(DbViewSlot& V, BathyRenderer* R) {
   if (V.stop) *V.stop = true;
   if (V.next) V.next->cancel();
   if (R) R->ClearPending();
@@ -2286,12 +2286,12 @@ void PersonalDepth_pi::ResetView(DbViewSlot& V, BathyRenderer* R) {
 }
 
 // ======================================================= palette automatique
-void PersonalDepth_pi::AutoPaletteChanged() {
+void BathyView_pi::AutoPaletteChanged() {
   SaveConfig();
   UpdateAutoPalette(true);
 }
 
-void PersonalDepth_pi::SetAutoPalette(bool on) {
+void BathyView_pi::SetAutoPalette(bool on) {
   DisplaySettings& s = m_set;
   if (s.autoPalette == on) return;
   // couleurs de référence : celles de la palette affichée (préréglage ou seuils
@@ -2304,14 +2304,14 @@ void PersonalDepth_pi::SetAutoPalette(bool on) {
   if (m_dlg) m_dlg->RefreshPalette();
 }
 
-void PersonalDepth_pi::ApplyPreset(const std::string& name) {
+void BathyView_pi::ApplyPreset(const std::string& name) {
   DisplaySettings& s = m_set;
   ColorRamp& r = s.ramp;
   ColorRamp p;
   if (name.rfind("file:", 0) == 0) {  // palette du dossier de l'utilisateur
     std::string err;
     if (!p.loadCPT(name.substr(5), err)) {
-      wxMessageBox(U8(err.c_str()), "PersonalDepth", wxOK | wxICON_WARNING);
+      wxMessageBox(U8(err.c_str()), "BathyView", wxOK | wxICON_WARNING);
       return;
     }
   } else {
@@ -2341,7 +2341,7 @@ void PersonalDepth_pi::ApplyPreset(const std::string& name) {
 }
 
 // ------------------------------------------------------ bandeau de palette
-bool PersonalDepth_pi::MouseEventHook(wxMouseEvent& e) {
+bool BathyView_pi::MouseEventHook(wxMouseEvent& e) {
   if (!m_set.banner || !m_renderer) return false;
   const BannerHit& h = m_renderer->Banner();
   if (!h.valid) return false;
@@ -2410,7 +2410,7 @@ bool PersonalDepth_pi::MouseEventHook(wxMouseEvent& e) {
   return true;  // le clic sur le bandeau ne déplace pas la carte
 }
 
-void PersonalDepth_pi::BannerClick(int part, wxWindow* win, wxPoint pos) {
+void BathyView_pi::BannerClick(int part, wxWindow* win, wxPoint pos) {
   if (!win) win = GetOCPNCanvasWindow();
   if (win && win->HasCapture()) win->ReleaseMouse();  // par sécurité
   switch (part) {
@@ -2500,7 +2500,7 @@ void PersonalDepth_pi::BannerClick(int part, wxWindow* win, wxPoint pos) {
 }
 
 // Isobathes / sondes changées depuis le bandeau
-void PersonalDepth_pi::ChartTextChanged(bool contours) {
+void BathyView_pi::ChartTextChanged(bool contours) {
   if (contours) ++m_set.contourVersion;  // isobathes recalculées
   ViewChanged();
   if (m_dlg) m_dlg->RefreshPalette();
@@ -2509,7 +2509,7 @@ void PersonalDepth_pi::ChartTextChanged(bool contours) {
 // Menu de l'icône isobathes du bandeau : affichage des isobathes, seuils de
 // la palette ou intervalle régulier (valeurs rondes dans l'unité affichée, ou
 // saisie), affichage des sondes ; les autres réglages restent dans le panneau
-void PersonalDepth_pi::BannerChartMenu(wxWindow* win, wxPoint pos) {
+void BathyView_pi::BannerChartMenu(wxWindow* win, wxPoint pos) {
   DisplaySettings& s = m_set;
   const float k = s.depthK > 0 ? s.depthK : 1.f;
   const std::vector<double> vals = k > 1.5f ? std::vector<double>{1, 2, 5, 10, 20, 50, 100}
@@ -2568,7 +2568,7 @@ void PersonalDepth_pi::BannerChartMenu(wxWindow* win, wxPoint pos) {
 
 // Saisie d'une borne de la palette. Automatique : borne imposée (vide = calculée) ;
 // manuel : les seuils sont étirés linéairement sur la nouvelle plage.
-void PersonalDepth_pi::BannerRange(bool isMin, wxWindow* win) {
+void BathyView_pi::BannerRange(bool isMin, wxWindow* win) {
   DisplaySettings& s = m_set;
   auto& st = s.ramp.stops;
   if (st.empty()) return;
@@ -2619,7 +2619,7 @@ void PersonalDepth_pi::BannerRange(bool isMin, wxWindow* win) {
 
 // Seuils recalculés d'après les profondeurs du moment (sonde ZH + marée) :
 // toutes les données (base + couches) ou la seule zone affichée
-wxString PersonalDepth_pi::AutoPaletteInfo() const {
+wxString BathyView_pi::AutoPaletteInfo() const {
   const DisplaySettings& s = m_set;
   if (!s.autoPalette || !m_autoSum.ok) return wxString();
   const float k = s.depthK > 0 ? s.depthK : 1.f;
@@ -2629,7 +2629,7 @@ wxString PersonalDepth_pi::AutoPaletteInfo() const {
                           s.autoMinOn || s.autoMaxOn ? U8(", bornes imposées") : wxString());
 }
 
-void PersonalDepth_pi::UpdateAutoPalette(bool force) {
+void BathyView_pi::UpdateAutoPalette(bool force) {
   DisplaySettings& s = m_set;
   if (!s.autoPalette) { m_autoSum = AutoSummary(); m_autoKey.clear(); return; }
   float lo = 1e30f, hi = -1e30f;
@@ -2714,7 +2714,7 @@ void PersonalDepth_pi::UpdateAutoPalette(bool force) {
 }
 
 // Centre la carte sur l'emprise des sources choisies
-void PersonalDepth_pi::DbZoomTo(const std::vector<int64_t>& ids) {
+void BathyView_pi::DbZoomTo(const std::vector<int64_t>& ids) {
   double lo0 = 1e9, lo1 = -1e9, la0 = 1e9, la1 = -1e9;
   for (const auto& d : m_dbSources)
     if (std::find(ids.begin(), ids.end(), d.id) != ids.end()) {
@@ -2730,7 +2730,7 @@ void PersonalDepth_pi::DbZoomTo(const std::vector<int64_t>& ids) {
 }
 
 // ================================================================ imagerie
-std::vector<LayerPtr> PersonalDepth_pi::ImgLayers() const {
+std::vector<LayerPtr> BathyView_pi::ImgLayers() const {
   std::vector<LayerPtr> v;
   if (m_set.shown && m_set.imgShow && m_vi.view && m_vi.view->state() == BathyLayer::Ready) v.push_back(m_vi.view);
   return v;
@@ -2768,7 +2768,7 @@ ColorRamp ImageryRamp(const DisplaySettings& s) {
   return r;
 }
 
-const DisplaySettings& PersonalDepth_pi::ImgSettings() {
+const DisplaySettings& BathyView_pi::ImgSettings() {
   if (m_imgSetVersion == m_set.imgVersion) return m_imgSet;
   DisplaySettings& d = m_imgSet;
   d.ramp = ImageryRamp(m_set);
@@ -2789,7 +2789,7 @@ const DisplaySettings& PersonalDepth_pi::ImgSettings() {
   return d;
 }
 
-wxString PersonalDepth_pi::ImgCursorText() {
+wxString BathyView_pi::ImgCursorText() {
   const auto img = ImgLayers();
   if (img.empty()) return wxString();
   const double radiusDeg = 2.0 / std::max(m_lastPpd, 1e-3);
@@ -2813,7 +2813,7 @@ wxString PersonalDepth_pi::ImgCursorText() {
   return U8("Imagerie") + wxString::Format(" %.0f %%", n * 100.f);
 }
 
-void PersonalDepth_pi::ImageryChanged() {
+void BathyView_pi::ImageryChanged() {
   ++m_set.imgVersion;
   SaveConfig();
   if (m_dlg) m_dlg->RefreshImageryDisplay();
@@ -2822,7 +2822,7 @@ void PersonalDepth_pi::ImageryChanged() {
 
 // Contraste automatique de l'imagerie : noir et blanc aux valeurs à 2 % et
 // 98 % de la zone affichée, ou étirement d'import de chaque image (0 – 100 %)
-void PersonalDepth_pi::UpdateImgAuto(bool force) {
+void BathyView_pi::UpdateImgAuto(bool force) {
   if (!m_set.imgAuto) return;
   int lo = 0, hi = 100;
   if (m_set.imgAutoSource == 1) {
@@ -2864,7 +2864,7 @@ void PersonalDepth_pi::UpdateImgAuto(bool force) {
   RequestRefresh(GetOCPNCanvasWindow());
 }
 
-void PersonalDepth_pi::LayersShownChanged() {
+void BathyView_pi::LayersShownChanged() {
   SaveConfig();
   if (m_renderer) m_renderer->Invalidate();
   if (m_imgRenderer) m_imgRenderer->Invalidate();
@@ -2876,7 +2876,7 @@ void PersonalDepth_pi::LayersShownChanged() {
 // Réimport des images sélectionnées avec les réglages d'import actuels
 // (pixel, égalisation, décalage du sonar, fond) : la nouvelle image remplace
 // l'ancienne, qui garde sa date et sa classe ; l'ancienne reste si l'import échoue
-bool PersonalDepth_pi::ImgReimport(const std::vector<int64_t>& ids, std::string& missing) {
+bool BathyView_pi::ImgReimport(const std::vector<int64_t>& ids, std::string& missing) {
   std::vector<std::string> files;
   std::vector<ImgReplace> rep;
   for (const auto& d : m_imgSources) {
@@ -2894,7 +2894,7 @@ bool PersonalDepth_pi::ImgReimport(const std::vector<int64_t>& ids, std::string&
   return true;
 }
 
-void PersonalDepth_pi::ImgImport(const std::vector<std::string>& files, const std::string& group,
+void BathyView_pi::ImgImport(const std::vector<std::string>& files, const std::string& group,
                                  const std::vector<ImgReplace>& replace) {
   if (files.empty()) return;
   ImageryOptions o;
@@ -2971,7 +2971,7 @@ void PersonalDepth_pi::ImgImport(const std::vector<std::string>& files, const st
              DbKind::Imagery);
 }
 
-void PersonalDepth_pi::ImgRemove(const std::vector<int64_t>& ids) {
+void BathyView_pi::ImgRemove(const std::vector<int64_t>& ids) {
   if (ids.empty()) return;
   StartDbJob(JobLabel("Retrait de %d image(s)", ids.size()),
              [ids](BathyDb& db, std::string& err, const DbProgress& prog) {
@@ -2980,7 +2980,7 @@ void PersonalDepth_pi::ImgRemove(const std::vector<int64_t>& ids) {
              DbKind::Imagery);
 }
 
-void PersonalDepth_pi::ImgSetVisible(const std::vector<int64_t>& ids, bool visible) {
+void BathyView_pi::ImgSetVisible(const std::vector<int64_t>& ids, bool visible) {
   if (ids.empty()) return;
   StartDbJob(JobLabel(visible ? "Affichage de %d image(s)" : "Masquage de %d image(s)", ids.size()),
              [ids, visible](BathyDb& db, std::string& err, const DbProgress& prog) {
@@ -2989,7 +2989,7 @@ void PersonalDepth_pi::ImgSetVisible(const std::vector<int64_t>& ids, bool visib
              DbKind::Imagery);
 }
 
-void PersonalDepth_pi::ImgZoomTo(const std::vector<int64_t>& ids) {
+void BathyView_pi::ImgZoomTo(const std::vector<int64_t>& ids) {
   double lo0 = 1e9, lo1 = -1e9, la0 = 1e9, la1 = -1e9;
   for (const auto& d : m_imgSources)
     if (std::find(ids.begin(), ids.end(), d.id) != ids.end()) {
@@ -3136,12 +3136,12 @@ bool ApplyImportPrefs(const std::string& text, DisplaySettings& s) {
 }
 
 // ------------------------------------------------------------ courbe de marée
-time_t PersonalDepth_pi::TideChartTime() const {
+time_t BathyView_pi::TideChartTime() const {
   return m_set.tideMode == 1 ? std::time(nullptr)
                              : (time_t)(m_set.tideTime + (long long)m_set.tideShiftMin * 60);
 }
 
-std::vector<TideChartPoint> PersonalDepth_pi::TideChartPoints(wxString& source, wxString& why) {
+std::vector<TideChartPoint> BathyView_pi::TideChartPoints(wxString& source, wxString& why) {
   std::vector<TideChartPoint> pts;
   source.clear();
   why.clear();
@@ -3210,7 +3210,7 @@ std::vector<TideChartPoint> PersonalDepth_pi::TideChartPoints(wxString& source, 
   return pts;
 }
 
-void PersonalDepth_pi::TideChartSeries(const std::vector<TideChartPoint>& pts,
+void BathyView_pi::TideChartSeries(const std::vector<TideChartPoint>& pts,
                                        const std::vector<time_t>& t,
                                        std::vector<std::vector<double>>& h) {
   h.assign(pts.size(), std::vector<double>(t.size(), NAN));
@@ -3284,7 +3284,7 @@ static bool TcdHasName(const wxString& file, const wxString& station) {
 // (texte) qui contient le nom de la station l'emporte, sinon le seul .tcd
 // actif, sinon le .tcd qui contient ce nom. Zéro connu seulement pour TICON
 // (LAT de TICON).
-std::vector<wxString> PersonalDepth_pi::TideDataFiles() {
+std::vector<wxString> BathyView_pi::TideDataFiles() {
   std::vector<wxString> files;
   if (wxFileConfig* c = GetOCPNConfigObject()) {
     const wxString old = c->GetPath();
@@ -3306,7 +3306,7 @@ std::vector<wxString> PersonalDepth_pi::TideDataFiles() {
   return files;
 }
 
-double PersonalDepth_pi::TideStationToMetres(const wxString& station, double lat, double lon) {
+double BathyView_pi::TideStationToMetres(const wxString& station, double lat, double lon) {
   auto it = m_tideStationUnits.find(station);
   if (it != m_tideStationUnits.end()) return it->second;
   double k = NAN;
@@ -3334,7 +3334,7 @@ double PersonalDepth_pi::TideStationToMetres(const wxString& station, double lat
   return k;
 }
 
-wxString PersonalDepth_pi::TideDatasetLabel(const wxString& station) {
+wxString BathyView_pi::TideDatasetLabel(const wxString& station) {
   auto it = m_tideDatasetLabels.find(station);
   if (it != m_tideDatasetLabels.end()) return it->second;
   const std::vector<wxString> files = TideDataFiles();
@@ -3378,13 +3378,13 @@ wxString PersonalDepth_pi::TideDatasetLabel(const wxString& station) {
   return label;
 }
 
-bool PersonalDepth_pi::TideChartDownloading() const {
+bool BathyView_pi::TideChartDownloading() const {
   return m_set.tideSource == 2 && m_gauges && m_gauges->Busy();
 }
 
-int PersonalDepth_pi::TideChartDataVersion() const { return m_gauges ? m_gauges->Version() : 0; }
+int BathyView_pi::TideChartDataVersion() const { return m_gauges ? m_gauges->Version() : 0; }
 
-void PersonalDepth_pi::ShowTideChart() {
+void BathyView_pi::ShowTideChart() {
   if (!m_chart) m_chart = new TideChartDialog(GetOCPNCanvasWindow(), this);
   m_chart->Show();
   m_chart->Raise();

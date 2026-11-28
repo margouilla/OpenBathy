@@ -1,8 +1,8 @@
-# PersonalDepth_pi - macOS : les bibliothèques wxWidgets sont celles livrées
+# BathyView_pi - macOS : les bibliothèques wxWidgets sont celles livrées
 # dans OpenCPN.app (Contents/Frameworks). Chaque référence libwx_*-3.2*.dylib
 # de la bibliothèque du plugin est réécrite vers ce dossier.
 # Copyright (C) 2026 Marcaurelio Franzetti - GPL-2.0-or-later
-# cmake -DDYLIB=<libPersonalDepth_pi.dylib> -P PdMacFixWx.cmake
+# cmake -DDYLIB=<libBathyView_pi.dylib> -P PdMacFixWx.cmake
 execute_process(COMMAND otool -L "${DYLIB}" OUTPUT_VARIABLE refs RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
   message(FATAL_ERROR "otool -L a échoué sur ${DYLIB}")

@@ -25,11 +25,11 @@
 #include <string>
 #include <vector>
 
-class PersonalDepth_pi;
+class BathyView_pi;
 
 class DataDialog : public wxDialog {
  public:
-  DataDialog(wxWindow* parent, PersonalDepth_pi* pi);
+  DataDialog(wxWindow* parent, BathyView_pi* pi);
   void RefreshDb();                    // sources et découpage
   void SetDbStatus(const wxString& t);  // opération en cours / dernier résultat
 
@@ -43,7 +43,7 @@ class DataDialog : public wxDialog {
   void OnEdit();
   void OnResplit();
 
-  PersonalDepth_pi* m_pi;
+  BathyView_pi* m_pi;
   wxChoice* m_prio = nullptr;
   wxStaticText* m_split = nullptr;
   wxButton* m_splitBtn = nullptr;

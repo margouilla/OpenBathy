@@ -240,8 +240,8 @@ class TideChartPanel : public wxPanel {
 };
 
 // -------------------------------------------------------------- fenêtre
-TideChartDialog::TideChartDialog(wxWindow* parent, PersonalDepth_pi* pi)
-    : wxDialog(parent, wxID_ANY, U8("PersonalDepth — courbe de marée"), wxDefaultPosition,
+TideChartDialog::TideChartDialog(wxWindow* parent, BathyView_pi* pi)
+    : wxDialog(parent, wxID_ANY, U8("BathyView — courbe de marée"), wxDefaultPosition,
                wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
       m_pi(pi) {
   auto* col = new wxBoxSizer(wxVERTICAL);

@@ -77,7 +77,7 @@
 #define GL_LUMINANCE16 0x8042
 #endif
 
-#include "PersonalDepth_pi.h"
+#include "BathyView_pi.h"
 
 using namespace pd;
 

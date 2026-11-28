@@ -38,7 +38,7 @@
 #include <algorithm>
 #include <set>
 
-#include "PersonalDepth_pi.h"
+#include "BathyView_pi.h"
 #include "core/Projection.h"
 #include "core/Tracks.h"
 
@@ -62,7 +62,7 @@ static wxString CrsLabel(const CrsEntry& e) {
   return U8(e.group.c_str()) + W8(" — ") + n;
 }
 
-ImportDialog::ImportDialog(wxWindow* parent, PersonalDepth_pi* pi,
+ImportDialog::ImportDialog(wxWindow* parent, BathyView_pi* pi,
                            const std::vector<DbSource>* edit)
     : wxDialog(parent, wxID_ANY,
                edit ? U8("Modifier les sources") : U8("Importer dans la base de bathymétrie"),
@@ -295,7 +295,7 @@ wxSizer* ImportDialog::BuildFiles(wxWindow* p) {
     }
     ps.Sort();
     if (ps.empty())
-      wxMessageBox(U8("Aucun fichier de bathymétrie dans ce dossier."), "PersonalDepth",
+      wxMessageBox(U8("Aucun fichier de bathymétrie dans ce dossier."), "BathyView",
                    wxICON_INFORMATION, this);
     AddPaths(ps);
   });
@@ -580,7 +580,7 @@ wxSizer* ImportDialog::BuildWater(wxWindow* p) {
     std::string err;
     if (!ser->load(m_water->GetValue().Trim().Trim(false).ToStdString(wxConvUTF8), m_waterFmt,
                    m_waterFeet ? 0.3048 : 1.0, err)) {
-      wxMessageBox(W8(err.c_str()), "PersonalDepth", wxOK | wxICON_WARNING, this);
+      wxMessageBox(W8(err.c_str()), "BathyView", wxOK | wxICON_WARNING, this);
       return;
     }
     WaterLevelDialog d(this, ser, m_waterFeet ? 0.3048 : 1.0, m_waterFeet ? "ft" : "m");
@@ -819,7 +819,7 @@ bool ImportDialog::CurrentCrs(std::string& def, std::string& name) {
     def = m_crsCustom->GetValue().Trim().Trim(false).ToUTF8().data();
     name = def;
     if (def.empty()) {
-      wxMessageBox(U8("Saisir un code EPSG ou une chaîne PROJ."), "PersonalDepth", wxICON_WARNING, this);
+      wxMessageBox(U8("Saisir un code EPSG ou une chaîne PROJ."), "BathyView", wxICON_WARNING, this);
       return false;
     }
   } else if (sel >= 0) {
@@ -839,7 +839,7 @@ bool ImportDialog::CurrentCrs(std::string& def, std::string& name) {
   Crs test;
   std::string err;
   if (!Crs::Parse(def, test, err)) {
-    wxMessageBox(U8("Système de coordonnées invalide : ") + U8(err.c_str()), "PersonalDepth",
+    wxMessageBox(U8("Système de coordonnées invalide : ") + U8(err.c_str()), "BathyView",
                  wxICON_WARNING, this);
     return false;
   }
@@ -978,7 +978,7 @@ void ImportDialog::UpdateVrefControls() {
 bool ImportDialog::CurrentVref(VerticalRefParams& v) {
   v = VerticalRefParams();
   auto fail = [this](const wxString& m) {
-    wxMessageBox(m, "PersonalDepth", wxICON_WARNING, this);
+    wxMessageBox(m, "BathyView", wxICON_WARNING, this);
     return false;
   };
   auto exists = [](const wxString& f) { return wxFileExists(f); };
@@ -1122,7 +1122,7 @@ void ImportDialog::OnOk(wxCommandEvent&) {
                         "la date (AAAAMMJJ) dans le nom des fichiers, ou bien choisir « Format "
                         "personnalisé » avec la colonne date (et heure). Fichiers sans date :") +
                          missing,
-                     "PersonalDepth", wxOK | wxICON_WARNING, this);
+                     "BathyView", wxOK | wxICON_WARNING, this);
         return;
       }
     }
@@ -1130,7 +1130,7 @@ void ImportDialog::OnOk(wxCommandEvent&) {
     std::string err;
     if (!ser->load(m_water->GetValue().Trim().Trim(false).ToStdString(wxConvUTF8), m_waterFmt,
                    m_waterFeet ? 0.3048 : 1.0, err)) {
-      wxMessageBox(W8(err.c_str()), "PersonalDepth", wxOK | wxICON_WARNING, this);
+      wxMessageBox(W8(err.c_str()), "BathyView", wxOK | wxICON_WARNING, this);
       return;
     }
     water = ser;
@@ -1152,7 +1152,7 @@ void ImportDialog::OnOk(wxCommandEvent&) {
       char* end = nullptr;
       const double v = std::strtod(tok.c_str(), &end);
       if (end == tok.c_str() || *end) {
-        wxMessageBox(U8("Valeur NODATA illisible : « ") + W8(tok.c_str()) + U8(" »"), "PersonalDepth",
+        wxMessageBox(U8("Valeur NODATA illisible : « ") + W8(tok.c_str()) + U8(" »"), "BathyView",
                      wxOK | wxICON_WARNING, this);
         return;
       }
@@ -1160,12 +1160,12 @@ void ImportDialog::OnOk(wxCommandEvent&) {
     }
     if (nodata.empty()) {
       wxMessageBox(U8("Indiquer au moins une valeur NODATA, ou décocher l'option."),
-                   "PersonalDepth", wxOK | wxICON_WARNING, this);
+                   "BathyView", wxOK | wxICON_WARNING, this);
       return;
     }
   }
   if (m_boundsOn->GetValue() && !(m_boundMax->GetValue() > m_boundMin->GetValue())) {
-    wxMessageBox(U8("Bornes de Z : Z1 doit être inférieur à Z2."), "PersonalDepth",
+    wxMessageBox(U8("Bornes de Z : Z1 doit être inférieur à Z2."), "BathyView",
                  wxOK | wxICON_WARNING, this);
     return;
   }
@@ -1191,7 +1191,7 @@ void ImportDialog::OnOk(wxCommandEvent&) {
       wxMessageBox(wxString::Format(U8("%d fichier(s) d'origine introuvable(s) :"), nm) + missing +
                        U8("\n\nRelecture impossible : remettre les fichiers à leur place, ou ne "
                           "changer que la date et la classe."),
-                   "PersonalDepth", wxOK | wxICON_WARNING, this);
+                   "BathyView", wxOK | wxICON_WARNING, this);
       return;
     }
   }

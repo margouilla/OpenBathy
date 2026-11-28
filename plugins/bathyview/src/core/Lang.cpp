@@ -200,14 +200,14 @@ bool WriteTranslationTemplate(const std::string& path, int lang, std::string& er
   };
   for (const auto& e : kOrder) order.push_back({e[0], e[1]});
   std::fputs(
-      "# PersonalDepth_pi — interface translation (gettext .po, UTF-8)\n"
+      "# BathyView_pi — interface translation (gettext .po, UTF-8)\n"
       "# msgid = English text, msgstr = translation (empty: English is shown).\n"
       "# msgctxt, when present, is the exact French source text: it separates two\n"
       "# texts that are the same in English but need different translations.\n"
       "# Keep the %d, %s, %.2f… of the English text, in the same order.\n"
       "# \\n is a line break.\n"
       "#\n"
-      "# Your corrected copy: put it in the PersonalDepth_pi user folder (the one\n"
+      "# Your corrected copy: put it in the BathyView_pi user folder (the one\n"
       "# that holds the palettes folder), in a \"lang\" subfolder, with the same\n"
       "# file name. It is read after this one and is kept on plugin updates.\n"
       "msgid \"\"\n"

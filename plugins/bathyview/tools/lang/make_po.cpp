@@ -1,13 +1,13 @@
-// PersonalDepth_pi - personal bathymetry plugin for OpenCPN
+// BathyView_pi - personal bathymetry plugin for OpenCPN
 // Copyright (C) 2026 Marcaurelio Franzetti <marcaurelio.franzetti@gmail.com>
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // Écrit le fichier de traduction .po d'une langue (anglais -> langue) depuis les
-// tables du plugin : data/lang/PersonalDepth_ru.po (traductions compilées) ou
+// tables du plugin : data/lang/BathyView_ru.po (traductions compilées) ou
 // un modèle vide pour une nouvelle langue.
 //   g++ -std=c++17 -o make_po tools/lang/make_po.cpp src/core/Lang.cpp src/core/FileUtil.cpp
-//   ./make_po ru data/lang/PersonalDepth_ru.po
-//   ./make_po xx PersonalDepth_xx.po      (modèle vide)
+//   ./make_po ru data/lang/BathyView_ru.po
+//   ./make_po xx BathyView_xx.po      (modèle vide)
 #include <cstdio>
 #include <string>
 

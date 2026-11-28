@@ -123,7 +123,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/wx-universal
-          key: wx-${{ env.WX_VERSION }}-universal-macos11-v1
+          key: wx-${{ env.WX_VERSION }}-universal-macos11-v2
       - name: wxWidgets universel (arm64 + x86_64, macOS 11)
         if: steps.wxcache.outputs.cache-hit != 'true'
         run: |
@@ -135,7 +135,7 @@ jobs:
             --with-osx_cocoa --enable-universal_binary=arm64,x86_64 \
             --with-macosx-version-min=11.0 --with-opengl \
             --with-libpng=builtin --with-libjpeg=builtin --with-libtiff=builtin \
-            --with-zlib=builtin --with-expat=builtin --with-regex=builtin \
+            --with-zlib=sys --with-expat=builtin --with-regex=builtin \
             --without-liblzma --disable-webview --disable-mediactrl
           make -j"$(sysctl -n hw.ncpu)"
           make install
@@ -151,8 +151,8 @@ jobs:
           fi
           (cd build && ctest --output-on-failure)
           lipo -info build/bin/test_model build/bin/test_io
-          lipo -info build/plugins/bathyview/libPersonalDepth_pi.dylib
-          otool -L build/plugins/bathyview/libPersonalDepth_pi.dylib
+          lipo -info build/plugins/bathyview/libBathyView_pi.dylib
+          otool -L build/plugins/bathyview/libBathyView_pi.dylib
           cmake --build build --target pd-package
       - uses: actions/upload-artifact@v6
         with:

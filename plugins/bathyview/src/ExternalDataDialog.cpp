@@ -17,7 +17,7 @@
 #include <mutex>
 #include <thread>
 
-#include "PersonalDepth_pi.h"
+#include "BathyView_pi.h"
 #include "core/Archive.h"
 #include "core/FileUtil.h"
 #include "core/Lang.h"
@@ -41,7 +41,7 @@ wxString SizeText(long long n) {
 wxString CachePath(const wxString& dir) { return dir + wxFileName::GetPathSeparator() + "catalog.json"; }
 }  // namespace
 
-ExternalDataDialog::ExternalDataDialog(wxWindow* parent, PersonalDepth_pi* pi)
+ExternalDataDialog::ExternalDataDialog(wxWindow* parent, BathyView_pi* pi)
     : wxDialog(parent, wxID_ANY, U8("Données externes"), wxDefaultPosition, wxDefaultSize,
                wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
       m_pi(pi) {
@@ -49,7 +49,7 @@ ExternalDataDialog::ExternalDataDialog(wxWindow* parent, PersonalDepth_pi* pi)
   auto* v = new wxBoxSizer(wxVERTICAL);
   auto* intro = new wxStaticText(
       this, wxID_ANY,
-      U8("Fichiers de référence utilisés par PersonalDepth (zéro des cartes, niveau moyen, géoïde, marée). "
+      U8("Fichiers de référence utilisés par BathyView (zéro des cartes, niveau moyen, géoïde, marée). "
          "Ceux dont la licence le permet se téléchargent ici en un clic ; les autres demandent un compte "
          "chez leur producteur : le bouton ouvre la page qui explique comment les obtenir."));
   intro->Wrap(FromDIP(640));
@@ -79,8 +79,8 @@ ExternalDataDialog::ExternalDataDialog(wxWindow* parent, PersonalDepth_pi* pi)
   m_desc = new wxStaticText(sb, wxID_ANY, "");
   m_lic = new wxStaticText(sb, wxID_ANY, "");
   m_lic->SetForegroundColour(wxColour(90, 90, 90));
-  m_page = new wxHyperlinkCtrl(sb, wxID_ANY, U8("Page de la donnée"), "https://github.com/margouilla/PersonalDepth_pi");
-  m_licLink = new wxHyperlinkCtrl(sb, wxID_ANY, U8("Texte de la licence"), "https://github.com/margouilla/PersonalDepth_pi");
+  m_page = new wxHyperlinkCtrl(sb, wxID_ANY, U8("Page de la donnée"), "https://github.com/margouilla/OpenBathy");
+  m_licLink = new wxHyperlinkCtrl(sb, wxID_ANY, U8("Texte de la licence"), "https://github.com/margouilla/OpenBathy");
   det->Add(m_desc, 0, wxEXPAND | wxALL, 4);
   det->Add(m_lic, 0, wxEXPAND | wxLEFT | wxRIGHT, 4);
   auto* links = new wxBoxSizer(wxHORIZONTAL);
@@ -272,7 +272,7 @@ bool ExternalDataDialog::Install(const CatalogItem& it, bool askLicence, bool& a
   wxString err;
   if (!m_pi->Download(W8(it.url.c_str()), dest, U8("Données externes"), W8(it.title(lang).c_str()), this, err,
                       &aborted)) {
-    if (!aborted) wxMessageBox(err, "PersonalDepth", wxOK | wxICON_WARNING, this);
+    if (!aborted) wxMessageBox(err, "BathyView", wxOK | wxICON_WARNING, this);
     return false;
   }
   const std::string d8 = dest.ToStdString(wxConvUTF8);
@@ -285,7 +285,7 @@ bool ExternalDataDialog::Install(const CatalogItem& it, bool askLicence, bool& a
                            "différente) : le producteur l'a peut-être mis à jour, ou le téléchargement est "
                            "abîmé. « Mettre à jour la liste » récupère les dernières empreintes.\n\nGarder ce "
                            "fichier quand même ?"),
-                        "PersonalDepth", wxYES_NO | wxNO_DEFAULT | wxICON_WARNING);
+                        "BathyView", wxYES_NO | wxNO_DEFAULT | wxICON_WARNING);
       if (q.ShowModal() != wxID_YES) {
         RemoveFile(d8);
         return false;
@@ -296,7 +296,7 @@ bool ExternalDataDialog::Install(const CatalogItem& it, bool askLicence, bool& a
     std::vector<std::string> written;
     std::string e;
     if (!ExtractArchive(d8, dir.ToStdString(wxConvUTF8), nullptr, false, written, e)) {
-      wxMessageBox(W8(e.c_str()), "PersonalDepth", wxOK | wxICON_WARNING, this);
+      wxMessageBox(W8(e.c_str()), "BathyView", wxOK | wxICON_WARNING, this);
       return false;
     }
     RemoveFile(d8);  // archive téléchargée par le plugin : remplacée par son contenu
@@ -323,7 +323,7 @@ void ExternalDataDialog::AfterFranceChange(int n) {
   if (n > 0 && m_pi->HasDbSources() && !m_pi->DbNeedsMigration()) {
     if (wxMessageBox(U8("Fichiers installés. Recalculer maintenant les surfaces de référence de la base et "
                         "corriger les sources concernées (« Mettre à jour les surfaces ») ?"),
-                     "PersonalDepth", wxYES_NO | wxICON_QUESTION, this) == wxYES)
+                     "BathyView", wxYES_NO | wxICON_QUESTION, this) == wxYES)
       m_pi->DbUpdateDatum();
   }
 }
@@ -338,7 +338,7 @@ void ExternalDataDialog::ChooseFile(const CatalogItem& it) {
   } else {
     const bool tide = it.use == "tide";
     wxFileDialog fd(this, W8(it.title(LangCode()).c_str()), "", W8((tide ? s.tideAtlas : s.mssGrid).c_str()),
-                    tide ? U8("Atlas FES2022 (*.pdtide)|*.pdtide|Tous|*") : U8("Grille PersonalDepth (*.pdgrid)|*.pdgrid|Tous|*"),
+                    tide ? U8("Atlas FES2022 (*.pdtide)|*.pdtide|Tous|*") : U8("Grille BathyView (*.pdgrid)|*.pdgrid|Tous|*"),
                     wxFD_OPEN | wxFD_FILE_MUST_EXIST);
     if (fd.ShowModal() != wxID_OK) return;
     if (tide) {
@@ -391,7 +391,7 @@ void ExternalDataDialog::Convert(const CatalogItem& it) {
     if (in.empty()) {
       wxMessageBox(U8("Aucun fichier m2_fes2022.nc dans ce dossier ni dans son sous-dossier "
                       "ocean_tide_extrapolated. Choisir le dossier fes2022b téléchargé chez AVISO."),
-                   "PersonalDepth", wxOK | wxICON_WARNING, this);
+                   "BathyView", wxOK | wxICON_WARNING, this);
       return;
     }
   } else if (!cd) {
@@ -426,7 +426,7 @@ void ExternalDataDialog::Convert(const CatalogItem& it) {
     wxMessageBox(wxString::Format(U8("Place insuffisante dans le dossier des données externes : il faut environ "
                                      "%llu Mo libres."),
                                   (unsigned long long)(need >> 20)),
-                 "PersonalDepth", wxOK | wxICON_WARNING, this);
+                 "BathyView", wxOK | wxICON_WARNING, this);
     return;
   }
   // conversion en tâche de fond ; la fenêtre de progression reste réactive
@@ -476,11 +476,11 @@ void ExternalDataDialog::Convert(const CatalogItem& it) {
   if (rc == 0) {
     wxMessageBox(U8("Conversion interrompue. Relancer « Convertir… » avec le même fichier ou dossier : elle "
                     "reprendra où elle s'était arrêtée."),
-                 "PersonalDepth", wxOK | wxICON_INFORMATION, this);
+                 "BathyView", wxOK | wxICON_INFORMATION, this);
     return;
   }
   if (rc < 0) {
-    wxMessageBox(U8("Conversion impossible :") + "\n" + W8(err.c_str()), "PersonalDepth", wxOK | wxICON_WARNING,
+    wxMessageBox(U8("Conversion impossible :") + "\n" + W8(err.c_str()), "BathyView", wxOK | wxICON_WARNING,
                  this);
     return;
   }
@@ -494,7 +494,7 @@ void ExternalDataDialog::Convert(const CatalogItem& it) {
   Fill();
   wxMessageBox(wxString::Format(U8("Conversion terminée en %s. Le plugin utilise maintenant :"), Duration(secs)) +
                    "\n" + W8(out.c_str()),
-               "PersonalDepth", wxOK | wxICON_INFORMATION, this);
+               "BathyView", wxOK | wxICON_INFORMATION, this);
   if (cd) m_pi->NationalChanged();  // relit le dossier « Pays », met à jour les surfaces de la base
   else AfterFranceChange(1);        // marée (LAT) ou MSS : proposer la mise à jour des surfaces de la base
 }
@@ -581,7 +581,7 @@ void ExternalDataDialog::UpdateCatalog() {
   const wxString tmp = cache + ".new";
   wxString err;
   if (!m_pi->Download(W8(catalog::kRemoteUrl), tmp, U8("Données externes"), U8("Liste des données"), this, err)) {
-    wxMessageBox(err, "PersonalDepth", wxOK | wxICON_WARNING, this);
+    wxMessageBox(err, "BathyView", wxOK | wxICON_WARNING, this);
     return;
   }
   std::string s;
@@ -598,14 +598,14 @@ void ExternalDataDialog::UpdateCatalog() {
   std::string e;
   if (!catalog::Parse(s, c, e)) {
     wxRemoveFile(tmp);
-    wxMessageBox(U8("Liste des données illisible : ") + W8(e.c_str()), "PersonalDepth", wxOK | wxICON_WARNING, this);
+    wxMessageBox(U8("Liste des données illisible : ") + W8(e.c_str()), "BathyView", wxOK | wxICON_WARNING, this);
     return;
   }
   if (c.version <= m_cat.version) {
     wxRemoveFile(tmp);
     wxMessageBox(wxString::Format(U8("La liste est déjà à jour (version %d du %s)."), m_cat.version,
                                   W8(m_cat.date.c_str())),
-                 "PersonalDepth", wxOK | wxICON_INFORMATION, this);
+                 "BathyView", wxOK | wxICON_INFORMATION, this);
     return;
   }
   if (wxFileExists(cache)) wxRemoveFile(cache);
@@ -614,5 +614,5 @@ void ExternalDataDialog::UpdateCatalog() {
   Fill();
   wxMessageBox(wxString::Format(U8("Liste des données mise à jour (version %d du %s)."), c.version,
                                 W8(c.date.c_str())),
-               "PersonalDepth", wxOK | wxICON_INFORMATION, this);
+               "BathyView", wxOK | wxICON_INFORMATION, this);
 }

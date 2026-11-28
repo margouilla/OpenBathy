@@ -12,7 +12,7 @@
 
 #include <ctime>
 
-#include "PersonalDepth_pi.h"
+#include "BathyView_pi.h"
 #include "core/FileUtil.h"
 #include "core/Lang.h"
 
@@ -35,7 +35,7 @@ std::string ReadText(const wxString& path) {
 const int kStationsMaxAge = 30 * 86400;
 }  // namespace
 
-GaugeManager::GaugeManager(PersonalDepth_pi* pi) : m_pi(pi) {
+GaugeManager::GaugeManager(BathyView_pi* pi) : m_pi(pi) {
   Connect(wxEVT_DOWNLOAD_EVENT, (wxObjectEventFunction)(wxEventFunction)&GaugeManager::OnDownload);
 }
 

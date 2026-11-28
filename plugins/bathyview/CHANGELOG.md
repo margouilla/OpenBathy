@@ -4,6 +4,17 @@
 
 ## English
 
+### BathyView 0.1.0 (unreleased) — from PersonalDepth_pi
+
+- Started from PersonalDepth_pi 0.1.0-beta.16 (unreleased) inside OpenBathy, with its history. Behaviour
+  unchanged; new name and identifiers so that it installs next to PersonalDepth: plugin `BathyView`
+  (`BathyView_pi`), settings `/PlugIns/BathyView`, user folder `BathyView_pi` (palettes, references,
+  translations `BathyView_<code>.po`), package `BathyView-<version>_…`. No setting is taken from
+  PersonalDepth: choose a database folder of its own. Databases and files of PersonalDepth stay readable
+  (formats unchanged).
+- All symbols hidden except `create_pi` / `destroy_pi` (new `bathyview_exports` test), so both plugins can
+  be loaded together.
+
 ### 0.1.0-beta.16 (unreleased)
 
 - Text files over 2 GB (XYZ, GPX) and archives: file size read in 64 bits on
@@ -523,6 +534,17 @@ First public test versions (Windows, OpenCPN 5.14 32-bit). beta.2 fixes a
 crash of OpenCPN when opening the plugin panel.
 
 ## Français
+
+### BathyView 0.1.0 (non publié) — à partir de PersonalDepth_pi
+
+- Parti de PersonalDepth_pi 0.1.0-beta.16 (non publié) dans OpenBathy, avec son historique. Comportement
+  inchangé ; nouveau nom et nouveaux identifiants pour s'installer à côté de PersonalDepth : plugin
+  `BathyView` (`BathyView_pi`), réglages `/PlugIns/BathyView`, dossier utilisateur `BathyView_pi` (palettes,
+  références, traductions `BathyView_<code>.po`), paquet `BathyView-<version>_…`. Aucun réglage repris de
+  PersonalDepth : choisir un dossier de base propre. Les bases et fichiers de PersonalDepth restent lisibles
+  (formats inchangés).
+- Tous les symboles cachés sauf `create_pi` / `destroy_pi` (nouvel essai `bathyview_exports`) : les deux
+  plugins peuvent être chargés ensemble.
 
 ### 0.1.0-beta.16 (non publiée)
 

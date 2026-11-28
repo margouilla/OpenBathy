@@ -11,14 +11,14 @@
 
 #include "core/TideGauge.h"
 
-class PersonalDepth_pi;
+class BathyView_pi;
 class wxListCtrl;
 class wxDatePickerCtrl;
 
 class GaugeDialog : public wxDialog {
  public:
   enum Mode { Download, Pick };
-  GaugeDialog(wxWindow* parent, PersonalDepth_pi* pi, Mode mode, const std::string& providerId = "refmar",
+  GaugeDialog(wxWindow* parent, BathyView_pi* pi, Mode mode, const std::string& providerId = "refmar",
               const std::string& selectedId = std::string());
   // Valides après ShowModal() == wxID_OK
   const wxString& Folder() const { return m_folder; }        // Download : dossier des fichiers
@@ -30,7 +30,7 @@ class GaugeDialog : public wxDialog {
   int SelectedIndex() const;
   void OnOk();
 
-  PersonalDepth_pi* m_pi;
+  BathyView_pi* m_pi;
   Mode m_mode;
   const pd::GaugeProvider* m_prov = nullptr;
   std::string m_selectedId;

@@ -35,12 +35,12 @@
 #include "core/BathyLayer.h"
 #include "core/VerticalRef.h"
 
-class PersonalDepth_pi;
+class BathyView_pi;
 class DataDialog;
 
 class BathyDialog : public wxDialog {
  public:
-  BathyDialog(wxWindow* parent, PersonalDepth_pi* pi);
+  BathyDialog(wxWindow* parent, BathyView_pi* pi);
   void RefreshLayers() {}  // (couches fichiers supprimées : tout passe par la base)
   void SelectTab(int tab);  // 0 Données, 1 Marée, 2 Affichage
   void RefreshPalette();  // recharge la grille des seuils depuis les réglages
@@ -138,7 +138,7 @@ class BathyDialog : public wxDialog {
   void OnExaggeration(wxCommandEvent&);
   void OnClose(wxCloseEvent&);
 
-  PersonalDepth_pi* m_pi;
+  BathyView_pi* m_pi;
   bool m_updating = false;
   // Base de bathymétrie : fichiers .pdb affichés ; le reste dans DataDialog
   wxTextCtrl* m_dbFolder = nullptr;

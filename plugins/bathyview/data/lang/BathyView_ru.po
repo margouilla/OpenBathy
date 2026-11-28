@@ -1,20 +1,20 @@
-# PersonalDepth_pi — interface translation (gettext .po, UTF-8)
+# BathyView_pi — interface translation (gettext .po, UTF-8)
 # msgid = English text, msgstr = translation (empty: English is shown).
 # msgctxt, when present, is the exact French source text: it separates two
 # texts that are the same in English but need different translations.
 # Keep the %d, %s, %.2f… of the English text, in the same order.
 # \n is a line break.
 #
-# Your corrected copy: put it in the PersonalDepth_pi user folder (the one
+# Your corrected copy: put it in the BathyView_pi user folder (the one
 # that holds the palettes folder), in a "lang" subfolder, with the same
 # file name. It is read after this one and is kept on plugin updates.
 msgid ""
 msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 
-#. fr: PersonalDepth — bathymétrie personnelle
-msgid "PersonalDepth — personal bathymetry"
-msgstr "PersonalDepth — собственная батиметрия"
+#. fr: BathyView — bathymétrie personnelle
+msgid "BathyView — personal bathymetry"
+msgstr "BathyView — собственная батиметрия"
 
 #. fr: Marée
 msgid "Tide"
@@ -84,9 +84,9 @@ msgstr "Высота воды во времени для каждой испол
 msgid "FES2022 tide atlas"
 msgstr "Приливный атлас FES2022"
 
-#. fr: Atlas PersonalDepth (*.pdtide)|*.pdtide|Tous|*
-msgid "PersonalDepth atlas (*.pdtide)|*.pdtide|All|*"
-msgstr "Атлас PersonalDepth (*.pdtide)|*.pdtide|Все|*"
+#. fr: Atlas BathyView (*.pdtide)|*.pdtide|Tous|*
+msgid "BathyView atlas (*.pdtide)|*.pdtide|All|*"
+msgstr "Атлас BathyView (*.pdtide)|*.pdtide|Все|*"
 
 #. fr: Grille(s) Z0 : niveau moyen au-dessus du ZH
 msgid "Z0 grid(s): mean sea level above chart datum"
@@ -385,9 +385,9 @@ msgstr "Курсор: "
 msgid "Depth ("
 msgstr "Глубина ("
 
-#. fr: PersonalDepth — gestion des données
-msgid "PersonalDepth — data management"
-msgstr "PersonalDepth — управление данными"
+#. fr: BathyView — gestion des données
+msgid "BathyView — data management"
+msgstr "BathyView — управление данными"
 
 #. fr: Meilleure résolution, puis plus récente
 msgid "Best resolution, then most recent"
@@ -551,9 +551,9 @@ msgstr "\nИх отметки будут удалены из базы (исхо�
 msgid "Enter or choose a class."
 msgstr "Введите или выберите класс."
 
-#. fr: Choisir d'abord le dossier de la base (panneau PersonalDepth).
-msgid "First choose the database folder (PersonalDepth panel)."
-msgstr "Сначала выберите папку базы (панель PersonalDepth)."
+#. fr: Choisir d'abord le dossier de la base (panneau BathyView).
+msgid "First choose the database folder (BathyView panel)."
+msgstr "Сначала выберите папку базы (панель BathyView)."
 
 #. fr:   … et %d autre(s)\n
 msgid "  … and %d more\n"
@@ -1320,9 +1320,9 @@ msgstr "Высота воды над нулём глубин ("
 msgid "  (local time)"
 msgstr "  (местное время)"
 
-#. fr: PersonalDepth — courbe de marée
-msgid "PersonalDepth — tide curve"
-msgstr "PersonalDepth — кривая прилива"
+#. fr: BathyView — courbe de marée
+msgid "BathyView — tide curve"
+msgstr "BathyView — кривая прилива"
 
 #. fr: Bornes automatiques
 msgid "Automatic bounds"
@@ -2238,9 +2238,9 @@ msgstr "OK"
 msgid "Save the format"
 msgstr "Сохранить формат"
 
-#. fr: Format PersonalDepth (*.pdfmt)|*.pdfmt
-msgid "PersonalDepth format (*.pdfmt)|*.pdfmt"
-msgstr "Формат PersonalDepth (*.pdfmt)|*.pdfmt"
+#. fr: Format BathyView (*.pdfmt)|*.pdfmt
+msgid "BathyView format (*.pdfmt)|*.pdfmt"
+msgstr "Формат BathyView (*.pdfmt)|*.pdfmt"
 
 #. fr: Charger un format
 msgid "Load a format"
@@ -3494,9 +3494,9 @@ msgstr "База предыдущей версии: глубины пересч�
 msgid "Mean sea surface (MSS)"
 msgstr "Средняя поверхность океана (MSS)"
 
-#. fr: Grille PersonalDepth (*.pdgrid)|*.pdgrid|Tous|*
-msgid "PersonalDepth grid (*.pdgrid)|*.pdgrid|All|*"
-msgstr "Сетка PersonalDepth (*.pdgrid)|*.pdgrid|Все|*"
+#. fr: Grille BathyView (*.pdgrid)|*.pdgrid|Tous|*
+msgid "BathyView grid (*.pdgrid)|*.pdgrid|All|*"
+msgstr "Сетка BathyView (*.pdgrid)|*.pdgrid|Все|*"
 
 #. fr: Trait de côte introuvable (basemap_*.shp ou poly-*-1.dat) dans 
 msgid "No coastline found (basemap_*.shp or poly-*-1.dat) in "
@@ -4406,13 +4406,13 @@ msgstr "Данные"
 msgid "opens this panel"
 msgstr "открывает эту панель"
 
-#. fr: affiche / masque PersonalDepth
-msgid "shows / hides PersonalDepth"
-msgstr "показывает / скрывает PersonalDepth"
+#. fr: affiche / masque BathyView
+msgid "shows / hides BathyView"
+msgstr "показывает / скрывает BathyView"
 
-#. fr: Icône de PersonalDepth dans la barre d'outils d'OpenCPN. « Affiche / masque » : un clic montre ou cache la bathymétrie, l'imagerie et le bandeau ; ce panneau s'ouvre alors par le clic droit sur la carte (PersonalDepth…), la roue du bandeau ou Options › Plugins › Préférences.
-msgid "PersonalDepth icon in OpenCPN's toolbar. \"Shows / hides\": a click shows or hides the bathymetry, the imagery and the banner; this panel then opens from the chart's right-click menu (PersonalDepth…), the banner's gear or Options › Plugins › Preferences."
-msgstr "Значок PersonalDepth на панели инструментов OpenCPN. «Показывает / скрывает»: щелчок показывает или скрывает батиметрию, изображения и полосу; эта панель тогда открывается из контекстного меню карты (PersonalDepth…), шестерёнкой полосы или через Параметры › Плагины › Настройки."
+#. fr: Icône de BathyView dans la barre d'outils d'OpenCPN. « Affiche / masque » : un clic montre ou cache la bathymétrie, l'imagerie et le bandeau ; ce panneau s'ouvre alors par le clic droit sur la carte (BathyView…), la roue du bandeau ou Options › Plugins › Préférences.
+msgid "BathyView icon in OpenCPN's toolbar. \"Shows / hides\": a click shows or hides the bathymetry, the imagery and the banner; this panel then opens from the chart's right-click menu (BathyView…), the banner's gear or Options › Plugins › Preferences."
+msgstr "Значок BathyView на панели инструментов OpenCPN. «Показывает / скрывает»: щелчок показывает или скрывает батиметрию, изображения и полосу; эта панель тогда открывается из контекстного меню карты (BathyView…), шестерёнкой полосы или через Параметры › Плагины › Настройки."
 
 #. fr: Icône
 msgid "Icon"
@@ -4438,9 +4438,9 @@ msgstr "Заново читает исходные файлы выбранных
 msgid "Original file not found, image kept as it is:\n"
 msgstr "Исходный файл не найден, изображение оставлено без изменений:\n"
 
-#. fr: PersonalDepth…
-msgid "PersonalDepth…"
-msgstr "PersonalDepth…"
+#. fr: BathyView…
+msgid "BathyView…"
+msgstr "BathyView…"
 
 #. fr: Intervalle %g %s
 msgid "Interval %g %s"
@@ -4478,9 +4478,9 @@ msgstr "Внешние данные"
 msgid "External data…"
 msgstr "Внешние данные…"
 
-#. fr: Fichiers de référence utilisés par PersonalDepth (zéro des cartes, niveau moyen, géoïde, marée). Ceux dont la licence le permet se téléchargent ici en un clic ; les autres demandent un compte chez leur producteur : le bouton ouvre la page qui explique comment les obtenir.
-msgid "Reference files used by PersonalDepth (chart datum, mean sea level, geoid, tide). Those whose licence allows it are downloaded here in one click; the others need an account with their producer: the button opens the page explaining how to get them."
-msgstr "Опорные файлы PersonalDepth (нуль глубин, средний уровень, геоид, прилив). Файлы, лицензия которых это позволяет, загружаются здесь одним щелчком; для остальных нужна учётная запись у производителя: кнопка открывает страницу с объяснением, как их получить."
+#. fr: Fichiers de référence utilisés par BathyView (zéro des cartes, niveau moyen, géoïde, marée). Ceux dont la licence le permet se téléchargent ici en un clic ; les autres demandent un compte chez leur producteur : le bouton ouvre la page qui explique comment les obtenir.
+msgid "Reference files used by BathyView (chart datum, mean sea level, geoid, tide). Those whose licence allows it are downloaded here in one click; the others need an account with their producer: the button opens the page explaining how to get them."
+msgstr "Опорные файлы BathyView (нуль глубин, средний уровень, геоид, прилив). Файлы, лицензия которых это позволяет, загружаются здесь одним щелчком; для остальных нужна учётная запись у производителя: кнопка открывает страницу с объяснением, как их получить."
 
 #. fr: Dossier :
 msgid "Folder:"

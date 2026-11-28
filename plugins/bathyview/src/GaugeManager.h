@@ -15,12 +15,12 @@
 
 #include "core/TideGauge.h"
 
-class PersonalDepth_pi;
+class BathyView_pi;
 class OCPN_downloadEvent;
 
 class GaugeManager : public wxEvtHandler {
  public:
-  explicit GaugeManager(PersonalDepth_pi* pi);
+  explicit GaugeManager(BathyView_pi* pi);
   ~GaugeManager() override;
   void Stop();  // téléchargement en cours abandonné (arrêt du plugin)
 
@@ -53,7 +53,7 @@ class GaugeManager : public wxEvtHandler {
   void OnDownload(OCPN_downloadEvent& ev);
   bool Fresh(const wxString& file, int maxAgeSec) const;
 
-  PersonalDepth_pi* m_pi;
+  BathyView_pi* m_pi;
   std::map<std::string, std::vector<pd::GaugeStation>> m_stations;  // par fournisseur
   std::map<std::string, long long> m_stationsTried;                 // dernier essai (s)
   std::deque<Job> m_queue;

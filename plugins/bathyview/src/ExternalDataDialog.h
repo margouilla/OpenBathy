@@ -10,14 +10,14 @@
 #include "core/Catalog.h"
 #include "core/NcConvert.h"
 
-class PersonalDepth_pi;
+class BathyView_pi;
 class wxListCtrl;
 class wxListEvent;
 class wxHyperlinkCtrl;
 
 class ExternalDataDialog : public wxDialog {
  public:
-  ExternalDataDialog(wxWindow* parent, PersonalDepth_pi* pi);
+  ExternalDataDialog(wxWindow* parent, BathyView_pi* pi);
   // Réglages modifiés (fichiers des références, marée, MSS, pays) : le
   // panneau relit ses champs
   bool Changed() const { return m_changed; }
@@ -36,7 +36,7 @@ class ExternalDataDialog : public wxDialog {
   void VerifyFiles();  // empreintes SHA-256 des fichiers installés
   void AfterFranceChange(int n);
 
-  PersonalDepth_pi* m_pi;
+  BathyView_pi* m_pi;
   pd::Catalog m_cat;
   wxStaticText* m_dir = nullptr;
   wxListCtrl* m_list = nullptr;

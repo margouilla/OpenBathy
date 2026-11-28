@@ -1,15 +1,15 @@
-# PersonalDepth_pi - paquet du gestionnaire de plugins d'OpenCPN (.tar.gz)
+# BathyView_pi - paquet du gestionnaire de plugins d'OpenCPN (.tar.gz)
 # Copyright (C) 2026 Marcaurelio Franzetti - GPL-2.0-or-later
 #
 # cmake -DLIB=<bibliothèque> -DSRC=<sources> -DLICENSE=<fichier LICENSE> -DBIN=<build> -DNAME=<nom du paquet>
 #       -DLAYOUT=<msvc|darwin|flatpak|linux> -DOUT=<dossier de sortie> -P PdPackage.cmake
 #
 # Arborescence attendue par l'import d'OpenCPN (Options › Plugins › Importer) :
-#   msvc    : plugins/PersonalDepth_pi.dll, plugins/PersonalDepth_pi/data/
-#   darwin  : OpenCPN.app/Contents/PlugIns/libPersonalDepth_pi.dylib,
-#             OpenCPN.app/Contents/SharedSupport/plugins/PersonalDepth_pi/data/
-#   flatpak : lib/opencpn/libPersonalDepth_pi.so, share/opencpn/plugins/PersonalDepth_pi/data/
-#   linux   : usr/lib/opencpn/libPersonalDepth_pi.so, usr/share/opencpn/plugins/PersonalDepth_pi/data/
+#   msvc    : plugins/BathyView_pi.dll, plugins/BathyView_pi/data/
+#   darwin  : OpenCPN.app/Contents/PlugIns/libBathyView_pi.dylib,
+#             OpenCPN.app/Contents/SharedSupport/plugins/BathyView_pi/data/
+#   flatpak : lib/opencpn/libBathyView_pi.so, share/opencpn/plugins/BathyView_pi/data/
+#   linux   : usr/lib/opencpn/libBathyView_pi.so, usr/share/opencpn/plugins/BathyView_pi/data/
 foreach(v LIB SRC LICENSE BIN NAME LAYOUT OUT)
   if(NOT DEFINED ${v})
     message(FATAL_ERROR "PdPackage.cmake : ${v} manquant")
@@ -21,21 +21,21 @@ set(top "${stage}/${NAME}")
 file(REMOVE_RECURSE "${stage}")
 if(LAYOUT STREQUAL "msvc")
   set(libdir "${top}/plugins")
-  set(datadir "${top}/plugins/PersonalDepth_pi/data")
+  set(datadir "${top}/plugins/BathyView_pi/data")
 elseif(LAYOUT STREQUAL "darwin")
   set(libdir "${top}/OpenCPN.app/Contents/PlugIns")
-  set(datadir "${top}/OpenCPN.app/Contents/SharedSupport/plugins/PersonalDepth_pi/data")
+  set(datadir "${top}/OpenCPN.app/Contents/SharedSupport/plugins/BathyView_pi/data")
 elseif(LAYOUT STREQUAL "flatpak")
   set(libdir "${top}/lib/opencpn")
-  set(datadir "${top}/share/opencpn/plugins/PersonalDepth_pi/data")
+  set(datadir "${top}/share/opencpn/plugins/BathyView_pi/data")
 else()
   set(libdir "${top}/usr/lib/opencpn")
-  set(datadir "${top}/usr/share/opencpn/plugins/PersonalDepth_pi/data")
+  set(datadir "${top}/usr/share/opencpn/plugins/BathyView_pi/data")
 endif()
 file(MAKE_DIRECTORY "${libdir}" "${datadir}")
 file(COPY "${LIB}" DESTINATION "${libdir}"
      FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
-file(COPY "${SRC}/data/personaldepth.svg" DESTINATION "${datadir}")
+file(COPY "${SRC}/data/bathyview.svg" DESTINATION "${datadir}")
 file(COPY "${SRC}/data/lang" DESTINATION "${datadir}")  # traductions .po
 configure_file("${LICENSE}" "${datadir}/license.txt" COPYONLY)
 configure_file("${BIN}/metadata.xml" "${top}/metadata.xml" COPYONLY)

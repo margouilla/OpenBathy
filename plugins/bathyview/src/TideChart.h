@@ -28,13 +28,13 @@
 #include <string>
 #include <vector>
 
-#include "PersonalDepth_pi.h"
+#include "BathyView_pi.h"
 
 class TideChartPanel;
 
 class TideChartDialog : public wxDialog {
  public:
-  TideChartDialog(wxWindow* parent, PersonalDepth_pi* pi);
+  TideChartDialog(wxWindow* parent, BathyView_pi* pi);
   // nouvel instant, nouveaux points ou autre source de marée
   void TideUpdated();
 
@@ -60,7 +60,7 @@ class TideChartDialog : public wxDialog {
   void OnBoundsEdited();
   void OnAuto();
 
-  PersonalDepth_pi* m_pi;
+  BathyView_pi* m_pi;
   TideChartPanel* m_panel = nullptr;
   wxCheckBox* m_auto = nullptr;
   wxDatePickerCtrl *m_d0 = nullptr, *m_d1 = nullptr;

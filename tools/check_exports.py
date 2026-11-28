@@ -6,7 +6,10 @@
 # code tiers de deps/ (miniz, SDK LZMA). Lit la table d'export du module :
 #  - Windows : en-têtes PE lus directement (aucun outil) ; seuls les noms --allow sont acceptés ;
 #  - Linux : nm -D --defined-only ; macOS : nm -gU.
-# Usage : python tools/check_exports.py <module> --allow nom [--allow nom…]
+# Usage : python tools/check_exports.py <module> --allow nom [--allow nom…] [--forbid motif…]
+#   --forbid : motif (expression régulière) de noms interdits en plus (ex. espaces de noms du plugin, pour que
+#              deux plugins qui partagent du code puissent être chargés ensemble)
+#   --forbidden-only : sous Windows, les autres noms exportés sont admis (API d'OpenCPN, classes DECL_EXP)
 import argparse, re, struct, subprocess, sys
 
 # noms du code tiers (miniz, SDK LZMA) et de bathycore (C++ : « 9bathycore » dans le nom décoré)
@@ -62,11 +65,15 @@ def nm_exports(path):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("module"); ap.add_argument("--allow", action="append", default=[])
+    ap.add_argument("--forbid", action="append", default=[])
+    ap.add_argument("--forbidden-only", action="store_true",
+                    help="Windows : ne refuser que les noms interdits (un DLL exporte aussi l'API d'OpenCPN)")
     a = ap.parse_args()
+    extra = re.compile("|".join(a.forbid)) if a.forbid else None
     windows = a.module.lower().endswith(".dll")
     names = pe_exports(a.module) if windows else nm_exports(a.module)
-    bad = [n for n in names if FORBIDDEN.search(n) and n not in a.allow]
-    if windows: bad += [n for n in names if n not in a.allow and n not in bad]
+    bad = [n for n in names if (FORBIDDEN.search(n) or (extra and extra.search(n))) and n not in a.allow]
+    if windows and not a.forbidden_only: bad += [n for n in names if n not in a.allow and n not in bad]
     missing = [n for n in a.allow if n not in names]
     others = [n for n in names if n not in a.allow and n not in bad and n not in LINKER]
     for n in bad: print("exporté à tort :", n)

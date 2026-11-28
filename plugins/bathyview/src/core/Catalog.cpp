@@ -34,7 +34,7 @@ const CatalogItem* Catalog::find(const std::string& id) const {
 
 namespace catalog {
 
-const char* kRemoteUrl = "https://raw.githubusercontent.com/margouilla/PersonalDepth_pi/main/data/catalog.json";
+const char* kRemoteUrl = "https://raw.githubusercontent.com/margouilla/OpenBathy/main/plugins/bathyview/data/catalog.json";
 
 const std::string& BuiltinJson() {
   static const unsigned char bytes[] = {

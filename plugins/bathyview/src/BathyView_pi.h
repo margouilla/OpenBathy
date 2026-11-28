@@ -1,4 +1,4 @@
-// PersonalDepth_pi - personal bathymetry plugin for OpenCPN
+// BathyView_pi - personal bathymetry plugin for OpenCPN
 // Copyright (C) 2026 Marcaurelio Franzetti <marcaurelio.franzetti@gmail.com>
 //
 // This program is free software; you can redistribute it and/or modify
@@ -13,7 +13,7 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// PersonalDepth_pi — bathymétrie personnelle dynamique pour OpenCPN
+// BathyView_pi — bathymétrie personnelle dynamique pour OpenCPN
 // (équivalent fonctionnel du module PBG de TimeZero)
 #pragma once
 #include <wx/wx.h>
@@ -241,10 +241,10 @@ struct TideChartPoint {
 std::string SerializeImportPrefs(const DisplaySettings& s);
 bool ApplyImportPrefs(const std::string& text, DisplaySettings& s);
 
-class PersonalDepth_pi : public opencpn_plugin_118 {
+class BathyView_pi : public opencpn_plugin_118 {
  public:
-  explicit PersonalDepth_pi(void* ppimgr);
-  ~PersonalDepth_pi() override;
+  explicit BathyView_pi(void* ppimgr);
+  ~BathyView_pi() override;
 
   int Init() override;
   bool DeInit() override;
@@ -254,7 +254,7 @@ class PersonalDepth_pi : public opencpn_plugin_118 {
   int GetPlugInVersionMinor() override { return PLUGIN_VERSION_MINOR; }
   int GetPlugInVersionPatch() override { return PLUGIN_VERSION_PATCH; }
   wxBitmap* GetPlugInBitmap() override { return &m_icon; }
-  wxString GetCommonName() override { return "PersonalDepth"; }
+  wxString GetCommonName() override { return "BathyView"; }
   wxString GetShortDescription() override;
   wxString GetLongDescription() override;
 
@@ -432,7 +432,7 @@ class PersonalDepth_pi : public opencpn_plugin_118 {
 
   wxBitmap m_icon;
   int m_toolId = -1;
-  int m_ctxMenuId = -1;  // menu contextuel de la carte : « PersonalDepth… »
+  int m_ctxMenuId = -1;  // menu contextuel de la carte : « BathyView… »
   BathyDialog* m_dlg = nullptr;
   TideChartDialog* m_chart = nullptr;
   double m_tideBox[4] = {0, 0, 0, 0};  // emprise des données (lon0 lon1 lat0 lat1)

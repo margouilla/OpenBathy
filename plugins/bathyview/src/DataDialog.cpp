@@ -25,7 +25,7 @@
 #include <map>
 
 #include "ImportDialog.h"
-#include "PersonalDepth_pi.h"
+#include "BathyView_pi.h"
 
 #define U8(s) wxString::FromUTF8(pd::tr(s))
 #define W8(s) wxString::FromUTF8(s)  // données : pas de traduction
@@ -84,8 +84,8 @@ wxString CellSizeText(double deg) {
 }
 }  // namespace
 
-DataDialog::DataDialog(wxWindow* parent, PersonalDepth_pi* pi)
-    : wxDialog(parent, wxID_ANY, U8("PersonalDepth — gestion des données"), wxDefaultPosition,
+DataDialog::DataDialog(wxWindow* parent, BathyView_pi* pi)
+    : wxDialog(parent, wxID_ANY, U8("BathyView — gestion des données"), wxDefaultPosition,
                wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
       m_pi(pi) {
   auto* col = new wxBoxSizer(wxVERTICAL);
@@ -219,7 +219,7 @@ DataDialog::DataDialog(wxWindow* parent, PersonalDepth_pi* pi)
         : wxString::Format(U8("Retirer ces %d sources de la base ?"), (int)ids.size());
     if (wxMessageBox(q + U8("\nLeurs sondes seront supprimées de la base (les fichiers d'origine "
                             "ne sont pas touchés)."),
-                     "PersonalDepth", wxYES_NO | wxICON_QUESTION, this) != wxYES)
+                     "BathyView", wxYES_NO | wxICON_QUESTION, this) != wxYES)
       return;
     m_pi->DbRemove(ids);
     UpdateButtons();
@@ -227,7 +227,7 @@ DataDialog::DataDialog(wxWindow* parent, PersonalDepth_pi* pi)
   m_setClass->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
     const std::string g = m_class->GetValue().Trim().Trim(false).ToUTF8().data();
     if (g.empty()) {
-      wxMessageBox(U8("Saisir ou choisir une classe."), "PersonalDepth", wxICON_INFORMATION, this);
+      wxMessageBox(U8("Saisir ou choisir une classe."), "BathyView", wxICON_INFORMATION, this);
       return;
     }
     m_pi->DbSetGroup(SelectedSources(), g);
@@ -260,8 +260,8 @@ DataDialog::DataDialog(wxWindow* parent, PersonalDepth_pi* pi)
 // ------------------------------------------------------------------ import
 void DataDialog::OnImport() {
   if (m_pi->Settings().dbFolder.empty()) {
-    wxMessageBox(U8("Choisir d'abord le dossier de la base (panneau PersonalDepth)."),
-                 "PersonalDepth", wxICON_INFORMATION, this);
+    wxMessageBox(U8("Choisir d'abord le dossier de la base (panneau BathyView)."),
+                 "BathyView", wxICON_INFORMATION, this);
     return;
   }
   ImportDialog dlg(this, m_pi);
@@ -314,7 +314,7 @@ void DataDialog::OnImport() {
         if (old[i].empty()) keep.push_back(files[i]);
       files.swap(keep);
       if (files.empty()) {
-        wxMessageBox(U8("Tous ces fichiers sont déjà dans la base."), "PersonalDepth",
+        wxMessageBox(U8("Tous ces fichiers sont déjà dans la base."), "BathyView",
                      wxICON_INFORMATION, this);
         return;
       }
@@ -357,7 +357,7 @@ void DataDialog::OnEdit() {
                                        "(durée comparable à l'import), puis remplacer les "
                                        "sources actuelles.\n\nContinuer ?"),
                                     (int)srcs.size()),
-                   "PersonalDepth", wxYES_NO | wxICON_QUESTION, this) != wxYES)
+                   "BathyView", wxYES_NO | wxICON_QUESTION, this) != wxYES)
     return;
   std::vector<std::vector<int64_t>> replace;
   for (const auto& d : srcs) replace.push_back({d.id});
@@ -408,7 +408,7 @@ void DataDialog::OnClean() {
   d.CentreOnParent();
   if (d.ShowModal() != wxID_OK) return;
   if (!(hi->GetValue() > lo->GetValue())) {
-    wxMessageBox(U8("Bornes vides : Z1 doit être inférieur à Z2."), "PersonalDepth",
+    wxMessageBox(U8("Bornes vides : Z1 doit être inférieur à Z2."), "BathyView",
                  wxOK | wxICON_WARNING, this);
     return;
   }

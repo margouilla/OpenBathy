@@ -30,14 +30,14 @@
 #include "core/BathyDb.h"
 #include "core/BathyLayer.h"
 #include "core/VerticalRef.h"
-#include "PersonalDepth_pi.h"
+#include "BathyView_pi.h"
 #include "core/PointCloud.h"
 
 class ImportDialog : public wxDialog {
  public:
   // edit : sources déjà importées à modifier (relues si un réglage de lecture
   // change), sinon import de nouveaux fichiers
-  ImportDialog(wxWindow* parent, PersonalDepth_pi* pi,
+  ImportDialog(wxWindow* parent, BathyView_pi* pi,
                const std::vector<pd::DbSource>* edit = nullptr);
   // Valides après ShowModal() == wxID_OK
   const std::vector<pd::LayerParams>& Params() const { return m_out; }
@@ -64,7 +64,7 @@ class ImportDialog : public wxDialog {
   void OnCrsChoice(wxCommandEvent& ev);
   void OnOk(wxCommandEvent&);
 
-  PersonalDepth_pi* m_pi;
+  BathyView_pi* m_pi;
   std::vector<pd::LayerParams> m_out;
   std::string m_group, m_date, m_prefs;
   // réglages de départ : ceux du dernier import, ou ceux de la source modifiée

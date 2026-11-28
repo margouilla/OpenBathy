@@ -1,6 +1,6 @@
-# OpenBathy - BathyView : plugin OpenCPN (constitution de la base et affichage), parti de PersonalDepth_pi.
+# OpenBathy - BathyView : plugin OpenCPN (constitution de la base et affichage), parti de BathyView_pi.
 # Construit depuis le CMakeLists.txt de la racine (OPENBATHY_ROOT).
-project(PersonalDepth_pi VERSION 0.1.0 LANGUAGES C CXX)
+project(BathyView_pi VERSION 0.1.0 LANGUAGES C CXX)
 
 if(MSVC)
   # OpenCPN 5.14 (Windows) livre une msvcp140.dll de 2017 (14.12), chargée en
@@ -84,7 +84,8 @@ target_include_directories(pd_thirdparty PUBLIC third_party/sqlite third_party/m
 target_compile_definitions(pd_thirdparty PUBLIC
   SQLITE_THREADSAFE=1 SQLITE_OMIT_LOAD_EXTENSION SQLITE_OMIT_DEPRECATED
   MINIZ_NO_ARCHIVE_APIS MINIZ_NO_STDIO MINIZ_NO_TIME MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
-set_target_properties(pd_thirdparty PROPERTIES POSITION_INDEPENDENT_CODE ON)
+# symboles cachés partout : BathyView doit pouvoir être chargé avec PersonalDepth (même code, autres versions)
+set_target_properties(pd_thirdparty PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
 if(MSVC)
   target_compile_options(pd_thirdparty PRIVATE /W0)
 else()
@@ -115,7 +116,8 @@ target_include_directories(pd_core PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   set_source_files_properties(src/core/Triangulate.cpp src/core/NcConvert.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()
-set_target_properties(pd_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+set_target_properties(pd_core PROPERTIES POSITION_INDEPENDENT_CODE ON
+  CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 find_package(Threads REQUIRED)
 target_link_libraries(pd_core PUBLIC Threads::Threads pd_thirdparty)
 
@@ -124,9 +126,9 @@ if(PD_WITH_GDAL)
   if(GDAL_FOUND)
     target_link_libraries(pd_core PUBLIC GDAL::GDAL)
     target_compile_definitions(pd_core PUBLIC PD_HAVE_GDAL)
-    message(STATUS "PersonalDepth : GDAL activé")
+    message(STATUS "BathyView : GDAL activé")
   else()
-    message(STATUS "PersonalDepth : GDAL absent -> XYZ, ASC et LandXML seulement")
+    message(STATUS "BathyView : GDAL absent -> XYZ, ASC et LandXML seulement")
   endif()
 endif()
 
@@ -164,35 +166,46 @@ if(PD_BUILD_PLUGIN)
       add_subdirectory(${opencpn_libs_SOURCE_DIR}/api-21 ${CMAKE_BINARY_DIR}/ocpn-api)
     endif()
 
-    add_library(PersonalDepth_pi SHARED
-      src/PersonalDepth_pi.cpp src/BathyRenderer.cpp src/BathyDialog.cpp src/ImportDialog.cpp src/DataDialog.cpp src/TideChart.cpp src/TextFormatDialog.cpp
+    add_library(BathyView_pi SHARED
+      src/BathyView_pi.cpp src/BathyRenderer.cpp src/BathyDialog.cpp src/ImportDialog.cpp src/DataDialog.cpp src/TideChart.cpp src/TextFormatDialog.cpp
       src/WaterLevelDialog.cpp src/ExternalDataDialog.cpp src/GaugeDialog.cpp src/GaugeManager.cpp)
-    target_link_libraries(PersonalDepth_pi PRIVATE pd_core ocpn::api
+    target_link_libraries(BathyView_pi PRIVATE pd_core ocpn::api
                           ${wxWidgets_LIBRARIES} OpenGL::GL)
+    # seuls create_pi et destroy_pi sont exportés (DECL_EXP)
+    set_target_properties(BathyView_pi PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+    if(PD_BUILD_TESTS)
+      find_package(Python3 3.10 COMPONENTS Interpreter)
+      if(Python3_Interpreter_FOUND)
+        # coexistence avec PersonalDepth : aucun symbole du cœur, de SQLite, miniz ou LZMA exporté
+        add_test(NAME bathyview_exports COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/check_exports.py
+                 $<TARGET_FILE:BathyView_pi> --allow create_pi --allow destroy_pi --forbidden-only
+                 --forbid "2pd|7catalog|5gauge|4noaa|6refmar|@pd@|@catalog@|@gauge@|@noaa@|@refmar@|sqlite3|BathyView|Bathy[A-Z]")
+      endif()
+    endif()
     if(APPLE)
       # symboles OpenCPN résolus au chargement ; wxWidgets : celui d'OpenCPN.app
-      target_link_options(PersonalDepth_pi PRIVATE -undefined dynamic_lookup)
-      target_compile_definitions(PersonalDepth_pi PRIVATE GL_SILENCE_DEPRECATION)
-      add_custom_command(TARGET PersonalDepth_pi POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -DDYLIB=$<TARGET_FILE:PersonalDepth_pi>
+      target_link_options(BathyView_pi PRIVATE -undefined dynamic_lookup)
+      target_compile_definitions(BathyView_pi PRIVATE GL_SILENCE_DEPRECATION)
+      add_custom_command(TARGET BathyView_pi POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -DDYLIB=$<TARGET_FILE:BathyView_pi>
                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/PdMacFixWx.cmake
-        COMMAND codesign --force -s - $<TARGET_FILE:PersonalDepth_pi>
+        COMMAND codesign --force -s - $<TARGET_FILE:BathyView_pi>
         VERBATIM)
     endif()
     if(WIN32)
-      set_target_properties(PersonalDepth_pi PROPERTIES PREFIX "")
-      install(TARGETS PersonalDepth_pi RUNTIME DESTINATION plugins)
-      install(FILES data/personaldepth.svg DESTINATION plugins/PersonalDepth_pi/data)
-      install(DIRECTORY data/lang DESTINATION plugins/PersonalDepth_pi/data)
+      set_target_properties(BathyView_pi PROPERTIES PREFIX "")
+      install(TARGETS BathyView_pi RUNTIME DESTINATION plugins)
+      install(FILES data/bathyview.svg DESTINATION plugins/BathyView_pi/data)
+      install(DIRECTORY data/lang DESTINATION plugins/BathyView_pi/data)
     else()
-      install(TARGETS PersonalDepth_pi LIBRARY DESTINATION lib/opencpn)
-      install(FILES data/personaldepth.svg
-              DESTINATION share/opencpn/plugins/PersonalDepth_pi/data)
-      install(DIRECTORY data/lang DESTINATION share/opencpn/plugins/PersonalDepth_pi/data)
+      install(TARGETS BathyView_pi LIBRARY DESTINATION lib/opencpn)
+      install(FILES data/bathyview.svg
+              DESTINATION share/opencpn/plugins/BathyView_pi/data)
+      install(DIRECTORY data/lang DESTINATION share/opencpn/plugins/BathyView_pi/data)
     endif()
 
     # ------------------------------------- paquet pour OpenCPN (.tar.gz)
-    # cmake --build build --target pd-package  ->  dist/PersonalDepth-<version>_<cible>.tar.gz
+    # cmake --build build --target pd-package  ->  dist/BathyView-<version>_<cible>.tar.gz
     # La cible doit être celle de l'OpenCPN qui importera le paquet.
     pd_default_target(_t _tv _ta)
     set(PD_TARGET "${_t}" CACHE STRING "metadata.xml <target> (ex. debian-x86_64, darwin-wx32)")
@@ -234,15 +247,15 @@ if(PD_BUILD_PLUGIN)
     if(_layout STREQUAL "msvc")
       # Windows (OpenCPN 32 bits) : nom sans architecture, comme jusqu'à la
       # beta.9 (metadata.xml garde <target-arch>x86_64</target-arch>)
-      set(PD_PACKAGE_NAME "PersonalDepth-${PD_VERSION}_${PD_TARGET}-${_tvf}")
+      set(PD_PACKAGE_NAME "BathyView-${PD_VERSION}_${PD_TARGET}-${_tvf}")
     else()
-      set(PD_PACKAGE_NAME "PersonalDepth-${PD_VERSION}_${PD_TARGET}-${_tvf}-${_arch}")
+      set(PD_PACKAGE_NAME "BathyView-${PD_VERSION}_${PD_TARGET}-${_tvf}-${_arch}")
     endif()
     add_custom_target(pd-package
-      COMMAND ${CMAKE_COMMAND} -DLIB=$<TARGET_FILE:PersonalDepth_pi> -DSRC=${CMAKE_CURRENT_SOURCE_DIR} -DLICENSE=${OPENBATHY_ROOT}/LICENSE
+      COMMAND ${CMAKE_COMMAND} -DLIB=$<TARGET_FILE:BathyView_pi> -DSRC=${CMAKE_CURRENT_SOURCE_DIR} -DLICENSE=${OPENBATHY_ROOT}/LICENSE
               -DBIN=${CMAKE_CURRENT_BINARY_DIR} -DNAME=${PD_PACKAGE_NAME} -DLAYOUT=${_layout}
-              -DOUT=${OPENBATHY_ROOT}/dist -P ${CMAKE_SOURCE_DIR}/cmake/PdPackage.cmake
-      DEPENDS PersonalDepth_pi VERBATIM)
-    message(STATUS "PersonalDepth : paquet ${PD_PACKAGE_NAME} (cible ${PD_TARGET} ${PD_TARGET_VERSION} ${PD_TARGET_ARCH})")
+              -DOUT=${OPENBATHY_ROOT}/dist -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/PdPackage.cmake
+      DEPENDS BathyView_pi VERBATIM)
+    message(STATUS "BathyView : paquet ${PD_PACKAGE_NAME} (cible ${PD_TARGET} ${PD_TARGET_VERSION} ${PD_TARGET_ARCH})")
   endif()
 endif()

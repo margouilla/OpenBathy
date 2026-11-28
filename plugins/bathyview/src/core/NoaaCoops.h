@@ -8,7 +8,7 @@
 //              "state":"RI","tidal":true,"greatlakes":false,...}]}
 //            (stations sans marée et des Grands Lacs écartées : pas de MLLW)
 //   mesures  https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=water_level
-//            &application=PersonalDepth&begin_date=AAAAMMJJ&end_date=AAAAMMJJ&datum=MLLW
+//            &application=BathyView&begin_date=AAAAMMJJ&end_date=AAAAMMJJ&datum=MLLW
 //            &station=<id>&time_zone=gmt&units=metric&format=csv
 //            31 jours au plus ; réponse « Date Time, Water Level, Sigma, ..., Quality »
 //            puis « AAAA-MM-JJ hh:mm,valeur,sigma,...,p|v » (p provisoire, v vérifiée),

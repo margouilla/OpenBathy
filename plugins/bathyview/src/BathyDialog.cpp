@@ -33,7 +33,7 @@
 #include "DataDialog.h"
 #include "ExternalDataDialog.h"
 #include "GaugeDialog.h"
-#include "PersonalDepth_pi.h"
+#include "BathyView_pi.h"
 #include "core/Projection.h"
 
 #define U8(s) wxString::FromUTF8(pd::tr(s))
@@ -51,8 +51,8 @@ static bool ParseNum(wxString s, double& v) {
   return s.Trim().Trim(false).ToCDouble(&v);
 }
 
-BathyDialog::BathyDialog(wxWindow* parent, PersonalDepth_pi* pi)
-    : wxDialog(parent, wxID_ANY, U8("PersonalDepth — bathymétrie personnelle"),
+BathyDialog::BathyDialog(wxWindow* parent, BathyView_pi* pi)
+    : wxDialog(parent, wxID_ANY, U8("BathyView — bathymétrie personnelle"),
                wxDefaultPosition, wxDefaultSize,
                wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
       m_pi(pi) {
@@ -248,7 +248,7 @@ wxSizer* BathyDialog::BuildTideBox(wxWindow* p) {
   }
   m_tideAtlasBtn->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
     wxFileDialog fd(this, U8("Atlas de marée FES2022"), "", m_tideAtlas->GetValue(),
-                    U8("Atlas PersonalDepth (*.pdtide)|*.pdtide|Tous|*"),
+                    U8("Atlas BathyView (*.pdtide)|*.pdtide|Tous|*"),
                     wxFD_OPEN | wxFD_FILE_MUST_EXIST);
     if (fd.ShowModal() != wxID_OK) return;
     m_tideAtlas->SetValue(fd.GetPath());
@@ -582,7 +582,7 @@ wxSizer* BathyDialog::BuildDatumBox(wxWindow* p) {
   m_mss->Bind(wxEVT_KILL_FOCUS, [setMss](wxFocusEvent& e) { setMss(); e.Skip(); });
   m_mssBtn->Bind(wxEVT_BUTTON, [this, setMss](wxCommandEvent&) {
     wxFileDialog fd(this, U8("Surface moyenne océanique (MSS)"), "", m_mss->GetValue(),
-                    U8("Grille PersonalDepth (*.pdgrid)|*.pdgrid|Tous|*"), wxFD_OPEN | wxFD_FILE_MUST_EXIST);
+                    U8("Grille BathyView (*.pdgrid)|*.pdgrid|Tous|*"), wxFD_OPEN | wxFD_FILE_MUST_EXIST);
     if (fd.ShowModal() != wxID_OK) return;
     m_mss->SetValue(fd.GetPath());
     setMss();
@@ -715,7 +715,7 @@ wxSizer* BathyDialog::BuildLandBox(wxWindow* p) {
     if (wxMessageBox(U8("Retirer de toutes les sources les pixels interpolés situés sur la terre ?\n"
                         "Les sondes mesurées sont gardées. Pour retrouver l'interpolation retirée, "
                         "il faudra réimporter la source."),
-                     "PersonalDepth", wxYES_NO | wxICON_QUESTION, this) != wxYES)
+                     "BathyView", wxYES_NO | wxICON_QUESTION, this) != wxYES)
       return;
     m_pi->DbApplyLandMask();
     RefreshDb();
@@ -930,10 +930,10 @@ wxSizer* BathyDialog::BuildPaletteBox(wxWindow* p) {
   prest->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
     if (wxMessageBox(U8("Réécrire les palettes d'origine dans le dossier de palettes ? Les fichiers "
                         "du même nom sont remplacés."),
-                     "PersonalDepth", wxYES_NO | wxICON_QUESTION, this) != wxYES)
+                     "BathyView", wxYES_NO | wxICON_QUESTION, this) != wxYES)
       return;
     wxString e;
-    if (!m_pi->WriteBuiltinPalettes(true, &e)) wxMessageBox(e, "PersonalDepth", wxICON_WARNING, this);
+    if (!m_pi->WriteBuiltinPalettes(true, &e)) wxMessageBox(e, "BathyView", wxICON_WARNING, this);
     RefreshPresetList();
   });
   psave->Bind(wxEVT_BUTTON, &BathyDialog::OnSavePalette, this);
@@ -1178,16 +1178,16 @@ void BathyDialog::OnSavePalette(wxCommandEvent&) {
   for (wxUniChar bad : wxString("\\/:*?\"<>|")) name.Replace(wxString(bad), "_");
   const wxString dir = W8(s.paletteDir.c_str());
   if (!wxDirExists(dir) && !wxFileName::Mkdir(dir, wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL)) {
-    wxMessageBox(U8("Impossible de créer le dossier ") + dir, "PersonalDepth", wxICON_WARNING, this);
+    wxMessageBox(U8("Impossible de créer le dossier ") + dir, "BathyView", wxICON_WARNING, this);
     return;
   }
   const wxString path = dir + wxFileName::GetPathSeparator() + name + ".cpt";
   if (wxFileExists(path) &&
-      wxMessageBox(U8("Remplacer la palette existante ?"), "PersonalDepth", wxYES_NO | wxICON_QUESTION,
+      wxMessageBox(U8("Remplacer la palette existante ?"), "BathyView", wxYES_NO | wxICON_QUESTION,
                    this) != wxYES)
     return;
   if (!s.ramp.saveCPT(path.ToUTF8().data())) {
-    wxMessageBox(U8("Échec de l'écriture"), "PersonalDepth", wxICON_WARNING, this);
+    wxMessageBox(U8("Échec de l'écriture"), "BathyView", wxICON_WARNING, this);
     return;
   }
   RefreshPresetList();
@@ -1277,7 +1277,7 @@ void BathyDialog::OnImportCPT(wxCommandEvent&) {
   ColorRamp tmp = r;
   std::string err;
   if (!tmp.loadCPT(fd.GetPath().ToUTF8().data(), err)) {
-    wxMessageBox(U8(err.c_str()), "PersonalDepth", wxICON_WARNING, this);
+    wxMessageBox(U8(err.c_str()), "BathyView", wxICON_WARNING, this);
     return;
   }
   StopAuto();
@@ -1293,7 +1293,7 @@ void BathyDialog::OnExportCPT(wxCommandEvent&) {
                   U8("Palette GMT (*.cpt)|*.cpt"), wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
   if (fd.ShowModal() != wxID_OK) return;
   if (!m_pi->Settings().ramp.saveCPT(fd.GetPath().ToUTF8().data()))
-    wxMessageBox(U8("Échec de l'écriture"), "PersonalDepth", wxICON_WARNING, this);
+    wxMessageBox(U8("Échec de l'écriture"), "BathyView", wxICON_WARNING, this);
 }
 
 void BathyDialog::OnSafety(wxCommandEvent&) {
@@ -1489,10 +1489,10 @@ wxSizer* BathyDialog::BuildDisplayBox(wxWindow* p) {
   // icône de la barre d'outils d'OpenCPN
   m_toolbarMode = new wxChoice(cb, wxID_ANY);
   m_toolbarMode->Append(U8("ouvre ce panneau"));
-  m_toolbarMode->Append(U8("affiche / masque PersonalDepth"));
-  m_toolbarMode->SetToolTip(U8("Icône de PersonalDepth dans la barre d'outils d'OpenCPN. « Affiche / masque » : "
+  m_toolbarMode->Append(U8("affiche / masque BathyView"));
+  m_toolbarMode->SetToolTip(U8("Icône de BathyView dans la barre d'outils d'OpenCPN. « Affiche / masque » : "
                                "un clic montre ou cache la bathymétrie, l'imagerie et le bandeau ; ce panneau "
-                               "s'ouvre alors par le clic droit sur la carte (PersonalDepth…), la roue du "
+                               "s'ouvre alors par le clic droit sur la carte (BathyView…), la roue du "
                                "bandeau ou Options › Plugins › Préférences."));
   auto* b3 = new wxBoxSizer(wxHORIZONTAL);
   b3->Add(new wxStaticText(cb, wxID_ANY, U8("Icône")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
@@ -1864,7 +1864,7 @@ wxSizer* BathyDialog::BuildImageryBox(wxWindow* p) {
   m_imgList->Bind(wxEVT_LIST_ITEM_ACTIVATED, [this](wxListEvent&) { m_pi->ImgZoomTo(SelectedImages()); });
   m_imgAdd->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
     if (m_pi->Settings().dbFolder.empty()) {
-      wxMessageBox(U8("Choisissez d'abord le dossier de la base (onglet Données)."), "PersonalDepth",
+      wxMessageBox(U8("Choisissez d'abord le dossier de la base (onglet Données)."), "BathyView",
                    wxOK | wxICON_INFORMATION, this);
       return;
     }
@@ -1888,7 +1888,7 @@ wxSizer* BathyDialog::BuildImageryBox(wxWindow* p) {
     const bool started = m_pi->ImgReimport(ids, missing);
     if (!missing.empty())
       wxMessageBox(U8("Fichier d'origine introuvable, image gardée telle quelle :\n") + W8(missing.c_str()),
-                   "PersonalDepth", wxOK | wxICON_WARNING, this);
+                   "BathyView", wxOK | wxICON_WARNING, this);
     (void)started;
     UpdateImgButtons();
   });
@@ -1897,7 +1897,7 @@ wxSizer* BathyDialog::BuildImageryBox(wxWindow* p) {
     if (ids.empty()) return;
     if (wxMessageBox(wxString::Format(U8("Retirer %d image(s) de la base ? Les fichiers d'origine ne sont "
                                          "pas modifiés."), (int)ids.size()),
-                     "PersonalDepth", wxYES_NO | wxICON_QUESTION, this) != wxYES)
+                     "BathyView", wxYES_NO | wxICON_QUESTION, this) != wxYES)
       return;
     m_pi->ImgRemove(ids);
     UpdateImgButtons();

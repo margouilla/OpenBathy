@@ -13,7 +13,7 @@
 #include <ctime>
 
 #include "GaugeManager.h"
-#include "PersonalDepth_pi.h"
+#include "BathyView_pi.h"
 #include "core/FileUtil.h"
 #include "core/Lang.h"
 #include "core/PointCloud.h"
@@ -49,7 +49,7 @@ long long Utc(const wxDateTime& d) {  // date choisie (jour civil) -> minuit UTC
 }
 }  // namespace
 
-GaugeDialog::GaugeDialog(wxWindow* parent, PersonalDepth_pi* pi, Mode mode, const std::string& providerId,
+GaugeDialog::GaugeDialog(wxWindow* parent, BathyView_pi* pi, Mode mode, const std::string& providerId,
                          const std::string& selectedId)
     : wxDialog(parent, wxID_ANY, U8("Marégraphes en ligne"), wxDefaultPosition, wxDefaultSize,
                wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
@@ -154,7 +154,7 @@ bool GaugeDialog::LoadStations(bool refresh) {
     return true;
   }
   m_all.clear();
-  wxMessageBox(e.empty() ? U8("Liste des marégraphes indisponible") : e, "PersonalDepth", wxOK | wxICON_WARNING, this);
+  wxMessageBox(e.empty() ? U8("Liste des marégraphes indisponible") : e, "BathyView", wxOK | wxICON_WARNING, this);
   return false;
 }
 
@@ -196,7 +196,7 @@ int GaugeDialog::SelectedIndex() const {
 void GaugeDialog::OnOk() {
   const int i = SelectedIndex();
   if (i < 0) {
-    wxMessageBox(U8("Choisir un marégraphe dans la liste."), "PersonalDepth", wxOK | wxICON_INFORMATION, this);
+    wxMessageBox(U8("Choisir un marégraphe dans la liste."), "BathyView", wxOK | wxICON_INFORMATION, this);
     return;
   }
   m_station = m_all[(size_t)i];
@@ -207,13 +207,13 @@ void GaugeDialog::OnOk() {
   const GaugeStation& st = m_station;
   const long long t0 = Utc(m_from->GetValue()), t1 = Utc(m_to->GetValue()) + 86400;  // dernier jour inclus
   if (t1 <= t0) {
-    wxMessageBox(U8("La fin de la période doit suivre son début."), "PersonalDepth", wxOK | wxICON_WARNING, this);
+    wxMessageBox(U8("La fin de la période doit suivre son début."), "BathyView", wxOK | wxICON_WARNING, this);
     return;
   }
   const auto chunks = m_prov->chunks(st.id, t0, t1, m_prov->maxChunkDays());
   if (chunks.size() > 60 &&
       wxMessageBox(wxString::Format(U8("Période longue : %d téléchargements d'un mois. Continuer ?"), (int)chunks.size()),
-                   "PersonalDepth", wxYES_NO | wxICON_QUESTION, this) != wxYES)
+                   "BathyView", wxYES_NO | wxICON_QUESTION, this) != wxYES)
     return;
   const wxString folder = m_pi->Gauges().StationDir(*m_prov, st), sep = wxFileName::GetPathSeparator();
   const long long now = (long long)std::time(nullptr);
@@ -228,7 +228,7 @@ void GaugeDialog::OnOk() {
     bool aborted = false;
     const wxString msg = W8(st.label().c_str()) + wxString::Format(" : %d / %d", (int)k + 1, (int)chunks.size());
     if (!m_pi->Download(W8(c.url.c_str()), f, W8(m_prov->title().c_str()), msg, this, err, &aborted)) {
-      if (!aborted) wxMessageBox(err, "PersonalDepth", wxOK | wxICON_WARNING, this);
+      if (!aborted) wxMessageBox(err, "BathyView", wxOK | wxICON_WARNING, this);
       return;
     }
     const std::string text = ReadText(f);
@@ -241,7 +241,7 @@ void GaugeDialog::OnOk() {
     }
   }
   if (got + kept == 0) {
-    wxMessageBox(U8("Aucune mesure de ce marégraphe sur la période choisie."), "PersonalDepth",
+    wxMessageBox(U8("Aucune mesure de ce marégraphe sur la période choisie."), "BathyView",
                  wxOK | wxICON_INFORMATION, this);
     return;
   }

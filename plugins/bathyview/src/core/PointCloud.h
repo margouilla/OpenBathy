@@ -13,7 +13,7 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// PersonalDepth_pi — cœur de données bathymétriques (sans dépendance wxWidgets)
+// BathyView_pi — cœur de données bathymétriques (sans dépendance wxWidgets)
 // Nuage de sondes quantifié : 12 octets/point (lon/lat int32 au 1e-7°, z float32)
 #pragma once
 #include <atomic>
