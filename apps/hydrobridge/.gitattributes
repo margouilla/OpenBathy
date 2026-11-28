@@ -1,0 +1,6 @@
+*.sh text eol=lf
+*.yml text eol=lf
+*.mcap binary
+*.hbj binary
+# sources tierces gardées octet pour octet (versions figées)
+deps/** -text
