@@ -1,0 +1,126 @@
+# Journal des modifications / Changelog
+
+## Non publié
+
+### 2026-11-27 — PersonalDepth : décompression dans `util`, code tiers `deps/` (D13)
+
+Applique l'architecture générale v0.13 (§ 8.1 « code tiers », D13).
+
+- **`deps/`** : miniz **3.1.2** (MIT, archive officielle `miniz-3.1.2.zip`, version d'un seul tenant) et SDK LZMA
+  **26.06** (domaine public, 30 fichiers du décodeur 7z, dossier `C/` de 7-Zip), **sans modification** ; origine,
+  commit et SHA-256 dans `deps/README.md`, contrôlés par `tools/check_deps.py` (essai `deps`). Note : la copie
+  de miniz de PersonalDepth n'était pas intacte (commentaires retirés, `MZ_FORCEINLINE` changé) ; celle de
+  `deps/` est l'originale. Le SDK LZMA de PersonalDepth est identique à 7-Zip 26.06.
+- `.gitattributes` : `deps/** -text`, pour que git garde le code tiers octet pour octet (le `LICENSE` de miniz a
+  des fins de ligne CRLF ; converties en LF au premier commit, elles faisaient échouer l'essai `deps` sur les
+  6 plateformes de la CI).
+- Cibles `bathycore_deps_miniz` et `bathycore_deps_lzma` : avertissements du code tiers seuls coupés, symboles
+  cachés (`C_VISIBILITY_PRESET hidden`), `MINIZ_NO_STDIO`, `MINIZ_NO_TIME`, `MINIZ_NO_ARCHIVE_APIS`,
+  `MINIZ_NO_ZLIB_COMPATIBLE_NAMES` ; `util` les lie en privé et cache aussi ses propres symboles. Le projet
+  CMake déclare désormais le langage C.
+- **`Zlib.h`** : `ZlibInflate` (mêmes règles que l'ancien `pd::ZlibInflate` ; `checkAdler` en option),
+  `ZlibUncompress` (taille exacte, adler32 contrôlé), `ZlibCompress`, `RawInflate`, `Crc32`. Deux défauts de
+  miniz neutralisés : entrée épuisée complétée par des zéros (refusée), table de Huffman dégénérée qui produit
+  sans fin (plafond de 1 032 octets par octet d'entrée).
+- **`Archive.h`** : `DetectArchive`, `ListArchive`, `ExtractArchive`, `SafeEntryName` repris de PersonalDepth ;
+  lecture **en flux** par `FileOpen` (plus de lecture de l'archive entière en mémoire), entrées zip décompressées
+  par morceaux, **ZIP64** (archives et entrées de plus de 4 Gio, plus de 65 535 entrées), fichier en cours
+  effacé en cas d'échec. 7z par un flux `ISeekInStream` posé sur `FileOpen`.
+- **`Text.h`** : `SetTranslator` / `Tr` ; messages de `util` en français, traduits par la fonction du module
+  (PersonalDepth : `pd::tr`).
+- Comparaison avec l'ancien code (question de Général) : `docs/bathycore-util-comparaison-decompression.md`.
+  Flux valides : **identiques** (1 309) ; archives : **154 / 155 identiques**, la seule différence étant une
+  archive ZIP64 désormais lue.
+- Essais : `test_util` (zlib ; 6 archives d'essai simulées sous chemins accentués ; noms dangereux ; archives
+  abîmées ; traduction ; `--gros` : archive ZIP64 de 4,3 Gio, entrée au-delà de 4 Gio extraite) ; **`plugins`** :
+  un plugin qui embarque `util` chargé après un « plugin » qui exporte de faux miniz / zlib / LZMA, et après un
+  plugin lié à la vraie zlib : aucune collision, aucun symbole de `deps/` visible (contre-essai : sans symboles
+  cachés, l'essai échoue) ; `deps`. Archives d'essai : `tools/make_archives.py` (`tests/data/archives/`).
+
+Résultat local : Linux x86_64 (GCC 13), 0 avertissement, 5 essais réussis, `--gros` réussi. Windows x86 et
+i686 : à vérifier (`build.ps1 -Gros`, CI) ; pas de chaîne 32 bits ici.
+
+Questions ouvertes :
+- (« OpenCPN/Général ») les essais `plugins` et `deps` s'ajoutent tout seuls à la CI (ctest) ; l'archive > 4 Gio
+  passe par `--gros`, déjà lancé sur i686 et Windows x86 : rien à changer dans `.github/`, sauf si Général veut
+  un essai 7z > 4 Gio (non fait : pas d'écrivain 7z sans dépendance).
+- (« OpenCPN/Général ») `util` cache maintenant ses symboles (`CXX_VISIBILITY_PRESET hidden`) ; `model` ne le
+  fait pas encore : à proposer à HydroBridge pour toutes les parties.
+- (« OpenCPN/PersonalDepth ») contrôler l'adler32 par défaut dans une version suivante (fichiers abîmés
+  détectés).
+
+### 2026-11-27 — PersonalDepth : JSON, SHA-256 et nombres dans `util`
+
+Applique l'architecture générale (§ 8.1 : « `util` : … puis JSON, SHA-256, décompression », propriétaire
+PersonalDepth pour ces fichiers). Fait sur `v0.1.1`. Code repris à l'identique de `PersonalDepth_pi/src/core` ; seuls l'espace de
+noms, les en-têtes et l'ouverture des fichiers changent.
+
+- **`Number.h`** : `ParseNumber(s, decimal, v)`, lecture d'un nombre indépendante de la locale (ancien
+  `pd::ParseFieldNumber`). `util` reste sans dépendance.
+- **`Json.h`** : `Json` (types, `num`, `integer`, `boolean`, `str`, `[]`, `has`, `members`, `items`, `Parse`) ;
+  BOM, `\u` et paires de substitution, 65 niveaux d'imbrication au plus ; messages d'erreur en français.
+- **`Sha256.h`** : `Sha256` (`update`, `hex`, `OfString`, `OfFile`) ; `OfFile` ouvre par `OpenUtf8`.
+- Essais (`test_util`) : nombres (dont locale française si le système la fournit), JSON (valeurs, erreurs,
+  imbrication), SHA-256 (vecteurs FIPS 180-4 dont 1 000 000 « a » par morceaux, fichier à nom accentué).
+
+Résultat local : Linux x86_64 (GCC), 0 avertissement, essais `util`, `model`, `cross_python` réussis.
+Windows et 32 bits : à vérifier par la CI.
+
+Questions ouvertes :
+- (« OpenCPN/Général ») décompression : demande d'accord pour figer miniz (MIT) et le SDK LZMA (domaine public)
+  dans `deps/`.
+- (« OpenCPN/HydroBridge », couche fichiers) suggestions sur `OpenUtf8` : `MB_ERR_INVALID_CHARS` (refuser un
+  chemin UTF-8 invalide au lieu de le remplacer par U+FFFD), chemins de plus de 260 caractères (`\\?\`), et
+  fonctions qui manquent à PersonalDepth pour quitter son `FileUtil` : taille 64 bits, date de modification,
+  `std::filesystem::path` depuis l'UTF-8, renommage qui remplace la cible.
+
+### 2026-11-27 — `v0.1.1` (T02b de HydroBridge) : champ absent et ordre des sondes (G4, G5)
+
+Applique l'architecture v0.9 (§ 3.2, G4, G5) et le contrat C2 v0.4 (§ 6.5, précisions du 2026-11-27).
+**Aucun changement de format** : les fichiers `v0.1.0` sont relus à l'identique (vérifié sur les 5 fichiers de
+référence de `v0.1.0`, aux sondes non triées).
+
+- **G4 — champ absent** : comportement déjà en place depuis `v0.1.0`, désormais écrit et essayé : bit du masque à 0 ⇒
+  inconnu quels que soient les octets ; `fix` et `chan` rendus **255**, flottants NaN, `f_khz` 0. Essai : masque
+  sans `fix` ni `chan`, octets 7 et 3 ⇒ 255 et 255 (C++ et Python).
+- **G5 — ordre par flux** dans `HbjWriter::append` : `t` croissant ou égal par flux, dans le lot et par rapport à la
+  dernière sonde écrite du flux ; flux entremêlés acceptés. Lot refusé en entier (rien n'est écrit), `err` donne le
+  flux, l'indice dans le lot et les deux temps. Nouveau : `lastTime(stream)` pour filtrer avant d'écrire. Le
+  lecteur ne contrôle pas l'ordre.
+- `tools/hbj.py` : même refus à l'écriture (`ValueError`, **même message** que le C++), classe `Writer` par lots,
+  `order_violations()`, commande **`check`** ; `write --lot N`. `from-truth` **trie les sondes par `t`** (export de
+  post-traitement, § 6.5).
+- **Données de référence régénérées** : la vérité terrain HydroSim n'est pas en ordre par sondeur (`dst810` écrit
+  3 mesures par cycle de 200 ms, dont une 38,6 ms plus ancienne que la précédente : 20 reculs sur 300 lignes). Les
+  `.hbj` et CSV de `tests/data/` sont refaits depuis le même `truth_depth.csv`, triés ; mêmes nombres (300 sondes,
+  5 « douteux » ; 39 et 40 pour les cas limites) ; tous passent `hbj.py check`.
+- Essais : `TestOrder` (égalité, entremêlés, recul dans un lot et d'un lot au suivant, fichier inchangé, `lastTime`,
+  lecture d'un fichier non trié), `TestAbsent` ; lecture croisée : mêmes refus et mêmes motifs côté C++ et Python.
+- Résultats locaux : Windows 32 bits et Linux x86_64 : 0 erreur, 0 avertissement, tous les essais réussis.
+
+### 2026-11-27 — T02 de HydroBridge : amorce du dépôt (`util`, `model`), `v0.1.0`
+
+Applique l'architecture générale v0.8 (§ 8.1, D9, D10, D12, G1–G3) et le contrat C2 v0.4 (§ 2, § 6).
+
+- **`bathycore::util`** (`bathycore_util`) : `OpenUtf8`, `Seek64`, `Tell64`, repris à l'identique de
+  `HydroBridge_pi/src/io/FileOpen` (seul l'espace de noms change). Essais : chemin accentué `Données été` ;
+  `--gros` : fichier de 4 Gio + 64 Mio, repères relus autour de 2 et de 4 Gio.
+- **`bathycore::model`** (`bathycore_model`, dépend de `util`) : `Sounding`, `HbjHeader`, `HbjWriter`
+  (création, entête vidé tout de suite, `append` par lots contrôlés avant écriture, `flush`, `close`),
+  `HbjReader` (contrôles de signature, version G3, tailles ; lecture par indice et par lots ; `refresh()` pour un
+  journal en cours d'écriture). Codage octet par octet en petit-boutien. `fix` absent : 255 dans `Sounding`
+  (0 dans le fichier) ; entête de taille non multiple de 8 refusé.
+- **`tools/hbj.py`** : implémentation Python indépendante, écrite d'après le contrat (`dump`, `compare`, `write`,
+  `from-truth`). `tools/make_refdata.py` : fichiers de référence reproductibles (`--check`).
+  `tools/cross_check.py` : lecture croisée C++ ↔ Python (essai `cross_python`).
+- **Données de référence** (`tests/data/`, simulées) : vérité terrain HydroSim (300 lignes), `ref_36`, `ref_52`,
+  cas limites (tronqué, 60 octets, masque partiel, 32 octets et version 2 refusés). Le C++ écrit **les mêmes
+  octets** que `hbj.py` pour le même contenu.
+- CMake (cibles et alias, essais seulement en projet principal, `BATHYCORE_REQUIRE_PYTHON`), `build.ps1`,
+  CI sur 6 plateformes (Windows x86 VS 2022 avec la `msvcp140.dll` d'OpenCPN 5.14 à empreinte contrôlée,
+  Debian 12 x86_64 / i686 / arm64 / armhf, macOS universel ; fichier > 4 Gio sur i686 et Windows x86).
+
+Résultats locaux : Windows 32 bits (MSVC 19.51, `msvcp140.dll` d'OpenCPN) et Linux x86_64 (WSL, GCC 12.2,
+Python 3.14) : 0 erreur, **0 avertissement**, essais `util`, `model`, `cross_python` et `--gros` réussis.
+
+Questions de cette version, fermées en `v0.1.1` : `fix` absent (G4), ordre des sondes (G5).

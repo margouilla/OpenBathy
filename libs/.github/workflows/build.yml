@@ -1,0 +1,119 @@
+# bathycore - compilation et essais sur les 6 plateformes de la chaîne (architecture § 8.1)
+#
+# À chaque push sur main, étiquette v*, pull request, ou à la main : compilation (0 avertissement exigé),
+# ctest (util, model, lecture croisée Python cross_python), et fichier > 4 Gio sur les plateformes 32 bits.
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Debian 12 x86_64
+            runner: ubuntu-24.04
+            platform: linux/amd64
+            gros: 0
+          - name: Debian 12 i686 (32 bits)
+            runner: ubuntu-24.04
+            platform: linux/386
+            gros: 1     # positions 64 bits sur une plateforme 32 bits
+          - name: Debian 12 / Raspberry Pi OS bookworm arm64
+            runner: ubuntu-24.04-arm
+            platform: linux/arm64
+            gros: 0
+          - name: Debian 12 / Raspberry Pi OS bookworm armhf (32 bits)
+            runner: ubuntu-24.04
+            platform: linux/arm/v7
+            gros: 0     # émulation qemu : lente ; le fichier > 4 Gio est vérifié sur i686 et Windows x86
+    steps:
+      - uses: actions/checkout@v5
+      - name: Émulation ARM 32 bits
+        if: matrix.platform == 'linux/arm/v7'
+        uses: docker/setup-qemu-action@v4
+      - name: Compilation et essais
+        run: |
+          docker run --rm --platform ${{ matrix.platform }} -v "$PWD:/src" -w /src debian:bookworm \
+            bash tools/ci/build-linux.sh "${{ matrix.gros }}"
+
+  macos:
+    name: macOS 11+ universel (Intel et Apple Silicon)
+    runs-on: macos-15
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Compilation et essais
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBATHYCORE_REQUIRE_PYTHON=ON \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+          cmake --build build -j"$(sysctl -n hw.ncpu)" 2>&1 | tee build.log
+          if grep -qiE "warning:" build.log; then echo "avertissements de compilation"; exit 1; fi
+          (cd build && ctest --output-on-failure)
+          lipo -info build/test_model
+
+  # D10 : VS 2022 x86 et msvcp140.dll d'OpenCPN 5.14 (empreinte contrôlée) à côté des essais
+  windows:
+    name: Windows 32 bits (MSVC x86, msvcp140.dll d'OpenCPN 5.14)
+    runs-on: windows-2022
+    env:
+      OCPN_TAG: Release_5.14.2
+      OCPN_SETUP: opencpn_5.14.2-0+4828.37fcbab_setup.exe
+      OCPN_MSVCP_SHA256: FA21058E50D0D6860DA87D784F573670BF5D3EFD65158145954EF96D0CD403CF
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Cache msvcp140.dll d'OpenCPN
+        id: ocpncache
+        uses: actions/cache@v5
+        with:
+          path: ocpn-dll
+          key: ocpn-msvcp140-${{ env.OCPN_TAG }}-v1
+      - name: msvcp140.dll tirée de l'installeur officiel d'OpenCPN
+        if: steps.ocpncache.outputs.cache-hit != 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download $env:OCPN_TAG -R OpenCPN/OpenCPN -p $env:OCPN_SETUP -D ocpn-setup
+          if ($LASTEXITCODE) { exit 1 }
+          7z e "ocpn-setup\$env:OCPN_SETUP" msvcp140.dll vcruntime140.dll -oocpn-dll -y | Out-Null
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Contrôle de la DLL
+        shell: pwsh
+        run: |
+          $h = (Get-FileHash ocpn-dll\msvcp140.dll -Algorithm SHA256).Hash
+          (Get-Item ocpn-dll\msvcp140.dll).VersionInfo.FileVersion
+          if ($h -ne $env:OCPN_MSVCP_SHA256) { Write-Error "msvcp140.dll inattendue : $h"; exit 1 }
+      - name: Compilation et essais
+        shell: pwsh
+        run: |
+          cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 -Wno-dev -DBATHYCORE_REQUIRE_PYTHON=ON
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build build --config Release *> build.log
+          $code = $LASTEXITCODE
+          Get-Content build.log
+          if ($code) { exit 1 }
+          if (Select-String -Path build.log -Pattern ": warning [A-Z]+\d+" -Quiet) { Write-Error "avertissements de compilation"; exit 1 }
+          Copy-Item ocpn-dll\msvcp140.dll, ocpn-dll\vcruntime140.dll build\Release -Force
+          ctest --test-dir build -C Release --output-on-failure
+          if ($LASTEXITCODE) { exit 1 }
+          build\Release\test_util.exe --gros --dir build\tmp_gros
+          if ($LASTEXITCODE) { exit 1 }
