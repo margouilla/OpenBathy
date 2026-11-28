@@ -19,6 +19,11 @@ endif()
 set(OPENBATHY_ROOT ${CMAKE_CURRENT_SOURCE_DIR})
 # exécutables (essais) et DLL Windows au même endroit : la msvcp140.dll d'OpenCPN se copie une seule fois
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+if(APPLE)
+  # ld d'Xcode 15+ : « ignoring duplicate libraries » pour une bibliothèque statique liée par deux chemins
+  # (ex. bathycore::util directement et par bathycore::model) ; ordre normal produit par CMake, sans effet
+  add_link_options(-Wl,-no_warn_duplicate_libraries)
+endif()
 
 if(CMAKE_SIZEOF_VOID_P EQUAL 8)
   set(_ob_64 ON)
