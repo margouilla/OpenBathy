@@ -26,11 +26,13 @@ namespace bathycore::util {
 
 // Décompresse un flux zlib dans `out` ; `expected` sert de réservation (0 si inconnu).
 // Contrôles : en-tête zlib (méthode 8, somme de l'en-tête, pas de dictionnaire), au moins 6 octets.
-// checkAdler = false (comme l'ancien pd::ZlibInflate) : les 4 derniers octets sont l'adler32, non vérifié, et
-// les données deflate doivent tenir avant eux. checkAdler = true : adler32 vérifié (comme mz_uncompress).
+// checkAdler = true (défaut depuis v0.2.0) : l'adler32 qui suit les données deflate est vérifié (comme
+// mz_uncompress) ; un fichier abîmé est refusé. checkAdler = false (option sans contrôle, comportement de
+// l'ancien pd::ZlibInflate) : les 4 derniers octets sont pris pour l'adler32, non vérifié, et les données
+// deflate doivent tenir avant eux.
 // Ce qui suit la fin du flux est ignoré. false si le flux est invalide (out est alors vidé).
 bool ZlibInflate(const uint8_t* src, size_t n, std::vector<uint8_t>& out, size_t expected = 0,
-                 bool checkAdler = false);
+                 bool checkAdler = true);
 
 // Décompresse un flux zlib de taille connue : true seulement si exactement dstLen octets sont produits et que
 // l'adler32 est juste (équivaut à mz_uncompress suivi du contrôle de longueur).

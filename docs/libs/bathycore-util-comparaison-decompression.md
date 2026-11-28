@@ -56,6 +56,8 @@ ce qui revient au comportement de l'ancien, qui n'écrivait qu'après une décom
 
 - PersonalDepth retire `Inflate.cpp`, `Archive.cpp` et sa copie de miniz / LZMA quand il passe sur
   `bathycore::util` (une seule implémentation) ; ses propres essais doivent passer inchangés.
-- Proposition (PersonalDepth, propriétaire de cette partie de `util`) : contrôler l'adler32 par défaut
-  (`checkAdler = true`) dans une version suivante, pour détecter les fichiers abîmés ; c'est un changement de
-  comportement sur les seuls fichiers abîmés, donc annoncé à part.
+- **v0.2.0** (décision de Général, 2026-11-28) : l'adler32 des flux zlib (`checkAdler = true`) et le CRC-32 des
+  entrées zip (`checkCrc = true`) sont **contrôlés par défaut** ; un fichier abîmé est refusé au lieu de donner
+  des données fausses. L'option sans contrôle (`false`) garde le comportement comparé ci-dessus. Les flux et
+  archives **valides** donnent toujours les mêmes octets ; seuls les flux abîmés de la ligne « flux abîmés »
+  sont désormais refusés en plus grand nombre.

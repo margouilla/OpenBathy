@@ -13,13 +13,15 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// Essai de cohabitation (D13) : « plugin » qui embarque bathycore::util (donc miniz et le SDK LZMA de deps/).
-// Il n'exporte que bc_plugin_a_check ; aucun symbole de miniz ni du SDK LZMA ne doit être visible.
+// Essai de cohabitation (D13) : « plugin » qui embarque bathycore::util (donc miniz et le SDK LZMA de deps/) et
+// bathycore::model. Il n'exporte que bc_plugin_a_check ; aucun symbole de bathycore, de miniz ni du SDK LZMA ne
+// doit être visible (essais « plugins » et « exports »).
 #include <cstdio>
 #include <string>
 #include <vector>
 
 #include "bathycore/util/Archive.h"
+#include "bathycore/model/Hbj.h"
 #include "bathycore/util/Zlib.h"
 
 #if defined(_WIN32)
@@ -43,5 +45,16 @@ BC_EXPORT int bc_plugin_a_check(const char* zip, const char* sevenZip) {
     std::string err;
     if (!ListArchive(a, list, err) || list.size() < 5) return 5;
   }
+  // model : un enregistrement .hbj écrit puis relu
+  bathycore::model::Sounding s, r;
+  s.t_us = 1764331200000000;
+  s.lat = 48.39;
+  s.lon = -4.48;
+  s.z = 12.5f;
+  s.simulated = true;
+  uint8_t rec[bathycore::model::kRecordBase] = {};
+  bathycore::model::EncodeRecord(s, 0, bathycore::model::kRecordBase, rec);
+  bathycore::model::DecodeRecord(rec, 0, bathycore::model::kRecordBase, r);
+  if (r.t_us != s.t_us || r.z != s.z || !r.simulated) return 6;
   return 0;
 }

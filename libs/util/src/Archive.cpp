@@ -175,6 +175,7 @@ struct ZipItem {
   uint16_t method = 0;
   uint64_t csize = 0;
   uint64_t local = 0;  // position de l'entête locale
+  uint32_t crc = 0;    // CRC-32 du répertoire central (toujours juste, même avec un descripteur de données)
 };
 
 constexpr uint32_t kMax32 = 0xFFFFFFFFu;
@@ -238,6 +239,7 @@ bool ZipDirectory(In& in, std::vector<ZipItem>& out, std::string& err) {
     }
     ZipItem it;
     it.method = U16(&z[p + 10]);
+    it.crc = U32(&z[p + 16]);
     it.csize = U32(&z[p + 20]);
     it.e.size = U32(&z[p + 24]);
     const uint16_t nl = U16(&z[p + 28]), xl = U16(&z[p + 30]), cl = U16(&z[p + 32]);
@@ -276,7 +278,7 @@ bool ZipDirectory(In& in, std::vector<ZipItem>& out, std::string& err) {
   return true;
 }
 
-bool ZipExtract(In& in, const ZipItem& it, Out& o, std::string& err) {
+bool ZipExtract(In& in, const ZipItem& it, Out& o, bool checkCrc, std::string& err) {
   const uint64_t size = static_cast<uint64_t>(in.size());
   uint8_t h[30];
   if (it.local > size || size - it.local < 30 || !in.read(it.local, h, 30) || U32(h) != 0x04034b50) {
@@ -294,6 +296,12 @@ bool ZipExtract(In& in, const ZipItem& it, Out& o, std::string& err) {
   }
   std::vector<uint8_t> buf(static_cast<size_t>(std::min<uint64_t>(it.csize, 1u << 20)));
   uint64_t left = it.csize;
+  uint32_t crc = 0;
+  auto crcOk = [&]() {
+    if (!checkCrc || crc == it.crc) return true;
+    err = S("Archive zip : somme de contrôle fausse (") + it.e.name + ")";
+    return false;
+  };
   if (it.method == 0) {  // stockée
     while (left) {
       const size_t k = static_cast<size_t>(std::min<uint64_t>(left, buf.size()));
@@ -301,10 +309,11 @@ bool ZipExtract(In& in, const ZipItem& it, Out& o, std::string& err) {
         err = S("Impossible de lire ") + in.path();
         return false;
       }
+      if (checkCrc) crc = static_cast<uint32_t>(mz_crc32(crc, buf.data(), k));
       if (!o.write(buf.data(), k, err)) return false;
       left -= k;
     }
-    return true;
+    return crcOk();
   }
   if (it.method != 8) {
     err = S("Archive zip : méthode de compression non prise en charge (") + it.e.name + ")";
@@ -338,6 +347,7 @@ bool ZipExtract(In& in, const ZipItem& it, Out& o, std::string& err) {
         err = corrupt;
         return false;
       }
+      if (checkCrc) crc = static_cast<uint32_t>(mz_crc32(crc, dict.data() + dictPos, outBytes));
       if (!o.write(dict.data() + dictPos, outBytes, err)) return false;
       dictPos = (dictPos + outBytes) & (dict.size() - 1);
     }
@@ -351,7 +361,7 @@ bool ZipExtract(In& in, const ZipItem& it, Out& o, std::string& err) {
     err = corrupt;
     return false;
   }
-  return true;
+  return crcOk();
 }
 
 // ---------------------------------------------------------------- 7z
@@ -532,7 +542,7 @@ bool ListArchive(const std::string& path, std::vector<ArchiveEntry>& out, std::s
 
 bool ExtractArchive(const std::string& path, const std::string& destDir,
                     const std::function<bool(const std::string&)>& want, bool flatten,
-                    std::vector<std::string>& written, std::string& err) {
+                    std::vector<std::string>& written, std::string& err, bool checkCrc) {
   written.clear();
   const ArchiveKind k = DetectArchive(path);
   if (NotArchive(k, path, err)) return false;
@@ -545,7 +555,7 @@ bool ExtractArchive(const std::string& path, const std::string& destDir,
       if (it.e.dir || (want && !want(it.e.name))) continue;
       const std::string t = Target(destDir, it.e.name, flatten);
       Out o;
-      if (!o.open(t, err) || !ZipExtract(in, it, o, err) || !o.close(err)) return false;
+      if (!o.open(t, err) || !ZipExtract(in, it, o, checkCrc, err) || !o.close(err)) return false;
       written.push_back(t);
     }
     return true;

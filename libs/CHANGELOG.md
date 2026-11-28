@@ -2,6 +2,42 @@
 
 ## Non publié
 
+(rien)
+
+## v0.2.0 — 2026-11-28
+
+Apports de PersonalDepth à `util` (D12, D13) : nombres, JSON, SHA-256, zlib, archives zip / 7z, code tiers
+`deps/`. Format `.hbj` et API de `model` inchangés.
+
+### 2026-11-28 — PersonalDepth : contrôles par défaut, essais 7z > 4 Gio et exports (demandes de Général)
+
+Suite à la relecture de D13 par « OpenCPN/Général » :
+- **Contrôles par défaut** : `ZlibInflate(…, checkAdler = true)` vérifie l'adler32 ; `ExtractArchive(…,
+  checkCrc = true)` vérifie le CRC-32 de chaque entrée zip (message « Archive zip : somme de contrôle fausse
+  (nom) », fichier non laissé). Option sans contrôle : `false` (comportement d'avant). Les archives 7z sont
+  toujours contrôlées par le SDK LZMA. **Changement de comportement** pour les appelants qui passaient par le
+  défaut : un flux zlib abîmé est maintenant refusé.
+- **`model` cache ses symboles** (`CXX_VISIBILITY_PRESET hidden`, `VISIBILITY_INLINES_HIDDEN`), comme `util` et
+  `deps/` ; API et format inchangés.
+- Essais :
+  - `--gros` : **archive 7z de plus de 4 Gio** écrite par l'essai (méthode « copie », un bloc par fichier,
+    CRC ; format vérifié avec `7zr t` de 7-Zip 26.06 sur une petite archive du même écrivain), entête et
+    dernière entrée au-delà de 4 Gio relus par le flux `ISeekInStream` posé sur `FileOpen` ;
+  - **`exports`** (`tools/check_exports.py`) : le plugin d'essai A (`util` + `model` + `deps/`) n'exporte
+    aucun symbole de bathycore, de miniz ni du SDK LZMA (Linux `nm -D`, macOS `nm -gU`, Windows : table d'export
+    PE lue directement, seul `bc_plugin_a_check` admis). Contre-essai sans symboles cachés : 151 symboles
+    exportés, essai en échec ;
+  - zlib : adler32 faux refusé par défaut, accepté sans contrôle ; zip : entrée stockée abîmée refusée par
+    défaut, lue sans contrôle.
+- `docs/bathycore-util-comparaison-decompression.md` : § 3 mis à jour.
+
+Résultat local : Linux x86_64 (GCC 13), 0 avertissement, 6 essais réussis, `--gros` réussi (fichier 4 Gio,
+zip et 7z de 4,3 Gio). Windows x86, i686, arm64, armhf, macOS : par la CI avant l'étiquette.
+
+Questions ouvertes : aucune nouvelle. Pour PersonalDepth (à son passage sur bathycore) : ses appels qui
+dépendaient de l'ancien défaut sans contrôle (grilles, GeoTIFF, `.pdtide`) gardent le défaut contrôlé ; ses
+essais diront si un de ses fichiers de référence a un adler32 faux.
+
 ### 2026-11-27 — PersonalDepth : décompression dans `util`, code tiers `deps/` (D13)
 
 Applique l'architecture générale v0.13 (§ 8.1 « code tiers », D13).
@@ -41,13 +77,8 @@ Résultat local : Linux x86_64 (GCC 13), 0 avertissement, 5 essais réussis, `--
 i686 : à vérifier (`build.ps1 -Gros`, CI) ; pas de chaîne 32 bits ici.
 
 Questions ouvertes :
-- (« OpenCPN/Général ») les essais `plugins` et `deps` s'ajoutent tout seuls à la CI (ctest) ; l'archive > 4 Gio
-  passe par `--gros`, déjà lancé sur i686 et Windows x86 : rien à changer dans `.github/`, sauf si Général veut
-  un essai 7z > 4 Gio (non fait : pas d'écrivain 7z sans dépendance).
-- (« OpenCPN/Général ») `util` cache maintenant ses symboles (`CXX_VISIBILITY_PRESET hidden`) ; `model` ne le
-  fait pas encore : à proposer à HydroBridge pour toutes les parties.
-- (« OpenCPN/PersonalDepth ») contrôler l'adler32 par défaut dans une version suivante (fichiers abîmés
-  détectés).
+- ~~essai 7z > 4 Gio~~, ~~symboles de `model`~~, ~~adler32 par défaut~~ : tranchés par Général le
+  2026-11-28, faits (entrée ci-dessus).
 
 ### 2026-11-27 — PersonalDepth : JSON, SHA-256 et nombres dans `util`
 
@@ -73,6 +104,8 @@ Questions ouvertes :
   chemin UTF-8 invalide au lieu de le remplacer par U+FFFD), chemins de plus de 260 caractères (`\\?\`), et
   fonctions qui manquent à PersonalDepth pour quitter son `FileUtil` : taille 64 bits, date de modification,
   `std::filesystem::path` depuis l'UTF-8, renommage qui remplace la cible.
+
+## v0.1.1 et v0.1.0 — 2026-11-27
 
 ### 2026-11-27 — `v0.1.1` (T02b de HydroBridge) : champ absent et ordre des sondes (G4, G5)
 

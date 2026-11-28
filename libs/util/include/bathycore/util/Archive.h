@@ -47,10 +47,12 @@ bool ListArchive(const std::string& path, std::vector<ArchiveEntry>& out, std::s
 
 // Extrait les fichiers retenus par want(nom relatif) (tous si want est vide) dans destDir (créé au besoin).
 // flatten : sans les sous-dossiers de l'archive (nom de fichier seul). written : chemins écrits (UTF-8).
+// checkCrc = true (défaut) : CRC-32 de chaque entrée zip vérifié, entrée abîmée refusée ; false : option sans
+// contrôle (comportement d'avant v0.2.0). Les archives 7z sont toujours contrôlées (SDK LZMA).
 // En cas d'erreur, le fichier en cours n'est pas laissé à moitié écrit.
 bool ExtractArchive(const std::string& path, const std::string& destDir,
                     const std::function<bool(const std::string&)>& want, bool flatten,
-                    std::vector<std::string>& written, std::string& err);
+                    std::vector<std::string>& written, std::string& err, bool checkCrc = true);
 
 // Nom d'entrée sûr (séparateurs « / », sans « . », « .. », lecteur ni caractère de contrôle) ; vide si refusé.
 std::string SafeEntryName(const std::string& name);

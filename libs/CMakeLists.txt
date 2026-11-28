@@ -5,7 +5,7 @@
 # (D13), en cibles à part.
 # Utilisable seul (essais) ou depuis un module par add_subdirectory(extern/bathycore).
 cmake_minimum_required(VERSION 3.16)
-project(bathycore VERSION 0.1.1 LANGUAGES C CXX)
+project(bathycore VERSION 0.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -85,12 +85,14 @@ add_library(bathycore_model STATIC
   model/src/Hbj.cpp)
 target_include_directories(bathycore_model PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/model/include)
 target_link_libraries(bathycore_model PUBLIC bathycore::util)
-set_target_properties(bathycore_model PROPERTIES POSITION_INDEPENDENT_CODE ON)
+set_target_properties(bathycore_model PROPERTIES POSITION_INDEPENDENT_CODE ON
+  CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 add_library(bathycore::model ALIAS bathycore_model)
 
 # ---- essais
 if(BATHYCORE_BUILD_TESTS)
   enable_testing()
+  find_package(Python3 3.10 COMPONENTS Interpreter)
   add_executable(test_util tests/test_util.cpp)
   target_link_libraries(test_util PRIVATE bathycore::util)
   target_compile_definitions(test_util PRIVATE BATHYCORE_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
@@ -99,7 +101,7 @@ if(BATHYCORE_BUILD_TESTS)
 
   # cohabitation avec un autre plugin qui exporte miniz / zlib / LZMA (D13) : aucun symbole de deps/ visible
   add_library(test_plugin_a MODULE tests/plugin/plugin_a.cpp)
-  target_link_libraries(test_plugin_a PRIVATE bathycore::util)
+  target_link_libraries(test_plugin_a PRIVATE bathycore::util bathycore::model)
   add_library(test_plugin_b MODULE tests/plugin/plugin_b.c)
   add_executable(test_plugin_host tests/plugin/host.cpp)
   target_link_libraries(test_plugin_host PRIVATE ${CMAKE_DL_LIBS})
@@ -113,6 +115,11 @@ if(BATHYCORE_BUILD_TESTS)
     list(APPEND _bc_plugin_args $<TARGET_FILE:test_plugin_c>)
   endif()
   add_test(NAME plugins COMMAND test_plugin_host ${_bc_plugin_args})
+  # export de symboles : le plugin A (util + model + deps/) n'exporte que bc_plugin_a_check
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME exports COMMAND ${Python3_EXECUTABLE} -I -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_exports.py
+             $<TARGET_FILE:test_plugin_a> --allow bc_plugin_a_check)
+  endif()
 
   add_executable(test_model tests/test_model.cpp)
   target_link_libraries(test_model PRIVATE bathycore::model)
@@ -120,7 +127,6 @@ if(BATHYCORE_BUILD_TESTS)
   add_test(NAME model COMMAND test_model --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_model)
 
   # lecture croisée avec l'implémentation Python indépendante (tools/hbj.py)
-  find_package(Python3 3.10 COMPONENTS Interpreter)
   if(Python3_Interpreter_FOUND)
     # deps/ : copies sans modification, empreintes de deps/README.md (D13)
     add_test(NAME deps COMMAND ${Python3_EXECUTABLE} -I -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_deps.py)
@@ -128,9 +134,9 @@ if(BATHYCORE_BUILD_TESTS)
       COMMAND ${Python3_EXECUTABLE} -I -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/cross_check.py
               --exe $<TARGET_FILE:test_model> --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_cross)
   elseif(BATHYCORE_REQUIRE_PYTHON)
-    message(FATAL_ERROR "Python >= 3.10 introuvable : la lecture croisée « cross_python » et le contrôle « deps » sont obligatoires")
+    message(FATAL_ERROR "Python >= 3.10 introuvable : les essais « cross_python », « deps » et « exports » sont obligatoires")
   else()
-    message(WARNING "Python >= 3.10 introuvable : essais « cross_python » et « deps » non lancés")
+    message(WARNING "Python >= 3.10 introuvable : essais « cross_python », « deps » et « exports » non lancés")
   endif()
   set_tests_properties(util model PROPERTIES TIMEOUT 300)
 endif()
