@@ -32,6 +32,8 @@ Résultats sur le poste : `build.ps1 -Cible hydrobridge` (MSVC x64) et `-Cible b
 exacts par connexion GNSS, événements du sondeur `silence`, retour, `connexion fermée`, retour. Série sous Windows
 essayée avec la paire com0com COM21 / COM22 du poste (`HB_TEST_COM=COM21,COM22`) ; sautée dans la CI.
 
+- `README.md` : matériel recommandé pour une liaison série (A-VALIDER Q13 a).
+
 Écarts : renvoi vers OpenCPN reporté à T04b (A-VALIDER Q13 b) ; flux de sondes « un chemin par sondeur »
 (conception § 13 B.9) reporté à la première production de sondes ; Windows : une connexion TCP locale refusée
 peut être notée `hôte injoignable` (Windows réessaie environ 2 s, au-delà du délai de connexion de 1,5 s).

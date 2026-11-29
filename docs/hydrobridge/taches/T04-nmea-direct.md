@@ -3,7 +3,7 @@
 Date : 2026-11-29. Applique : architecture OpenBathy v0.1 (§ 3 C1, § 5, § 6.2), conception HydroBridge v0.3
 (§ 4.3 liaison directe, § 6 entrées, § 12 V0 étape 5), note fichiers v0.2 (§ 2.1, § 2.2 `nmea0183`, § 2.3, § 2.7,
 § 3 base de temps ; précisions de T04 au § 2.8). S'appuie sur T03 (`RawRecorder`, `RawReader`). Questions à
-l'auteur : `A-VALIDER.md` Q11 à Q13 (Q11, Q12 et Q13 b validées le 2026-11-29 avec le plan ; Q13 a en attente).
+l'auteur : `A-VALIDER.md` Q11 à Q13 (Q11, Q12 et Q13 b validées le 2026-11-29 avec le plan ; Q13 a laissée au choix de Claude Code : comme proposé, README de HydroBridge).
 
 **Commence par un plan** et attends sa validation avant d'écrire du code.
 

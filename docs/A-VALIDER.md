@@ -220,5 +220,5 @@ des boucles (OpenCPN qui renverrait le flux à HydroBridge).
   2. **b)** renvoi dans T04 (UDP vers `127.0.0.1:10111` par défaut, toutes les phrases reçues, anti-boucle par
      exclusion du port de renvoi).
 - **Recommandation** : option 1.
-- **Réponse** (2026-11-29) : **b) accepté** : renvoi vers OpenCPN dans une tâche à part (T04b). **a) en attente** :
-  rien n'est écrit sur le matériel série tant que l'auteur ne l'a pas validé (aucun effet sur le code de T04).
+- **Réponse** (2026-11-29) : **b) accepté** : renvoi vers OpenCPN dans une tâche à part (T04b). **a)** laissé au choix de Claude Code
+  (2026-11-29) : **comme proposé**, écrit dans `apps/hydrobridge/README.md` (« Matériel pour les connexions NMEA 0183 »).
