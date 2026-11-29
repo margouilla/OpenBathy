@@ -36,22 +36,26 @@ foreach(_d bathycore_deps_miniz bathycore_deps_lzma)
   endif()
 endforeach()
 
-# ---- util : ouverture de fichiers (chemins UTF-8, positions 64 bits), nombres, JSON, SHA-256, décompression
+# ---- util : ouverture de fichiers (chemins UTF-8, positions 64 bits), nombres, JSON (lecture, écriture), UUID, SHA-256, décompression
 # (zlib, archives zip / 7z) ; ne dépend que de deps/
 add_library(bathycore_util STATIC
   util/include/bathycore/util/Archive.h
   util/include/bathycore/util/FileOpen.h
   util/include/bathycore/util/Json.h
+  util/include/bathycore/util/JsonWriter.h
   util/include/bathycore/util/Number.h
   util/include/bathycore/util/Sha256.h
   util/include/bathycore/util/Text.h
+  util/include/bathycore/util/Uuid.h
   util/include/bathycore/util/Zlib.h
   util/src/Archive.cpp
   util/src/FileOpen.cpp
   util/src/Json.cpp
+  util/src/JsonWriter.cpp
   util/src/Number.cpp
   util/src/Sha256.cpp
   util/src/Text.cpp
+  util/src/Uuid.cpp
   util/src/Zlib.cpp)
 target_include_directories(bathycore_util PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/util/include)
 target_link_libraries(bathycore_util PRIVATE bathycore_deps_miniz bathycore_deps_lzma)

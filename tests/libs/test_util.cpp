@@ -15,7 +15,7 @@
 
 // Essais de bathycore::util :
 //  1. chemins UTF-8 (dossier « Données été », nom accentué) : écriture, relecture, taille, absent ;
-//  2. nombres (indépendants de la locale), JSON, SHA-256 (vecteurs FIPS 180-4, fichier accentué) ;
+//  2. nombres (indépendants de la locale), JSON (lecture, écriture relue), UUID, SHA-256 (vecteurs FIPS 180-4, fichier accentué) ;
 //  3. zlib (aller-retour, adler32, flux abîmés, flux sans fin refusé), CRC-32, traduction des messages ;
 //  4. archives .zip et .7z d'essai (tests/data/archives, simulées) copiées sous un chemin accentué : liste,
 //     extraction comparée à attendu.txt, sans sous-dossiers, filtre, noms dangereux, archive tronquée ;
@@ -27,10 +27,12 @@
 
 #include "bathycore/util/FileOpen.h"
 #include "bathycore/util/Json.h"
+#include "bathycore/util/JsonWriter.h"
 #include "bathycore/util/Number.h"
 #include "bathycore/util/Sha256.h"
 #include "bathycore/util/Archive.h"
 #include "bathycore/util/Text.h"
+#include "bathycore/util/Uuid.h"
 #include "bathycore/util/Zlib.h"
 
 #include <algorithm>
@@ -132,6 +134,81 @@ int TestJson() {
   CHECK(!Json::Parse(std::string(66, '[') + std::string(66, ']'), j, err));  // plus de 65 niveaux
   CHECK(Json::Parse(std::string(65, '[') + std::string(65, ']'), j, err));
   std::printf("JSON : OK\n");
+  return 0;
+}
+
+int TestJsonWriter() {
+  JsonWriter w;
+  w.beginObject()
+      .key("type").value("note")
+      .key("text").value(u8"Guillemet \" barre \\ é\n\t\x01 fin")
+      .key("n").value(int64_t{-9007199254740993})
+      .key("u").value(uint64_t{18446744073709551615ull})
+      .key("ok").value(true)
+      .key("x").value(0.1)
+      .key("y").value(-1.5e-300)
+      .key("inf").value(HUGE_VAL)
+      .key("nan").value(std::nan(""))
+      .key("vide").null()
+      .key("a").beginArray().value(1).value("b").beginObject().endObject().beginArray().endArray().endArray()
+      .endObject();
+  CHECK(w.ok());
+  Json j;
+  std::string err;
+  CHECK(Json::Parse(w.str(), j, err));
+  CHECK(j["type"].str() == "note" && j["text"].str() == u8"Guillemet \" barre \\ é\n\t\x01 fin");
+  CHECK(w.str().find("\\u0001") != std::string::npos && w.str().find("barre \\\\ ") != std::string::npos);
+  CHECK(w.str().find("\"n\":-9007199254740993,") != std::string::npos);
+  CHECK(w.str().find("\"u\":18446744073709551615,") != std::string::npos);
+  CHECK(j["ok"].boolean() && j["x"].num() == 0.1 && j["y"].num() == -1.5e-300);
+  CHECK(w.str().find("\"x\":0.1,") != std::string::npos);
+  CHECK(j["inf"].isNull() && j["nan"].isNull() && j["vide"].isNull() && j["a"].size() == 4 && j["a"][1].str() == "b");
+  CHECK(j["a"][2].isObject() && j["a"][3].isArray());
+  // indépendant de la locale (virgule décimale)
+  const char* old = std::setlocale(LC_NUMERIC, nullptr);
+  const std::string saved = old ? old : "C";
+  if (std::setlocale(LC_NUMERIC, "fr_FR.UTF-8") || std::setlocale(LC_NUMERIC, "French_France.1252") ||
+      std::setlocale(LC_NUMERIC, "de_DE.UTF-8")) {
+    JsonWriter l;
+    l.beginArray().value(2.5).endArray();
+    std::setlocale(LC_NUMERIC, saved.c_str());
+    CHECK(l.str() == "[2.5]");
+  }
+  std::setlocale(LC_NUMERIC, saved.c_str());
+  // erreurs d'emploi
+  JsonWriter b1;
+  b1.beginObject().value(1).endObject();
+  CHECK(!b1.ok());
+  JsonWriter b2;
+  b2.beginArray().key("k");
+  CHECK(!b2.ok());
+  JsonWriter b3;
+  b3.beginObject().key("k");
+  CHECK(!b3.ok());
+  JsonWriter b4;
+  CHECK(!b4.ok());
+  std::printf("JSON (écriture) : OK\n");
+  return 0;
+}
+
+int TestUuid() {
+  const Uuid a = Uuid::Random();
+  const Uuid b = Uuid::Random();
+  CHECK(a != b && !a.isNil() && Uuid().isNil());
+  const std::string s = a.str();
+  CHECK(s.size() == 36 && s[8] == '-' && s[13] == '-' && s[14] == '4' && s[18] == '-' && s[23] == '-');
+  CHECK(s[19] == '8' || s[19] == '9' || s[19] == 'a' || s[19] == 'b');
+  Uuid c;
+  CHECK(Uuid::Parse(s, c) && c == a);
+  CHECK(Uuid::Parse("3F2A0000-0000-4000-8000-0000000000FF", c) &&
+        c.str() == "3f2a0000-0000-4000-8000-0000000000ff");
+  CHECK(!Uuid::Parse("3f2a0000-0000-4000-8000-0000000000f", c));
+  CHECK(!Uuid::Parse("3f2a0000x0000-4000-8000-0000000000ff", c));
+  CHECK(!Uuid::Parse("3f2a0000-0000-4000-8000-0000000000fg", c));
+  std::map<std::string, int> seen;
+  for (int i = 0; i < 10000; ++i) seen[Uuid::Random().str()]++;
+  CHECK(seen.size() == 10000);
+  std::printf("UUID : OK\n");
   return 0;
 }
 
@@ -683,6 +760,8 @@ int Run(const std::vector<std::string>& args) {
   int fail = TestAccents(dir);
   if (!fail) fail = TestNumber();
   if (!fail) fail = TestJson();
+  if (!fail) fail = TestJsonWriter();
+  if (!fail) fail = TestUuid();
   if (!fail) fail = TestSha(dir);
   if (!fail) fail = TestZlib();
   if (!fail) fail = TestArchive(dir);

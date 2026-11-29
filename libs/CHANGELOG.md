@@ -2,6 +2,14 @@
 
 ## Non publié
 
+### 2026-11-29 — `util` : écriture JSON et UUID (pour T03)
+
+- `bathycore::util::JsonWriter` (`JsonWriter.h`) : écriture JSON compacte (objets, tableaux, textes échappés,
+  entiers 64 bits, booléens, réels sans dépendre de la locale, non finis écrits `null`), contrôle d'emploi
+  (`ok()`) ; essai : relecture par `Json::Parse`, locale à virgule décimale.
+- `bathycore::util::Uuid` (`Uuid.h`) : UUID v4 tiré au hasard, texte, lecture ; essai : 10 000 tirages distincts.
+- Rien ne change dans l'existant.
+
 ### 2026-11-28 — Passage dans OpenBathy (architecture OpenBathy v0.1, § 8, étapes 1 à 3)
 
 - Dépôt `bathycore` repris avec son historique dans `margouilla/OpenBathy` : `libs/util`, `libs/model`,
