@@ -45,6 +45,9 @@ tiers figé) · `tests/<libs|hydrobridge|bathyview>/` · `tools/` · `docs/`. Un
 - Windows : `powershell -ExecutionPolicy Bypass -File build.ps1 -Cible bathyview` (x86, comme OpenCPN 5.14) ou
   `-Cible hydrobridge` (x64) ; `-Gros` : essais > 4 Gio.
 - Linux / macOS : `cmake -S . -B build ; cmake --build build ; ctest --test-dir build`.
+- Avant chaque envoi à la CI d'un changement de BathyView : compiler et essayer aussi sous WSL
+  (`wsl -d Debian`, GCC puis Clang, `-Wall -Wextra`, 0 avertissement). Si la distribution Debian n'est pas
+  installée, le dire à l'auteur et ne pas installer de paquets sans son accord.
 
 ## Git
 
