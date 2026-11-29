@@ -13,7 +13,7 @@
 #include <ctime>
 
 #include "BathyView_pi.h"
-#include "core/FileUtil.h"
+#include "bathycore/util/FileOpen.h"
 #include "core/Lang.h"
 
 #define U8(s) wxString::FromUTF8(pd::tr(s))
@@ -24,7 +24,7 @@ using namespace pd;
 namespace {
 std::string ReadText(const wxString& path) {
   std::string s;
-  FILE* f = OpenFile(path.ToStdString(wxConvUTF8), "rb");
+  FILE* f = bathycore::util::OpenUtf8(path.ToStdString(wxConvUTF8), "rb");
   if (!f) return s;
   char b[16384];
   size_t n;
@@ -184,7 +184,7 @@ void GaugeManager::OnDownload(OCPN_downloadEvent& ev) {
       if (!m_cur.stations) {  // entête du fournisseur au besoin (référence, unité)
         const std::string stored = m_cur.provider->store(text);
         if (stored != text) {
-          if (FILE* f = OpenFile(part.ToStdString(wxConvUTF8), "wb")) {
+          if (FILE* f = bathycore::util::OpenUtf8(part.ToStdString(wxConvUTF8), "wb")) {
             std::fwrite(stored.data(), 1, stored.size(), f);
             std::fclose(f);
           }

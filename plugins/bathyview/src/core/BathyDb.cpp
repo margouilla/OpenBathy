@@ -17,7 +17,7 @@
 #include "SurveyShape.h"
 #include "Triangulate.h"
 #include "Lang.h"
-#include "FileUtil.h"
+#include "bathycore/util/FileOpen.h"
 
 #include <sys/stat.h>
 
@@ -213,7 +213,7 @@ static std::string Today() {
 std::string GuessSurveyDate(const std::string& path) {
   const std::string d = SurveyDateFromName(path);
   if (!d.empty()) return d;
-  if (const long long mt = FileMTime(path)) {
+  if (const long long mt = bathycore::util::FileMTime(path)) {
     std::time_t t = (std::time_t)mt;
     char b[32];
     std::strftime(b, sizeof b, "%Y-%m-%d", std::localtime(&t));
@@ -693,7 +693,7 @@ bool BathyDb::remergeTile(int z, int x, int y, DbPriority prio, std::string& err
           const long long sj = ((gy0 + j) >> d) - py0;
           for (int i = 0; i < 256; ++i) {
             const long long si = ((gx0 + i) >> d) - px0;
-            t.v[j * 256 + i] = p.v[sj * 256 + si];
+            t.v[j * 256 + i] = p.v[(size_t)(sj * 256 + si)];  // sj, si < 256
             if (const uint8_t f = p.flags((int)(sj * 256 + si))) t.setFlags(j * 256 + i, f);
           }
         }

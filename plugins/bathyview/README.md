@@ -405,15 +405,12 @@ src/core/          cœur C++17 sans wxWidgets (testable seul)
   TideFES          atlas .pdtide, arguments astronomiques, plus basse mer
   TideField        hauteur d'eau (uniforme ou maillée)
   BathyLayer       chargement asynchrone
-  Inflate          décompression zlib sans dépendance
-  Archive          extraction des archives .zip / .7z (données externes)
   Catalog          catalogue des données externes (data/catalog.json), empreintes
   TideGauge        marégraphes en ligne : interface des réseaux, séries de mesures
   Refmar, NoaaCoops  réseaux REFMAR (Shom) et NOAA CO-OPS
-  Json, Sha256     lecture JSON, empreintes SHA-256
   NetCdf           lecteur netCDF-3 et netCDF-4 / HDF5 sans bibliothèque externe
   NcConvert        conversion -> .pdtide (FES2022) / .pdgrid (MSS, zéros des cartes des pays)
-  Triangulate      enveloppe de delaunator
+  Triangulate      enveloppe de Delaunator.hpp (delaunator-cpp corrigé, MIT)
 src/PersonalDepth_pi.*   classe plugin, configuration, tâches de fond
 src/BathyRenderer.*      rendu GL / DC, sondes, bandeau de palette
 src/BathyDialog.*        panneau principal
@@ -431,7 +428,8 @@ packaging/               modèle de metadata.xml
 .github/workflows/       compilation automatique Linux / Raspberry Pi / macOS
 tests/test_core.cpp      tests du cœur
 tests/data/netcdf/       fichiers netCDF / HDF5 d'essai (make_fixtures.c : bibliothèque HDF5, make_nc3.py : scipy)
-third_party/             SQLite (domaine public), miniz (MIT), delaunator (MIT), LZMA SDK 7z (domaine public)
+../../libs/util/         JSON, SHA-256, nombres, zlib, archives .zip / .7z, ouverture des fichiers (bathycore::util)
+../../deps/              code tiers sans modification : SQLite (domaine public), miniz (MIT), SDK LZMA 7z (domaine public)
 ```
 
 ### Limites connues

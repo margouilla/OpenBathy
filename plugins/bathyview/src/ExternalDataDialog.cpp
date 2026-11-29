@@ -18,11 +18,11 @@
 #include <thread>
 
 #include "BathyView_pi.h"
-#include "core/Archive.h"
-#include "core/FileUtil.h"
+#include "bathycore/util/Archive.h"
+#include "bathycore/util/FileOpen.h"
 #include "core/Lang.h"
 #include "core/NcConvert.h"
-#include "core/Sha256.h"
+#include "bathycore/util/Sha256.h"
 
 #define U8(s) wxString::FromUTF8(pd::tr(s))
 #define W8(s) wxString::FromUTF8(s)  // données : pas de traduction
@@ -278,7 +278,7 @@ bool ExternalDataDialog::Install(const CatalogItem& it, bool askLicence, bool& a
   const std::string d8 = dest.ToStdString(wxConvUTF8);
   // contrôle : taille et empreinte annoncées par le catalogue
   if (!it.sha256.empty()) {
-    const std::string h = Sha256::OfFile(d8);
+    const std::string h = bathycore::util::Sha256::OfFile(d8);
     if (h != it.sha256) {
       wxMessageDialog q(this,
                         U8("Le fichier téléchargé ne correspond pas à celui du catalogue (empreinte SHA-256 "
@@ -287,7 +287,7 @@ bool ExternalDataDialog::Install(const CatalogItem& it, bool askLicence, bool& a
                            "fichier quand même ?"),
                         "BathyView", wxYES_NO | wxNO_DEFAULT | wxICON_WARNING);
       if (q.ShowModal() != wxID_YES) {
-        RemoveFile(d8);
+        bathycore::util::RemoveFile(d8);
         return false;
       }
     }
@@ -295,11 +295,11 @@ bool ExternalDataDialog::Install(const CatalogItem& it, bool askLicence, bool& a
   if (it.extract) {
     std::vector<std::string> written;
     std::string e;
-    if (!ExtractArchive(d8, dir.ToStdString(wxConvUTF8), nullptr, false, written, e)) {
+    if (!bathycore::util::ExtractArchive(d8, dir.ToStdString(wxConvUTF8), nullptr, false, written, e)) {
       wxMessageBox(W8(e.c_str()), "BathyView", wxOK | wxICON_WARNING, this);
       return false;
     }
-    RemoveFile(d8);  // archive téléchargée par le plugin : remplacée par son contenu
+    bathycore::util::RemoveFile(d8);  // archive téléchargée par le plugin : remplacée par son contenu
   }
   m_changed = true;
   return true;
@@ -363,7 +363,7 @@ std::string OutputName(const fs::path& dir, const std::string& stem, const std::
   std::error_code ec;
   std::vector<fs::path> cand;
   for (int k = 1; k <= 20; ++k)
-    cand.push_back(dir / pd::U8Path(k == 1 ? stem + ext : stem + " (" + std::to_string(k) + ")" + ext));
+    cand.push_back(dir / bathycore::util::U8Path(k == 1 ? stem + ext : stem + " (" + std::to_string(k) + ")" + ext));
   for (const auto& c : cand)
     if (fs::is_directory(fs::path(c.u8string() + ".parts"), ec)) return c.u8string();
   for (const auto& c : cand)
@@ -405,7 +405,7 @@ void ExternalDataDialog::Convert(const CatalogItem& it) {
                     wxFD_OPEN | wxFD_FILE_MUST_EXIST);
     if (fd.ShowModal() != wxID_OK) return;
     in = fd.GetPath().ToStdString(wxConvUTF8);
-    if (!AskGridOptions(pd::U8Path(in).stem().u8string(), opt)) return;
+    if (!AskGridOptions(bathycore::util::U8Path(in).stem().u8string(), opt)) return;
     if (s.nationalDir.empty() || !wxDirExists(W8(s.nationalDir.c_str()))) {
       wxDirDialog dd(this, U8("Dossier « Pays » des fichiers officiels (la grille convertie y sera rangée)"),
                      m_pi->ExternalDir());
@@ -414,10 +414,10 @@ void ExternalDataDialog::Convert(const CatalogItem& it) {
       m_pi->SaveConfig();
     }
   }
-  const fs::path outDir = pd::U8Path(cd ? s.nationalDir : m_pi->ExternalDir().ToStdString(wxConvUTF8));
+  const fs::path outDir = bathycore::util::U8Path(cd ? s.nationalDir : m_pi->ExternalDir().ToStdString(wxConvUTF8));
   std::error_code ec;
   fs::create_directories(outDir, ec);
-  const std::string stem = fes ? std::string("FES2022b_ocean") : pd::U8Path(in).stem().u8string();
+  const std::string stem = fes ? std::string("FES2022b_ocean") : bathycore::util::U8Path(in).stem().u8string();
   const std::string out = OutputName(outDir, stem, fes ? ".pdtide" : ".pdgrid");
   // place : fichier final + parties (≈ 2 × 230 Mo pour FES, 2 × 125 Mo pour la MSS)
   const uint64_t need = (fes ? 520ull : cd ? 64ull : 280ull) << 20;
@@ -586,7 +586,7 @@ void ExternalDataDialog::UpdateCatalog() {
   }
   std::string s;
   {
-    FILE* f = OpenFile(tmp.ToStdString(wxConvUTF8), "rb");
+    FILE* f = bathycore::util::OpenUtf8(tmp.ToStdString(wxConvUTF8), "rb");
     if (f) {
       char b[8192];
       size_t n;

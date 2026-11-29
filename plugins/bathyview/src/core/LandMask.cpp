@@ -21,7 +21,7 @@
 #include <cstring>
 #include <filesystem>
 
-#include "FileUtil.h"
+#include "bathycore/util/FileOpen.h"
 #include "Lang.h"
 #include "Shoreline.h"
 #include "WebMerc.h"
@@ -31,11 +31,7 @@ namespace fs = std::filesystem;
 
 namespace {
 bool Seek(FILE* f, long long pos) {
-#ifdef _WIN32
-  return _fseeki64(f, pos, SEEK_SET) == 0;
-#else
-  return fseeko(f, (off_t)pos, SEEK_SET) == 0;
-#endif
+  return bathycore::util::Seek64(f, pos, SEEK_SET) == 0;
 }
 uint32_t BE32(const uint8_t* p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
 template <class T> T LE(const uint8_t* p) {
@@ -100,9 +96,9 @@ bool LandMask::open(const std::string& path, std::string& err) {
     fs::path dbf = p, shx = p;
     dbf.replace_extension(".dbf");
     shx.replace_extension(".shx");
-    FILE* fs_ = OpenFile(shx.u8string(), "rb");
+    FILE* fs_ = bathycore::util::OpenUtf8(shx.u8string(), "rb");
     if (!fs_) { err = pd::tr("Impossible d'ouvrir ") + shx.u8string(); return false; }
-    const long long sz = FileSize(shx.u8string());
+    const long long sz = bathycore::util::FileSize(shx.u8string());
     std::vector<uint8_t> b(sz > 100 ? (size_t)sz : 0);
     const bool rd = !b.empty() && std::fread(b.data(), 1, b.size(), fs_) == b.size();
     std::fclose(fs_);
@@ -113,7 +109,7 @@ bool LandMask::open(const std::string& path, std::string& err) {
     const size_t n = (b.size() - 100) / 8;
     shxOff_.resize(n);
     for (size_t k = 0; k < n; ++k) shxOff_[k] = BE32(&b[100 + 8 * k]);  // mots de 16 bits
-    FILE* fd = OpenFile(dbf.u8string(), "rb");
+    FILE* fd = bathycore::util::OpenUtf8(dbf.u8string(), "rb");
     if (!fd) { err = pd::tr("Impossible d'ouvrir ") + dbf.u8string(); return false; }
     uint8_t h[32];
     if (std::fread(h, 1, 32, fd) != 32) { std::fclose(fd); err = pd::tr("Fichier .dbf illisible"); return false; }
@@ -158,12 +154,12 @@ bool LandMask::open(const std::string& path, std::string& err) {
       }
     }
     std::fclose(fd);
-    f_ = OpenFile(file_, "rb");
+    f_ = bathycore::util::OpenUtf8(file_, "rb");
     if (!f_) { err = pd::tr("Impossible d'ouvrir ") + file_; return false; }
     kind_ = kShp;
     name_ = nm;
   } else {
-    f_ = OpenFile(file_, "rb");
+    f_ = bathycore::util::OpenUtf8(file_, "rb");
     if (!f_) { err = pd::tr("Impossible d'ouvrir ") + file_; return false; }
     int32_t h[12];
     if (std::fread(h, 4, 12, f_) != 12 || h[1] <= 0 || h[2] <= 0 || h[3] != 0 || h[4] != -90) {

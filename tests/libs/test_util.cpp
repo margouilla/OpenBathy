@@ -94,6 +94,30 @@ int TestAccents(const fs::path& dir) {
   CHECK(std::fclose(r) == 0);
 
   CHECK(OpenUtf8(U8(sub / P(u8"absent é.txt")), "rb") == nullptr);
+
+  // taille, date, effacement, flux C++ sur le même chemin accentué
+  const std::string u8f = U8(sub / P(u8"crème brûlée.txt"));
+  CHECK(FileSize(u8f) == static_cast<int64_t>(text.size()));
+  CHECK(FileMTime(u8f) > 1700000000);  // après 2023
+  CHECK(FileSize(U8(sub / P(u8"absent é.txt"))) == -1 && FileMTime(U8(sub / P(u8"absent é.txt"))) == 0);
+  {
+    std::ifstream in;
+    OpenIn(in, u8f, std::ios::in | std::ios::binary);
+    CHECK(in.is_open());
+    std::string back((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    CHECK(back == text);
+  }
+  const std::string u8o = U8(sub / P(u8"écrit été.txt"));
+  {
+    std::ofstream out;
+    OpenOut(out, u8o, std::ios::out | std::ios::binary);
+    CHECK(out.is_open());
+    out << "abc";
+  }
+  CHECK(FileSize(u8o) == 3 && U8Path(u8o) == sub / P(u8"écrit été.txt"));
+  RemoveFile(u8o);
+  CHECK(FileSize(u8o) == -1);
+  RemoveFile(u8o);  // absent : sans effet
   std::printf("chemin accentué (%s) : OK\n", U8(sub.filename()).c_str());
   return 0;
 }
@@ -108,6 +132,18 @@ int TestNumber() {
   CHECK(!ParseNumber("", '.', v) && !ParseNumber("abc", '.', v) && !ParseNumber("1.5x", '.', v));
   CHECK(!ParseNumber("1,5", '.', v));  // « 1 » puis « 5 » : refusé
   CHECK(!ParseNumber("1e999", '.', v));  // non fini
+  {  // lecture en flux : plusieurs nombres, fin de ligne, nombre collé à un autre caractère
+    const std::string s = " 1.5;-2e1\t3\n4x";
+    const char* p = s.c_str();
+    const char* e = p + s.size();
+    double a = 0, b = 0, c = 0;
+    CHECK(ParseNumberAt(p, e, a) && ParseNumberAt(p, e, b) && ParseNumberAt(p, e, c));
+    CHECK(a == 1.5 && b == -20 && c == 3 && *p == '\n');
+    CHECK(!ParseNumberAt(p, e, a));  // fin de ligne
+    ++p;
+    CHECK(!ParseNumberAt(p, e, a));  // « 4x »
+    CHECK(IsNumberSep(';') && IsNumberSep('\r') && !IsNumberSep('\n') && !IsNumberSep('x'));
+  }
   // locale à virgule décimale (si le système la fournit) : le résultat ne change pas
   const char* loc = std::setlocale(LC_NUMERIC, "fr_FR.UTF-8");
   if (!loc) loc = std::setlocale(LC_NUMERIC, "French_France.1252");

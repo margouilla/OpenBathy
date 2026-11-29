@@ -73,7 +73,7 @@ lines and rename it with your language code (`de`, `es`, `it`…).
   then regenerate `data/lang/PersonalDepth_ru.po`:
 
   ```
-  g++ -std=c++17 -o make_po tools/lang/make_po.cpp src/core/Lang.cpp src/core/FileUtil.cpp
+  g++ -std=c++17 -I../../libs/util/include -o make_po tools/lang/make_po.cpp src/core/Lang.cpp ../../libs/util/src/FileOpen.cpp ../../libs/util/src/Text.cpp
   ./make_po ru data/lang/PersonalDepth_ru.po
   ```
 - Behaviour visible to users: update `CHANGELOG.md` (English and French) and

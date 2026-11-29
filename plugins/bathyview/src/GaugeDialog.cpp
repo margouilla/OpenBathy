@@ -14,7 +14,7 @@
 
 #include "GaugeManager.h"
 #include "BathyView_pi.h"
-#include "core/FileUtil.h"
+#include "bathycore/util/FileOpen.h"
 #include "core/Lang.h"
 #include "core/PointCloud.h"
 
@@ -26,7 +26,7 @@ using namespace pd;
 namespace {
 std::string ReadText(const wxString& path) {
   std::string s;
-  FILE* f = OpenFile(path.ToStdString(wxConvUTF8), "rb");
+  FILE* f = bathycore::util::OpenUtf8(path.ToStdString(wxConvUTF8), "rb");
   if (!f) return s;
   char b[16384];
   size_t n;
@@ -36,7 +36,7 @@ std::string ReadText(const wxString& path) {
 }
 
 void WriteText(const wxString& path, const std::string& s) {
-  FILE* f = OpenFile(path.ToStdString(wxConvUTF8), "wb");
+  FILE* f = bathycore::util::OpenUtf8(path.ToStdString(wxConvUTF8), "wb");
   if (!f) return;
   std::fwrite(s.data(), 1, s.size(), f);
   std::fclose(f);
@@ -237,7 +237,7 @@ void GaugeDialog::OnOk() {
       const std::string stored = m_prov->store(text);  // entête du fournisseur au besoin
       if (stored != text) WriteText(f, stored);
     } else {
-      RemoveFile(f.ToStdString(wxConvUTF8));  // pas de mesure sur la tranche
+      bathycore::util::RemoveFile(f.ToStdString(wxConvUTF8));  // pas de mesure sur la tranche
     }
   }
   if (got + kept == 0) {

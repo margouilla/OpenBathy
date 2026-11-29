@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Marcaurelio Franzetti
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "Refmar.h"
+#include "bathycore/util/Number.h"
 
 #include <algorithm>
 #include <cctype>
@@ -9,7 +10,7 @@
 #include <cstdio>
 #include <map>
 
-#include "Json.h"
+#include "bathycore/util/Json.h"
 #include "Lang.h"
 #include "PointCloud.h"
 #include "WaterLevel.h"
@@ -24,8 +25,8 @@ const char* kLicence = "Licence Ouverte / Open Licence 2.0 (Etalab)";
 
 bool ParseStations(const std::string& json, std::vector<GaugeStation>& out, std::string& err) {
   out.clear();
-  Json j;
-  if (!Json::Parse(json, j, err)) return false;
+  bathycore::util::Json j;
+  if (!bathycore::util::Json::Parse(json, j, err)) return false;
   if (!j.isArray()) { err = tr("Liste des marégraphes REFMAR illisible"); return false; }
   for (const auto& s : j.items()) {
     GaugeStation st;
@@ -122,11 +123,11 @@ bool Parse(const std::string& text, std::vector<long long>& T, std::vector<doubl
     const size_t sp = when.find(' ');
     const std::string val = l.substr(a + 1, b == std::string::npos ? std::string::npos : b - a - 1);
     if (!ParseDateTime(when.substr(0, sp), sp == std::string::npos ? std::string() : when.substr(sp + 1), 2, t) ||
-        !ParseFieldNumber(val, '.', h)) {
+        !bathycore::util::ParseNumber(val, '.', h)) {
       ++skipped;
       continue;
     }
-    if (b != std::string::npos) ParseFieldNumber(l.substr(b + 1), '.', src);
+    if (b != std::string::npos) bathycore::util::ParseNumber(l.substr(b + 1), '.', src);
     const int r = b == std::string::npos ? 1 : rank((int)src);
     if (!r) continue;  // pleines et basses mers, source inconnue
     obs.push_back({t, h, r});

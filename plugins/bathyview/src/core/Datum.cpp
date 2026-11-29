@@ -24,7 +24,7 @@
 #include <filesystem>
 #include <random>
 
-#include "FileUtil.h"
+#include "bathycore/util/FileOpen.h"
 #include "GeoGrid.h"
 #include "Lang.h"
 #include "TideFES.h"
@@ -74,7 +74,7 @@ std::vector<NationalDatum> ScanNationalDatums(const std::string& dir) {
     const bool mllw = fn.size() >= 8 && fn.compare(fn.size() - 8, 8, "mllw.gtx") == 0 &&
                       fn.find("unc") == std::string::npos && fn.find("svu") == std::string::npos;
     if (mllw) {
-      FILE* f = OpenFile(d.path, "rb");
+      FILE* f = bathycore::util::OpenUtf8(d.path, "rb");
       unsigned char h[40];
       const bool ok = f && std::fread(h, 1, 40, f) == 40;
       if (f) std::fclose(f);
@@ -129,7 +129,7 @@ std::string NationalNames(const std::vector<NationalDatum>& v) {
 static bool LoadGtxWindow(const std::string& path, double lonW, double lonE, double latS, double latN,
                           Grid2D& g, std::string& err) {
   g = Grid2D();
-  FILE* f = OpenFile(path, "rb");
+  FILE* f = bathycore::util::OpenUtf8(path, "rb");
   if (!f) { err = pd::tr("Impossible d'ouvrir ") + path; return false; }
   unsigned char h[40];
   if (std::fread(h, 1, 40, f) != 40) { std::fclose(f); err = pd::tr("Fichier .gtx tronqué"); return false; }
@@ -161,11 +161,7 @@ static bool LoadGtxWindow(const std::string& path, double lonW, double lonE, dou
   std::vector<unsigned char> row((size_t)w * 4);
   for (long j = j0; j <= j1; ++j) {
     const long long off = 40 + ((long long)j * nc + i0) * 4;
-#if defined(_WIN32)
-    _fseeki64(f, off, SEEK_SET);
-#else
-    fseeko(f, (off_t)off, SEEK_SET);
-#endif
+    bathycore::util::Seek64(f, off, SEEK_SET);
     if (std::fread(row.data(), 1, row.size(), f) != row.size()) break;
     float* dst = &g.v[(size_t)(j1 - j) * w];  // ligne 0 = nord
     for (long i = 0; i < w; ++i) {

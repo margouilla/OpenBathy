@@ -1176,6 +1176,7 @@
 {"Archive zip tronquée", "Архив zip обрезан"},
 {"Archive zip : données compressées illisibles (", "Архив zip: сжатые данные не читаются ("},
 {"Archive zip : méthode de compression non prise en charge (", "Архив zip: метод сжатия не поддерживается ("},
+{"Archive zip : somme de contrôle fausse (", "Архив zip: неверная контрольная сумма ("},
 {"Archive 7z : méthode de compression non prise en charge", "Архив 7z: метод сжатия не поддерживается"},
 {"Archive 7z : mémoire insuffisante", "Архив 7z: недостаточно памяти"},
 {"Archive 7z : somme de contrôle fausse (fichier abîmé)", "Архив 7z: неверная контрольная сумма (файл повреждён)"},

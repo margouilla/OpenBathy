@@ -122,3 +122,45 @@ chercheur ou partagé (CSB).
 - **Recommandation** : option 1.
 - **Réponse** (2026-11-29) : **option 1**, identifiant anonyme tiré une fois par installation ; un
   identifiant anonyme lié à un compte sera peut-être étudié plus tard.
+
+## Q9 — 2026-11-29 — BathyView sur `libs/` : sommes de contrôle vérifiées par défaut (§ 6.2, point 4)
+
+En passant sur `libs/util`, BathyView prend les contrôles par défaut de la bibliothèque (D14). Aujourd'hui il ne
+les fait pas :
+- **flux zlib** (`pd::ZlibInflate` ignore l'adler32 final) : blocs deflate des **GeoTIFF** importés, tuiles
+  `.pdgrid` (grilles de référence verticale) et `.pdtide` (marée). Un bloc abîmé dont l'adler32 est faux serait
+  **refusé** avec le message qui existe déjà (« TIFF : bloc compressé illisible », « Tuile .pdgrid corrompue »,
+  « Tuile .pdtide corrompue ») au lieu d'être lu (données fausses à l'affichage). Les tuiles `.pdb` / `.pdi` et
+  le netCDF étaient déjà contrôlés (miniz `uncompress`).
+- **archives zip** téléchargées (NOAA VDatum, Shom…) : CRC-32 de chaque fichier vérifié ; fichier abîmé
+  **refusé** et non laissé sur le disque (le 7z était déjà contrôlé). Message nouveau : voir Q10.
+- Effets de bord du même passage (améliorations, sans réglage) : archives zip de **plus de 4 Go (zip64)
+  acceptées** (refusées aujourd'hui avec un message) ; archives lues en flux (moins de mémoire) ; fichier extrait
+  à moitié effacé en cas d'échec. (Correction du 2026-11-29 : la mention d'un `.prj` de dossier accentué non lu
+  était fausse ; `BathyLayer` l'ouvrait déjà par un chemin UTF-8.)
+- Coût : négligeable (un adler32 / CRC-32 par bloc déjà décompressé).
+- Essai touché : `bathyview_core` fabrique un flux zlib « stocké » avec un adler32 nul (commentaire « adler32
+  non vérifié ») ; il calculerait le vrai adler32 (même vérification), et un cas « adler32 faux refusé » est
+  ajouté. Aucun autre fichier de référence des essais n'a de somme fausse (à confirmer par la CI).
+
+- **Options** :
+  1. **Contrôles par défaut partout** (règle du dépôt, D14) ; l'essai ci-dessus corrigé comme décrit.
+  2. BathyView garde le comportement d'avant : `checkAdler = false`, `checkCrc = false` à ses appels (aucun
+     changement visible ; écart à la règle noté au journal).
+- **Recommandation** : option 1.
+- **Réponse** (2026-11-29) : **option 1** (contrôles par défaut partout). Plan de la session validé ; delaunator
+  traité comme notre code (corrections de PersonalDepth gardées), pas dans `deps/`.
+
+## Q10 — 2026-11-29 — BathyView : message « zip abîmé » et ses traductions (§ 6.2, point 1 : textes)
+
+Message de `libs/util` (déjà en français), affiché dans BathyView si Q9 option 1 :
+`Archive zip : somme de contrôle fausse (<nom du fichier>)`, sur le modèle du message 7z existant
+(« Archive 7z : somme de contrôle fausse (fichier abîmé) »).
+
+- **Proposé** : anglais `Zip archive: wrong checksum (<name>)` ; russe `Архив zip: неверная контрольная сумма
+  (<имя>)` (`LangTable.inc`, `LangTableRu.inc`, `BathyView_ru.po`). Le message « zip64 non prise en charge »
+  n'est plus affiché (zip64 accepté) ; ses traductions restent dans les tables tant que PersonalDepth existe
+  (sans effet).
+- **Options** : 1. comme proposé ; 2. autre texte.
+- **Recommandation** : option 1.
+- **Réponse** (2026-11-29) : **comme proposé**.

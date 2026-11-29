@@ -16,11 +16,13 @@
 #include "PointCloud.h"
 #include "WaterLevel.h"
 #include "Lang.h"
-#include "FileUtil.h"
+#include "bathycore/util/FileOpen.h"
+#include "bathycore/util/Number.h"
 
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -96,11 +98,12 @@ static const char kMagic1[8] = {'P', 'D', 'P', 'C', '0', '0', '0', '1'};
 static const char kMagic[8] = {'P', 'D', 'P', 'C', '0', '0', '0', '2'};
 
 bool PointCloud::saveCache(const std::string& path) const {
-  FILE* f = OpenFile(path, "wb");
+  FILE* f = bathycore::util::OpenUtf8(path, "wb");
   if (!f) return false;
-  uint64_t n = size();
+  const size_t n = size();
+  const uint64_t n64 = n;
   const double steps[2] = {srcStepX, srcStepY};
-  bool ok = std::fwrite(kMagic, 1, 8, f) == 8 && std::fwrite(&n, 8, 1, f) == 1 &&
+  bool ok = std::fwrite(kMagic, 1, 8, f) == 8 && std::fwrite(&n64, 8, 1, f) == 1 &&
             std::fwrite(steps, 8, 2, f) == 2 &&
             std::fwrite(qlon.data(), 4, n, f) == n &&
             std::fwrite(qlat.data(), 4, n, f) == n &&
@@ -110,12 +113,12 @@ bool PointCloud::saveCache(const std::string& path) const {
     ok = std::fwrite("PDT1", 1, 4, f) == 4 && std::fwrite(tt, 8, 2, f) == 2;
   }
   std::fclose(f);
-  if (!ok) RemoveFile(path);
+  if (!ok) bathycore::util::RemoveFile(path);
   return ok;
 }
 
 bool PointCloud::loadCache(const std::string& path) {
-  FILE* f = OpenFile(path, "rb");
+  FILE* f = bathycore::util::OpenUtf8(path, "rb");
   if (!f) return false;
   char m[8]; uint64_t n = 0;
   bool ok = std::fread(m, 1, 8, f) == 8 &&
@@ -127,11 +130,13 @@ bool PointCloud::loadCache(const std::string& path) {
     ok = std::fread(steps, 8, 2, f) == 2;
     srcStepX = steps[0]; srcStepY = steps[1];
   }
+  ok = ok && n <= SIZE_MAX / 4;  // cache abîmé, ou trop grand pour la mémoire d'un système 32 bits
   if (ok) {
-    qlon.resize(n); qlat.resize(n); z.resize(n);
-    ok = std::fread(qlon.data(), 4, n, f) == n &&
-         std::fread(qlat.data(), 4, n, f) == n &&
-         std::fread(z.data(), 4, n, f) == n;
+    const size_t m = (size_t)n;
+    qlon.resize(m); qlat.resize(m); z.resize(m);
+    ok = std::fread(qlon.data(), 4, m, f) == m &&
+         std::fread(qlat.data(), 4, m, f) == m &&
+         std::fread(z.data(), 4, m, f) == m;
   }
   tMin = tMax = 0;
   if (ok) {
@@ -144,48 +149,6 @@ bool PointCloud::loadCache(const std::string& path) {
   if (!ok) { clear(); return false; }
   computeBounds();
   return true;
-}
-
-// ---------------------------------------------------------- parseur rapide
-// Lit un nombre décimal ; renvoie false si aucun chiffre. Précision : < 1 ulp
-// pour ≤ 15 chiffres significatifs (largement suffisant pour coords et sondes).
-static inline bool isSep(char c) {
-  return c == ' ' || c == '\t' || c == ',' || c == ';' || c == '\r';
-}
-
-static bool parseNum(const char*& p, const char* e, double& out) {
-  while (p < e && isSep(*p)) ++p;
-  if (p >= e || *p == '\n') return false;
-  bool neg = false;
-  if (*p == '-' || *p == '+') { neg = (*p == '-'); ++p; }
-  uint64_t mant = 0; int exp10 = 0, nd = 0; bool any = false;
-  while (p < e && *p >= '0' && *p <= '9') {
-    if (nd < 18) { mant = mant * 10 + (*p - '0'); ++nd; } else ++exp10;
-    ++p; any = true;
-  }
-  if (p < e && *p == '.') {
-    ++p;
-    while (p < e && *p >= '0' && *p <= '9') {
-      if (nd < 18) { mant = mant * 10 + (*p - '0'); ++nd; --exp10; }
-      ++p; any = true;
-    }
-  }
-  if (!any) return false;
-  if (p < e && (*p == 'e' || *p == 'E')) {
-    ++p; bool en = false; int ev = 0;
-    if (p < e && (*p == '-' || *p == '+')) { en = (*p == '-'); ++p; }
-    while (p < e && *p >= '0' && *p <= '9') { ev = ev * 10 + (*p - '0'); ++p; }
-    exp10 += en ? -ev : ev;
-  }
-  static const double p10[] = {1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8,
-                               1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15,
-                               1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22};
-  double v = (double)mant;
-  if (exp10 < 0) v = (exp10 >= -22) ? v / p10[-exp10] : v * std::pow(10.0, exp10);
-  else if (exp10 > 0) v = (exp10 <= 22) ? v * p10[exp10] : v * std::pow(10.0, exp10);
-  out = neg ? -v : v;
-  // un nombre doit être suivi d'un séparateur ou d'une fin de ligne
-  return p >= e || isSep(*p) || *p == '\n';
 }
 
 double LatticeStepUnits(const std::vector<int64_t>& q) {
@@ -330,19 +293,6 @@ std::vector<std::string> SplitFields(const std::string& line, const TextFormat& 
     i = j + 1;
   }
   return out;
-}
-
-bool ParseFieldNumber(const std::string& s, char decimal, double& v) {
-  if (s.empty()) return false;
-  std::string t = s;
-  if (decimal == ',')
-    for (char& c : t) if (c == ',') c = '.';
-  // analyseur interne : indépendant de la langue du système (strtod suit la locale)
-  const char* p = t.c_str();
-  const char* e = p + t.size();
-  if (!parseNum(p, e, v)) return false;
-  while (p < e && isSep(*p)) ++p;
-  return p == e && std::isfinite(v);
 }
 
 // jours depuis 1970-01-01 (calendrier grégorien proleptique)
@@ -670,7 +620,7 @@ bool AutoParseCoord(const std::string& s, char decimal, double& deg, int* axis) 
       }
       const char* b = t.c_str();
       double v;
-      if (!parseNum(b, b + t.size(), v)) return false;
+      if (!bathycore::util::ParseNumberAt(b, b + t.size(), v)) return false;
       num[nn] = v;
       dec[nn] = d;
       ++nn;
@@ -705,7 +655,7 @@ bool AutoParseCoord(const std::string& s, char decimal, double& deg, int* axis) 
 bool ParseFieldCoord(const std::string& s, const TextFormat& f, bool isY, double& v) {
   const std::string& p = isY ? f.yFmt : f.xFmt;
   if (p.empty()) {  // nombre, sinon degrés-minutes-secondes reconnus automatiquement
-    if (ParseFieldNumber(s, f.decimal, v)) return true;
+    if (bathycore::util::ParseNumber(s, f.decimal, v)) return true;
     int axis = 0;
     if (!AutoParseCoord(s, f.decimal, v, &axis)) return false;
     return axis == 0 || axis == (isY ? 1 : 2);  // N/S pour Y, E/W pour X
@@ -796,7 +746,8 @@ static bool ParseFieldDateTimeLocal(const std::string& date, const std::string& 
 bool ReadTextHead(const std::string& path, size_t maxLines, std::vector<std::string>& lines,
                   std::string& err) {
   lines.clear();
-  std::ifstream in(U8Path(path), std::ios::binary);
+  std::ifstream in;
+  bathycore::util::OpenIn(in, path, std::ios::in | std::ios::binary);
   if (!in) { err = pd::tr("Impossible d'ouvrir ") + path; return false; }
   std::string l;
   while (lines.size() < maxLines && std::getline(in, l)) {
@@ -839,7 +790,7 @@ TextFormat GuessWaterLevelFormat(const std::vector<std::string>& lines) {
         ct = (int)c + 1;
         continue;
       }
-      if (cd && ParseFieldNumber(v[c], f.decimal, d)) cz = (int)c + 1;  // dernière valeur
+      if (cd && bathycore::util::ParseNumber(v[c], f.decimal, d)) cz = (int)c + 1;  // dernière valeur
     }
     if (cd && cz) {
       f.skipLines = (int)i;
@@ -877,7 +828,7 @@ TextFormat GuessTextFormat(const std::vector<std::string>& lines) {
     int k = 0;
     for (const auto& s : v) {
       double d;
-      k += ParseFieldNumber(s, f.decimal, d) || AutoParseCoord(s, f.decimal, d, nullptr);
+      k += bathycore::util::ParseNumber(s, f.decimal, d) || AutoParseCoord(s, f.decimal, d, nullptr);
     }
     return k;
   };
@@ -907,7 +858,7 @@ TextFormat GuessTextFormat(const std::vector<std::string>& lines) {
   for (size_t c = 0; c < v.size(); ++c) {
     double d;
     long long t;
-    if (ParseFieldNumber(v[c], f.decimal, d)) { num.push_back((int)c + 1); continue; }
+    if (bathycore::util::ParseNumber(v[c], f.decimal, d)) { num.push_back((int)c + 1); continue; }
     if (!f.colDate && ParseDateTime(v[c], "", 0, t)) { f.colDate = (int)c + 1; continue; }
     double sec;
     if (!f.colTime && ParseTimeOfDay(v[c].c_str(), sec)) { f.colTime = (int)c + 1; continue; }
@@ -954,8 +905,8 @@ TextFormat GuessTextFormat(const std::vector<std::string>& lines) {
   size_t r = 0;
   if (!f.colX && !f.colY && rest.size() >= 2) {
     double a, b;
-    ParseFieldNumber(v[rest[0] - 1], f.decimal, a);
-    ParseFieldNumber(v[rest[1] - 1], f.decimal, b);
+    bathycore::util::ParseNumber(v[rest[0] - 1], f.decimal, a);
+    bathycore::util::ParseNumber(v[rest[1] - 1], f.decimal, b);
     const bool latFirst = (latName >= 0 && lonName >= 0 && latName < lonName) ||
                           (std::fabs(a) <= 90 && std::fabs(b) > 90 && std::fabs(b) <= 180);
     if (latFirst) { f.colY = rest[0]; f.colX = rest[1]; }
@@ -1053,7 +1004,7 @@ static void addWithWater(ParseState& st, double x, double y, double z, bool hasT
 
 static void parseLine(const char* p, const char* e, ParseState& st) {
   double a, b, c;
-  if (!parseNum(p, e, a) || !parseNum(p, e, b) || !parseNum(p, e, c)) return;
+  if (!bathycore::util::ParseNumberAt(p, e, a) || !bathycore::util::ParseNumberAt(p, e, b) || !bathycore::util::ParseNumberAt(p, e, c)) return;
   addWithWater(st, a, b, c, false, 0);
 }
 
@@ -1068,7 +1019,7 @@ static void parseLineCustom(const char* p, const char* e, ParseState& st, long l
   if (f.colX < 1 || f.colY < 1 || f.colZ < 1 || f.colX > nf || f.colY > nf || f.colZ > nf) return;
   double x, y, z;
   if (!ParseFieldCoord(v[f.colX - 1], f, false, x) || !ParseFieldCoord(v[f.colY - 1], f, true, y) ||
-      !ParseFieldNumber(v[f.colZ - 1], f.decimal, z))
+      !bathycore::util::ParseNumber(v[f.colZ - 1], f.decimal, z))
     return;
   bool hasT = false;
   long long t = 0;
@@ -1093,9 +1044,9 @@ bool LoadXYZ(const std::string& path, const LoadOptions& optIn, PointCloud& pc,
   const bool custom = opt.text.custom;
   if (custom) opt.order = LoadOptions::Order::LonLatZ;  // colonnes X / Y explicites
   long long lineNo = 0, tMin = 0, tMax = 0;
-  FILE* f = OpenFile(path, "rb");
+  FILE* f = bathycore::util::OpenUtf8(path, "rb");
   if (!f) { err = pd::tr("Impossible d'ouvrir ") + path; return false; }
-  const long long total = FileSize(path);  // ftell : 32 bits sous Windows
+  const long long total = bathycore::util::FileSize(path);  // ftell : 32 bits sous Windows
   pc.clear();
   if (sink && blockN < 1024) blockN = 1024;
   if (sink) pc.reserve(blockN + (blockN >> 3));
@@ -1227,7 +1178,8 @@ static bool NoData(double v, double nodata) {
 bool LoadESRIAscii(const std::string& path, const LoadOptions& opt,
                    PointCloud& pc, double& cellLon, double& cellLat,
                    std::string& err, const std::atomic<bool>* cancel) {
-  std::ifstream in(U8Path(path));
+  std::ifstream in;
+  bathycore::util::OpenIn(in, path);
   if (!in) { err = pd::tr("Impossible d'ouvrir ") + path; return false; }
   long ncols = 0, nrows = 0; double xll = 0, yll = 0, cs = 0, dx = 0, dy = 0;
   double nodata = -9999; bool center = false;
@@ -1287,19 +1239,19 @@ bool LoadESRIAscii(const std::string& path, const LoadOptions& opt,
     last = got < kChunk;
     size_t end = buf.size();
     if (!last) {  // jeton coupé en fin de bloc : reporté au bloc suivant
-      while (end > 0 && !(isSep(buf[end - 1]) || buf[end - 1] == '\n')) --end;
+      while (end > 0 && !(bathycore::util::IsNumberSep(buf[end - 1]) || buf[end - 1] == '\n')) --end;
       carry.assign(buf.begin() + (std::ptrdiff_t)end, buf.end());
     }
     const char* p = buf.data();
     const char* e = buf.data() + end;
     while (idx < total) {
-      while (p < e && (isSep(*p) || *p == '\n')) ++p;
+      while (p < e && (bathycore::util::IsNumberSep(*p) || *p == '\n')) ++p;
       if (p >= e) break;
       const char* s0 = p;
       double v;
-      if (!parseNum(p, e, v)) {
+      if (!bathycore::util::ParseNumberAt(p, e, v)) {
         p = s0;
-        while (p < e && !(isSep(*p) || *p == '\n')) ++p;
+        while (p < e && !(bathycore::util::IsNumberSep(*p) || *p == '\n')) ++p;
         v = NAN;
       }
       const long r = (long)(idx / ncols), c = (long)(idx % ncols);
@@ -1367,7 +1319,8 @@ static bool nextTag(const std::string& s, size_t& pos, const char* tag,
 bool LoadLandXMLTin(const std::string& path, const LoadOptions& opt,
                     PointCloud& pc, std::vector<uint32_t>& tris,
                     std::string& err) {
-  std::ifstream in(U8Path(path), std::ios::binary);
+  std::ifstream in;
+  bathycore::util::OpenIn(in, path, std::ios::in | std::ios::binary);
   if (!in) { err = pd::tr("Impossible d'ouvrir ") + path; return false; }
   std::stringstream ss; ss << in.rdbuf();
   const std::string s = ss.str();

@@ -18,7 +18,7 @@
 #include <map>
 #include <vector>
 
-#include "FileUtil.h"
+#include "bathycore/util/FileOpen.h"
 
 namespace pd {
 namespace {
@@ -26,7 +26,7 @@ namespace {
 constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
 
 bool ReadAll(const std::string& path, std::string& d) {
-  FILE* f = OpenFile(path, "rb");
+  FILE* f = bathycore::util::OpenUtf8(path, "rb");
   if (!f) return false;
   d.clear();
   char b[65536];

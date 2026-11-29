@@ -10,7 +10,7 @@
 #include <filesystem>
 #include <map>
 
-#include "FileUtil.h"
+#include "bathycore/util/FileOpen.h"
 #include "PointCloud.h"
 #include "NoaaCoops.h"
 #include "Refmar.h"
@@ -134,13 +134,13 @@ bool GaugeSeries::load(const GaugeProvider& p, const std::string& folder, long l
   std::vector<long long> T;
   std::vector<double> H;
   std::error_code ec;
-  for (const auto& e : fs::directory_iterator(U8Path(folder), ec)) {
+  for (const auto& e : fs::directory_iterator(bathycore::util::U8Path(folder), ec)) {
     if (!e.is_regular_file(ec)) continue;
     long long c0;
     int days;
     if (!gauge::ParseChunkFile(e.path().filename().u8string(), c0, days)) continue;
     if (c0 >= t1 || c0 + (long long)days * 86400 <= t0) continue;
-    FILE* f = OpenFile(e.path().u8string(), "rb");
+    FILE* f = bathycore::util::OpenUtf8(e.path().u8string(), "rb");
     if (!f) continue;
     std::string s;
     char b[16384];

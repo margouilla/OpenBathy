@@ -7,10 +7,10 @@
 #include <cstdio>
 #include <filesystem>
 
-#include "FileUtil.h"
-#include "Json.h"
+#include "bathycore/util/FileOpen.h"
+#include "bathycore/util/Json.h"
 #include "Lang.h"
-#include "Sha256.h"
+#include "bathycore/util/Sha256.h"
 
 namespace fs = std::filesystem;
 
@@ -55,13 +55,13 @@ bool SafeFileName(const std::string& n) {
 
 bool Parse(const std::string& json, Catalog& out, std::string& err) {
   out = Catalog();
-  Json j;
-  if (!Json::Parse(json, j, err)) return false;
+  bathycore::util::Json j;
+  if (!bathycore::util::Json::Parse(json, j, err)) return false;
   out.format = (int)j["format"].integer();
   out.version = (int)j["version"].integer();
   out.date = j["date"].str();
   if (out.format != 1) { err = tr("Catalogue des données externes : format non pris en charge"); return false; }
-  auto texts = [](const Json& v) {
+  auto texts = [](const bathycore::util::Json& v) {
     std::map<std::string, std::string> m;
     if (v.isObject())
       for (const auto& kv : v.members()) m[kv.first] = kv.second.str();
@@ -86,7 +86,7 @@ bool Parse(const std::string& json, Catalog& out, std::string& err) {
     it.check = v["check"].str();
     it.convert = v["convert"].str();
     if (it.convert != "fes" && it.convert != "mss" && it.convert != "cd") it.convert.clear();
-    const Json& d = v["download"];
+    const bathycore::util::Json& d = v["download"];
     if (d.isObject()) {
       it.url = d["url"].str();
       it.file = d["file"].str();
@@ -119,7 +119,7 @@ Catalog Load(const std::string& cachePath) {
   std::string err;
   Parse(BuiltinJson(), c, err);
   if (!cachePath.empty()) {
-    FILE* f = OpenFile(cachePath, "rb");
+    FILE* f = bathycore::util::OpenUtf8(cachePath, "rb");
     if (f) {
       std::string s;
       char b[8192];
@@ -150,7 +150,7 @@ bool WildMatch(const std::string& pattern, const std::string& name) {
 std::string FindFile(const std::string& dir, const std::string& pattern) {
   if (dir.empty() || pattern.empty()) return std::string();
   std::error_code ec;
-  const fs::path root = U8Path(dir);
+  const fs::path root = bathycore::util::U8Path(dir);
   if (!fs::is_directory(root, ec)) return std::string();
   for (fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec), end;
        it != end; it.increment(ec)) {
@@ -170,7 +170,7 @@ std::vector<FileCheck> Verify(const CatalogItem& it, const std::string& dir) {
     c.path = FindFile(dir, name);
     if (c.path.empty()) c.status = FileCheck::Missing;
     else if (sha.empty()) c.status = FileCheck::NoFingerprint;
-    else c.status = Sha256::OfFile(c.path) == sha ? FileCheck::Ok : FileCheck::Different;
+    else c.status = bathycore::util::Sha256::OfFile(c.path) == sha ? FileCheck::Ok : FileCheck::Different;
     out.push_back(c);
   };
   if (!it.files.empty()) {

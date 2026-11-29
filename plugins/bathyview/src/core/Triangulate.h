@@ -13,7 +13,7 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// Triangulation de Delaunay (enveloppe de delaunator.hpp, inclus une seule fois)
+// Triangulation de Delaunay (enveloppe de Delaunator.hpp, inclus une seule fois)
 #pragma once
 #include <cstddef>
 #include <vector>

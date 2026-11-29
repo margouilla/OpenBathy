@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Marcaurelio Franzetti
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "WaterLevel.h"
+#include "bathycore/util/Number.h"
 
 #include <algorithm>
 #include <cctype>
@@ -10,7 +11,7 @@
 #include <filesystem>
 #include <map>
 
-#include "FileUtil.h"
+#include "bathycore/util/FileOpen.h"
 #include "Lang.h"
 #include "PointCloud.h"
 #include "TideGauge.h"
@@ -45,7 +46,7 @@ bool WaterLevelSeries::ParseLine(const std::string& lineIn, int dateOrder, long 
     time = when.substr(c2 + 1);
     while (!time.empty() && (time.front() == ' ')) time.erase(time.begin());
   }
-  if (!ParseFieldNumber(val, '.', h) && !ParseFieldNumber(val, ',', h)) return false;
+  if (!bathycore::util::ParseNumber(val, '.', h) && !bathycore::util::ParseNumber(val, ',', h)) return false;
   if (!std::isfinite(h)) return false;
   return ParseDateTime(date, time, dateOrder, t);
 }
@@ -53,7 +54,7 @@ bool WaterLevelSeries::ParseLine(const std::string& lineIn, int dateOrder, long 
 static std::vector<std::string> ListFiles(const std::string& path) {
   std::vector<std::string> out;
   std::error_code ec;
-  const fs::path p = U8Path(path);
+  const fs::path p = bathycore::util::U8Path(path);
   if (fs::is_directory(p, ec)) {
     for (const auto& e : fs::directory_iterator(p, ec)) {
       if (!e.is_regular_file(ec)) continue;
@@ -79,7 +80,7 @@ bool WaterLevelSeries::load(const std::string& path, const TextFormat& fmt, doub
   std::error_code ec;
   files_ = ListFiles(path);
   if (files_.empty()) {
-    if (fs::is_directory(U8Path(path), ec))
+    if (fs::is_directory(bathycore::util::U8Path(path), ec))
       err = pd::tr("Aucun fichier de hauteurs d'eau (.txt, .csv, .dat) dans ") + path;
     else
       err = pd::tr("Fichier ou dossier de hauteurs d'eau introuvable : ") + path;
@@ -88,7 +89,7 @@ bool WaterLevelSeries::load(const std::string& path, const TextFormat& fmt, doub
   key_ = fmt.serialize() + "|" + std::to_string(toMeters) + "|";
   std::map<long long, std::pair<double, int>> acc;  // doublons : moyenne
   for (const auto& f : files_) {
-    FILE* in = OpenFile(f, "rb");
+    FILE* in = bathycore::util::OpenUtf8(f, "rb");
     if (!in) { err = pd::tr("Impossible d'ouvrir ") + f; return false; }
     std::string line;
     long long lineNo = 0;
@@ -102,7 +103,7 @@ bool WaterLevelSeries::load(const std::string& path, const TextFormat& fmt, doub
       if (fmt.colDate < 1 || fmt.colDate > nf || fmt.colZ < 1 || fmt.colZ > nf) return false;
       const std::string tm = (fmt.colTime && fmt.colTime <= nf) ? v[fmt.colTime - 1] : std::string();
       return ParseFieldDateTime(v[fmt.colDate - 1], tm, fmt, t) &&
-             ParseFieldNumber(v[fmt.colZ - 1], fmt.decimal, h) && std::isfinite(h);
+             bathycore::util::ParseNumber(v[fmt.colZ - 1], fmt.decimal, h) && std::isfinite(h);
     };
     auto flush = [&]() {
       ++lineNo;
@@ -139,7 +140,7 @@ bool WaterLevelSeries::load(const std::string& path, const TextFormat& fmt, doub
       }
       flush();
     }
-    key_ += f + "@" + std::to_string((long long)FileMTime(f)) + ";";
+    key_ += f + "@" + std::to_string((long long)bathycore::util::FileMTime(f)) + ";";
   }
   for (const auto& kv : acc) {
     t_.push_back(kv.first);

@@ -1176,6 +1176,7 @@
 {"Archive zip tronquée", "Truncated zip archive"},
 {"Archive zip : données compressées illisibles (", "Zip archive: unreadable compressed data ("},
 {"Archive zip : méthode de compression non prise en charge (", "Zip archive: unsupported compression method ("},
+{"Archive zip : somme de contrôle fausse (", "Zip archive: wrong checksum ("},
 {"Archive 7z : méthode de compression non prise en charge", "7z archive: unsupported compression method"},
 {"Archive 7z : mémoire insuffisante", "7z archive: not enough memory"},
 {"Archive 7z : somme de contrôle fausse (fichier abîmé)", "7z archive: wrong checksum (damaged file)"},

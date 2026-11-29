@@ -25,10 +25,10 @@
 #include <filesystem>
 #include <memory>
 
-#include "FileUtil.h"
+#include "bathycore/util/FileOpen.h"
 #include "Lang.h"
 #include "Projection.h"
-#include "miniz.h"
+#include "bathycore/util/Zlib.h"
 #include "sqlite3.h"
 
 namespace pd {
@@ -42,7 +42,7 @@ std::string Lower(std::string s) {
 std::string ExtOf(const std::string& p) { return Lower(fs::u8path(p).extension().u8string()); }
 
 bool ReadWhole(const std::string& path, std::vector<uint8_t>& b, std::string& err) {
-  FILE* f = OpenFile(path, "rb");
+  FILE* f = bathycore::util::OpenUtf8(path, "rb");
   if (!f) { err = pd::tr("Impossible d'ouvrir ") + path; return false; }
   std::error_code ec;
   const auto n = fs::file_size(fs::u8path(path), ec);
@@ -171,13 +171,10 @@ bool ReadKmz(const std::vector<uint8_t>& z, std::vector<ShoreFeature>& out, std:
         const char* s = (const char*)&z[data];
         if (ParseKml(s, s + csize, out)) return true;
       } else if (method == 8) {
-        size_t n = 0;
-        void* u = tinfl_decompress_mem_to_heap(&z[data], csize, &n, 0);
-        if (u) {
-          const bool ok = ParseKml((const char*)u, (const char*)u + n, out);
-          mz_free(u);
-          if (ok) return true;
-        }
+        std::vector<uint8_t> u;
+        if (bathycore::util::RawInflate(&z[data], csize, u) && !u.empty() &&
+            ParseKml((const char*)u.data(), (const char*)u.data() + u.size(), out))
+          return true;
       }
     }
     pos = data + csize;
@@ -254,11 +251,7 @@ bool ReadShp(const std::string& path, std::vector<ShoreFeature>& out, std::strin
 }  // namespace
 
 static void Seek64(FILE* f, long long o) {
-#if defined(_WIN32)
-  _fseeki64(f, o, SEEK_SET);
-#else
-  fseeko(f, (off_t)o, SEEK_SET);
-#endif
+  bathycore::util::Seek64(f, o, SEEK_SET);
 }
 
 // Shapefile lu à la demande : index .shx et emprises des enregistrements
@@ -295,7 +288,7 @@ bool ShpSource::open(const std::string& path, std::string& err) {
     I.off.push_back(2ull * be32(o));
     I.len.push_back(2ull * be32(o + 4));
   }
-  I.f = OpenFile(path, "rb");
+  I.f = bathycore::util::OpenUtf8(path, "rb");
   if (!I.f) { err = pd::tr("Impossible d'ouvrir ") + path; return false; }
   // emprise de chaque enregistrement en lon/lat (coins et milieux des côtés
   // de l'emprise d'origine, plus une marge pour les projections coniques)
@@ -332,7 +325,11 @@ size_t ShpSource::count() const { return impl_->off.size(); }
 bool ShpSource::read(size_t r, std::vector<ShoreFeature>& out, std::string& err) {
   Impl& I = *impl_;
   if (r >= I.off.size() || !I.f) return true;
-  std::vector<uint8_t> c(I.len[r]);
+  if (I.len[r] > SIZE_MAX) {  // enregistrement de plus de 4 Gio sur un système 32 bits
+    err = std::string(pd::tr("Lecture impossible : ")) + "shp";
+    return false;
+  }
+  std::vector<uint8_t> c((size_t)I.len[r]);
   Seek64(I.f, (long long)I.off[r] + 8);
   if (!c.empty() && std::fread(c.data(), 1, c.size(), I.f) != c.size()) {
     err = std::string(pd::tr("Lecture impossible : ")) + "shp";

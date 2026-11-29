@@ -1,3 +1,37 @@
+// OpenBathy - BathyView : triangulation de Delaunay (delaunator-cpp corrigé)
+// Copyright (C) 2026 Marcaurelio Franzetti (corrections ci-dessous)
+//
+// D'après delaunator-cpp de Volodymyr Bilonenko, <https://github.com/delfrrr/delaunator-cpp>, fichier
+// include/delaunator.hpp du commit c1521f6e879881232dcddabd6c2ddb6187e8714b (2018-10-07), sous licence MIT
+// (avis ci-dessous, à garder). Ce n'est plus une copie sans modification : c'est notre code (docs/DECISIONS.md,
+// 2026-11-29), d'où sa place hors de deps/. Corrections de PersonalDepth, marquées « PersonalDepth » :
+//   - in_circle : tolérance relative (points cocirculaires des grilles, FMA sur ARM) ;
+//   - legalize : garde-fou contre une boucle sans fin (exception au-delà d'un million d'échanges) ;
+//   - legalize : enveloppe parcourue par hull_prev (comme la version JavaScript), nombre de pas borné.
+// Les corrections sont distribuées sous la même licence MIT que le reste de ce fichier.
+//
+// MIT License
+//
+// Copyright (c) 2018 Volodymyr Bilonenko
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+
 #pragma once
 
 #include <algorithm>

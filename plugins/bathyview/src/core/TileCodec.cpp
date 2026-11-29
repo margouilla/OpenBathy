@@ -19,7 +19,7 @@
 #include <algorithm>
 #include <cstring>
 
-#include "miniz.h"
+#include "bathycore/util/Zlib.h"
 
 namespace pd {
 
@@ -121,14 +121,12 @@ bool EncodeTile(const DepthTile& t, std::vector<uint8_t>& out) {
   Put<uint16_t>(out, (uint16_t)t.srcIds.size());
   for (int64_t id : t.srcIds) Put<int64_t>(out, id);
   Put<uint32_t>(out, (uint32_t)raw.size());
-  mz_ulong clen = mz_compressBound((mz_ulong)raw.size());
-  const size_t h = out.size();
-  out.resize(h + clen);
-  if (mz_compress2(out.data() + h, &clen, raw.data(), (mz_ulong)raw.size(), 1) != MZ_OK) {
+  std::vector<uint8_t> z;
+  if (!bathycore::util::ZlibCompress(raw.data(), raw.size(), 1, z)) {
     out.clear();
     return false;
   }
-  out.resize(h + clen);
+  out.insert(out.end(), z.begin(), z.end());
   return true;
 }
 
@@ -151,8 +149,7 @@ bool DecodeTile(const uint8_t* p, size_t n, DepthTile& t, std::string& err) {
                       (hasFill ? N / 8 : 0);
   if (rawLen != want) { err = pd::tr("Tuile incohérente"); return false; }
   std::vector<uint8_t> raw(rawLen);
-  mz_ulong len = rawLen;
-  if (mz_uncompress(raw.data(), &len, p + pos, (mz_ulong)(n - pos)) != MZ_OK || len != rawLen) {
+  if (!bathycore::util::ZlibUncompress(p + pos, n - pos, raw.data(), rawLen)) {
     err = "Tuile corrompue";
     return false;
   }

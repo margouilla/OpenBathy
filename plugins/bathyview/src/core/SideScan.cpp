@@ -23,7 +23,7 @@
 #include <map>
 
 #include "Datum.h"
-#include "FileUtil.h"
+#include "bathycore/util/FileOpen.h"
 #include "Lang.h"
 #include "PointCloud.h"
 
@@ -84,11 +84,7 @@ class Reader {
   explicit Reader(FILE* f) : f_(f), buf_(8u << 20) {}
   const uint8_t* at(long long pos, size_t need) {
     if (pos < base_ || pos + (long long)need > base_ + have_) {
-#if defined(_WIN32)
-      _fseeki64(f_, pos, SEEK_SET);
-#else
-      fseeko(f_, (off_t)pos, SEEK_SET);
-#endif
+      bathycore::util::Seek64(f_, pos, SEEK_SET);
       base_ = pos;
       have_ = (long long)std::fread(buf_.data(), 1, buf_.size(), f_);
       if (have_ < (long long)need) return nullptr;
@@ -190,7 +186,7 @@ bool EstimateOffset(Place& place, const std::vector<Ping>& P, double maxR, doubl
           if (!kv.second.w[k]) continue;
           const long long x = bi * SideScanMosaic::kB + c - i0, y = bj * SideScanMosaic::kB + r - j0;
           if (x < 0 || y < 0 || x >= W || y >= H) continue;
-          v[(size_t)y * W + x] = kv.second.sum[k] / (float)kv.second.w[k];
+          v[(size_t)(y * W + x)] = kv.second.sum[k] / (float)kv.second.w[k];
         }
     }
     // filtre passe-bande : moyenne locale sur ±1 m (chatoiement retiré)
@@ -334,11 +330,11 @@ bool BuildSideScanMosaic(const std::string& path, const SideScanOptions& o, Side
                          const std::atomic<bool>* cancel) {
   info = SideScanInfo();
   m.blocks.clear();
-  FILE* f = OpenFile(path, "rb");
+  FILE* f = bathycore::util::OpenUtf8(path, "rb");
   if (!f) { err = pd::tr("Impossible d'ouvrir ") + path; return false; }
   struct Closer { FILE* f; ~Closer() { std::fclose(f); } } closer{f};
   std::error_code ec;
-  const long long total = (long long)std::filesystem::file_size(U8Path(path), ec);
+  const long long total = (long long)std::filesystem::file_size(bathycore::util::U8Path(path), ec);
   uint8_t fh[8];
   if (std::fread(fh, 1, 8, f) != 8 || (Get<uint16_t>(fh, 0) != 2 && Get<uint16_t>(fh, 0) != 3)) {
     err = pd::tr("Journal sonar non reconnu (formats SL2 et SL3)");

@@ -23,8 +23,8 @@
 #include <map>
 #include <sstream>
 
-#include "FileUtil.h"
-#include "Inflate.h"
+#include "bathycore/util/FileOpen.h"
+#include "bathycore/util/Zlib.h"
 #include "Lang.h"
 #include "PointCloud.h"
 #include "Projection.h"
@@ -34,11 +34,7 @@ namespace pd {
 namespace {
 
 void Seek64(FILE* f, long long o) {
-#if defined(_WIN32)
-  _fseeki64(f, o, SEEK_SET);
-#else
-  fseeko(f, (off_t)o, SEEK_SET);
-#endif
+  bathycore::util::Seek64(f, o, SEEK_SET);
 }
 
 bool HostLittle() {
@@ -233,7 +229,7 @@ bool GeoTiff::open(const std::string& path, std::string& err) {
   Impl& I = *impl_;
   GeoTiffInfo& G = info_;
   I.path = path;
-  I.f = OpenFile(path, "rb");
+  I.f = bathycore::util::OpenUtf8(path, "rb");
   if (!I.f) { err = pd::tr("Impossible d'ouvrir ") + path; return false; }
   uint8_t h[16];
   if (std::fread(h, 1, 8, I.f) != 8) { err = pd::tr("Fichier TIFF illisible"); return false; }
@@ -392,7 +388,7 @@ bool GeoTiff::open(const std::string& path, std::string& err) {
   if (!G.georef) {  // fichier de calage voisin (.tfw) : A D B E C F, centre du pixel (0, 0)
     for (const char* ext : {".tfw", ".tifw", ".wld"}) {
       std::string w = path.substr(0, path.find_last_of('.')) + ext;
-      FILE* tf = OpenFile(w, "r");
+      FILE* tf = bathycore::util::OpenUtf8(w, "r");
       if (!tf) continue;
       double a[6];
       int got = 0;
@@ -487,7 +483,7 @@ bool GeoTiff::readRowRaw(int r, float* out, std::string& err) {
       switch (G.compression) {
         case 1: I.raw.swap(I.comp); break;
         case 5: ok = LzwDecode(I.comp.data(), I.comp.size(), I.raw, expect); break;
-        case 8: case 32946: ok = ZlibInflate(I.comp.data(), I.comp.size(), I.raw, expect); break;
+        case 8: case 32946: ok = bathycore::util::ZlibInflate(I.comp.data(), I.comp.size(), I.raw, expect); break;
         case 32773: ok = PackBitsDecode(I.comp.data(), I.comp.size(), I.raw, expect); break;
       }
       if (!ok) { err = pd::tr("TIFF : bloc compressé illisible"); return false; }

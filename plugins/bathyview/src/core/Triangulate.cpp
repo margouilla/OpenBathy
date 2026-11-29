@@ -21,7 +21,7 @@
 
 #include <stdexcept>
 
-#include "delaunator.hpp"
+#include "Delaunator.hpp"
 
 namespace pd {
 std::vector<size_t> Triangulate(const std::vector<double>& xy) {

@@ -22,12 +22,11 @@ if [ "$bv" = 1 ]; then
 fi
 cmake -S . -B build-ci "${opts[@]}"
 cmake --build build-ci -j"$(nproc)" 2>&1 | tee build-ci.log
-# 0 avertissement dans notre code (architecture § 4) ; le code tiers est compilé sans avertissements.
-# BathyView (code repris de PersonalDepth) : avertissements affichés, pas encore bloquants (docs/DECISIONS.md)
-if grep -E "warning:" build-ci.log | grep -vE "(plugins|tests)/bathyview/|/_deps/"; then
+# 0 avertissement dans notre code (architecture § 4), BathyView compris ; le code tiers (deps/) est compilé
+# sans avertissements ; /_deps/ : API d'OpenCPN téléchargée (opencpn-libs), pas notre code
+if grep -E "warning:" build-ci.log | grep -vE "/_deps/"; then
   echo "avertissements de compilation"; exit 1
 fi
-grep -E "warning:" build-ci.log | grep -E "(plugins|tests)/bathyview/" || true
 if [ "$tests" = light ]; then
   (cd build-ci && PD_TEST_LIGHT=1 HB_TEST_LIGHT=1 ctest --output-on-failure)
 else

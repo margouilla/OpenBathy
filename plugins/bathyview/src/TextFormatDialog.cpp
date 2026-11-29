@@ -14,6 +14,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "TextFormatDialog.h"
+#include "bathycore/util/Number.h"
 
 #include <cmath>
 
@@ -25,7 +26,7 @@
 #include <ctime>
 #include <fstream>
 
-#include "core/FileUtil.h"
+#include "bathycore/util/FileOpen.h"
 #include "core/Lang.h"
 #include "core/WaterLevel.h"
 
@@ -270,7 +271,8 @@ TextFormatDialog::TextFormatDialog(wxWindow* parent, const std::string& path, co
     wxFileDialog fd(this, U8("Enregistrer le format"), "", "format.pdfmt",
                     U8("Format BathyView (*.pdfmt)|*.pdfmt"), wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
     if (fd.ShowModal() != wxID_OK) return;
-    std::ofstream o(U8Path(fd.GetPath().ToStdString(wxConvUTF8)));
+    std::ofstream o;
+    bathycore::util::OpenOut(o, fd.GetPath().ToStdString(wxConvUTF8));
     o << m_fmt.serialize() << "\n";
     if (!o) wxMessageBox(U8("Écriture impossible"), U8("Format du fichier texte"), wxICON_ERROR, this);
   });
@@ -278,7 +280,8 @@ TextFormatDialog::TextFormatDialog(wxWindow* parent, const std::string& path, co
     wxFileDialog fd(this, U8("Charger un format"), "", "",
                     U8("Format BathyView (*.pdfmt)|*.pdfmt"), wxFD_OPEN | wxFD_FILE_MUST_EXIST);
     if (fd.ShowModal() != wxID_OK) return;
-    std::ifstream in(U8Path(fd.GetPath().ToStdString(wxConvUTF8)));
+    std::ifstream in;
+    bathycore::util::OpenIn(in, fd.GetPath().ToStdString(wxConvUTF8));
     std::string s;
     std::getline(in, s);
     TextFormat f;
@@ -396,7 +399,7 @@ void TextFormatDialog::RefreshPreview() {
       double d;
       if (c == f.colX) return ParseFieldCoord(v[c - 1], f, false, d);
       if (c == f.colY) return ParseFieldCoord(v[c - 1], f, true, d);
-      if (c == f.colZ) return ParseFieldNumber(v[c - 1], f.decimal, d);
+      if (c == f.colZ) return bathycore::util::ParseNumber(v[c - 1], f.decimal, d);
       if (c == f.colDate) {
         const std::string tm = (f.colTime && f.colTime <= (int)v.size()) ? v[f.colTime - 1] : "";
         return ParseFieldDateTime(v[c - 1], tm, f, t);
@@ -429,7 +432,7 @@ void TextFormatDialog::RefreshPreview() {
       m_grid->SetCellTextColour((int)r, c, fg);
     }
     if (ok && m_water) {
-      ParseFieldNumber(v[f.colZ - 1], f.decimal, z);
+      bathycore::util::ParseNumber(v[f.colZ - 1], f.decimal, z);
       ++good;
       if (sample.empty()) {
         sample = wxString::Format(U8("1re hauteur : %.4g → %.3f m"), z, z * (m_zFeetV ? 0.3048 : 1.0));
@@ -439,7 +442,7 @@ void TextFormatDialog::RefreshPreview() {
     } else if (ok) {
       ParseFieldCoord(v[f.colX - 1], f, false, x);
       ParseFieldCoord(v[f.colY - 1], f, true, y);
-      ParseFieldNumber(v[f.colZ - 1], f.decimal, z);
+      bathycore::util::ParseNumber(v[f.colZ - 1], f.decimal, z);
       ++good;
       if (sample.empty()) {
         sample = wxString::Format(U8("1re sonde : X = %.8g   Y = %.8g   Z = %.4g"), x, y, z);

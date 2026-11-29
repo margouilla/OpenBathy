@@ -53,8 +53,6 @@ struct TextFormat {
 
 // Découpe d'une ligne en champs selon le format (espaces, virgule…)
 std::vector<std::string> SplitFields(const std::string& line, const TextFormat& f);
-// Nombre d'un champ (décimale '.' ou ',')
-bool ParseFieldNumber(const std::string& s, char decimal, double& v);
 // Date (et heure) d'un ou deux champs -> secondes UTC depuis 1970 (reconnaissance automatique)
 bool ParseDateTime(const std::string& date, const std::string& time, int dateOrder, long long& t);
 // Idem avec les gabarits du format (dateFmt / timeFmt), sinon automatique

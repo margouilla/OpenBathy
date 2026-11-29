@@ -20,13 +20,15 @@
 
 namespace bathycore::util {
 
-namespace {
+bool IsNumberSep(char c) { return c == ' ' || c == '\t' || c == ',' || c == ';' || c == '\r'; }
 
-bool IsSep(char c) { return c == ' ' || c == '\t' || c == ',' || c == ';' || c == '\r'; }
+namespace {
+inline bool IsSep(char c) { return IsNumberSep(c); }
+}  // namespace
 
 // Lit un nombre à partir de p ; false si aucun chiffre ou si le nombre n'est pas suivi
 // d'un séparateur ou d'une fin de ligne.
-bool ParseAt(const char*& p, const char* e, double& out) {
+bool ParseNumberAt(const char*& p, const char* e, double& out) {
   while (p < e && IsSep(*p)) ++p;
   if (p >= e || *p == '\n') return false;
   bool neg = false;
@@ -83,8 +85,6 @@ bool ParseAt(const char*& p, const char* e, double& out) {
   return p >= e || IsSep(*p) || *p == '\n';
 }
 
-}  // namespace
-
 bool ParseNumber(const std::string& s, char decimal, double& v) {
   if (s.empty()) return false;
   std::string t = s;
@@ -93,7 +93,7 @@ bool ParseNumber(const std::string& s, char decimal, double& v) {
       if (c == ',') c = '.';
   const char* p = t.c_str();
   const char* e = p + t.size();
-  if (!ParseAt(p, e, v)) return false;
+  if (!ParseNumberAt(p, e, v)) return false;
   while (p < e && IsSep(*p)) ++p;
   return p == e && std::isfinite(v);
 }

@@ -5,7 +5,7 @@
 // Écrit le fichier de traduction .po d'une langue (anglais -> langue) depuis les
 // tables du plugin : data/lang/BathyView_ru.po (traductions compilées) ou
 // un modèle vide pour une nouvelle langue.
-//   g++ -std=c++17 -o make_po tools/lang/make_po.cpp src/core/Lang.cpp src/core/FileUtil.cpp
+//   g++ -std=c++17 -I../../libs/util/include -o make_po tools/lang/make_po.cpp src/core/Lang.cpp \n//       ../../libs/util/src/FileOpen.cpp ../../libs/util/src/Text.cpp
 //   ./make_po ru data/lang/BathyView_ru.po
 //   ./make_po xx BathyView_xx.po      (modèle vide)
 #include <cstdio>

@@ -4702,6 +4702,10 @@ msgstr "Архив zip: сжатые данные не читаются ("
 msgid "Zip archive: unsupported compression method ("
 msgstr "Архив zip: метод сжатия не поддерживается ("
 
+#. fr: Archive zip : somme de contrôle fausse (
+msgid "Zip archive: wrong checksum ("
+msgstr "Архив zip: неверная контрольная сумма ("
+
 #. fr: Archive 7z : méthode de compression non prise en charge
 msgid "7z archive: unsupported compression method"
 msgstr "Архив 7z: метод сжатия не поддерживается"

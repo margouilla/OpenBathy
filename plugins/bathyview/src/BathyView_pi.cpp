@@ -16,7 +16,7 @@
 #include "core/Lang.h"
 #include "core/WaterLevel.h"
 #include "GaugeManager.h"
-#include "core/FileUtil.h"
+#include "bathycore/util/FileOpen.h"
 #include "BathyView_pi.h"
 
 #include <wx/dir.h>
@@ -3263,7 +3263,7 @@ static bool TcdHasName(const wxString& file, const wxString& station) {
   const std::string name(nb.data() ? nb.data() : "");
   if (name.size() < 3) return false;
   std::string d;
-  FILE* in = pd::OpenFile(file.ToStdString(wxConvUTF8), "rb");
+  FILE* in = bathycore::util::OpenUtf8(file.ToStdString(wxConvUTF8), "rb");
   if (!in) return false;
   char b[65536];
   size_t k;
@@ -3358,7 +3358,7 @@ wxString BathyView_pi::TideDatasetLabel(const wxString& station) {
     if (!label.empty() || !wxFileExists(idx)) continue;
     const std::string text = [&] {
       std::string s8;
-      FILE* in = pd::OpenFile(idx.ToStdString(wxConvUTF8), "rb");
+      FILE* in = bathycore::util::OpenUtf8(idx.ToStdString(wxConvUTF8), "rb");
       if (!in) return s8;
       char b[16384];
       size_t k;

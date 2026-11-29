@@ -129,11 +129,11 @@ static int TestNetCdf() {
         CHECK(!e2.empty());
       }
     }
-    RemoveFile(bad);
+    bathycore::util::RemoveFile(bad);
   }
   {  // surface moyenne -> .pdgrid (latitudes du nord au sud, NaN, écart > int16)
     const std::string out = Tmp("pd_mss_small.pdgrid");
-    RemoveFile(out);
+    bathycore::util::RemoveFile(out);
     int calls = 0;
     ConvertProgress prog = [&](double, const std::string&) { ++calls; return true; };
     CHECK(ConvertToPdgrid(NcData("mss_small.nc"), out, PdgridOptions(), prog, err) == 1);
@@ -157,7 +157,7 @@ static int TestNetCdf() {
     CHECK(nodes > 2400);
     // interruption puis reprise : même fichier
     const std::string out2 = Tmp("pd_mss_small2.pdgrid");
-    RemoveFile(out2);
+    bathycore::util::RemoveFile(out2);
     int n = 0;
     ConvertProgress stop = [&](double, const std::string&) { return ++n < 2; };
     CHECK(ConvertToPdgrid(NcData("mss_small.nc"), out2, PdgridOptions(), stop, err) == 0);
@@ -173,7 +173,7 @@ static int TestNetCdf() {
     PdgridOptions tp;
     tp.tp2wgs84 = true;
     const std::string out3 = Tmp("pd_mss_tp.pdgrid");
-    RemoveFile(out3);
+    bathycore::util::RemoveFile(out3);
     CHECK(ConvertToPdgrid(NcData("mss_small.nc"), out3, tp, prog, err) == 1);
     GeoGridFile g3;
     CHECK(g3.open(out3, err));
@@ -186,9 +186,9 @@ static int TestNetCdf() {
     g.close();
     g2.close();
     g3.close();
-    RemoveFile(out);
-    RemoveFile(out2);
-    RemoveFile(out3);
+    bathycore::util::RemoveFile(out);
+    bathycore::util::RemoveFile(out2);
+    bathycore::util::RemoveFile(out3);
   }
   {  // atlas FES -> .pdtide (34 ondes, Lambda2 dans ocean_tide)
     const std::string dir = FindFesFolder(NcData("fes"));
@@ -196,7 +196,7 @@ static int TestNetCdf() {
     CHECK(FindFesFolder(NcData("fes/ocean_tide_extrapolated/m2_fes2022.nc")) == dir);
     CHECK(FindFesFolder(NcData("")).empty());
     const std::string out = Tmp("pd_fes_small.pdtide");
-    RemoveFile(out);
+    bathycore::util::RemoveFile(out);
     int n = 0;
     ConvertProgress stop = [&](double, const std::string&) { return ++n < 40; };
     CHECK(ConvertFesToPdtide(dir, out, stop, err) == 0);  // interrompue, puis reprise
@@ -230,7 +230,7 @@ static int TestNetCdf() {
         }
     }
     CHECK(checked > 200);
-    RemoveFile(out);
+    bathycore::util::RemoveFile(out);
   }
   {  // grilles de zéro des cartes des pays -> .pdgrid : netCDF de GDAL, GeoTIFF, .gtx
     const std::string dir = Tmp("pd_national");
@@ -360,7 +360,7 @@ static int TestNetCdf() {
     CHECK(TcdStationToMetres(tcd, "Port Test, Somewhere", 48.3591, -4.7808) == 1.0);
     CHECK(std::isnan(TcdStationToMetres(tcd, "Port Test", 32.78083, -79.92361)));  // nom entier seulement
     CHECK(std::isnan(TcdStationToMetres(tcd, "Port Test, Somewhere", 10, 10)));
-    RemoveFile(tcd);
+    bathycore::util::RemoveFile(tcd);
     // HARMONIC texte (format XTide 1) et son index
     const std::string har = Tmp("pd_HARMONIC");
     f = std::fopen(har.c_str(), "wb");
@@ -377,30 +377,30 @@ static int TestNetCdf() {
     CHECK(HarmonicStationToMetres(har, "Halifax, Nova Scotia") == 1.0);
     CHECK(HarmonicStationToMetres(har, "Westport, Washington") == 0.3048);  // secondaire : sa référence
     CHECK(std::isnan(HarmonicStationToMetres(har, "Brest")));
-    RemoveFile(har);
-    RemoveFile(har + ".IDX");
+    bathycore::util::RemoveFile(har);
+    bathycore::util::RemoveFile(har + ".IDX");
   }
   {  // chemins UTF-8 (accents, cyrillique) : XYZ, base .pdb / .pdi, netCDF ; tailles 64 bits
     const std::string dir = Tmp("pd_chemin_é_ж");
-    std::filesystem::remove_all(U8Path(dir));
-    std::filesystem::create_directories(U8Path(dir));
+    std::filesystem::remove_all(bathycore::util::U8Path(dir));
+    std::filesystem::create_directories(bathycore::util::U8Path(dir));
     const std::string xyz = dir + "/levé_Брест.xyz";
-    FILE* f = OpenFile(xyz, "wb");
+    FILE* f = bathycore::util::OpenUtf8(xyz, "wb");
     CHECK(f);
     std::fputs("-4.5 48.3 10.5\n-4.4999 48.3 11\n-4.4998 48.3001 12\n", f);
     std::fclose(f);
-    CHECK(FileSize(xyz) > 20 && FileSize(dir + "/absent") == -1);
+    CHECK(bathycore::util::FileSize(xyz) > 20 && bathycore::util::FileSize(dir + "/absent") == -1);
     PointCloud pc;
     CHECK(LoadXYZ(xyz, LoadOptions{}, pc, err) && pc.size() == 3);
     for (DbKind k : {DbKind::Depth, DbKind::Imagery}) {
       BathyDb db;
       CHECK(db.open(dir, err, 0, k));
     }
-    std::filesystem::copy_file(U8Path(NcData("nc3_classic.nc")), U8Path(dir + "/grille_é.nc"));
+    std::filesystem::copy_file(bathycore::util::U8Path(NcData("nc3_classic.nc")), bathycore::util::U8Path(dir + "/grille_é.nc"));
     NcFile nc;
     CHECK(nc.open(dir + "/grille_é.nc", err));
     nc.close();
-    std::filesystem::remove_all(U8Path(dir));
+    std::filesystem::remove_all(bathycore::util::U8Path(dir));
   }
   {  // catalogue : boutons « Convertir… »
     Catalog c = catalog::Load("");

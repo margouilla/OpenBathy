@@ -24,7 +24,7 @@
 #include <filesystem>
 #include <map>
 
-#include "FileUtil.h"
+#include "bathycore/util/FileOpen.h"
 #include "Lang.h"
 #include "SideScan.h"
 #include "Triangulate.h"
@@ -53,9 +53,9 @@ bool IsTrackFile(const std::string& path) {
 // ------------------------------------------------------------------- GPX
 
 static bool ReadWhole(const std::string& path, std::string& s, std::string& err) {
-  FILE* f = OpenFile(path, "rb");
+  FILE* f = bathycore::util::OpenUtf8(path, "rb");
   if (!f) { err = pd::tr("Impossible d'ouvrir ") + path; return false; }
-  const long long n = FileSize(path);  // ftell : 32 bits sous Windows
+  const long long n = bathycore::util::FileSize(path);  // ftell : 32 bits sous Windows
   if (n < 0) { std::fclose(f); err = pd::tr("Impossible d'ouvrir ") + path; return false; }
   s.resize((size_t)n);
   const bool ok = n == 0 || std::fread(&s[0], 1, (size_t)n, f) == (size_t)n;
@@ -200,10 +200,10 @@ bool ReadSonarLogSamples(const std::string& path, std::vector<TrackSample>& out,
                          std::string& err, const ProgressFn& progress,
                          const std::atomic<bool>* cancel) {
   info = TrackInfo();
-  FILE* f = OpenFile(path, "rb");
+  FILE* f = bathycore::util::OpenUtf8(path, "rb");
   if (!f) { err = pd::tr("Impossible d'ouvrir ") + path; return false; }
   std::error_code ec;
-  const long long total = (long long)std::filesystem::file_size(U8Path(path), ec);
+  const long long total = (long long)std::filesystem::file_size(bathycore::util::U8Path(path), ec);
   uint8_t fh[8];
   if (std::fread(fh, 1, 8, f) != 8 || (Get<uint16_t>(fh, 0) != 2 && Get<uint16_t>(fh, 0) != 3)) {
     std::fclose(f);
@@ -219,11 +219,7 @@ bool ReadSonarLogSamples(const std::string& path, std::vector<TrackSample>& out,
   long long base = 8, have = 0;  // buf[0..have) = fichier[base..base+have)
   auto window = [&](long long pos, size_t need) -> const uint8_t* {
     if (pos < base || pos + (long long)need > base + have) {
-#if defined(_WIN32)
-      _fseeki64(f, pos, SEEK_SET);
-#else
-      fseeko(f, (off_t)pos, SEEK_SET);
-#endif
+      bathycore::util::Seek64(f, pos, SEEK_SET);
       base = pos;
       have = (long long)std::fread(buf.data(), 1, BUF, f);
       if (have < (long long)need) return nullptr;

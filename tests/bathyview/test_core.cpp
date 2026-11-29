@@ -33,7 +33,7 @@
 #include "../src/core/Contours.h"
 #include "../src/core/Projection.h"
 #include "../src/core/VerticalRef.h"
-#include "../src/core/Inflate.h"
+#include "bathycore/util/Zlib.h"
 #include "../src/core/TideFES.h"
 #include "../src/core/TideField.h"
 #include "../src/core/BathyDb.h"
@@ -54,9 +54,9 @@
 #include "../src/core/Tracks.h"
 #include "../src/core/SideScan.h"
 #include "../src/core/Shoreline.h"
-#include "../src/core/Json.h"
-#include "../src/core/Sha256.h"
-#include "../src/core/Archive.h"
+#include "bathycore/util/Json.h"
+#include "bathycore/util/Sha256.h"
+#include "bathycore/util/Archive.h"
 #include "../src/core/Refmar.h"
 #include "../src/core/TideGauge.h"
 #include "../src/core/NoaaCoops.h"
@@ -66,7 +66,7 @@
 #include "../src/core/NcConvert.h"
 #include "../src/core/Datum.h"
 #include "../src/core/TideUnits.h"
-#include "../src/core/FileUtil.h"
+#include "bathycore/util/FileOpen.h"
 #include <cstring>
 #include "../src/core/Projection.h"
 
@@ -455,7 +455,7 @@ int main(int argc, char** argv) {
     // mosaïque recalée : écart au fond vrai plus faible qu'avec un décalage nul
     auto err2 = [&](const SideScanMosaic& mm) {
       double e = 0, c = 0, mean = 0;
-      mm.forEach([&](double lon, double lat, float v) { mean += v; ++c; });
+      mm.forEach([&](double, double, float v) { mean += v; ++c; });
       mean /= std::max(1.0, c);
       double fm = 0;
       long long fc = 0;
@@ -1180,23 +1180,33 @@ int main(int argc, char** argv) {
         const size_t n = std::min<size_t>(65535, d.size() - p);
         const bool last = p + n == d.size();
         z.push_back(last ? 1 : 0);
-        z.push_back(n & 255); z.push_back(n >> 8);
-        z.push_back(~n & 255); z.push_back((~n >> 8) & 255);
+        z.push_back((uint8_t)(n & 255)); z.push_back((uint8_t)(n >> 8));
+        z.push_back((uint8_t)(~n & 255)); z.push_back((uint8_t)((~n >> 8) & 255));
         z.insert(z.end(), d.begin() + p, d.begin() + p + n);
         p += n;
       } while (p < d.size());
-      for (int k = 0; k < 4; ++k) z.push_back(0);  // adler32 non vérifié
+      // adler32 des données (RFC 1950), vérifié par défaut par bathycore::util::ZlibInflate
+      uint32_t a = 1, b = 0;
+      for (uint8_t c : d) { a = (a + c) % 65521; b = (b + a) % 65521; }
+      const uint32_t ad = b << 16 | a;
+      for (int k = 3; k >= 0; --k) z.push_back((uint8_t)(ad >> (8 * k)));
       return z;
     };
     std::vector<uint8_t> raw(70000);
     for (size_t k = 0; k < raw.size(); ++k) raw[k] = (uint8_t)(k * 7 + k / 300);
     std::vector<uint8_t> back;
     const auto zs = zstore(raw);
-    CHECK(ZlibInflate(zs.data(), zs.size(), back) && back == raw);
+    CHECK(bathycore::util::ZlibInflate(zs.data(), zs.size(), back) && back == raw);
+    {  // adler32 faux : refusé par défaut (fichier abîmé), lu sans contrôle
+      auto bad = zs;
+      bad.back() ^= 1;
+      CHECK(!bathycore::util::ZlibInflate(bad.data(), bad.size(), back));
+      CHECK(bathycore::util::ZlibInflate(bad.data(), bad.size(), back, 0, false) && back == raw);
+    }
     // flux compressé par zlib (niveau 9, Huffman et répétitions)
     const uint8_t dyn[] = {0x78, 0xda, 0x4b, 0x4c, 0x4a, 0x4e, 0x44, 0xa0, 0x94, 0x44,
                            0x54, 0x2e, 0x00, 0xb2, 0x1d, 0x0b, 0x7f};
-    CHECK(ZlibInflate(dyn, sizeof dyn, back));
+    CHECK(bathycore::util::ZlibInflate(dyn, sizeof dyn, back));
     CHECK(std::string(back.begin(), back.end()) == "abcabcabcabcabdabcabcabcabcabd");
     // f et V+u au 2026-11-02 00:00 UTC (pyfes 2026.5, Schureman ordre 1)
     struct R { const char* n; double f, vu; };
@@ -2194,7 +2204,8 @@ int main(int argc, char** argv) {
       do {
         const size_t n = std::min<size_t>(65535, d.size() - p);
         o.push_back(p + n >= d.size() ? 1 : 0);
-        o.push_back(n & 255); o.push_back(n >> 8); o.push_back(~n & 255); o.push_back((~n >> 8) & 255);
+        o.push_back((uint8_t)(n & 255)); o.push_back((uint8_t)(n >> 8));
+        o.push_back((uint8_t)(~n & 255)); o.push_back((uint8_t)((~n >> 8) & 255));
         o.insert(o.end(), d.begin() + p, d.begin() + p + n);
         p += n;
       } while (p < d.size());
@@ -2740,29 +2751,29 @@ int main(int argc, char** argv) {
   }
   {  // Données externes : JSON, SHA-256, archives .7z / .zip, catalogue, REFMAR
     std::string err;
-    Json j;
-    CHECK(Json::Parse("{\"a\":[1,2.5,-3e2],\"b\":{\"c\":\"\\u00e9\\n\",\"d\":true,\"e\":null},\"n\":\"42\"}", j, err));
+    bathycore::util::Json j;
+    CHECK(bathycore::util::Json::Parse("{\"a\":[1,2.5,-3e2],\"b\":{\"c\":\"\\u00e9\\n\",\"d\":true,\"e\":null},\"n\":\"42\"}", j, err));
     CHECK(j["a"].size() == 3 && j["a"][1].num() == 2.5 && j["a"][2].num() == -300);
     CHECK(j["b"]["c"].str() == "\xc3\xa9\n" && j["b"]["d"].boolean() && j["b"]["e"].isNull());
     CHECK(j["n"].integer() == 42 && j["absent"]["x"].str("def") == "def");
-    CHECK(!Json::Parse("{\"a\":}", j, err) && !Json::Parse("[1,2", j, err) && !Json::Parse("{} x", j, err));
-    CHECK(Sha256::OfString("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
-    CHECK(Sha256::OfString("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
-    CHECK(Sha256::OfString(std::string(1000, 'a')) == "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3");
+    CHECK(!bathycore::util::Json::Parse("{\"a\":}", j, err) && !bathycore::util::Json::Parse("[1,2", j, err) && !bathycore::util::Json::Parse("{} x", j, err));
+    CHECK(bathycore::util::Sha256::OfString("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    CHECK(bathycore::util::Sha256::OfString("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    CHECK(bathycore::util::Sha256::OfString(std::string(1000, 'a')) == "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3");
     // archives : même contenu en LZMA (comme BathyElli du Shom), LZMA2, deflate, stocké
     const std::string glhiSha = "1eb2174e9bc5fcbc681034e530413c0e85378e3e6f1e380697acae7eda672430";
     const std::string xmlSha = "7ab706c813b39468eec3eabf3abe5bfa7bd44886495bb29198f6355a802b6d49";
-    struct A { const char* name; const unsigned char* d; size_t n; ArchiveKind k; };
-    const A arcs[] = {{"lzma.7z", kArc_lzma_7z, sizeof kArc_lzma_7z, ArchiveKind::SevenZip},
-                      {"lzma2.7z", kArc_lzma2_7z, sizeof kArc_lzma2_7z, ArchiveKind::SevenZip},
-                      {"defl.zip", kArc_defl_zip, sizeof kArc_defl_zip, ArchiveKind::Zip},
-                      {"store.zip", kArc_store_zip, sizeof kArc_store_zip, ArchiveKind::Zip}};
+    struct A { const char* name; const unsigned char* d; size_t n; bathycore::util::ArchiveKind k; };
+    const A arcs[] = {{"lzma.7z", kArc_lzma_7z, sizeof kArc_lzma_7z, bathycore::util::ArchiveKind::SevenZip},
+                      {"lzma2.7z", kArc_lzma2_7z, sizeof kArc_lzma2_7z, bathycore::util::ArchiveKind::SevenZip},
+                      {"defl.zip", kArc_defl_zip, sizeof kArc_defl_zip, bathycore::util::ArchiveKind::Zip},
+                      {"store.zip", kArc_store_zip, sizeof kArc_store_zip, bathycore::util::ArchiveKind::Zip}};
     for (const auto& a : arcs) {
       const std::string f = Tmp(std::string("pd_test_") + a.name);
       { std::ofstream o(f, std::ios::binary); o.write((const char*)a.d, (std::streamsize)a.n); }
-      CHECK(DetectArchive(f) == a.k);
-      std::vector<ArchiveEntry> ls;
-      CHECK(ListArchive(f, ls, err));
+      CHECK(bathycore::util::DetectArchive(f) == a.k);
+      std::vector<bathycore::util::ArchiveEntry> ls;
+      CHECK(bathycore::util::ListArchive(f, ls, err));
       bool sawGlhi = false;
       for (const auto& e : ls)
         if (e.name == "BATHYELLI_ZH_ell_V2_1/DATA/BathyElliv2.1_ATL_ZH.glhi") sawGlhi = e.size == 3600 && !e.dir;
@@ -2770,14 +2781,14 @@ int main(int argc, char** argv) {
       const std::string dest = Tmp(std::string("pd_test_x_") + a.name);
       std::filesystem::remove_all(dest);
       std::vector<std::string> w;
-      CHECK(ExtractArchive(f, dest, nullptr, false, w, err));
+      CHECK(bathycore::util::ExtractArchive(f, dest, nullptr, false, w, err));
       CHECK(w.size() == 2);
-      CHECK(Sha256::OfFile(dest + "/BATHYELLI_ZH_ell_V2_1/DATA/BathyElliv2.1_ATL_ZH.glhi") == glhiSha);
-      CHECK(Sha256::OfFile(dest + "/BATHYELLI_ZH_ell_V2_1/notice.xml") == xmlSha);
+      CHECK(bathycore::util::Sha256::OfFile(dest + "/BATHYELLI_ZH_ell_V2_1/DATA/BathyElliv2.1_ATL_ZH.glhi") == glhiSha);
+      CHECK(bathycore::util::Sha256::OfFile(dest + "/BATHYELLI_ZH_ell_V2_1/notice.xml") == xmlSha);
       // fichiers choisis, sans sous-dossiers
       std::filesystem::remove_all(dest);
-      CHECK(ExtractArchive(f, dest, [](const std::string& n) { return catalog::WildMatch("*.glhi", n); }, true, w, err));
-      CHECK(w.size() == 1 && Sha256::OfFile(dest + "/BathyElliv2.1_ATL_ZH.glhi") == glhiSha);
+      CHECK(bathycore::util::ExtractArchive(f, dest, [](const std::string& n) { return catalog::WildMatch("*.glhi", n); }, true, w, err));
+      CHECK(w.size() == 1 && bathycore::util::Sha256::OfFile(dest + "/BathyElliv2.1_ATL_ZH.glhi") == glhiSha);
       CHECK(catalog::FindFile(dest, "*zh*.GLHI") == w[0] && catalog::FindFile(dest, "*NM*.glhi").empty());
       std::filesystem::remove_all(dest);
     }
@@ -2787,13 +2798,13 @@ int main(int argc, char** argv) {
       const std::string dest = Tmp("pd_test_x_evil");
       std::filesystem::remove_all(dest);
       std::vector<std::string> w;
-      CHECK(ExtractArchive(f, dest, nullptr, false, w, err));
+      CHECK(bathycore::util::ExtractArchive(f, dest, nullptr, false, w, err));
       CHECK(w.size() == 1 && w[0].find("ok") != std::string::npos);
       CHECK(!std::filesystem::exists(Tmp("evil.txt")));
-      CHECK(SafeEntryName("../x") == "" && SafeEntryName("C:/x") == "" && SafeEntryName("./a//b\\c") == "a/b/c");
+      CHECK(bathycore::util::SafeEntryName("../x") == "" && bathycore::util::SafeEntryName("C:/x") == "" && bathycore::util::SafeEntryName("./a//b\\c") == "a/b/c");
       std::filesystem::remove_all(dest);
       // fichier ordinaire : pas une archive
-      CHECK(DetectArchive(Tmp("pd_test_lzma.7z")) == ArchiveKind::SevenZip);
+      CHECK(bathycore::util::DetectArchive(Tmp("pd_test_lzma.7z")) == bathycore::util::ArchiveKind::SevenZip);
     }
     {  // catalogue intégré : adresses https, empreintes, motifs
       Catalog c;
@@ -2939,7 +2950,7 @@ int main(int argc, char** argv) {
       std::filesystem::remove_all(dir);
       std::filesystem::create_directories(dir + "/sub");
       CatalogItem it;
-      it.files = {{"a.txt", Sha256::OfString("abc")}, {"b.txt", Sha256::OfString("x")}, {"c.txt", Sha256::OfString("y")}};
+      it.files = {{"a.txt", bathycore::util::Sha256::OfString("abc")}, {"b.txt", bathycore::util::Sha256::OfString("x")}, {"c.txt", bathycore::util::Sha256::OfString("y")}};
       { std::ofstream o(dir + "/sub/a.txt", std::ios::binary); o << "abc"; }
       { std::ofstream o(dir + "/b.txt", std::ios::binary); o << "changed"; }
       auto v = catalog::Verify(it, dir);
@@ -2947,7 +2958,7 @@ int main(int argc, char** argv) {
             v[2].status == catalog::FileCheck::Missing);
       CatalogItem one;  // fichier téléchargé tel quel : son empreinte de téléchargement
       one.check = "a.txt";
-      one.sha256 = Sha256::OfString("abc");
+      one.sha256 = bathycore::util::Sha256::OfString("abc");
       v = catalog::Verify(one, dir);
       CHECK(v.size() == 1 && v[0].status == catalog::FileCheck::Ok);
       one.extract = true;  // archive : pas d'empreinte du contenu

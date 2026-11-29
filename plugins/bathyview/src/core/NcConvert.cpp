@@ -18,12 +18,12 @@
 #include <memory>
 #include <vector>
 
-#include "FileUtil.h"
+#include "bathycore/util/FileOpen.h"
 #include "GeoTiff.h"
 #include "Lang.h"
 #include "NetCdf.h"
 #include "VerticalRef.h"
-#include "miniz/miniz.h"
+#include "bathycore/util/Zlib.h"
 
 namespace fs = std::filesystem;
 
@@ -60,11 +60,7 @@ void PutIndex(std::vector<uint8_t>& b, uint64_t off, uint32_t size, uint8_t kind
 }
 
 bool Compress(const std::vector<uint8_t>& raw, std::vector<uint8_t>& out) {
-  mz_ulong n = mz_compressBound((mz_ulong)raw.size());
-  out.resize(n);
-  if (mz_compress2(out.data(), &n, raw.data(), (mz_ulong)raw.size(), 6) != MZ_OK) return false;
-  out.resize(n);
-  return true;
+  return bathycore::util::ZlibCompress(raw.data(), raw.size(), 6, out);
 }
 
 // Octets séparés : tous les poids faibles, puis tous les forts
@@ -86,7 +82,7 @@ void PutMask(std::vector<uint8_t>& b, const std::vector<uint8_t>& m) {  // bit k
 }
 
 bool WriteFile(const std::string& path, const std::vector<uint8_t>& a, const std::vector<uint8_t>* b = nullptr) {
-  FILE* f = OpenFile(path, "wb");
+  FILE* f = bathycore::util::OpenUtf8(path, "wb");
   if (!f) return false;
   bool ok = a.empty() || std::fwrite(a.data(), 1, a.size(), f) == a.size();
   if (ok && b && !b->empty()) ok = std::fwrite(b->data(), 1, b->size(), f) == b->size();
@@ -95,7 +91,7 @@ bool WriteFile(const std::string& path, const std::vector<uint8_t>& a, const std
 }
 
 bool ReadFile(const std::string& path, std::vector<uint8_t>& v) {
-  FILE* f = OpenFile(path, "rb");
+  FILE* f = bathycore::util::OpenUtf8(path, "rb");
   if (!f) return false;
   v.clear();
   uint8_t buf[1 << 16];
@@ -107,23 +103,23 @@ bool ReadFile(const std::string& path, std::vector<uint8_t>& v) {
 
 bool Replace(const std::string& from, const std::string& to) {
   std::error_code ec;
-  fs::rename(U8Path(from), U8Path(to), ec);
+  fs::rename(bathycore::util::U8Path(from), bathycore::util::U8Path(to), ec);
   if (!ec) return true;
-  fs::remove(U8Path(to), ec);
-  fs::rename(U8Path(from), U8Path(to), ec);
+  fs::remove(bathycore::util::U8Path(to), ec);
+  fs::rename(bathycore::util::U8Path(from), bathycore::util::U8Path(to), ec);
   return !ec;
 }
 
 bool Exists(const std::string& p) {
   std::error_code ec;
-  return fs::exists(U8Path(p), ec);
+  return fs::exists(bathycore::util::U8Path(p), ec);
 }
 
-uint64_t PartSize(const std::string& p) { return (uint64_t)std::max(0LL, FileSize(p)); }
+uint64_t PartSize(const std::string& p) { return (uint64_t)std::max<int64_t>(0, bathycore::util::FileSize(p)); }
 
 // Copie de `in` à la suite de `out` (à partir de l'octet skip)
 bool AppendFile(FILE* out, const std::string& in, uint64_t skip) {
-  FILE* f = OpenFile(in, "rb");
+  FILE* f = bathycore::util::OpenUtf8(in, "rb");
   if (!f) return false;
   std::vector<uint8_t> buf(1 << 22);
   uint64_t pos = 0;
@@ -144,10 +140,10 @@ bool AppendFile(FILE* out, const std::string& in, uint64_t skip) {
 
 void RemoveParts(const std::string& dir) {
   std::error_code ec;
-  fs::remove_all(U8Path(dir), ec);
+  fs::remove_all(bathycore::util::U8Path(dir), ec);
 }
 
-std::string Join(const std::string& a, const std::string& b) { return (U8Path(a) / U8Path(b)).u8string(); }
+std::string Join(const std::string& a, const std::string& b) { return (bathycore::util::U8Path(a) / bathycore::util::U8Path(b)).u8string(); }
 
 std::string Lower(std::string s) {
   for (char& c : s) c = (char)std::tolower((unsigned char)c);
@@ -317,7 +313,7 @@ struct TiffSrc : GridSrc {
     lon0 = g.x0 + 0.5 * g.dx;                        // centre des pixels
     lat0 = g.y0 - ((double)g.height - 0.5) * g.dy;  // ligne du bas
     finish();
-    row.resize(nx);
+    row.resize((size_t)nx);  // largeur d'un GeoTIFF (int)
     return true;
   }
   bool rows(long long j0, long long j1, std::vector<double>& out, std::string& err) override {
@@ -325,7 +321,7 @@ struct TiffSrc : GridSrc {
     for (long long j = std::max<long long>(0, j0); j < std::min<long long>((long long)ny, j1); ++j) {
       if (!t.readRow((int)(ny - 1 - (uint64_t)j), row.data(), err)) return false;
       double* o = out.data() + (j - j0) * (long long)nx;
-      for (uint64_t i = 0; i < nx; ++i) o[i] = row[i];  // NoData -> NaN
+      for (size_t i = 0; i < row.size(); ++i) o[i] = row[i];  // NoData -> NaN
     }
     return true;
   }
@@ -356,7 +352,7 @@ struct MemSrc : GridSrc {
 };
 
 std::string ExtLower(const std::string& path) {
-  std::string e = U8Path(path).extension().u8string();
+  std::string e = bathycore::util::U8Path(path).extension().u8string();
   for (char& c : e) c = (char)std::tolower((unsigned char)c);
   return e;
 }
@@ -366,16 +362,16 @@ std::unique_ptr<GridSrc> OpenGrid(const std::string& path, const std::string& va
   if (e == ".tif" || e == ".tiff") {
     std::unique_ptr<TiffSrc> s(new TiffSrc);
     if (!s->open(path, err)) return nullptr;
-    return std::move(s);
+    return s;
   }
   if (e == ".gtx" || e == ".asc" || e == ".tac" || e == ".mnt") {
     std::unique_ptr<MemSrc> s(new MemSrc);
     if (!s->open(path, err)) return nullptr;
-    return std::move(s);
+    return s;
   }
   std::unique_ptr<NcSrc> s(new NcSrc);
   if (!s->open(path, var, err)) return nullptr;
-  return std::move(s);
+  return s;
 }
 
 // Partie b (rangées de tuiles b*kBand…) : index relatif puis tuiles
@@ -392,7 +388,7 @@ bool EncodeBand(GridSrc& src, int b, int ntx, int nty, bool tp, bool negate, con
     for (int r = 0; r < T; ++r) {
       const double add = tp ? TpToWgs84(src.lat0 + src.dlat * ((double)(tj * T + r) + 0.0)) : 0.0;
       for (size_t i = 0; i < W; ++i) {
-        double x = i < src.nx ? a[(size_t)r * src.nx + i] : kNaN;
+        double x = i < src.nx ? a[(size_t)r * (size_t)src.nx + i] : kNaN;
         if (negate) x = -x;
         if (tp) x = x + add;
         const bool ok = !std::isnan(x);
@@ -485,13 +481,13 @@ int ConvertToPdgrid(const std::string& in, const std::string& out, const PdgridO
     return -1;
   }
   std::string name = opt.name.empty() ? src.defName : opt.name;
-  if (name.empty()) name = U8Path(in).stem().u8string();
+  if (name.empty()) name = bathycore::util::U8Path(in).stem().u8string();
   const std::string period = opt.period.empty() ? src.defPeriod : opt.period;
   const int nty = (int)((src.ny + T - 1) / T), ntx = (int)((src.nx + T - 1) / T);
   const int nbands = (nty + kBand - 1) / kBand;
   const std::string partDir = out + ".parts";
   std::error_code ec;
-  fs::create_directories(U8Path(partDir), ec);
+  fs::create_directories(bathycore::util::U8Path(partDir), ec);
   if (ec) {
     err = std::string(tr("Écriture impossible : ")) + partDir;
     return -1;
@@ -533,7 +529,7 @@ int ConvertToPdgrid(const std::string& in, const std::string& out, const PdgridO
   std::vector<uint64_t> skip(nbands);
   for (int b = 0; b < nbands; ++b) {
     std::vector<uint8_t> p;
-    FILE* f = OpenFile(partPath(b), "rb");
+    FILE* f = bathycore::util::OpenUtf8(partPath(b), "rb");
     uint32_t n = 0;
     if (!f || std::fread(&n, 4, 1, f) != 1) {
       if (f) std::fclose(f);
@@ -564,7 +560,7 @@ int ConvertToPdgrid(const std::string& in, const std::string& out, const PdgridO
     return -1;
   }
   const std::string tmp = out + ".tmp";
-  FILE* f = OpenFile(tmp, "wb");
+  FILE* f = bathycore::util::OpenUtf8(tmp, "wb");
   bool ok = f && std::fwrite(head.data(), 1, head.size(), f) == head.size() &&
             std::fwrite(idx.data(), 1, idx.size(), f) == idx.size();
   for (int b = 0; ok && b < nbands; ++b) ok = AppendFile(f, partPath(b), skip[b]);
@@ -582,7 +578,7 @@ int ConvertToPdgrid(const std::string& in, const std::string& out, const PdgridO
 
 std::string FindFesFolder(const std::string& chosen) {
   std::error_code ec;
-  fs::path p = U8Path(chosen);
+  fs::path p = bathycore::util::U8Path(chosen);
   if (fs::is_regular_file(p, ec)) p = p.parent_path();
   const fs::path cand[] = {p, p / "ocean_tide_extrapolated", p / "fes2022b" / "ocean_tide_extrapolated",
                            p.parent_path() / "ocean_tide_extrapolated"};
@@ -632,7 +628,7 @@ bool ConvertWave(const std::string& dir, int w, uint64_t nx0, const std::string&
   const std::string name = kNames[w];
   std::string path = Join(dir, Lower(name) + "_fes2022.nc");
   if (!Exists(path)) {  // ex. Lambda2 : absente des grilles extrapolées
-    fs::path alt = fs::absolute(U8Path(dir)).parent_path() / "ocean_tide" / U8Path(Lower(name) + "_fes2022.nc");
+    fs::path alt = fs::absolute(bathycore::util::U8Path(dir)).parent_path() / "ocean_tide" / bathycore::util::U8Path(Lower(name) + "_fes2022.nc");
     path = alt.u8string();
   }
   NcFile nc;
@@ -652,7 +648,7 @@ bool ConvertWave(const std::string& dir, int w, uint64_t nx0, const std::string&
   const Mask ma(*va), mg(*vg);
   std::vector<uint8_t> index;
   const std::string tmp = Join(partDir, name + ".bin.tmp");
-  FILE* f = OpenFile(tmp, "wb");
+  FILE* f = bathycore::util::OpenUtf8(tmp, "wb");
   if (!f) {
     err = std::string(tr("Écriture impossible : ")) + tmp;
     return false;
@@ -674,8 +670,9 @@ bool ConvertWave(const std::string& dir, int w, uint64_t nx0, const std::string&
     std::fill(V.begin(), V.end(), 0);
     for (uint64_t r = 0; r < n; ++r)
       for (uint64_t i = 0; i < nx; ++i) {
-        const double a = ma(A[r * nx + i]);
-        const double g = mg(G[r * nx + i]) * (kPi / 180.0);
+        const size_t k = (size_t)(r * nx + i);  // A et G sont en mémoire : k < SIZE_MAX
+        const double a = ma(A[k]);
+        const double g = mg(G[k]) * (kPi / 180.0);
         const double re = a * std::cos(g) * 10.0;  // mm
         const double im = a * std::sin(g) * 10.0;
         if (std::isnan(re)) continue;
@@ -687,9 +684,10 @@ bool ConvertWave(const std::string& dir, int w, uint64_t nx0, const std::string&
           err = b;
           return false;
         }
-        R[r * W + i] = (int32_t)std::nearbyint(re);
-        I[r * W + i] = (int32_t)std::nearbyint(im);
-        V[r * W + i] = 1;
+        const size_t q = (size_t)(r * W + i);
+        R[q] = (int32_t)std::nearbyint(re);
+        I[q] = (int32_t)std::nearbyint(im);
+        V[q] = 1;
       }
     for (int ti = 0; ti < ntx; ++ti) {
       std::vector<uint8_t> m(T * T);
@@ -728,7 +726,7 @@ bool ConvertWave(const std::string& dir, int w, uint64_t nx0, const std::string&
     }
     if (!step((double)(tj + 1) / nty)) {
       std::fclose(f);
-      RemoveFile(tmp);
+      bathycore::util::RemoveFile(tmp);
       stopped = true;
       return true;
     }
@@ -749,7 +747,7 @@ int ConvertFesToPdtide(const std::string& dir, const std::string& out, const Con
   if (!GridInfo(Join(dir, "m2_fes2022.nc"), g, err)) return -1;
   const std::string partDir = out + ".parts";
   std::error_code ec;
-  fs::create_directories(U8Path(partDir), ec);
+  fs::create_directories(bathycore::util::U8Path(partDir), ec);
   if (ec) {
     err = std::string(tr("Écriture impossible : ")) + partDir;
     return -1;
@@ -799,7 +797,7 @@ int ConvertFesToPdtide(const std::string& dir, const std::string& out, const Con
     base += PartSize(Join(partDir, std::string(kNames[w]) + ".bin"));
   }
   const std::string tmp = out + ".tmp";
-  FILE* f = OpenFile(tmp, "wb");
+  FILE* f = bathycore::util::OpenUtf8(tmp, "wb");
   bool ok = f && std::fwrite(head.data(), 1, head.size(), f) == head.size() &&
             std::fwrite(idx.data(), 1, idx.size(), f) == idx.size();
   for (int w = 0; ok && w < kWaves; ++w) ok = AppendFile(f, Join(partDir, std::string(kNames[w]) + ".bin"), 0);

@@ -62,28 +62,21 @@ option(PD_BUILD_PLUGIN "Construire le plugin (wxWidgets requis)" ON)
 set(OCPN_API_DIR "" CACHE PATH
     "Dossier contenant ocpn_plugin.h + CMakeLists.txt (opencpn-libs/api-21). Vide = téléchargement")
 
+# Réglages communs (CLAUDE.md, règles techniques) ; 0 avertissement dans notre code, bloquant en CI
 if(MSVC)
   add_compile_options(/utf-8 /W3)
-  add_compile_definitions(_USE_MATH_DEFINES NOMINMAX)
+  add_compile_definitions(_USE_MATH_DEFINES NOMINMAX _CRT_SECURE_NO_WARNINGS)
 elseif(UNIX)
   add_compile_definitions(_FILE_OFFSET_BITS=64)  # fichiers > 2 Go en 32 bits (armhf)
+  add_compile_options(-Wall -Wextra -Wno-psabi)
 endif()
 
-# ------------------------------------------------- bibliothèques tierces
-# SQLite (domaine public) et miniz (MIT) : base de bathymétrie, compression
-add_library(pd_thirdparty STATIC
-  third_party/sqlite/sqlite3.c
-  third_party/miniz/miniz.c third_party/miniz/miniz_tdef.c third_party/miniz/miniz_tinfl.c
-  # LZMA SDK (domaine public) : archives .7z des données externes (BathyElli)
-  third_party/lzma/7zAlloc.c third_party/lzma/7zArcIn.c third_party/lzma/7zBuf.c
-  third_party/lzma/7zCrc.c third_party/lzma/7zCrcOpt.c third_party/lzma/7zDec.c
-  third_party/lzma/7zStream.c third_party/lzma/Bcj2.c third_party/lzma/Bra.c
-  third_party/lzma/Bra86.c third_party/lzma/BraIA64.c third_party/lzma/CpuArch.c
-  third_party/lzma/Delta.c third_party/lzma/Lzma2Dec.c third_party/lzma/LzmaDec.c)
-target_include_directories(pd_thirdparty PUBLIC third_party/sqlite third_party/miniz third_party/lzma)
+# ------------------------------------------------- code tiers (deps/)
+# SQLite (domaine public) : base de bathymétrie. Compression, JSON, SHA-256, archives : bathycore::util.
+add_library(pd_thirdparty STATIC ${OPENBATHY_ROOT}/deps/sqlite-3.38.2/sqlite3.c)
+target_include_directories(pd_thirdparty SYSTEM PUBLIC ${OPENBATHY_ROOT}/deps/sqlite-3.38.2)
 target_compile_definitions(pd_thirdparty PUBLIC
-  SQLITE_THREADSAFE=1 SQLITE_OMIT_LOAD_EXTENSION SQLITE_OMIT_DEPRECATED
-  MINIZ_NO_ARCHIVE_APIS MINIZ_NO_STDIO MINIZ_NO_TIME MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
+  SQLITE_THREADSAFE=1 SQLITE_OMIT_LOAD_EXTENSION SQLITE_OMIT_DEPRECATED)
 # symboles cachés partout : BathyView doit pouvoir être chargé avec PersonalDepth (même code, autres versions)
 set_target_properties(pd_thirdparty PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
 if(MSVC)
@@ -97,13 +90,13 @@ add_library(pd_core STATIC
   src/core/PointCloud.cpp src/core/BathyGrid.cpp src/core/ColorRamp.cpp
   src/core/Soundings.cpp src/core/BathyLayer.cpp src/core/Contours.cpp
   src/core/Projection.cpp src/core/VerticalRef.cpp src/core/Triangulate.cpp
-  src/core/Inflate.cpp src/core/TideFES.cpp src/core/GeoGrid.cpp src/core/Datum.cpp src/core/LandMask.cpp
-  src/core/WebMerc.cpp src/core/TileCodec.cpp src/core/BathyDb.cpp src/core/Lang.cpp src/core/FileUtil.cpp
+  src/core/TideFES.cpp src/core/GeoGrid.cpp src/core/Datum.cpp src/core/LandMask.cpp
+  src/core/WebMerc.cpp src/core/TileCodec.cpp src/core/BathyDb.cpp src/core/Lang.cpp
   src/core/WaterLevel.cpp src/core/SurveyShape.cpp src/core/Tracks.cpp src/core/Shoreline.cpp
   src/core/GeoTiff.cpp src/core/Imagery.cpp src/core/SideScan.cpp
-  src/core/Json.cpp src/core/Sha256.cpp src/core/Archive.cpp src/core/Refmar.cpp src/core/TideGauge.cpp src/core/NoaaCoops.cpp src/core/Catalog.cpp
+  src/core/Refmar.cpp src/core/TideGauge.cpp src/core/NoaaCoops.cpp src/core/Catalog.cpp
   src/core/NetCdf.cpp src/core/NcConvert.cpp src/core/TideUnits.cpp)
-target_include_directories(pd_core PUBLIC src third_party)
+target_include_directories(pd_core PUBLIC src)
 # catalogue des données externes intégré (data/catalog.json -> tableau d'octets)
 file(READ ${CMAKE_CURRENT_SOURCE_DIR}/data/catalog.json PD_CATALOG_HEX HEX)
 string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," PD_CATALOG_HEX "${PD_CATALOG_HEX}")
@@ -119,7 +112,7 @@ endif()
 set_target_properties(pd_core PROPERTIES POSITION_INDEPENDENT_CODE ON
   CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 find_package(Threads REQUIRED)
-target_link_libraries(pd_core PUBLIC Threads::Threads pd_thirdparty)
+target_link_libraries(pd_core PUBLIC Threads::Threads pd_thirdparty bathycore::util)
 
 if(PD_WITH_GDAL)
   find_package(GDAL QUIET)
@@ -176,7 +169,7 @@ if(PD_BUILD_PLUGIN)
     if(PD_BUILD_TESTS)
       find_package(Python3 3.10 COMPONENTS Interpreter)
       if(Python3_Interpreter_FOUND)
-        # coexistence avec PersonalDepth : aucun symbole du cœur, de SQLite, miniz ou LZMA exporté
+        # coexistence avec PersonalDepth : aucun symbole du cœur, de bathycore, SQLite, miniz ou LZMA exporté
         add_test(NAME bathyview_exports COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/check_exports.py
                  $<TARGET_FILE:BathyView_pi> --allow create_pi --allow destroy_pi --forbidden-only
                  --forbid "2pd|7catalog|5gauge|4noaa|6refmar|@pd@|@catalog@|@gauge@|@noaa@|@refmar@|sqlite3|BathyView|Bathy[A-Z]")

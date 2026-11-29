@@ -30,4 +30,12 @@ namespace bathycore::util {
 // Précision : < 1 ulp jusqu'à 15 chiffres significatifs.
 bool ParseNumber(const std::string& s, char decimal, double& v);
 
+// Séparateur ignoré autour d'un nombre : espace, tabulation, « , », « ; », retour chariot.
+bool IsNumberSep(char c);
+
+// Lecture en flux (fichiers texte lus par blocs) : saute les séparateurs, lit un nombre à partir de `p`
+// (point décimal seulement) et avance `p` juste après. false si aucun chiffre avant la fin de ligne, ou si le
+// nombre n'est pas suivi d'un séparateur, d'un « \n » ou de la fin `e`. Le résultat peut ne pas être fini.
+bool ParseNumberAt(const char*& p, const char* e, double& v);
+
 }  // namespace bathycore::util

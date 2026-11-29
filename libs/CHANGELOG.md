@@ -2,6 +2,16 @@
 
 ## Non publié
 
+### 2026-11-29 — `util` : apports pour le passage de BathyView sur `libs/`
+
+- `FileOpen.h` : `OpenIn` / `OpenOut` (flux C++ sur un chemin UTF-8), `U8Path`, `FileSize` (64 bits, -1 si
+  absent), `FileMTime` (0 si absent), `RemoveFile` ; repris de `pd::FileUtil` de BathyView (comportement
+  inchangé), qui est retiré.
+- `Number.h` : `ParseNumberAt` (lecture en flux, avance le pointeur) et `IsNumberSep` deviennent publics :
+  l'analyseur rapide des fichiers texte de BathyView (`PointCloud`) s'en sert au lieu de sa copie.
+- Essais `util` : taille, date, effacement et flux sur un chemin accentué ; lecture en flux de nombres.
+- Rien ne change dans l'existant.
+
 ### 2026-11-29 — `util` : écriture JSON et UUID (pour T03)
 
 - `bathycore::util::JsonWriter` (`JsonWriter.h`) : écriture JSON compacte (objets, tableaux, textes échappés,

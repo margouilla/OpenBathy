@@ -15,7 +15,7 @@
 
 #include "ColorRamp.h"
 #include "Lang.h"
-#include "FileUtil.h"
+#include "bathycore/util/FileOpen.h"
 #include "TideField.h"
 
 #include <algorithm>
@@ -118,7 +118,8 @@ bool ColorRamp::deserialize(const std::string& s) {
 
 // GMT .cpt : "z0 r g b z1 r g b" ou "z0 r/g/b z1 r/g/b"
 bool ColorRamp::loadCPT(const std::string& path, std::string& err) {
-  std::ifstream in(U8Path(path));
+  std::ifstream in;
+  bathycore::util::OpenIn(in, path);
   if (!in) { err = pd::tr("Impossible d'ouvrir ") + path; return false; }
   std::vector<ColorStop> st;
   bool allFlat = true;
@@ -152,7 +153,8 @@ bool ColorRamp::loadCPT(const std::string& path, std::string& err) {
 }
 
 bool ColorRamp::saveCPT(const std::string& path) const {
-  std::ofstream o(U8Path(path));
+  std::ofstream o;
+  bathycore::util::OpenOut(o, path);
   if (!o || stops.size() < 2) return false;
   o << "# BathyView_pi - " << (mode == Mode::Stepped ? "paliers" : "continu") << "\n";
   o << "# PD-RAMP " << serialize() << "\n";  // relu tel quel par BathyView

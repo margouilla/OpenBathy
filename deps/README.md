@@ -10,6 +10,7 @@ version.
 | miniz | 3.1.2 | MIT | `miniz-3.1.2/` | `libs/util` |
 | SDK LZMA (7-Zip) | 26.06 | domaine public | `lzma-26.06/` | `libs/util` |
 | MCAP C++ (Foxglove) | 2.2.0 | MIT | `mcap-cpp-2.2.0/` | `apps/hydrobridge` |
+| SQLite | 3.38.2 | domaine public | `sqlite-3.38.2/` | `plugins/bathyview` |
 
 miniz et SDK LZMA : compilés en cibles à part (`bathycore_deps_miniz`, `bathycore_deps_lzma`) : avertissements
 du code tiers seuls désactivés, **aucun symbole visible** (`-fvisibility=hidden`), pas de noms compatibles zlib
@@ -21,9 +22,13 @@ Avis à reprendre dans les paquets qui incluent `bathycore::util` : `miniz-3.1.2
 incluent MCAP : `mcap-cpp-2.2.0/LICENSE` (MIT). Le SDK LZMA est dans le domaine public (aucun avis exigé ; on le
 mentionne quand même).
 
-Le plugin BathyView garde pour l'instant ses propres copies de PersonalDepth (`plugins/bathyview/third_party/` :
-SQLite 3.38.2, miniz, SDK LZMA, delaunator), hors de ce contrôle, jusqu'à son passage sur `libs/` (voir
-`docs/DECISIONS.md`).
+SQLite : cible `pd_thirdparty` de BathyView (`plugins/bathyview/CMakeLists.txt`), mêmes règles (avertissements du
+code tiers seuls coupés, symboles cachés). SQLite ouvre lui-même ses bases (chemin UTF-8, positions 64 bits) :
+seule exception à « tout fichier est ouvert par `libs/util` ».
+
+delaunator (triangulation de BathyView) **n'est pas dans `deps/`** : la copie reprise de PersonalDepth porte trois
+corrections ; elle est devenue notre code (`plugins/bathyview/src/core/Delaunator.hpp`, avis MIT gardé en tête,
+origine et corrections décrites ; `docs/DECISIONS.md`, 2026-11-29).
 
 ## miniz 3.1.2 — `miniz-3.1.2/`
 
@@ -56,6 +61,17 @@ SQLite 3.38.2, miniz, SDK LZMA, delaunator), hors de ce contrôle, jusqu'à son 
   `MCAP_COMPRESSION_NO_ZSTD` (compression `None`). `MCAP_IMPLEMENTATION` est défini dans un seul fichier :
   `apps/hydrobridge/src/io/McapFile.cpp`. Les fichiers sont ouverts par `HbFileWriter` / `HbFileReader`, jamais
   par `mcap::FileWriter` / `mcap::FileReader`.
+
+## SQLite 3.38.2 — `sqlite-3.38.2/`
+
+- Licence : **domaine public** (déclaré en tête de `sqlite3.c` et `sqlite3.h` ; <https://www.sqlite.org/copyright.html>).
+- Origine : <https://www.sqlite.org/2022/sqlite-amalgamation-3380200.zip>
+  (SHA-256 `8f766439c9fa1ae24ec1bdb71d7b58f0d9a90027cf03abdddb07b618e0a5332c`).
+- Fichiers repris de l'archive, sans modification : `sqlite3.c`, `sqlite3.h` (comparés le 2026-11-29 à l'archive
+  officielle : identiques à la copie de PersonalDepth). Le `LICENSE.txt` de cette copie (licence BSD d'un dépôt
+  tiers qui republiait l'amalgamation, pas celle de SQLite) n'est pas repris.
+- Emploi : base de bathymétrie de BathyView (`BathyDb`), références verticales (`Datum`), traits de côte.
+  Réglages : `SQLITE_THREADSAFE=1`, `SQLITE_OMIT_LOAD_EXTENSION`, `SQLITE_OMIT_DEPRECATED`.
 
 ## Empreintes SHA-256
 
@@ -107,6 +123,8 @@ dd79ceb86d2749d619ce55c024b6a2e208ebb7c55d2f89061602b80a6b68c420  mcap-cpp-2.2.0
 0115478d567121238cf6cc1c0c361926cf07a49d9e4c9e66da97fac6a01646b3  miniz-3.1.2/LICENSE
 e2c1aeb66eef9191d8c3feb164db2def2335a61d039bf04ed849f6b042433b30  miniz-3.1.2/miniz.c
 b53b62ed122e559b8f679e3cb787a0b0035fe87a58f909da0e44931678f4e85f  miniz-3.1.2/miniz.h
+254d5579c10ae6a7425ddd055abbdecc5d7b7e6b473ddf28729cd831f25bbd8d  sqlite-3.38.2/sqlite3.c
+61ded34ca2ddf50ad19cf5c55f595db775350be22d09efa5cda359caf2ee93b0  sqlite-3.38.2/sqlite3.h
 ```
 
 Contrôle (PowerShell) : `Get-ChildItem deps -Recurse -File | Get-FileHash -Algorithm SHA256 | Format-Table Hash, Path` (ou `python tools/check_deps.py`)

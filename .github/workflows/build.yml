@@ -1,7 +1,8 @@
 # OpenBathy - compilation et essais de tout le dépôt (une seule CI, docs/architecture.md § 4)
 #
 # À chaque push sur main, pull request, ou à la main (onglet Actions › Run workflow) :
-# - libs/ : compilées et essayées dans chaque tâche (0 avertissement exigé), fichier > 4 Gio sur les
+# - 0 avertissement exigé dans notre code, partout (libs, HydroBridge, BathyView et leurs essais) ;
+# - libs/ : compilées et essayées dans chaque tâche, fichier > 4 Gio sur les
 #   plateformes 32 bits ;
 # - BathyView (plateformes d'OpenCPN) : Windows x86 avec la msvcp140.dll d'OpenCPN 5.14, Debian 12 / 13
 #   x86_64 et arm64, armhf, macOS universel ; paquets téléchargeables dans « Artifacts » ;
@@ -155,7 +156,7 @@ jobs:
             -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
             -DPD_PRE="dev.${{ github.run_number }}"
           cmake --build build -j"$(sysctl -n hw.ncpu)" 2>&1 | tee build.log
-          if grep -E "warning:" build.log | grep -vE "(plugins|tests)/bathyview/|/_deps/"; then
+          if grep -E "warning:" build.log | grep -vE "/_deps/"; then
             echo "avertissements de compilation"; exit 1
           fi
           (cd build && ctest --output-on-failure)
@@ -232,9 +233,9 @@ jobs:
           $code = $LASTEXITCODE
           Get-Content build.log
           if ($code) { exit 1 }
-          # BathyView (code repris de PersonalDepth) : avertissements pas encore bloquants (docs/DECISIONS.md)
+          # 0 avertissement dans notre code, BathyView compris ; \_deps\ : API d'OpenCPN téléchargée
           $w = Select-String -Path build.log -Pattern ": warning [A-Z]+\d+" |
-               Where-Object { $_.Line -notmatch '\\(plugins|tests)\\bathyview\\|\\_deps\\' }
+               Where-Object { $_.Line -notmatch '\\_deps\\' }
           if ($w) { $w; Write-Error "avertissements de compilation"; exit 1 }
           Copy-Item ocpn-dll\msvcp140.dll, ocpn-dll\vcruntime140.dll build\bin\Release -Force
           ctest --test-dir build -C Release --output-on-failure

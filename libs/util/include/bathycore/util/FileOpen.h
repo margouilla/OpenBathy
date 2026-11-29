@@ -23,12 +23,31 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <string>
 
 namespace bathycore::util {
 
 // Ouvre `path` (UTF-8) avec le mode de fopen (« rb », « wb »…) ; nullptr en cas d'échec.
 std::FILE* OpenUtf8(const std::string& path, const char* mode);
+
+// Flux C++ sur un chemin UTF-8 (même conversion que OpenUtf8) ; `f.is_open()` dit si l'ouverture a réussi.
+void OpenIn(std::ifstream& f, const std::string& path, std::ios::openmode mode = std::ios::in);
+void OpenOut(std::ofstream& f, const std::string& path, std::ios::openmode mode = std::ios::out);
+
+// Chemin std::filesystem depuis l'UTF-8 (std::filesystem::u8path ; peut lever une exception si `utf8` n'est
+// pas de l'UTF-8 valide).
+inline std::filesystem::path U8Path(const std::string& utf8) { return std::filesystem::u8path(utf8); }
+
+// Taille en octets (64 bits) ; -1 si le fichier est introuvable.
+int64_t FileSize(const std::string& path);
+
+// Date de dernière modification (secondes depuis 1970 UTC) ; 0 si le fichier est introuvable.
+int64_t FileMTime(const std::string& path);
+
+// Efface un fichier ; sans effet ni erreur s'il n'existe pas.
+void RemoveFile(const std::string& path);
 
 // Déplace la position (SEEK_SET, SEEK_CUR, SEEK_END) ; 0 si réussi, comme fseek.
 int Seek64(std::FILE* f, int64_t offset, int whence);

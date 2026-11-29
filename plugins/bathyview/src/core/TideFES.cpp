@@ -15,13 +15,13 @@
 
 #include "TideFES.h"
 #include "Lang.h"
-#include "FileUtil.h"
+#include "bathycore/util/FileOpen.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 
-#include "Inflate.h"
+#include "bathycore/util/Zlib.h"
 #include "TideField.h"
 #include "VerticalRef.h"
 
@@ -259,11 +259,7 @@ TideAtlas::~TideAtlas() {
 }
 
 static bool Seek(FILE* f, long long pos) {
-#ifdef _WIN32
-  return _fseeki64(f, pos, SEEK_SET) == 0;
-#else
-  return fseeko(f, (off_t)pos, SEEK_SET) == 0;
-#endif
+  return bathycore::util::Seek64(f, pos, SEEK_SET) == 0;
 }
 
 template <class T> static T Get(const uint8_t* p) {
@@ -275,7 +271,7 @@ template <class T> static T Get(const uint8_t* p) {
 bool TideAtlas::open(const std::string& path, std::string& err) {
   if (f_) { std::fclose(f_); f_ = nullptr; }
   names_.clear();
-  FILE* f = OpenFile(path, "rb");
+  FILE* f = bathycore::util::OpenUtf8(path, "rb");
   if (!f) { err = pd::tr("Impossible d'ouvrir ") + path; return false; }
   uint8_t h[80];
   if (std::fread(h, 1, 80, f) != 80 || std::memcmp(h, "PDTIDE01", 8) != 0) {
@@ -327,7 +323,7 @@ bool TideAtlas::readTile(int w, int tj, int ti, std::vector<int16_t>& re, std::v
   }
   const size_t TT = (size_t)T_ * T_;
   const size_t mbytes = kind == 2 ? (TT + 7) / 8 : 0;
-  if (!ZlibInflate(comp.data(), comp.size(), raw, mbytes + 4 * TT) || raw.size() != mbytes + 4 * TT) {
+  if (!bathycore::util::ZlibInflate(comp.data(), comp.size(), raw, mbytes + 4 * TT) || raw.size() != mbytes + 4 * TT) {
     err = pd::tr("Tuile .pdtide corrompue");
     return false;
   }

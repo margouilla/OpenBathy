@@ -2,12 +2,13 @@
 // Copyright (C) 2026 Marcaurelio Franzetti
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "NoaaCoops.h"
+#include "bathycore/util/Number.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 
-#include "Json.h"
+#include "bathycore/util/Json.h"
 #include "Lang.h"
 #include "PointCloud.h"
 #include "WaterLevel.h"
@@ -20,9 +21,9 @@ static const char* kMarker = "# NOAA CO-OPS water_level datum=MLLW units=metric 
 
 bool ParseStations(const std::string& json, std::vector<GaugeStation>& out, std::string& err) {
   out.clear();
-  Json j;
-  if (!Json::Parse(json, j, err)) return false;
-  const Json& list = j["stations"];
+  bathycore::util::Json j;
+  if (!bathycore::util::Json::Parse(json, j, err)) return false;
+  const bathycore::util::Json& list = j["stations"];
   if (!list.isArray()) { err = tr("Liste des marégraphes NOAA illisible"); return false; }
   for (const auto& s : list.items()) {
     if (!s["tidal"].boolean(true) || s["greatlakes"].boolean(false)) continue;  // pas de MLLW
@@ -73,7 +74,7 @@ bool Parse(const std::string& text, std::vector<long long>& T, std::vector<doubl
     long long t;
     double h;
     if (!ParseDateTime(when.substr(0, sp), sp == std::string::npos ? std::string() : when.substr(sp + 1), 1, t) ||
-        !ParseFieldNumber(val, '.', h)) {
+        !bathycore::util::ParseNumber(val, '.', h)) {
       ++skipped;
       continue;
     }

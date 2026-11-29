@@ -15,6 +15,10 @@
 
 #include "bathycore/util/FileOpen.h"
 
+#include <sys/stat.h>
+
+#include <system_error>
+
 #if defined(_WIN32)
 #include <windows.h>
 #else
@@ -40,6 +44,49 @@ std::FILE* OpenUtf8(const std::string& path, const char* mode) {
 #else
   return std::fopen(path.c_str(), mode);
 #endif
+}
+
+void OpenIn(std::ifstream& f, const std::string& path, std::ios::openmode mode) {
+  try {
+    f.open(U8Path(path), mode);
+  } catch (...) {  // chemin qui n'est pas de l'UTF-8 valide : flux laissé fermé
+  }
+}
+
+void OpenOut(std::ofstream& f, const std::string& path, std::ios::openmode mode) {
+  try {
+    f.open(U8Path(path), mode);
+  } catch (...) {
+  }
+}
+
+int64_t FileSize(const std::string& path) {
+  std::error_code ec;
+  try {
+    const auto n = std::filesystem::file_size(U8Path(path), ec);
+    return ec ? -1 : static_cast<int64_t>(n);
+  } catch (...) {
+    return -1;
+  }
+}
+
+int64_t FileMTime(const std::string& path) {
+#if defined(_WIN32)
+  struct _stat64 st;
+  if (_wstat64(Widen(path).c_str(), &st) != 0) return 0;
+#else
+  struct stat st;
+  if (stat(path.c_str(), &st) != 0) return 0;
+#endif
+  return static_cast<int64_t>(st.st_mtime);
+}
+
+void RemoveFile(const std::string& path) {
+  std::error_code ec;
+  try {
+    std::filesystem::remove(U8Path(path), ec);
+  } catch (...) {
+  }
 }
 
 int Seek64(std::FILE* f, int64_t offset, int whence) {

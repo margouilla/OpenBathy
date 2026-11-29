@@ -17,9 +17,9 @@
 #include <stdexcept>
 #include <unordered_map>
 
-#include "FileUtil.h"
+#include "bathycore/util/FileOpen.h"
 #include "Lang.h"
-#include "miniz/miniz.h"
+#include "bathycore/util/Zlib.h"
 
 namespace pd {
 
@@ -45,14 +45,10 @@ class Src {
   ~Src() { close(); }
   bool open(const std::string& path) {
     close();
-    f_ = OpenFile(path, "rb");
+    f_ = bathycore::util::OpenUtf8(path, "rb");
     if (!f_) return false;
     seek(0, SEEK_END);
-#ifdef _WIN32
-    size_ = (uint64_t)_ftelli64(f_);
-#else
-    size_ = (uint64_t)ftello(f_);
-#endif
+    size_ = (uint64_t)bathycore::util::Tell64(f_);
     return true;
   }
   void close() {
@@ -79,11 +75,7 @@ class Src {
 
  private:
   bool seek(uint64_t pos, int whence) {
-#ifdef _WIN32
-    return _fseeki64(f_, (long long)pos, whence) == 0;
-#else
-    return fseeko(f_, (off_t)pos, whence) == 0;
-#endif
+    return pos <= (uint64_t)INT64_MAX && bathycore::util::Seek64(f_, (int64_t)pos, whence) == 0;
   }
   FILE* f_ = nullptr;
   uint64_t size_ = 0;
@@ -1059,19 +1051,11 @@ struct NcFile::Impl {
         if (fl.id == 1) {
           // taille de sortie : celle du bloc, plus d'éventuels octets ajoutés
           // par les filtres précédents (fletcher32)
-          size_t cap = (size_t)raw + 64;
-          for (;;) {
-            std::vector<uint8_t> o(cap);
-            mz_ulong n = (mz_ulong)o.size();
-            const int rc = mz_uncompress(o.data(), &n, out.data(), (mz_ulong)out.size());
-            if (rc == MZ_OK) {
-              o.resize(n);
-              out.swap(o);
-              break;
-            }
-            if (rc != MZ_BUF_ERROR || cap > ((size_t)raw << 4) + (1u << 20)) Corrupt("bloc deflate");
-            cap *= 2;
-          }
+          std::vector<uint8_t> o;
+          if (!bathycore::util::ZlibInflate(out.data(), out.size(), o, (size_t)raw + 64) ||
+              o.size() > ((size_t)raw << 5) + (2u << 20))
+            Corrupt("bloc deflate");
+          out.swap(o);
         } else if (fl.id == 2) {
           Unshuffle(out, fl.cd.empty() ? es : fl.cd[0]);
         } else if (fl.id == 3) {
@@ -1249,8 +1233,8 @@ bool NcFile::open(const std::string& path, std::string& err) {
             for (uint64_t j = 0; j < rank; ++j) {
               const uint64_t id = b.u(cdf5 ? 8 : 4);
               if (id >= dims.size()) Corrupt("dimension netCDF-3");
-              v.dims.push_back(dims[id].first);
-              uint64_t len = dims[id].second;
+              v.dims.push_back(dims[(size_t)id].first);
+              uint64_t len = dims[(size_t)id].second;
               if (len == 0) {
                 if (j != 0) Corrupt("dimension illimitée");
                 x.record = true;
@@ -1285,7 +1269,7 @@ bool NcFile::open(const std::string& path, std::string& err) {
           break;
         } catch (const Fail&) {
           if (hv.size() < (1u << 20) || hv.size() >= d.src.size()) throw;
-          hv = d.src.readUpTo(0, std::min<uint64_t>(d.src.size(), (uint64_t)hv.size() * 4));
+          hv = d.src.readUpTo(0, (size_t)std::min<uint64_t>({d.src.size(), (uint64_t)hv.size() * 4, (uint64_t)SIZE_MAX}));
           vars_.clear();
           globals_.clear();
           d.nc3vars.clear();

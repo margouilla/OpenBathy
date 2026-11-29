@@ -16,7 +16,7 @@
 #include "BathyLayer.h"
 #include "WaterLevel.h"
 #include "Lang.h"
-#include "FileUtil.h"
+#include "bathycore/util/FileOpen.h"
 
 #include <algorithm>
 #include <cctype>
@@ -49,7 +49,7 @@ void BathyLayer::startLoad() {
 }
 
 static std::string lowerExt(const std::string& p) {
-  std::string e = U8Path(p).extension().u8string();
+  std::string e = bathycore::util::U8Path(p).extension().u8string();
   std::transform(e.begin(), e.end(), e.begin(), ::tolower);
   return e;
 }
@@ -58,11 +58,12 @@ void BathyLayer::setupCrs(LoadOptions& lo) {
   // Système de coordonnées : .prj voisin, sinon choix de l'utilisateur
   std::string def = params.crsDef, label = params.crsName;
   if (params.readPrj) {
-    fs::path base = U8Path(params.path);
-    for (fs::path prj : {U8Path(params.path + ".prj"), base.replace_extension(".prj")}) {
+    fs::path base = bathycore::util::U8Path(params.path);
+    for (fs::path prj : {bathycore::util::U8Path(params.path + ".prj"), base.replace_extension(".prj")}) {
       std::error_code ec;
       if (!fs::exists(prj, ec)) continue;
-      std::ifstream f(prj);
+      std::ifstream f;
+      bathycore::util::OpenIn(f, prj.u8string());
       std::stringstream ss; ss << f.rdbuf();
       // code EPSG reconnu, sinon projection et paramètres lus dans le WKT
       std::string lab;
@@ -232,8 +233,8 @@ void BathyLayer::run() {
                     (int)params.load.zsign, params.load.zOffset, rng, crsHash);
       const std::string cache = params.path + tag;
       std::error_code ec;
-      bool fresh = params.useCache && fs::exists(U8Path(cache), ec) &&
-                   fs::last_write_time(U8Path(cache), ec) >= fs::last_write_time(U8Path(params.path), ec);
+      bool fresh = params.useCache && fs::exists(bathycore::util::U8Path(cache), ec) &&
+                   fs::last_write_time(bathycore::util::U8Path(cache), ec) >= fs::last_write_time(bathycore::util::U8Path(params.path), ec);
       if (fresh && cloud.loadCache(cache)) {
         ok = true;
         progress_ = 0.6f;

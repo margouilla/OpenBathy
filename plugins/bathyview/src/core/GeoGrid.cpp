@@ -19,19 +19,15 @@
 #include <cmath>
 #include <cstring>
 
-#include "FileUtil.h"
-#include "Inflate.h"
+#include "bathycore/util/FileOpen.h"
+#include "bathycore/util/Zlib.h"
 #include "Lang.h"
 
 namespace pd {
 
 namespace {
 bool Seek(FILE* f, long long pos) {
-#ifdef _WIN32
-  return _fseeki64(f, pos, SEEK_SET) == 0;
-#else
-  return fseeko(f, (off_t)pos, SEEK_SET) == 0;
-#endif
+  return bathycore::util::Seek64(f, pos, SEEK_SET) == 0;
 }
 template <class T> T Get(const uint8_t* p) {
   T v;
@@ -58,7 +54,7 @@ void GeoGridFile::close() {
 
 bool GeoGridFile::open(const std::string& path, std::string& err) {
   close();
-  FILE* f = OpenFile(path, "rb");
+  FILE* f = bathycore::util::OpenUtf8(path, "rb");
   if (!f) { err = pd::tr("Impossible d'ouvrir ") + path; return false; }
   uint8_t h[kHead];
   if (std::fread(h, 1, kHead, f) != (size_t)kHead || std::memcmp(h, "PDGRID01", 8) != 0) {
@@ -115,7 +111,7 @@ const GeoGridFile::Tile* GeoGridFile::tile(int tj, int ti, std::string& err) {
     }
     const size_t mbytes = (kind == 2 || kind == 4) ? TT / 8 : 0;
     const size_t want = mbytes + (kind <= 2 ? 4 + 2 * TT : 4 * TT);
-    if (!ZlibInflate(comp.data(), comp.size(), raw, want) || raw.size() != want) {
+    if (!bathycore::util::ZlibInflate(comp.data(), comp.size(), raw, want) || raw.size() != want) {
       err = pd::tr("Tuile .pdgrid corrompue");
       return nullptr;
     }

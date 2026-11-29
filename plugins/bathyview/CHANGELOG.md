@@ -14,6 +14,17 @@
   (formats unchanged).
 - All symbols hidden except `create_pi` / `destroy_pi` (new `bathyview_exports` test), so both plugins can
   be loaded together.
+- Shared OpenBathy code (`libs/util`) instead of the plugin's own copies: JSON, SHA-256, numbers, zlib,
+  `.zip` / `.7z` archives, file opening. Third-party code from `deps/` (SQLite 3.38.2, miniz 3.1.2, LZMA SDK
+  26.06), unmodified. Visible changes:
+  - **checksums checked by default**: a deflate block of a GeoTIFF, or a `.pdgrid` / `.pdtide` tile, whose
+    adler32 is wrong is now refused (existing messages "TIFF: unreadable compressed block", "Corrupt
+    .pdgrid / .pdtide tile") instead of being read with wrong values; each file of a downloaded `.zip` is
+    checked (CRC-32): a damaged file is refused and not left on disk, new message "Zip archive: wrong
+    checksum (name)" (English, Russian);
+  - `.zip` archives over 4 GB (zip64) are now accepted; archives are read as a stream (less memory).
+- No compiler warning left (MSVC x86, GCC, Clang); 64 → 32-bit conversions that could truncate on a 32-bit
+  system (point cloud cache, shapefile record) now give an error.
 
 ### 0.1.0-beta.16 (unreleased)
 
@@ -545,6 +556,18 @@ crash of OpenCPN when opening the plugin panel.
   (formats inchangés).
 - Tous les symboles cachés sauf `create_pi` / `destroy_pi` (nouvel essai `bathyview_exports`) : les deux
   plugins peuvent être chargés ensemble.
+- Code commun d'OpenBathy (`libs/util`) au lieu des copies propres au plugin : JSON, SHA-256, nombres, zlib,
+  archives `.zip` / `.7z`, ouverture des fichiers. Code tiers de `deps/` (SQLite 3.38.2, miniz 3.1.2, SDK
+  LZMA 26.06), sans modification. Changements visibles :
+  - **sommes de contrôle vérifiées par défaut** : un bloc deflate d'un GeoTIFF, ou une tuile `.pdgrid` /
+    `.pdtide`, dont l'adler32 est faux est désormais refusé (messages existants « TIFF : bloc compressé
+    illisible », « Tuile .pdgrid / .pdtide corrompue ») au lieu d'être lu avec des valeurs fausses ; chaque
+    fichier d'un `.zip` téléchargé est contrôlé (CRC-32) : un fichier abîmé est refusé et n'est pas laissé
+    sur le disque, nouveau message « Archive zip : somme de contrôle fausse (nom) » (anglais, russe) ;
+  - archives `.zip` de plus de 4 Go (zip64) désormais acceptées ; archives lues en flux (moins de mémoire).
+- Plus aucun avertissement de compilation (MSVC x86, GCC, Clang) ; les conversions 64 → 32 bits qui
+  pouvaient tronquer sur un système 32 bits (cache de nuage de points, enregistrement de shapefile) donnent
+  maintenant une erreur.
 
 ### 0.1.0-beta.16 (non publiée)
 

@@ -25,7 +25,8 @@
 #include <unordered_map>
 #include <vector>
 
-#include "FileUtil.h"
+#include "bathycore/util/FileOpen.h"
+#include "bathycore/util/Text.h"
 
 namespace pd {
 namespace {
@@ -101,6 +102,7 @@ std::string FormatSignature(const char* s) {
 
 void SetLanguage(int lang) {
   g_lang = (lang == kEnglish || lang == kRussian || lang == kOther) ? lang : kFrench;
+  bathycore::util::SetTranslator(&tr);  // messages de bathycore::util (archives…) : même table
 }
 int Language() { return g_lang; }
 
@@ -128,7 +130,7 @@ int LoadTranslations(const std::vector<std::string>& paths, std::string* notes) 
   auto m = std::make_unique<Map>();
   int any = -1;
   for (const std::string& path : paths) {
-    FILE* f = OpenFile(path, "rb");
+    FILE* f = bathycore::util::OpenUtf8(path, "rb");
     if (!f) continue;
     any = std::max(any, 0);
     std::string ctx, id, str, line;
@@ -187,7 +189,7 @@ void ClearTranslations() { g_po = nullptr; }
 bool HasTranslations() { return g_po.load() != nullptr; }
 
 bool WriteTranslationTemplate(const std::string& path, int lang, std::string& err) {
-  FILE* f = OpenFile(path, "wb");
+  FILE* f = bathycore::util::OpenUtf8(path, "wb");
   if (!f) { err = path; return false; }
   // anglais -> textes français ; contexte (msgctxt) quand deux textes français
   // de même anglais ont des traductions différentes
