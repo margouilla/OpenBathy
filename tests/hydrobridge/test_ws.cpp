@@ -524,6 +524,13 @@ int TestService(const fs::path& base, const std::vector<Line>& capture, const Ex
   Sock udp = socket(AF_INET, SOCK_DGRAM, 0);
   CHECK(udp != kNoSock);
   const sockaddr_in toG = Loopback(gPort), toS = Loopback(sPort);
+  // mise en route : un datagramme sans phrase vers chaque port (octets écartés par le découpage, rien dans le
+  // brut) ; le premier datagramme peut prendre des dizaines de ms (vu sur macOS dans la CI)
+  for (const sockaddr_in* to : {&toG, &toS}) {
+    const char warm[] = "\r\n";
+    sendto(udp, warm, 2, 0, reinterpret_cast<const sockaddr*>(to), sizeof *to);
+  }
+  SleepMs(300);
   const int64_t simNs = static_cast<int64_t>(1e9 / speed);
   const int64_t t0 = MonoNs() + 200000000;
   bool bStarted = false, bStopped = false, bRestarted = false;
@@ -640,11 +647,16 @@ int TestService(const fs::path& base, const std::vector<Line>& capture, const Ex
   std::sort(sa.begin(), sa.end(), [](const auto& x, const auto& y) { return x.t_us < y.t_us; });
   CHECK(sa.size() == ex.s.size());
   int tolerated = 0;
-  const double tA0 = double(sa[0].t_us);
+  // origine des temps : décalage médian (temps de réception × accélération − temps simulé), insensible à une sonde
+  // reçue en retard
+  std::vector<double> offs;
+  for (size_t i = 0; i < sa.size(); ++i) offs.push_back(double(sa[i].t_us) * 1e-6 * speed - ex.s[i].t);
+  std::nth_element(offs.begin(), offs.begin() + static_cast<std::ptrdiff_t>(offs.size() / 2), offs.end());
+  const double off = offs[offs.size() / 2];
   for (size_t i = 0; i < sa.size(); ++i) {
     const auto& s = sa[i];
     const Expected& e = ex.s[i];
-    const double tSim = ex.s[0].t + (double(s.t_us) - tA0) * 1e-6 * speed;
+    const double tSim = double(s.t_us) * 1e-6 * speed - off;
     // position : 3e-6 ° (≈ 0,3 m), plus l'effet de 150 ms simulées d'écart de réception (≈ 19 ms réelles à ×8 :
     // machines de la CI chargées)
     const double tolPos = 3e-6 + 0.15 * e.v;
