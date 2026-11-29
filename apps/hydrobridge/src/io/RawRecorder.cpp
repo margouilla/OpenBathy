@@ -225,8 +225,19 @@ struct RawRecorder::Impl {
   void addChannel(Conn& c) {
     mcap::Channel ch("/raw/" + c.c.name, c.c.encoding, 0,
                      {{"transport", c.c.transport}, {"via", c.c.via}, {"simulated", c.c.simulated ? "true" : "false"}});
-    w->addChannel(ch);
+    declare(ch);
     c.channel = ch.id;
+  }
+
+  // Canal déclaré dans le fichier et écrit tout de suite dans la partie données (hors bloc). MCAP C++ ne l'écrit
+  // qu'à son premier message : une connexion muette pendant tout un fichier ne serait alors que dans le résumé
+  // (refusé par `mcap doctor`, et perdu à l'arrêt brutal). La bibliothèque le réécrira à l'identique dans le bloc
+  // de son premier message : doublon identique permis par la spécification MCAP.
+  void declare(mcap::Channel& ch) {
+    w->addChannel(ch);
+    w->closeLastChunk();
+    mcap::McapWriter::write(*sink, ch);
+    checkSink();
   }
 
   bool openFile(uint32_t n) {
@@ -269,10 +280,10 @@ struct RawRecorder::Impl {
 
     // schéma 0 : pas de schéma (événements et repères en JSON, décrits par la note fichiers § 2.7)
     mcap::Channel ev("/hb/events", "json", 0);
-    w->addChannel(ev);
+    declare(ev);
     chEvents = ev.id;
     mcap::Channel clk("/hb/clock", "json", 0);
-    w->addChannel(clk);
+    declare(clk);
     chClock = clk.id;
     for (auto& c : conns) addChannel(c);
     return clockMark();

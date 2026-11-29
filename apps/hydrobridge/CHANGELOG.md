@@ -31,6 +31,11 @@ brutal (moins d'un bloc). `mcap doctor` : par la CI (outil absent du poste).
 
 Écart : essai des verrous avec la `msvcp140.dll` d'OpenCPN retiré de la consigne (HydroBridge est x64).
 
+Correction après la première CI : `mcap doctor` refusait les fichiers de découpage où une connexion n'avait aucun
+message (canal présent seulement dans le résumé). Les canaux sont désormais écrits dans la partie données dès leur
+déclaration ; l'essai d'arrêt brutal vérifie que les 5 canaux sont relus par balayage. `get-mcap.sh` : empreinte
+calculée sur l'entrée standard (Windows).
+
 ### 2026-11-28 — Passage dans OpenBathy (architecture OpenBathy v0.1, § 8)
 
 - Dépôt `HydroBridge_pi` repris avec son historique dans `margouilla/OpenBathy` : `apps/hydrobridge/` (code),

@@ -16,7 +16,8 @@ esac
 mkdir -p "$dir"
 out="$dir/mcap-$plat"
 curl -fsSL -o "$out" "https://github.com/foxglove/mcap/releases/download/releases%2Fmcap-cli%2Fv$version/mcap-$plat"
-if command -v sha256sum > /dev/null; then got=$(sha256sum "$out" | cut -d' ' -f1); else got=$(shasum -a 256 "$out" | cut -d' ' -f1); fi
+# empreinte lue sur l'entrée standard : sous Windows, sha256sum préfixe « \ » quand le chemin contient « \ »
+if command -v sha256sum > /dev/null; then got=$(sha256sum < "$out" | cut -d' ' -f1); else got=$(shasum -a 256 < "$out" | cut -d' ' -f1); fi
 if [ "$got" != "$sum" ]; then
   echo "empreinte fausse pour mcap-$plat : $got (attendu $sum)" >&2
   exit 1

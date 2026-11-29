@@ -402,6 +402,8 @@ int TestCrash(const fs::path& base) {
     CHECK(s.open(found));
     RawReader& r = s.file(0);
     CHECK(!r.complete() && r.simulated());
+    // canaux relus par balayage, même ceux qui n'ont aucun message (écrits dans la partie données)
+    CHECK(r.channels().size() == 5 && r.channel("/raw/ydwg") && r.channel("/raw/sondeur-com7"));
     std::vector<std::string> reg;
     CHECK(r.attachments("registry.json", reg) && reg.size() == 1);
     Readback rb;
