@@ -5,7 +5,8 @@
 #   plateformes 32 bits ;
 # - BathyView (plateformes d'OpenCPN) : Windows x86 avec la msvcp140.dll d'OpenCPN 5.14, Debian 12 / 13
 #   x86_64 et arm64, armhf, macOS universel ; paquets téléchargeables dans « Artifacts » ;
-# - HydroBridge (64 bits) : Windows x64, Debian 12 x86_64 et arm64, macOS universel.
+# - HydroBridge (64 bits) : Windows x64, Debian 12 x86_64 et arm64, macOS universel ; brut MCAP contrôlé par
+#   l'outil `mcap` officiel (doctor, info ; tools/ci/get-mcap.sh, version et empreintes figées).
 # Aucune publication : pas de release ni de paquet publié (§ 6.2, point 3).
 name: build
 
@@ -94,9 +95,15 @@ jobs:
       - name: Émulation ARM 32 bits
         if: matrix.platform == 'linux/arm/v7'
         uses: docker/setup-qemu-action@v4
+      - name: Outil mcap (essai hydrobridge_raw)
+        if: matrix.hb == 1
+        run: |
+          plat=$([ "${{ runner.arch }}" = ARM64 ] && echo linux-arm64 || echo linux-amd64)
+          tool=$(bash tools/ci/get-mcap.sh "$plat" .ci-tools)
+          echo "HB_MCAP_TOOL=/src/$tool" >> "$GITHUB_ENV"
       - name: Compilation et essais dans ${{ matrix.image }}
         run: |
-          docker run --rm --platform ${{ matrix.platform }} -v "$PWD:/src" -w /src ${{ matrix.image }} \
+          docker run --rm --platform ${{ matrix.platform }} -v "$PWD:/src" -w /src -e HB_MCAP_TOOL ${{ matrix.image }} \
             bash tools/ci/build-linux.sh "${{ matrix.hb }}" "${{ matrix.bv }}" "${{ matrix.tests }}" \
             "${{ matrix.gros }}" "${{ matrix.target }}" "${{ matrix.tversion }}" "${{ matrix.arch }}" \
             "dev.${{ github.run_number }}"
@@ -139,6 +146,8 @@ jobs:
             --without-liblzma --disable-webview --disable-mediactrl
           make -j"$(sysctl -n hw.ncpu)"
           make install
+      - name: Outil mcap (essai hydrobridge_raw)
+        run: echo "HB_MCAP_TOOL=$(bash tools/ci/get-mcap.sh macos-arm64 "$RUNNER_TEMP/mcap")" >> "$GITHUB_ENV"
       - name: Compilation et essais
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOPENBATHY_REQUIRE_PYTHON=ON -DPD_WITH_GDAL=OFF \
@@ -250,6 +259,11 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+      - name: Outil mcap (essai hydrobridge_raw)
+        shell: bash
+        run: |
+          tool=$(bash tools/ci/get-mcap.sh windows-amd64.exe "$RUNNER_TEMP/mcap")
+          echo "HB_MCAP_TOOL=$(cygpath -w "$tool")" >> "$GITHUB_ENV"
       - name: Compilation et essais
         shell: pwsh
         run: |

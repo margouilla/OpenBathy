@@ -23,6 +23,12 @@
 
 #include "bathycore/util/FileOpen.h"
 
+#if defined(_WIN32)
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
+
 namespace hb::io {
 
 // ---- écriture
@@ -59,6 +65,16 @@ void HbFileWriter::end() {
 
 void HbFileWriter::flush() {
   if (f_ && std::fflush(f_) != 0) failed_ = true;
+}
+
+void HbFileWriter::sync() {
+  if (!f_) return;
+  if (std::fflush(f_) != 0) failed_ = true;
+#if defined(_WIN32)
+  if (_commit(_fileno(f_)) != 0) failed_ = true;
+#else
+  if (fsync(fileno(f_)) != 0) failed_ = true;
+#endif
 }
 
 // ---- lecture

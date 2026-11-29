@@ -105,6 +105,53 @@ réassemblage est un traitement (L0 → L1). Les décodeurs se branchent sur l'e
 ### 2.6 ~~Repli : format maison~~
 Abandonné (D5 clos le 2026-11-27).
 
+### 2.7 Précisions de l'implémentation (T03, 2026-11-29 ; format inchangé)
+Écrit par `hb::io::RawRecorder`, relu par `hb::io::RawReader` / `RawSessionReader` (`apps/hydrobridge/src/io/`).
+- **Entête** : `profile` = `hydrobridge`, `library` = `HydroBridge/<version> mcap-cpp/2.2.0`.
+- **Nom** : `<AAAAMMJJ_hhmmss>` = heure **UTC** d'ouverture du fichier ; `<session8>` = 8 premiers caractères de
+  l'UUID de session (minuscules) ; `<n°>` sur 3 chiffres au moins, à partir de `001`. Exemple :
+  `20261129_101500_3f2a0000_001.hbr.mcap`.
+- **Métadonnée `session`** (dans chaque fichier) : `session` (UUID, 36 caractères minuscules), `file_index`
+  (décimal, à partir de 1), `hb_version`, `simulated` (`true` / `false`), `hydrosim_session` (si donnée),
+  `host_id` (le « poste » du § 2.1 : identifiant **anonyme** tiré une fois par installation, jamais le nom de la
+  machine, A-VALIDER Q8 ; absent s'il n'est pas fourni).
+- **Pièce jointe `registry.json`** (`application/json`) : registre en vigueur à l'ouverture de chaque fichier, puis
+  une nouvelle à chaque `config_changed` (même `log_time` que l'événement).
+- **Canaux** : `/hb/events` et `/hb/clock` en `json` sans schéma (`schema_id` 0) ; `/raw/<connexion>` (nom :
+  lettres, chiffres, `_`, `-`, `.`), métadonnées `transport`, `via` (`direct` / `opencpn`), `simulated`
+  (`true` / `false`). Tous les canaux sont redéclarés au début de chaque fichier. Une session simulée marque toutes
+  ses connexions ; une connexion simulée est refusée dans une session réelle (§ 5 de l'architecture : pas de
+  mélange sans demande explicite).
+- **Temps** : `log_time` = horloge monotone + décalage pris à l'ouverture de la session (le même pour tous ses
+  fichiers), pris sous le verrou d'écriture : croissant dans l'ordre du fichier (valeurs égales possibles).
+  `sequence` : par canal, à partir de 1, **continue d'un fichier à l'autre** de la session (perte visible même à
+  une coupure de fichier).
+- **Repères `/hb/clock`** : `{"mono_ns":…,"system_utc_ns":…}` à l'ouverture de chaque fichier puis toutes les 10 s ;
+  `mono_ns` = `steady_clock` (origine propre à la machine et à son démarrage).
+- **Événements `/hb/events`** : un objet JSON par message, champ `type` :
+
+  | `type` | Autres champs |
+  |---|---|
+  | `session_start` | `session`, `simulated` (premier fichier seulement) |
+  | `session_end` | `files` (nombre de fichiers de la session) |
+  | `line_start`, `line_end` | `line` (entier) |
+  | `source_lost` | `connection`, `reason` (facultatif) |
+  | `source_back` | `connection` |
+  | `config_changed` | `attachment` = `registry.json` |
+  | `note` | `text` (note de l'opérateur, UTF-8) |
+  | `next_file` | `file_index` du fichier suivant (dernier message du fichier qui se ferme) |
+  | `previous_file` | `file_index`, `name`, `size` (octets), `sha256` d'un fichier fermé de la session |
+
+  `previous_file` est écrit dès que l'empreinte est calculée (relecture du fichier fermé, hors du verrou
+  d'écriture) : en général dans le fichier suivant, parfois plus loin si les fichiers sont très courts ; tous sont
+  notés au plus tard dans le dernier fichier. L'empreinte du dernier fichier est seulement rendue à l'appelant.
+- **Blocs** : fermés chaque seconde (ou à 4 Mio), puis écrits sur le support (`fsync` / `_commit`) ; CRC des blocs,
+  des pièces jointes et du résumé calculés, **vérifiés par `RawReader`** (la bibliothèque MCAP ne les contrôle
+  pas). Résumé abîmé : fichier relu par balayage.
+- **Découpage** : seuils contrôlés à chaque écriture et par le fil de service ; le seuil de taille compte ce qui
+  est déjà écrit (le bloc en cours n'est pas compté : dépassement d'au plus une seconde de données).
+
+
 ## 3. Base de temps
 
 - Chaque message est horodaté par une **horloge monotone** (`steady_clock`) au moment de la lecture sur le port
@@ -178,7 +225,7 @@ en fin de recette (`zref = datum`, fix 4 exigé). Une seule bibliothèque de mar
 
 1. ~~MCAP ou format maison~~ → **MCAP** (D5 clos), règles § 2.0.
 2. ~~Extension~~ → `.hbr.mcap` (architecture § 3).
-3. Durée d'un bloc (1 s proposé) et de coupure des fichiers (60 min / 500 Mo proposés).
-4. Fréquence des repères `/hb/clock` (10 s proposé) ; prise en charge du PPS plus tard.
+3. ~~Durée d'un bloc et de coupure des fichiers~~ → 1 s ; 60 min / 500 Mo (A-VALIDER Q7, 2026-11-29).
+4. ~~Fréquence des repères `/hb/clock`~~ → 10 s (Q7) ; prise en charge du PPS plus tard.
 5. Enregistrer en double le mode `via = opencpn` hors essais (non proposé).
 6. Emplacement par défaut des sessions et des projets (ex. `Documents\HydroBridge\Sessions\`).

@@ -94,3 +94,31 @@ Archivage : le dossier entier (dépôt `HydroBridge_pi` compris) reste à sa pla
 
 - **Recommandation** : comme proposé.
 - **Réponse** (2026-11-28) : **comme proposé**.
+
+## Q7 — 2026-11-29 — T03 : seuils du brut MCAP (§ 6.2, point 4 : taille des fichiers)
+
+La note fichiers v0.2 (§ 8, points 3 et 4) laisse « à trancher » : durée d'un bloc MCAP, seuils de découpage,
+fréquence des repères `/hb/clock`. Ils fixent ce qu'un arrêt brutal peut perdre et la taille des fichiers.
+
+- **Options** :
+  1. **Comme proposé** : bloc fermé et vidé chaque seconde (perte maximale ≈ 1 s), nouveau fichier toutes les
+     60 min ou 500 Mo, repère d'horloge toutes les 10 s ; tous réglables par l'appelant (essais avec de petits
+     seuils), sans réglage visible avant l'interface (T05).
+  2. Blocs plus longs (5 s : un peu moins de place prise par les index, perte jusqu'à 5 s) ; fichiers de 30 min.
+- **Recommandation** : option 1.
+- **Réponse** (2026-11-29) : **option 1** (comme proposé).
+
+## Q8 — 2026-11-29 — T03 : nom du poste dans le brut (§ 6.2, point 5 : vie privée)
+
+La note fichiers v0.2 (§ 2.1) met le **poste** dans la métadonnée `session` de chaque fichier brut. Le nom de
+l'ordinateur contient souvent le nom de son propriétaire (« PC-de-Marc ») ; un brut peut être donné à un
+chercheur ou partagé (CSB).
+
+- **Options** :
+  1. **Jamais le nom de la machine** : l'enregistreur ne le lit pas ; le champ `host` est rempli par l'appelant
+     avec un identifiant anonyme tiré au hasard une fois par installation (le service le fera en T05), ou absent.
+  2. Nom de la machine tel quel (pratique pour trier les fichiers de plusieurs postes, mais personnel).
+  3. Aucun champ poste.
+- **Recommandation** : option 1.
+- **Réponse** (2026-11-29) : **option 1**, identifiant anonyme tiré une fois par installation ; un
+  identifiant anonyme lié à un compte sera peut-être étudié plus tard.

@@ -48,6 +48,9 @@ class HbFileWriter final : public mcap::IWritable {
   void handleWrite(const std::byte* data, uint64_t size) override;
   void end() override;
   void flush() override;
+  // Vide les tampons puis demande au système d'écrire sur le support (fsync / _commit) : un arrêt brutal ou une
+  // coupure d'alimentation ne perd que ce qui suit
+  void sync();
   uint64_t size() const override { return size_; }
 
  private:

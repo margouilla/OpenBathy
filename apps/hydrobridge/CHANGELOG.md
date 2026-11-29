@@ -2,6 +2,35 @@
 
 ## Non publié
 
+### 2026-11-29 — T03 : enregistreur et lecteur du brut MCAP (C1)
+
+- `hb::io::RawRecorder` (`src/io/RawRecorder.*`) : session (UUID, version, **simulé**, session HydroSim,
+  identifiant anonyme du poste), métadonnée `session`, pièce jointe `registry.json`, canaux `/raw/<connexion>`
+  (encodages de la note § 2.2, `transport`, `via`, `simulated`), `/hb/events` (début / fin de session et de
+  ligne, perte / retour d'une source, changement de configuration, note de l'opérateur, `next_file`,
+  `previous_file`) et `/hb/clock` (repère à l'ouverture de chaque fichier puis toutes les 10 s) ; horodatage
+  monotone pris par l'enregistreur, plusieurs fils ; bloc fermé et écrit sur le support chaque seconde ;
+  découpage à 60 min / 500 Mo ; empreintes SHA-256 rendues à l'appelant et notées dans le fichier suivant.
+  JSON écrit par `libs/util` (`JsonWriter`), aucune fonction JSON locale.
+- `hb::io::RawReader` / `RawSessionReader` (`src/io/RawReader.*`) : ouverture par `HbFileReader`, résumé ou
+  balayage (fichier sans pied, résumé abîmé), CRC des blocs, pièces jointes et résumé vérifiés par défaut,
+  canaux, métadonnées, pièces jointes, parcours par temps ou ordre du fichier, filtre par canal, suite de fichiers
+  d'une session (session unique, numéros sans trou).
+- `HbFileWriter::sync()` (`fsync` / `_commit`).
+- Essai `hydrobridge_raw` (`tests/hydrobridge/test_raw.cpp`) : session simulée de 2 min (20 s allégé), 3 fils,
+  relecture octet pour octet, `log_time` croissant, `sequence` sans trou ; découpage forcé ; arrêt brutal (perte
+  ≤ dernier bloc, puis 37 octets coupés) ; chemin accentué ; bloc abîmé refusé ; `mcap doctor` / `info` si
+  l'outil est présent (CI : outil officiel v0.4.0, `tools/ci/get-mcap.sh`).
+- Note fichiers v0.2 : § 2.7 (précisions sans changement de format), § 8 points 3 et 4 tranchés (A-VALIDER Q7) ;
+  pas de nom de machine dans le brut (Q8).
+
+Résultats sur le poste : `build.ps1 -Cible hydrobridge` (MSVC x64) et `-Cible bathyview` (x86, `msvcp140.dll`
+d'OpenCPN) : 0 erreur, 0 avertissement, tous les essais réussis ; Linux x86_64 GCC 12 (WSL) : 0 avertissement,
+essais réussis. Session allégée : 183 + 667 + 326 messages, 8 fichiers au découpage, 33 messages perdus à l'arrêt
+brutal (moins d'un bloc). `mcap doctor` : par la CI (outil absent du poste).
+
+Écart : essai des verrous avec la `msvcp140.dll` d'OpenCPN retiré de la consigne (HydroBridge est x64).
+
 ### 2026-11-28 — Passage dans OpenBathy (architecture OpenBathy v0.1, § 8)
 
 - Dépôt `HydroBridge_pi` repris avec son historique dans `margouilla/OpenBathy` : `apps/hydrobridge/` (code),
