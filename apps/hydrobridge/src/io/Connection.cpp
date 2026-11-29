@@ -1,0 +1,247 @@
+// OpenBathy - HydroBridge : connexion NMEA 0183 directe (un fil par connexion)
+// Copyright (C) 2026 Marcaurelio Franzetti <marcaurelio.franzetti@gmail.com>
+//
+// This program is free software; you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation; either version 2 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "io/Connection.h"
+
+#include "decode/Nmea0183.h"
+#include "io/NmeaFramer.h"
+#include "io/RawRecorder.h"
+#include "io/Transport.h"
+
+#include <chrono>
+#include <cstdio>
+
+namespace hb::io {
+
+namespace {
+
+constexpr int kReadTimeoutMs = 200;      // le fil vérifie l'arrêt au moins toutes les 200 ms
+constexpr int kConnectTimeoutMs = 1500;  // connexion TCP
+constexpr const char* kSilence = "silence";
+
+int64_t MonoNs() {
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(
+             std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
+
+}  // namespace
+
+bool CheckConnectionConfig(const ConnectionConfig& c, std::string& err) {
+  if (c.silenceNs <= 0 || c.retryNs <= 0) {
+    err = c.name + " : délai de silence et intervalle de nouvel essai doivent être positifs";
+    return false;
+  }
+  switch (c.kind) {
+    case ConnectionKind::Serial:
+      if (c.device.empty()) {
+        err = c.name + " : port série manquant";
+        return false;
+      }
+      if (!SerialBaudOk(c.baud)) {
+        err = c.name + " : débit non pris en charge (" + std::to_string(c.baud) +
+              ") ; choix : 4800, 9600, 19200, 38400, 57600, 115200";
+        return false;
+      }
+      return true;
+    case ConnectionKind::Udp:
+      if (c.port < 0 || c.port > 65535) {
+        err = c.name + " : port UDP invalide";
+        return false;
+      }
+      return true;
+    case ConnectionKind::Tcp:
+      if (c.address.empty()) {
+        err = c.name + " : hôte TCP manquant";
+        return false;
+      }
+      if (c.port <= 0 || c.port > 65535) {
+        err = c.name + " : port TCP invalide";
+        return false;
+      }
+      return true;
+  }
+  err = c.name + " : type de connexion inconnu";
+  return false;
+}
+
+std::string TransportText(const ConnectionConfig& c) {
+  switch (c.kind) {
+    case ConnectionKind::Serial:
+      return c.device + " " + std::to_string(c.baud) + " 8N1";
+    case ConnectionKind::Udp:
+      return "UDP:" + (c.address.empty() ? std::string("0.0.0.0") : c.address) + ":" + std::to_string(c.port);
+    case ConnectionKind::Tcp:
+      return "TCP:" + c.address + ":" + std::to_string(c.port);
+  }
+  return std::string();
+}
+
+Connection::Connection(RawRecorder& rec, int id, const ConnectionConfig& cfg)
+    : rec_(rec), id_(id), cfg_(cfg), buf_(65536) {
+  st_.name = cfg.name;
+  switch (cfg.kind) {
+    case ConnectionKind::Serial:
+      t_ = MakeSerial(cfg.device, cfg.baud);
+      break;
+    case ConnectionKind::Udp:
+      t_ = MakeUdp(cfg.address.empty() ? std::string("0.0.0.0") : cfg.address, cfg.port);
+      break;
+    case ConnectionKind::Tcp:
+      t_ = MakeTcpClient(cfg.address, cfg.port, kConnectTimeoutMs);
+      break;
+  }
+}
+
+Connection::~Connection() { stop(); }
+
+void Connection::start() {
+  if (th_.joinable()) return;
+  {
+    std::lock_guard<std::mutex> lk(m_);
+    stop_ = false;
+  }
+  th_ = std::thread([this] { run(); });
+}
+
+void Connection::stop() {
+  {
+    std::lock_guard<std::mutex> lk(m_);
+    stop_ = true;
+  }
+  cv_.notify_all();
+  if (th_.joinable()) th_.join();
+}
+
+ConnectionStatus Connection::status() const {
+  std::lock_guard<std::mutex> lk(m_);
+  return st_;
+}
+
+bool Connection::waitStop(int64_t ns) {
+  std::unique_lock<std::mutex> lk(m_);
+  cv_.wait_for(lk, std::chrono::nanoseconds(ns), [this] { return stop_; });
+  return stop_;
+}
+
+// Appelé par le fil de la connexion seulement
+void Connection::lose(const std::string& reason, const std::string& detail) {
+  {
+    std::lock_guard<std::mutex> lk(m_);
+    st_.detail = detail;
+    if (st_.state == SourceState::Lost) return;
+    st_.state = SourceState::Lost;
+    st_.reason = reason;
+    ++st_.losses;
+  }
+  if (!rec_.sourceLost(id_, reason)) {
+    std::lock_guard<std::mutex> lk(m_);
+    st_.recordError = true;
+  }
+}
+
+void Connection::emit(const char* data, size_t size) {
+  bool back = false;
+  {
+    std::lock_guard<std::mutex> lk(m_);
+    back = st_.state == SourceState::Lost;
+    st_.state = SourceState::Active;
+  }
+  bool ok = true;
+  if (back) ok = rec_.sourceBack(id_);  // avant la phrase qui marque le retour
+  int64_t mono = 0;
+  ok = rec_.write(id_, data, size, &mono) && ok;
+  const std::string_view s(data, size);
+  const bool sumOk = decode::NmeaChecksumOk(s);
+  int64_t utc = 0;
+  std::string kind;
+  bool mark = false;
+  if (sumOk && decode::NmeaGnssTime(s, utc, &kind)) {
+    mark = true;
+    ok = rec_.gnssClock(id_, mono, utc, kind) && ok;
+  }
+  lastData_ = MonoNs();
+  std::lock_guard<std::mutex> lk(m_);
+  ++st_.sentences;
+  if (!sumOk) ++st_.badChecksum;
+  if (mark) ++st_.gnssMarks;
+  if (!ok) st_.recordError = true;
+}
+
+void Connection::run() {
+  NmeaFramer framer;
+  const auto out = [this](const char* d, size_t n) { emit(d, n); };
+  const auto counters = [&] {
+    std::lock_guard<std::mutex> lk(m_);
+    st_.discardedBytes = framer.discardedBytes();
+    st_.cutSentences = framer.cutSentences();
+  };
+  bool opened = false;
+  lastData_ = MonoNs();
+  for (;;) {
+    {
+      std::lock_guard<std::mutex> lk(m_);
+      if (stop_) break;
+    }
+    std::string reason, detail;
+    if (!opened) {
+      if (!t_->open(reason, detail)) {
+        lose(reason, detail);
+        if (waitStop(cfg_.retryNs)) break;
+        continue;
+      }
+      opened = true;
+      lastData_ = MonoNs();  // le délai de silence repart de l'ouverture
+      std::lock_guard<std::mutex> lk(m_);
+      st_.localPort = t_->localPort();
+      st_.open = true;
+    }
+    const long n = t_->read(buf_.data(), buf_.size(), kReadTimeoutMs, reason, detail);
+    if (n > 0) {
+      {
+        std::lock_guard<std::mutex> lk(m_);
+        st_.bytes += static_cast<uint64_t>(n);
+      }
+      framer.push(buf_.data(), static_cast<size_t>(n), out);
+      if (t_->datagram()) framer.flush(out);  // une phrase ne déborde pas d'un datagramme
+      counters();
+    } else if (n < 0) {
+      framer.flush(out);
+      counters();
+      t_->close();
+      opened = false;
+      {
+        std::lock_guard<std::mutex> lk(m_);
+        st_.open = false;
+      }
+      lose(reason, detail);
+      if (waitStop(cfg_.retryNs)) break;
+      continue;
+    }
+    const int64_t quiet = MonoNs() - lastData_;
+    if (quiet >= cfg_.silenceNs) {
+      char b[96];
+      std::snprintf(b, sizeof b, "rien reçu depuis %.1f s", static_cast<double>(quiet) / 1e9);
+      lose(kSilence, b);
+    }
+  }
+  framer.flush(out);
+  counters();
+  t_->close();
+  std::lock_guard<std::mutex> lk(m_);
+  st_.open = false;
+}
+
+}  // namespace hb::io

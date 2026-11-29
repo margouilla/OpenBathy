@@ -164,3 +164,61 @@ Message de `libs/util` (déjà en français), affiché dans BathyView si Q9 opti
 - **Options** : 1. comme proposé ; 2. autre texte.
 - **Recommandation** : option 1.
 - **Réponse** (2026-11-29) : **comme proposé**.
+
+## Q11 — 2026-11-29 — T04 : réglages d'une connexion NMEA 0183 et leurs valeurs par défaut (§ 6.2, points 1 et 4)
+
+T04 n'affiche rien (la page web vient en T05), mais fixe les réglages qu'elle montrera et leurs valeurs par
+défaut. Le délai de silence est un compromis visible : trop court, une source lente (1 phrase toutes les 2 s)
+paraît perdue ; trop long, une vraie perte est signalée tard.
+
+| Réglage | Série | UDP | TCP (client) |
+|---|---|---|---|
+| Nom de la connexion (canal `/raw/<nom>`) | oui | oui | oui |
+| Port / adresse | `COM3`, `/dev/ttyUSB0`… | port (défaut **10110**) | hôte + port (défaut **10110**) |
+| Débit | **4800** (choix : 4800, 9600, 19200, 38400, 57600, 115200) ; 8N1 fixe | — | — |
+| Délai de silence avant « source perdue » | **5 s** | **5 s** | **5 s** |
+| Nouvel essai d'ouverture / de connexion | **toutes les 2 s** | — | **toutes les 2 s** |
+
+- **Options** :
+  1. **Comme le tableau** ; débit, délai et intervalle réglables par connexion ; 8N1 fixe (parité et bits d'arrêt
+     ajoutés seulement si un appareil réel le demande).
+  2. Délai de silence de 10 s (moins de fausses alertes, perte vue plus tard).
+- **Recommandation** : option 1.
+- **Réponse** (2026-11-29) : **option 1** (comme le tableau).
+
+## Q12 — 2026-11-29 — T04 : adresse d'écoute UDP (§ 6.2, point 5 : réseau, vie privée)
+
+Une connexion UDP **écoute** un port ; elle n'envoie rien. Les multiplexeurs Wi-Fi et les passerelles diffusent
+souvent leurs phrases à tout le réseau du bord : pour les recevoir, il faut écouter sur toutes les interfaces.
+Écouter sur toutes les interfaces veut dire aussi qu'un appareil du même réseau peut injecter des phrases (il
+serait enregistré comme une source de cette connexion).
+
+- **Options** :
+  1. **Toutes les interfaces par défaut** (`0.0.0.0`, comme OpenCPN), adresse d'écoute réglable par connexion
+     (ex. `127.0.0.1` pour HydroSim ou un logiciel de la même machine).
+  2. Machine seule (`127.0.0.1`) par défaut ; réseau du bord à choisir dans le réglage (un multiplexeur Wi-Fi ne
+     marche qu'après ce choix).
+- **Recommandation** : option 1 (cohérent avec Q5 : le réseau du bord est la zone de confiance).
+- **Réponse** (2026-11-29) : **option 1** (toutes les interfaces par défaut, adresse réglable).
+
+## Q13 — 2026-11-29 — T04 : matériel série, et renvoi vers OpenCPN (§ 6.2, points 2 et 1)
+
+**a) Matériel.** NMEA 0183 est en RS-422 (différentiel) ; un PC n'a plus de port série. Rien à acheter pour UDP /
+TCP (multiplexeur Wi-Fi ou passerelle déjà à bord). Pour une liaison série, la documentation dirait :
+- adaptateur **USB – NMEA 0183 / RS-422 à isolation galvanique** recommandé (évite les boucles de masse avec le
+  bord) ; un adaptateur USB – RS-232 ordinaire marche souvent en écoute seule, sans garantie ;
+- Raspberry Pi : adaptateur USB comme ci-dessus ; **pas** de branchement direct sur les broches UART (3,3 V) ;
+- aucune marque imposée ; essais sans matériel par ports virtuels (com0com sous Windows, pty sous Linux).
+
+**b) Renvoi vers OpenCPN.** La conception (§ 12, V0 étape 5) met « NMEA 0183 direct **et renvoi vers OpenCPN** »
+dans la même étape. Le renvoi ajoute des réglages visibles (adresse, port, phrases renvoyées) et la prévention
+des boucles (OpenCPN qui renverrait le flux à HydroBridge).
+
+- **Options** :
+  1. **a)** comme ci-dessus ; **b)** renvoi dans une tâche à part (T04b), après T04 : T04 se limite à
+     l'acquisition et au brut.
+  2. **b)** renvoi dans T04 (UDP vers `127.0.0.1:10111` par défaut, toutes les phrases reçues, anti-boucle par
+     exclusion du port de renvoi).
+- **Recommandation** : option 1.
+- **Réponse** (2026-11-29) : **b) accepté** : renvoi vers OpenCPN dans une tâche à part (T04b). **a) en attente** :
+  rien n'est écrit sur le matériel série tant que l'auteur ne l'a pas validé (aucun effet sur le code de T04).

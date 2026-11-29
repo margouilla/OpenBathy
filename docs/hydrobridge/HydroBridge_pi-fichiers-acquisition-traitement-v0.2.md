@@ -152,6 +152,34 @@ Abandonné (D5 clos le 2026-11-27).
   est déjà écrit (le bloc en cours n'est pas compté : dépassement d'au plus une seconde de données).
 
 
+### 2.8 Précisions de l'implémentation (T04, 2026-11-29 ; format inchangé)
+Connexions NMEA 0183 directes : `hb::io::Acquisition`, `Connection`, `NmeaFramer`, `Transport`
+(`apps/hydrobridge/src/io/`), heures GNSS lues par `hb::decode` (`src/decode/Nmea0183.*`).
+- **Canaux** : une connexion = un fil = un canal `/raw/<connexion>`, `message_encoding` = `nmea0183`,
+  `via` = `direct`. Métadonnée `transport` : `COM3 4800 8N1` (série), `UDP:0.0.0.0:10110` (adresse d'écoute et
+  port), `TCP:192.168.4.1:10110` (hôte et port).
+- **Découpage** d'un message `nmea0183` : de `$` ou `!` jusqu'au `
+` compris, octets tels que reçus (`` s'il
+  est là, somme fausse comprise). Une phrase interrompue (nouveau `$` / `!` avant le `
+`, fin d'un datagramme
+  UDP, transport fermé) ou trop longue (1024 octets) est enregistrée telle quelle ; les octets hors phrase sont
+  écartés. Les deux sont comptés dans l'état de la connexion, pas dans le brut.
+- **`log_time`** d'une phrase : l'instant où son dernier octet est lu.
+- **Repère GNSS** `/hb/clock` : `{"mono_ns":…,"gnss_utc_ns":…,"source":"<connexion>","sentence":"GPZDA"}`, écrit
+  juste après la phrase dont il est tiré ; `mono_ns` est l'heure monotone de cette phrase (son `log_time` vaut
+  `mono_ns` + décalage de la session) ; `sentence` = adresse de la phrase. Tiré de chaque `ZDA` et de chaque
+  `RMC` de statut `A`, toute origine (`GP`, `GN`, `II`…), **somme juste seulement** ; année de `RMC` lue entre
+  1980 et 2079. Les repères système `{mono_ns, system_utc_ns}` du § 2.7 continuent.
+- **`source_lost`** : un événement par perte, motif (`reason`) parmi `silence` (rien reçu pendant le délai de
+  silence), `port absent`, `port occupé`, `accès refusé`, `connexion refusée`, `connexion fermée`,
+  `hôte injoignable`, `erreur de lecture`, `réglage refusé`. Une connexion qui n'a encore rien reçu est perdue elle
+  aussi si son transport ne s'ouvre pas ou si le silence dure depuis l'ouverture. Le transport est rouvert
+  périodiquement sans nouvel événement tant que la source reste perdue.
+- **`source_back`** : écrit juste avant la première phrase reçue après une perte (pas pour la toute première
+  phrase d'une connexion jamais perdue).
+- Réglages par défaut (A-VALIDER Q11, Q12) : délai de silence 5 s, nouvel essai toutes les 2 s, série 4800 bauds
+  8N1, UDP et TCP port 10110, écoute UDP sur toutes les interfaces.
+
 ## 3. Base de temps
 
 - Chaque message est horodaté par une **horloge monotone** (`steady_clock`) au moment de la lecture sur le port

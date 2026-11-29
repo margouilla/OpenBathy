@@ -6,5 +6,6 @@
 *.nc binary
 # données de référence des essais gardées octet pour octet
 tests/libs/data/** -text
+tests/hydrobridge/data/** -text
 # code tiers (deps/, D13) : copies gardées octet pour octet (empreintes de deps/README.md)
 deps/** -text

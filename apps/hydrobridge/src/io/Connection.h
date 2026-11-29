@@ -1,0 +1,107 @@
+// OpenBathy - HydroBridge : connexion NMEA 0183 directe (un fil par connexion)
+// Copyright (C) 2026 Marcaurelio Franzetti <marcaurelio.franzetti@gmail.com>
+//
+// This program is free software; you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation; either version 2 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// Connexion directe d'un instrument (consigne T04) : un fil lit son transport (série, UDP, TCP), découpe les
+// phrases (NmeaFramer), les écrit dans le canal /raw/<nom> de RawRecorder, et tire des phrases ZDA / RMC les repères
+// GNSS de /hb/clock. États : en attente (rien reçu encore) → active → perdue → active… ; la perte (silence plus
+// long que le délai, transport tombé) et le retour sont notés dans /hb/events (source_lost avec motif,
+// source_back). Le transport est rouvert périodiquement tant que la connexion tourne.
+// Réglages et valeurs par défaut : A-VALIDER Q11 (débit 4800, 8N1, délai de silence 5 s, nouvel essai toutes les
+// 2 s) et Q12 (UDP : toutes les interfaces par défaut).
+#pragma once
+
+#include <condition_variable>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace hb::io {
+
+class RawRecorder;
+class Transport;
+
+enum class ConnectionKind { Serial, Udp, Tcp };
+
+struct ConnectionConfig {
+  std::string name;  // canal /raw/<name> : lettres, chiffres, « _ », « - », « . »
+  ConnectionKind kind = ConnectionKind::Udp;
+  std::string device;   // série : « COM3 », « /dev/ttyUSB0 »
+  int baud = 4800;      // série : 4800, 9600, 19200, 38400, 57600, 115200 ; 8N1 fixe
+  std::string address;  // UDP : adresse d'écoute (vide : toutes les interfaces) ; TCP : hôte (obligatoire)
+  int port = 10110;     // UDP, TCP ; 0 en UDP : port tiré par le système (essais)
+  int64_t silenceNs = 5LL * 1000000000LL;  // rien reçu pendant ce délai : source perdue
+  int64_t retryNs = 2LL * 1000000000LL;    // nouvel essai d'ouverture / de connexion
+};
+
+// Vérifie les réglages ; false et `err` sinon
+bool CheckConnectionConfig(const ConnectionConfig& c, std::string& err);
+// Description du transport pour les métadonnées du canal : « COM3 4800 8N1 », « UDP:0.0.0.0:10110 »,
+// « TCP:192.168.4.1:10110 »
+std::string TransportText(const ConnectionConfig& c);
+
+enum class SourceState { Waiting, Active, Lost };
+
+struct ConnectionStatus {
+  std::string name;
+  SourceState state = SourceState::Waiting;
+  bool open = false;   // transport ouvert (port série ouvert et réglé, port UDP écouté, TCP connecté)
+  std::string reason;  // motif de la dernière perte
+  std::string detail;  // message du système correspondant
+  uint64_t sentences = 0;       // messages écrits dans le brut
+  uint64_t bytes = 0;           // octets reçus
+  uint64_t badChecksum = 0;     // phrases à somme fausse ou absente (enregistrées quand même)
+  uint64_t discardedBytes = 0;  // octets hors phrase
+  uint64_t cutSentences = 0;    // phrases interrompues ou trop longues (enregistrées telles quelles)
+  uint64_t losses = 0;          // événements source_lost
+  uint64_t gnssMarks = 0;       // repères GNSS écrits
+  int localPort = 0;            // UDP : port réellement écouté
+  bool recordError = false;     // l'enregistreur a refusé une écriture (voir RawRecorder::error)
+};
+
+class Connection {
+ public:
+  // `id` : numéro rendu par RawRecorder::addConnection
+  Connection(RawRecorder& rec, int id, const ConnectionConfig& cfg);
+  ~Connection();
+  Connection(const Connection&) = delete;
+  Connection& operator=(const Connection&) = delete;
+
+  void start();
+  void stop();  // attend la fin du fil (au plus le délai d'une lecture ou d'une connexion TCP)
+  ConnectionStatus status() const;
+
+ private:
+  void run();
+  void emit(const char* data, size_t size);
+  void lose(const std::string& reason, const std::string& detail);
+  bool waitStop(int64_t ns);  // vrai si l'arrêt est demandé
+
+  RawRecorder& rec_;
+  const int id_;
+  const ConnectionConfig cfg_;
+  std::unique_ptr<Transport> t_;
+  std::thread th_;
+  mutable std::mutex m_;
+  std::condition_variable cv_;
+  bool stop_ = false;
+  ConnectionStatus st_;
+  int64_t lastData_ = 0;  // monotone, ns
+  std::vector<char> buf_;
+};
+
+}  // namespace hb::io

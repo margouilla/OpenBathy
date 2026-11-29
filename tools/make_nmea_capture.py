@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+# OpenBathy - outils : capture NMEA 0183 de référence pour les essais de HydroBridge (T04)
+# Copyright (C) 2026 Marcaurelio Franzetti <marcaurelio.franzetti@gmail.com>
+#
+# This program is free software; you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation; either version 2 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Fabrique tests/hydrobridge/data/hydrosim_nmea0183.tsv (données SIMULÉES) en faisant tourner HydroSim en mode
+rapide sur le set tests/hydrobridge/data/set_t04.json. HydroSim n'est pas modifié : son moteur est appelé avec
+des sorties en mémoire et sa fonction `monitor` reçoit chaque écriture.
+
+  make_nmea_capture.py --hydrosim D:\\Bathymetry\\Projets\\HydroSim            écrit la capture
+  make_nmea_capture.py --hydrosim ... --check                                 vérifie la capture rangée
+  make_nmea_capture.py --hydrosim ... --out FICHIER                           écrit ailleurs
+
+Lancer avec le Python de HydroSim (son environnement .venv).
+
+Format (UTF-8, une ligne par écriture de HydroSim, champs séparés par une tabulation) :
+  t_sim_s   sortie   somme   gnss_utc_ns   phrase
+- t_sim_s : temps simulé en secondes (3 décimales) ;
+- somme : 1 si la somme de contrôle est juste, 0 sinon ;
+- gnss_utc_ns : heure UTC en ns lue dans ZDA, ou dans RMC de statut A, somme juste ; « - » sinon (lecture
+  indépendante du code C++ de HydroBridge : vérification croisée) ;
+- phrase : octets tels qu'émis, « \\r », « \\n », « \\t », « \\\\ » et « \\xHH » échappés.
+Les lignes commençant par « # » sont des commentaires.
+"""
+
+from __future__ import annotations
+
+import argparse
+import calendar
+import os
+import sys
+import tempfile
+from datetime import datetime, timezone
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA = os.path.join(ROOT, "tests", "hydrobridge", "data")
+SET = os.path.join(DATA, "set_t04.json")
+OUT = os.path.join(DATA, "hydrosim_nmea0183.tsv")
+DURATION_S = 240.0
+SESSION = "t04ref00"  # session HydroSim figée ($PHBSIM) : capture reproductible
+
+
+def escape(b: bytes) -> str:
+    out = []
+    for c in b:
+        if c == 0x0D:
+            out.append("\\r")
+        elif c == 0x0A:
+            out.append("\\n")
+        elif c == 0x09:
+            out.append("\\t")
+        elif c == 0x5C:
+            out.append("\\\\")
+        elif 0x20 <= c < 0x7F:
+            out.append(chr(c))
+        else:
+            out.append("\\x{:02X}".format(c))
+    return "".join(out)
+
+
+def checksum_ok(b: bytes) -> bool:
+    s = b.rstrip(b"\r\n")
+    if len(s) < 4 or s[:1] not in (b"$", b"!"):
+        return False
+    star = s.rfind(b"*")
+    if star < 1 or len(s) - star != 3:
+        return False
+    x = 0
+    for c in s[1:star]:
+        x ^= c
+    try:
+        return x == int(s[star + 1:], 16)
+    except ValueError:
+        return False
+
+
+def hms_ns(f: str):
+    if len(f) < 6 or not f[:6].isdigit():
+        return None
+    h, m = int(f[0:2]), int(f[2:4])
+    sec = float(f[4:]) if len(f) > 6 else float(f[4:6])
+    if h > 23 or m > 59 or sec >= 61:
+        return None
+    ip = int(f[4:6])
+    frac = f[7:] if len(f) > 7 and f[6] == "." else ""
+    ns = int((frac + "000000000")[:9]) if frac else 0
+    return ((h * 60 + m) * 60 + ip) * 1000000000 + ns
+
+
+def day_ns(y: int, mo: int, d: int):
+    try:
+        datetime(y, mo, d, tzinfo=timezone.utc)
+    except ValueError:
+        return None
+    return calendar.timegm((y, mo, d, 0, 0, 0)) * 1000000000
+
+
+def gnss_utc_ns(b: bytes):
+    """Heure UTC (ns) d'une phrase ZDA, ou RMC de statut A, à somme juste ; None sinon."""
+    if not checksum_ok(b):
+        return None
+    s = b.rstrip(b"\r\n").decode("ascii", "replace")
+    body = s[1:s.rfind("*")]
+    f = body.split(",")
+    kind = f[0][-3:] if len(f[0]) == 5 else ""
+    if kind == "ZDA" and len(f) >= 5:
+        t = hms_ns(f[1])
+        if t is None or not (f[2].isdigit() and f[3].isdigit() and f[4].isdigit() and len(f[4]) == 4):
+            return None
+        d = day_ns(int(f[4]), int(f[3]), int(f[2]))
+        return None if d is None else d + t
+    if kind == "RMC" and len(f) >= 10 and f[2] == "A":
+        t = hms_ns(f[1])
+        dt = f[9]
+        if t is None or len(dt) != 6 or not dt.isdigit():
+            return None
+        yy = int(dt[4:6])
+        y = 2000 + yy if yy < 80 else 1900 + yy  # 1980–2079
+        d = day_ns(y, int(dt[2:4]), int(dt[0:2]))
+        return None if d is None else d + t
+    return None
+
+
+def capture(hydrosim: str) -> str:
+    sys.path.insert(0, hydrosim)
+    from hydrosim.engine import Engine  # noqa: E402
+    from hydrosim.setfile import load  # noqa: E402
+
+    data = load(SET)
+    rows = []
+
+    def monitor(t, out_id, b):
+        rows.append((t, out_id, bytes(b)))
+
+    with tempfile.TemporaryDirectory() as tmp:
+        start = datetime(2026, 11, 26, 10, 0, 0, tzinfo=timezone.utc)
+        eng = Engine(data, out_dir=tmp, start_utc=start, monitor=monitor)
+        eng.session = SESSION
+        eng.run(duration_s=DURATION_S, fast=True)
+
+    lines = ["# OpenBathy - capture NMEA 0183 de HydroSim (données SIMULÉES), tools/make_nmea_capture.py",
+             "# set tests/hydrobridge/data/set_t04.json, {:.0f} s, session HydroSim {}".format(DURATION_S, SESSION),
+             "# t_sim_s\tsortie\tsomme\tgnss_utc_ns\tphrase"]
+    for t, out_id, b in rows:
+        g = gnss_utc_ns(b)
+        lines.append("{:.3f}\t{}\t{}\t{}\t{}".format(t, out_id, 1 if checksum_ok(b) else 0,
+                                                      "-" if g is None else g, escape(b)))
+    return "\n".join(lines) + "\n"
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--hydrosim", required=True, help="dossier de HydroSim")
+    ap.add_argument("--check", action="store_true", help="vérifie que la capture rangée est reproduite")
+    ap.add_argument("--out", default=OUT)
+    a = ap.parse_args()
+    text = capture(os.path.abspath(a.hydrosim))
+    if a.check:
+        with open(a.out, "r", encoding="utf-8", newline="") as fh:
+            same = fh.read() == text
+        print("capture identique" if same else "capture DIFFÉRENTE : " + a.out)
+        return 0 if same else 1
+    with open(a.out, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(text)
+    n = text.count("\n") - 3
+    print("{} : {} phrases".format(a.out, n))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

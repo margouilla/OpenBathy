@@ -1,0 +1,76 @@
+// OpenBathy - HydroBridge : acquisition directe (session brute + connexions)
+// Copyright (C) 2026 Marcaurelio Franzetti <marcaurelio.franzetti@gmail.com>
+//
+// This program is free software; you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation; either version 2 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "io/Acquisition.h"
+
+namespace hb::io {
+
+Acquisition::~Acquisition() { stop(); }
+
+bool Acquisition::start(const RawSessionOptions& session, const std::vector<ConnectionConfig>& connections) {
+  stop();
+  conns_.clear();
+  err_.clear();
+  for (size_t i = 0; i < connections.size(); ++i) {
+    if (!CheckConnectionConfig(connections[i], err_)) return false;
+    for (size_t k = 0; k < i; ++k)
+      if (connections[k].name == connections[i].name) {
+        err_ = "connexion en double : " + connections[i].name;
+        return false;
+      }
+  }
+  if (!rec_.open(session)) {
+    err_ = rec_.error();
+    return false;
+  }
+  std::vector<int> ids;
+  for (const auto& c : connections) {
+    RawConnection rc;
+    rc.name = c.name;
+    rc.encoding = "nmea0183";
+    rc.transport = TransportText(c);
+    rc.via = "direct";
+    rc.simulated = session.simulated;
+    const int id = rec_.addConnection(rc);
+    if (id < 0) {
+      err_ = rec_.error();
+      rec_.close();
+      return false;
+    }
+    ids.push_back(id);
+  }
+  for (size_t i = 0; i < connections.size(); ++i)
+    conns_.push_back(std::make_unique<Connection>(rec_, ids[i], connections[i]));
+  for (auto& c : conns_) c->start();
+  return true;
+}
+
+bool Acquisition::stop(std::vector<RawFileInfo>* files) {
+  for (auto& c : conns_) c->stop();  // gardées : leurs compteurs restent lisibles jusqu'au prochain start
+  if (!rec_.isOpen()) return err_.empty();
+  const bool ok = rec_.close(files);
+  if (!ok) err_ = rec_.error();
+  return ok;
+}
+
+std::vector<ConnectionStatus> Acquisition::status() const {
+  std::vector<ConnectionStatus> v;
+  for (const auto& c : conns_) v.push_back(c->status());
+  return v;
+}
+
+std::string Acquisition::error() const { return err_.empty() ? rec_.error() : err_; }
+
+}  // namespace hb::io

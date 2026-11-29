@@ -457,7 +457,7 @@ int RawRecorder::addConnection(const RawConnection& c) {
   return static_cast<int>(d.conns.size() - 1);
 }
 
-bool RawRecorder::write(int conn, const void* data, size_t size) {
+bool RawRecorder::write(int conn, const void* data, size_t size, int64_t* monoNs) {
   std::lock_guard<std::mutex> lk(d_->m);
   Impl& d = *d_;
   if (!d.open || d.failed) return d.fail("session fermée");
@@ -467,9 +467,26 @@ bool RawRecorder::write(int conn, const void* data, size_t size) {
   if (!d.rollIfNeeded(mono)) return false;
   Impl::Conn& k = d.conns[static_cast<size_t>(conn)];
   const uint64_t t = d.now(&mono);  // heure de réception, prise sous le verrou
+  if (monoNs) *monoNs = mono;
   if (!d.put(k.channel, ++k.sequence, t, data, size)) return false;
   if (mono - d.lastChunkMono >= d.o.chunkIntervalNs) d.flushChunk(mono);
   return !d.failed;
+}
+
+bool RawRecorder::gnssClock(int conn, int64_t monoNs, int64_t gnssUtcNs, const std::string& sentence) {
+  std::lock_guard<std::mutex> lk(d_->m);
+  Impl& d = *d_;
+  if (!d.open || d.failed) return d.fail("session fermée");
+  if (conn < 0 || static_cast<size_t>(conn) >= d.conns.size()) return d.fail("connexion inconnue");
+  JsonWriter j;
+  j.beginObject()
+      .key("mono_ns").value(monoNs)
+      .key("gnss_utc_ns").value(gnssUtcNs)
+      .key("source").value(d.conns[static_cast<size_t>(conn)].c.name)
+      .key("sentence").value(sentence)
+      .endObject();
+  const uint64_t t = d.now();
+  return d.put(d.chClock, ++d.seqClock, t, j.str().data(), j.str().size());
 }
 
 bool RawRecorder::lineStart(int64_t line) {

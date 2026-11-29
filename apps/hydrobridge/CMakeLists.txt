@@ -1,7 +1,7 @@
 # OpenBathy - HydroBridge : acquisition et traitement des instruments (application autonome, 64 bits)
 # Copyright (C) 2026 Marcaurelio Franzetti - GPL-2.0-or-later
 #
-# Pour l'instant : bibliothèque hb_io (couche fichier du brut MCAP) et ses essais. Construit depuis le
+# Pour l'instant : bibliothèques hb_decode et hb_io (brut MCAP, connexions directes) et leurs essais. Construit depuis le
 # CMakeLists.txt de la racine (OPENBATHY_ROOT), avec bathycore::util de libs/.
 
 if(MSVC)
@@ -19,17 +19,37 @@ set(HB_MCAP_INCLUDE ${OPENBATHY_ROOT}/deps/mcap-cpp-2.2.0/cpp/mcap/include)
 
 find_package(Threads REQUIRED)
 
-# ---- hb_io : adaptateurs MCAP sur la couche de fichiers de bathycore::util, enregistreur et lecteur du brut (C1)
+# ---- hb_decode : décodeurs par encodage (T04 : lecture minimale de NMEA 0183, heures ZDA / RMC)
+add_library(hb_decode STATIC
+  src/decode/Nmea0183.h
+  src/decode/Nmea0183.cpp)
+target_include_directories(hb_decode PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+set_target_properties(hb_decode PROPERTIES POSITION_INDEPENDENT_CODE ON
+  CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+
+# ---- hb_io : adaptateurs MCAP sur la couche de fichiers de bathycore::util, enregistreur et lecteur du brut (C1),
+#      connexions directes (T04 : série, UDP, TCP ; un fil par connexion)
 add_library(hb_io STATIC
   src/io/McapFile.h
   src/io/McapFile.cpp
   src/io/RawRecorder.h
   src/io/RawRecorder.cpp
   src/io/RawReader.h
-  src/io/RawReader.cpp)
+  src/io/RawReader.cpp
+  src/io/NmeaFramer.h
+  src/io/NmeaFramer.cpp
+  src/io/Transport.h
+  src/io/Transport.cpp
+  src/io/Connection.h
+  src/io/Connection.cpp
+  src/io/Acquisition.h
+  src/io/Acquisition.cpp)
 target_include_directories(hb_io PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_include_directories(hb_io SYSTEM PUBLIC ${HB_MCAP_INCLUDE})
-target_link_libraries(hb_io PUBLIC bathycore::util Threads::Threads)
+target_link_libraries(hb_io PUBLIC bathycore::util hb_decode Threads::Threads)
+if(WIN32)
+  target_link_libraries(hb_io PUBLIC ws2_32)
+endif()
 # Règles MCAP (docs/hydrobridge/HydroBridge_pi-essai-mcap.md) : PUBLIC pour que tout fichier qui inclut MCAP les
 # voie à l'identique.
 #  - MCAP_PUBLIC vide : aucun symbole MCAP exporté ;
@@ -61,4 +81,16 @@ if(HB_BUILD_TESTS)
   endif()
   add_test(NAME hydrobridge_raw COMMAND test_raw ${_hb_raw_args})
   set_tests_properties(hydrobridge_raw PROPERTIES TIMEOUT 900)
+
+  # connexions NMEA 0183 directes (T04) : capture HydroSim (données simulées) rejouée en UDP, TCP et série (pty sous
+  # Linux / macOS ; sous Windows, paire com0com donnée par HB_TEST_COM=COMa,COMb, sinon sautée et signalée)
+  add_executable(test_nmea ${OPENBATHY_ROOT}/tests/hydrobridge/test_nmea.cpp)
+  target_link_libraries(test_nmea PRIVATE hb_io)
+  set(_hb_nmea_args --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_nmea
+    --capture ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_nmea0183.tsv)
+  if(HB_MCAP_TOOL)
+    list(APPEND _hb_nmea_args --mcap ${HB_MCAP_TOOL})
+  endif()
+  add_test(NAME hydrobridge_nmea COMMAND test_nmea ${_hb_nmea_args})
+  set_tests_properties(hydrobridge_nmea PROPERTIES TIMEOUT 600)
 endif()

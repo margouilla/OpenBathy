@@ -80,8 +80,12 @@ class RawRecorder {
 
   // Ajoute une connexion (canal /raw/<name>) ; rend son numéro, ou -1 (error())
   int addConnection(const RawConnection& c);
-  // Message de transport reçu sur la connexion `conn` : octets gardés tels quels, horodatés ici
-  bool write(int conn, const void* data, size_t size);
+  // Message de transport reçu sur la connexion `conn` : octets gardés tels quels, horodatés ici. `monoNs` reçoit
+  // l'heure monotone de cet horodatage (pour un repère GNSS tiré du même message).
+  bool write(int conn, const void* data, size_t size, int64_t* monoNs = nullptr);
+  // Repère GNSS (/hb/clock, note fichiers § 3) : heure UTC lue dans un message de `conn` horodaté à `monoNs`
+  // (rendu par write) ; `sentence` : adresse de la phrase (« GPZDA »…)
+  bool gnssClock(int conn, int64_t monoNs, int64_t gnssUtcNs, const std::string& sentence);
 
   // Événements (/hb/events)
   bool lineStart(int64_t line);

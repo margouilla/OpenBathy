@@ -2,6 +2,40 @@
 
 ## Non publié
 
+### 2026-11-29 — T04 : connexions NMEA 0183 directes
+
+- `hb::io::Acquisition` (`src/io/Acquisition.*`) : ouvre la session `RawRecorder`, un canal `/raw/<connexion>`
+  (`nmea0183`, `via = direct`) et **un fil par connexion** ; réglages vérifiés avant toute ouverture.
+- `hb::io::Connection` (`src/io/Connection.*`) : série, UDP ou TCP ; états en attente → active → perdue → active ;
+  `source_lost` (motifs `silence`, `port absent`, `port occupé`, `accès refusé`, `connexion refusée`,
+  `connexion fermée`, `hôte injoignable`, `erreur de lecture`, `réglage refusé`) et `source_back` ; réouverture
+  périodique ; compteurs (phrases, octets, sommes fausses, octets écartés, phrases coupées, pertes, repères GNSS).
+  Valeurs par défaut (A-VALIDER Q11, Q12) : 4800 bauds 8N1, port 10110, silence 5 s, nouvel essai 2 s, écoute
+  UDP sur toutes les interfaces.
+- `hb::io::Transport` (`src/io/Transport.*`) : série Windows (`\.\COMn`, exclusif) et POSIX (termios brut,
+  `TIOCEXCL` + `flock`) ; UDP (port exclusif, tampon de 1 Mio) ; client TCP (connexion non bloquante bornée).
+- `hb::io::NmeaFramer` (`src/io/NmeaFramer.*`) : phrases de `$` / `!` au `
+` compris, octets gardés tels quels ;
+  phrase interrompue ou trop longue gardée et comptée ; octets hors phrase écartés et comptés.
+- `hb_decode` (`src/decode/Nmea0183.*`) : découpe d'une phrase, somme de contrôle, heure UTC de `ZDA` et de `RMC`
+  (statut `A`).
+- `RawRecorder` : `write` rend l'heure monotone du message ; `gnssClock` écrit le repère GNSS
+  `{mono_ns, gnss_utc_ns, source, sentence}` dans `/hb/clock` (format C1 inchangé, note fichiers § 2.8).
+- Essai `hydrobridge_nmea` (`tests/hydrobridge/test_nmea.cpp`) : découpage, décodage, **HydroSim rejoué**
+  (capture `tests/hydrobridge/data/hydrosim_nmea0183.tsv`, données simulées, faite par
+  `tools/make_nmea_capture.py` sans modifier HydroSim) en UDP, TCP et série (pty, ou com0com par `HB_TEST_COM`),
+  pannes (port occupé, refusé, absent), `mcap doctor` si l'outil est là.
+
+Résultats sur le poste : `build.ps1 -Cible hydrobridge` (MSVC x64) et `-Cible bathyview` (x86) : 0 erreur,
+0 avertissement, tous les essais réussis ; WSL Debian GCC 14.2 et Clang 19.1 : 0 avertissement, essais réussis
+(liaison série par pty). Rejeu ×8 : 961 / 961 phrases en UDP et en série, 951 / 951 en TCP, 450 repères GNSS
+exacts par connexion GNSS, événements du sondeur `silence`, retour, `connexion fermée`, retour. Série sous Windows
+essayée avec la paire com0com COM21 / COM22 du poste (`HB_TEST_COM=COM21,COM22`) ; sautée dans la CI.
+
+Écarts : renvoi vers OpenCPN reporté à T04b (A-VALIDER Q13 b) ; flux de sondes « un chemin par sondeur »
+(conception § 13 B.9) reporté à la première production de sondes ; Windows : une connexion TCP locale refusée
+peut être notée `hôte injoignable` (Windows réessaie environ 2 s, au-delà du délai de connexion de 1,5 s).
+
 ### 2026-11-29 — T03 : enregistreur et lecteur du brut MCAP (C1)
 
 - `hb::io::RawRecorder` (`src/io/RawRecorder.*`) : session (UUID, version, **simulé**, session HydroSim,
