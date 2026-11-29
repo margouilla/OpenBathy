@@ -24,9 +24,11 @@
 
 #include <condition_variable>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -56,6 +58,10 @@ std::string TransportText(const ConnectionConfig& c);
 
 enum class SourceState { Waiting, Active, Lost };
 
+// Phrase reçue, après son écriture dans le brut : connexion (numéro de RawRecorder), heure monotone de
+// l'horodatage du brut, octets tels que reçus. Appelé dans le fil de la connexion (recette « direct »).
+using SentenceSink = std::function<void(int conn, int64_t monoNs, std::string_view sentence)>;
+
 struct ConnectionStatus {
   std::string name;
   SourceState state = SourceState::Waiting;
@@ -76,7 +82,7 @@ struct ConnectionStatus {
 class Connection {
  public:
   // `id` : numéro rendu par RawRecorder::addConnection
-  Connection(RawRecorder& rec, int id, const ConnectionConfig& cfg);
+  Connection(RawRecorder& rec, int id, const ConnectionConfig& cfg, SentenceSink sink = SentenceSink());
   ~Connection();
   Connection(const Connection&) = delete;
   Connection& operator=(const Connection&) = delete;
@@ -94,6 +100,7 @@ class Connection {
   RawRecorder& rec_;
   const int id_;
   const ConnectionConfig cfg_;
+  const SentenceSink sink_;
   std::unique_ptr<Transport> t_;
   std::thread th_;
   mutable std::mutex m_;

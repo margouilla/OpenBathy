@@ -11,6 +11,7 @@ version.
 | SDK LZMA (7-Zip) | 26.06 | domaine public | `lzma-26.06/` | `libs/util` |
 | MCAP C++ (Foxglove) | 2.2.0 | MIT | `mcap-cpp-2.2.0/` | `apps/hydrobridge` |
 | SQLite | 3.38.2 | domaine public | `sqlite-3.38.2/` | `plugins/bathyview` |
+| CivetWeb | 1.16 | MIT | `civetweb-1.16/` | `libs/net` (HydroBridge, BathyView) |
 
 miniz et SDK LZMA : compilés en cibles à part (`bathycore_deps_miniz`, `bathycore_deps_lzma`) : avertissements
 du code tiers seuls désactivés, **aucun symbole visible** (`-fvisibility=hidden`), pas de noms compatibles zlib
@@ -19,7 +20,8 @@ archives 7z sont lues par un flux `ISeekInStream` posé sur `bathycore::util` `F
 `util` en dépend.
 
 Avis à reprendre dans les paquets qui incluent `bathycore::util` : `miniz-3.1.2/LICENSE` (MIT) ; ceux qui
-incluent MCAP : `mcap-cpp-2.2.0/LICENSE` (MIT). Le SDK LZMA est dans le domaine public (aucun avis exigé ; on le
+incluent MCAP : `mcap-cpp-2.2.0/LICENSE` (MIT) ; ceux qui incluent `bathycore::net` (HydroBridge, BathyView) :
+`civetweb-1.16/LICENSE.md` (MIT). Le SDK LZMA est dans le domaine public (aucun avis exigé ; on le
 mentionne quand même).
 
 SQLite : cible `pd_thirdparty` de BathyView (`plugins/bathyview/CMakeLists.txt`), mêmes règles (avertissements du
@@ -73,9 +75,33 @@ origine et corrections décrites ; `docs/DECISIONS.md`, 2026-11-29).
 - Emploi : base de bathymétrie de BathyView (`BathyDb`), références verticales (`Datum`), traits de côte.
   Réglages : `SQLITE_THREADSAFE=1`, `SQLITE_OMIT_LOAD_EXTENSION`, `SQLITE_OMIT_DEPRECATED`.
 
+## CivetWeb 1.16 — `civetweb-1.16/`
+
+- Licence : **MIT** (`LICENSE.md`, section « Civetweb License » ; les autres licences de ce fichier concernent des
+  parties non reprises : Lua, Duktape, SQLite de Lua, TLS…).
+- Origine : <https://github.com/civetweb/civetweb>, étiquette `v1.16` (commit `d7ba35bbb649209c66e582d5a0244ba988a15159`),
+  archive <https://github.com/civetweb/civetweb/archive/refs/tags/v1.16.tar.gz>
+  (SHA-256 `f0e471c1bf4e7804a6cfb41ea9d13e7d623b2bcc7bc1e2a4dd54951a24d60285`).
+- Fichiers repris de l'archive, sans modification : `include/civetweb.h`, `src/civetweb.c` et les seuls fichiers
+  `src/*.inl` qu'il inclut avec nos réglages (`handle_form`, `match`, `md5`, `response`, `sha1`, `sort`), `LICENSE.md`.
+- Emploi : serveur et client WebSocket du contrat C2 (`bathycore/net/WebSocket.h`), plus tard la page web de
+  HydroBridge (même port). Cible `bathycore_deps_civetweb` (`libs/CMakeLists.txt`) : `NO_SSL`, `NO_CGI`, `NO_FILES`,
+  `NO_FILESYSTEMS` (**aucun fichier ouvert** par CivetWeb : messages d'erreur et journal d'accès remplacés par
+  `libs/net/src/civetweb_ext/`, notre code), `NO_CACHING`, `USE_WEBSOCKET`, `CIVETWEB_API=` (vide : aucun symbole
+  exporté), avertissements du code tiers seuls coupés.
+
 ## Empreintes SHA-256
 
 ```
+bc24af9ffb777f4842f8556ac752efd5ea212c55d2eccfae58cc2c2a24ea1f03  civetweb-1.16/LICENSE.md
+e3a12c0a659b3bc6f75aa67799232ca343572dcb3add8b2475666633fa4afad3  civetweb-1.16/include/civetweb.h
+e572a29680c063b6202377131cee65f238fc801692a57ec7797fdad381fde786  civetweb-1.16/src/civetweb.c
+bddad9e1e9d0ec227cf3ad3ca6bd44ffacf44bd756f631527d2b5798c4e36fbf  civetweb-1.16/src/handle_form.inl
+1f575b361135b13c377fa84b6d5f9b6faf8b6c6416dfec476509d09a7eb743e3  civetweb-1.16/src/match.inl
+0b9c95a45d00c4aa74c2ef0de24baad7f9961a95c3d5835a262a31173d0c3916  civetweb-1.16/src/md5.inl
+e6455d9739845593e18c3ae756b6791cb051f57fafd40806b65ba56e2ff7b20b  civetweb-1.16/src/response.inl
+8955644bf6aa8ffdae8a3ab61d09eac1d8bfe0abd160edf83fbe8e1a357151e8  civetweb-1.16/src/sha1.inl
+2a371807ed7e4b6cf078251dd36df4ea3385becafdc4dd0c50d39f5258e59f6e  civetweb-1.16/src/sort.inl
 b3f59ce743927000b704d925aa6e31795c572acb43814a7e50ebbcc785bfccf1  lzma-26.06/7z.h
 f48b0eab42de8caa9339aac078707f31889efb9a92fb71712f5e4b7738de3b8e  lzma-26.06/7zAlloc.c
 b8e7138b05910d60fb70e44464f166ddbbfaa37b4cc02b2032afee39771de71d  lzma-26.06/7zAlloc.h

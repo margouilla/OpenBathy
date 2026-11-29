@@ -89,8 +89,8 @@ std::string TransportText(const ConnectionConfig& c) {
   return std::string();
 }
 
-Connection::Connection(RawRecorder& rec, int id, const ConnectionConfig& cfg)
-    : rec_(rec), id_(id), cfg_(cfg), buf_(65536) {
+Connection::Connection(RawRecorder& rec, int id, const ConnectionConfig& cfg, SentenceSink sink)
+    : rec_(rec), id_(id), cfg_(cfg), sink_(std::move(sink)), buf_(65536) {
   st_.name = cfg.name;
   switch (cfg.kind) {
     case ConnectionKind::Serial:
@@ -172,6 +172,7 @@ void Connection::emit(const char* data, size_t size) {
     mark = true;
     ok = rec_.gnssClock(id_, mono, utc, kind) && ok;
   }
+  if (sink_) sink_(id_, mono, s);
   lastData_ = MonoNs();
   std::lock_guard<std::mutex> lk(m_);
   ++st_.sentences;

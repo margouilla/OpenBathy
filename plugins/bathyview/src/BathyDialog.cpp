@@ -63,7 +63,8 @@ BathyDialog::BathyDialog(wxWindow* parent, BathyView_pi* pi)
   const std::pair<const char*, Builder> pages[] = {
       {"Données", &BathyDialog::BuildDataBox},
       {"Marée", &BathyDialog::BuildTideBox},
-      {"Affichage", &BathyDialog::BuildDisplayBox}};
+      {"Affichage", &BathyDialog::BuildDisplayBox},
+      {"Direct", &BathyDialog::BuildLiveBox}};
   for (const auto& pg : pages) {
     auto* page = new wxScrolledWindow(m_tabs, wxID_ANY);
     page->SetScrollRate(0, 12);
@@ -1990,4 +1991,104 @@ void BathyDialog::SetCursorText(const wxString& t) {
 void BathyDialog::OnClose(wxCloseEvent&) {
   Hide();
   m_pi->OnDialogClose();
+}
+
+// ---------------------------------------------------------------- Direct (HydroBridge, A-VALIDER Q14, Q15)
+wxSizer* BathyDialog::BuildLiveBox(wxWindow* p) {
+  auto* box = new wxStaticBoxSizer(wxVERTICAL, p, U8("Direct"));
+  wxWindow* sb = box->GetStaticBox();
+  DisplaySettings& s = m_pi->Settings();
+  m_liveOn = new wxCheckBox(sb, wxID_ANY, U8("Recevoir le direct de HydroBridge"));
+  m_liveOn->SetValue(s.liveOn);
+  m_liveHost = new wxTextCtrl(sb, wxID_ANY, wxString::FromUTF8(s.liveHost.c_str()), wxDefaultPosition,
+                              wxDefaultSize, wxTE_PROCESS_ENTER);
+  m_livePort = new wxSpinCtrl(sb, wxID_ANY, wxEmptyString, wxDefaultPosition, wxSize(FromDIP(90), -1),
+                              wxSP_ARROW_KEYS, 1, 65535, s.livePort);
+  auto* g = new wxFlexGridSizer(2, 4, 6);
+  g->AddGrowableCol(1, 1);
+  g->Add(new wxStaticText(sb, wxID_ANY, U8("Adresse de HydroBridge")), 0, wxALIGN_CENTER_VERTICAL);
+  g->Add(m_liveHost, 1, wxEXPAND);
+  g->Add(new wxStaticText(sb, wxID_ANY, U8("Port")), 0, wxALIGN_CENTER_VERTICAL);
+  g->Add(m_livePort, 0);
+  m_liveState = new wxStaticText(sb, wxID_ANY, "");
+  m_liveState->SetFont(m_liveState->GetFont().Bold());
+  m_liveSession = new wxStaticText(sb, wxID_ANY, "");
+  m_liveSim = new wxStaticText(sb, wxID_ANY, "");
+  m_liveSim->SetForegroundColour(wxColour(200, 30, 30));
+  m_liveSim->SetFont(m_liveSim->GetFont().Bold());
+  m_liveShow = new wxCheckBox(sb, wxID_ANY, U8("Afficher les sondes du direct"));
+  m_liveShow->SetValue(s.liveShow);
+  auto* clear = new wxButton(sb, wxID_ANY, U8("Effacer les sondes du direct"), wxDefaultPosition, wxDefaultSize,
+                             wxBU_EXACTFIT);
+  auto* note = new wxStaticText(sb, wxID_ANY, U8("Profondeurs sous la surface, sans marée"));
+  box->Add(m_liveOn, 0, wxALL, 4);
+  box->Add(g, 0, wxEXPAND | wxLEFT | wxRIGHT, 4);
+  box->Add(m_liveState, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 8);
+  box->Add(m_liveSession, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 4);
+  box->Add(m_liveSim, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 4);
+  box->Add(m_liveShow, 0, wxLEFT | wxRIGHT | wxTOP, 8);
+  box->Add(note, 0, wxLEFT | wxRIGHT | wxTOP, 4);
+  box->Add(clear, 0, wxALL, 8);
+  m_liveOn->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) { OnLiveSettings(); });
+  m_liveHost->Bind(wxEVT_TEXT_ENTER, [this](wxCommandEvent&) { OnLiveSettings(); });
+  m_liveHost->Bind(wxEVT_KILL_FOCUS, [this](wxFocusEvent& e) {
+    e.Skip();
+    if (m_liveHost->GetValue().ToUTF8().data() != m_pi->Settings().liveHost) OnLiveSettings();
+  });
+  m_livePort->Bind(wxEVT_SPINCTRL, [this](wxSpinEvent&) { OnLiveSettings(); });
+  m_liveShow->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) {
+    m_pi->Settings().liveShow = m_liveShow->GetValue();
+    m_pi->SaveConfig();
+    RequestRefresh(GetOCPNCanvasWindow());
+  });
+  clear->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { m_pi->ClearLive(); });
+  RefreshLive();
+  return box;
+}
+
+void BathyDialog::OnLiveSettings() {
+  DisplaySettings& s = m_pi->Settings();
+  std::string host = m_liveHost->GetValue().Trim().Trim(false).ToUTF8().data();
+  if (host.empty()) host = "localhost";
+  s.liveOn = m_liveOn->GetValue();
+  s.liveHost = host;
+  s.livePort = m_livePort->GetValue();
+  m_pi->SaveConfig();
+  m_pi->ApplyLiveSettings();
+  RefreshLive();
+}
+
+void BathyDialog::RefreshLive() {
+  if (!m_liveState) return;
+  const auto& v = m_pi->LiveView();
+  const DisplaySettings& s = m_pi->Settings();
+  using bathycore::c2::LinkState;
+  wxString state;
+  if (!s.liveOn || v.state == LinkState::Stopped || v.state == LinkState::Disconnected) {
+    state = U8("HydroBridge : déconnecté");
+  } else if (v.state == LinkState::Connecting) {
+    state = U8("HydroBridge : connexion…");
+  } else if (v.state == LinkState::Incompatible) {
+    state = wxString::Format(U8("HydroBridge : version incompatible (protocole %s)"),
+                             wxString::FromUTF8(v.incompatible.c_str()));
+  } else {
+    state = wxString::Format(U8("HydroBridge : connecté (%s)"),
+                             wxString::FromUTF8((s.liveHost + ":" + std::to_string(s.livePort)).c_str()));
+  }
+  if (m_liveState->GetLabel() != state) m_liveState->SetLabel(state);
+  wxString session;
+  if (s.liveOn && !v.session.empty()) {
+    wxString when = wxString::FromUTF8("—");
+    if (const int64_t t = m_pi->LiveFirstTime()) {
+      const wxDateTime d(static_cast<time_t>(t / 1000000));
+      when = d.ToUTC().Format("%Y-%m-%d %H:%M UTC");
+    }
+    session = wxString::Format(U8("Session : %s — %s sondes reçues"), when,
+                               wxString::Format("%llu", static_cast<unsigned long long>(v.received)));
+  }
+  if (m_liveSession->GetLabel() != session) m_liveSession->SetLabel(session);
+  const wxString sim = (s.liveOn && v.hasStatus && v.status.simulated) ? U8("SIMULATION") : wxString();
+  if (m_liveSim->GetLabel() != sim) m_liveSim->SetLabel(sim);
+  m_liveHost->Enable(s.liveOn);
+  m_livePort->Enable(s.liveOn);
 }

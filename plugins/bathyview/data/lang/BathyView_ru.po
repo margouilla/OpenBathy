@@ -5098,3 +5098,59 @@ msgstr "GeoTIFF в проекции: ожидается сетка в долго
 msgid "Grid too large"
 msgstr "Сетка слишком велика"
 
+#. fr: Direct
+msgid "Live"
+msgstr "Прямой приём"
+
+#. fr: Recevoir le direct de HydroBridge
+msgid "Receive live data from HydroBridge"
+msgstr "Получать данные HydroBridge в реальном времени"
+
+#. fr: Adresse de HydroBridge
+msgid "HydroBridge address"
+msgstr "Адрес HydroBridge"
+
+#. fr: Port
+msgid "Port"
+msgstr "Порт"
+
+#. fr: HydroBridge : déconnecté
+msgid "HydroBridge: disconnected"
+msgstr "HydroBridge: нет связи"
+
+#. fr: HydroBridge : connexion…
+msgid "HydroBridge: connecting…"
+msgstr "HydroBridge: подключение…"
+
+#. fr: HydroBridge : connecté (%s)
+msgid "HydroBridge: connected (%s)"
+msgstr "HydroBridge: подключено (%s)"
+
+#. fr: HydroBridge : version incompatible (protocole %s)
+msgid "HydroBridge: incompatible version (protocol %s)"
+msgstr "HydroBridge: несовместимая версия (протокол %s)"
+
+#. fr: Session : %s — %s sondes reçues
+msgid "Session: %s — %s soundings received"
+msgstr "Сеанс: %s — получено глубин: %s"
+
+#. fr: SIMULATION
+msgid "SIMULATION"
+msgstr "СИМУЛЯЦИЯ"
+
+#. fr: GNSS À L'ESTIME
+msgid "GNSS DEAD RECKONING"
+msgstr "GNSS: СЧИСЛЕНИЕ"
+
+#. fr: Afficher les sondes du direct
+msgid "Show live soundings"
+msgstr "Показывать глубины в реальном времени"
+
+#. fr: Effacer les sondes du direct
+msgid "Clear live soundings"
+msgstr "Очистить глубины реального времени"
+
+#. fr: Profondeurs sous la surface, sans marée
+msgid "Depths below the surface, no tide"
+msgstr "Глубины от поверхности, без прилива"
+

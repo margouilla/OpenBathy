@@ -162,17 +162,17 @@ if(PD_BUILD_PLUGIN)
     add_library(BathyView_pi SHARED
       src/BathyView_pi.cpp src/BathyRenderer.cpp src/BathyDialog.cpp src/ImportDialog.cpp src/DataDialog.cpp src/TideChart.cpp src/TextFormatDialog.cpp
       src/WaterLevelDialog.cpp src/ExternalDataDialog.cpp src/GaugeDialog.cpp src/GaugeManager.cpp)
-    target_link_libraries(BathyView_pi PRIVATE pd_core ocpn::api
+    target_link_libraries(BathyView_pi PRIVATE pd_core bathycore::c2 ocpn::api
                           ${wxWidgets_LIBRARIES} OpenGL::GL)
     # seuls create_pi et destroy_pi sont exportés (DECL_EXP)
     set_target_properties(BathyView_pi PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
     if(PD_BUILD_TESTS)
       find_package(Python3 3.10 COMPONENTS Interpreter)
       if(Python3_Interpreter_FOUND)
-        # coexistence avec PersonalDepth : aucun symbole du cœur, de bathycore, SQLite, miniz ou LZMA exporté
+        # coexistence avec PersonalDepth : aucun symbole du cœur, de bathycore, SQLite, miniz, LZMA ou CivetWeb exporté
         add_test(NAME bathyview_exports COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/check_exports.py
                  $<TARGET_FILE:BathyView_pi> --allow create_pi --allow destroy_pi --forbidden-only
-                 --forbid "2pd|7catalog|5gauge|4noaa|6refmar|@pd@|@catalog@|@gauge@|@noaa@|@refmar@|sqlite3|BathyView|Bathy[A-Z]")
+                 --forbid "2pd|7catalog|5gauge|4noaa|6refmar|@pd@|@catalog@|@gauge@|@noaa@|@refmar@|sqlite3|BathyView|Bathy[A-Z]|^_?mg_|civetweb")
       endif()
     endif()
     if(APPLE)

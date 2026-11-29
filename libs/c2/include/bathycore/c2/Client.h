@@ -1,0 +1,113 @@
+// OpenBathy - libs/c2 : client du direct de HydroBridge (contrat C2 § 4.2, § 7)
+// Copyright (C) 2026 Marcaurelio Franzetti <marcaurelio.franzetti@gmail.com>
+//
+// This program is free software; you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation; either version 2 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// Client de la WebSocket de HydroBridge, sans wxWidgets : un fil qui se connecte, envoie `hello` (avec `resume`
+// une fois une session connue), reçoit `status`, `soundings`, `journal`, `session_end`, et se reconnecte toutes les
+// 5 s quand le service n'est pas joignable. Les sondes de la session sont gardées en mémoire (au plus
+// `maxSoundings`, les plus anciennes retirées au-delà), une seule fois chacune (lots reconnus par flux et `seq`) ;
+// un trou de `seq` déclenche un `fetch`, une reconnexion un `resume`. Lecture seule : le client n'envoie que
+// `hello` et `fetch` (§ 4.2). Nouvelle session : sondes de la précédente oubliées.
+// Utilisé par BathyView (couche « direct »), et plus tard par la ligne de commande ; essais : tests/libs/test_c2.cpp
+// et tests/hydrobridge/test_ws.cpp.
+#pragma once
+
+#include "bathycore/c2/Messages.h"
+
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace bathycore::c2 {
+
+enum class LinkState {
+  Stopped,       // client arrêté
+  Connecting,    // connexion ou attente du premier status
+  Connected,     // status reçu
+  Disconnected,  // service injoignable ou connexion perdue (nouvel essai toutes les retryMs)
+  Incompatible,  // version de protocole refusée (nouvel essai quand même : HydroBridge peut être mis à jour)
+};
+
+struct ClientOptions {
+  std::string host = "localhost";
+  int port = kDefaultPort;
+  std::string from = "BathyView";
+  std::string version;
+  std::string clientId;  // UUID stable de l'installation du client
+  std::vector<std::string> subscribe = {"status", "soundings", "journal"};
+  int retryMs = 5000;          // nouvel essai (§ 4.2 : 5 s)
+  int connectTimeoutMs = 1500;
+  size_t maxSoundings = 1000000;  // A-VALIDER Q15
+};
+
+// Sonde gardée par le client (32 octets)
+struct LiveSounding {
+  int64_t t_us = 0;
+  double lat = 0, lon = 0;
+  float z = 0;           // m, positive vers le bas, référence : zref du flux (status)
+  uint8_t flags = 0;     // bits 0–1 état (0 valide, 1 douteux, 2 rejeté, 3 interpolé), bit 2 simulé, bit 3 estime
+  uint8_t fix = 255;     // code § 2 bis, 255 inconnu
+  uint16_t stream = 0;
+  int state() const { return flags & 3; }
+  bool simulated() const { return (flags & 4) != 0; }
+  bool deadReckoning() const { return (flags & 8) != 0; }
+};
+
+struct ClientView {
+  LinkState state = LinkState::Stopped;
+  std::string error;           // dernière erreur (français) : connexion, protocole, message refusé
+  std::string incompatible;    // version annoncée par le service quand state == Incompatible
+  bool everConnected = false;  // au moins un status reçu depuis start()
+  bool hasStatus = false;
+  Status status;               // dernier status (journal mis à jour par les messages journal)
+  bool sessionEnded = false;
+  std::string session;
+  uint64_t generation = 0;     // change quand les sondes gardées sont effacées ou les plus anciennes retirées
+  size_t count = 0;            // sondes gardées
+  uint64_t received = 0;       // sondes reçues dans la session (doublons exclus)
+  uint64_t dropped = 0;        // retirées de la mémoire (au-delà de maxSoundings)
+  uint64_t lost = 0;           // lots jamais reçus (trous restés après fetch)
+  uint64_t refused = 0;        // lots refusés (sans zref, colonnes incohérentes…)
+  uint64_t changes = 0;        // compteur de changements (sondes, status) : à comparer pour redessiner
+  // essais
+  uint64_t connects = 0, hellos = 0, fetches = 0;
+  std::string lastHello;       // texte du dernier hello envoyé
+};
+
+class Client {
+ public:
+  Client();
+  ~Client();
+  Client(const Client&) = delete;
+  Client& operator=(const Client&) = delete;
+
+  // Démarre (ou redémarre avec d'autres réglages) ; les sondes gardées sont conservées
+  void start(const ClientOptions& o);
+  void stop();
+  bool running() const;
+
+  ClientView view() const;
+  // Copie les sondes gardées à partir de l'indice `from` si `generation` est la génération courante (sinon à
+  // partir de 0) ; rend la génération des sondes copiées
+  uint64_t copy(uint64_t generation, size_t from, std::vector<LiveSounding>& out) const;
+  // Oublie les sondes gardées (la session continue : les lots déjà reçus ne sont pas redemandés)
+  void clear();
+
+ private:
+  struct Impl;
+  std::shared_ptr<Impl> d_;
+};
+
+}  // namespace bathycore::c2

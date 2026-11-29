@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "ocpn_plugin.h"
+#include "bathycore/c2/Client.h"
 #include "core/TideGauge.h"
 #include "core/BathyDb.h"
 #include "core/BathyLayer.h"
@@ -96,6 +97,12 @@ struct DisplaySettings {
   bool shown = true;          // affichage du plugin (bascule par l'icône de la barre d'outils)
   int toolbarMode = 0;        // icône de la barre d'outils : 0 ouvre le panneau, 1 affiche / masque
   int panelTab = 0;           // onglet ouvert du panneau principal
+  // direct de HydroBridge (contrat C2 ; A-VALIDER Q14, Q15)
+  bool liveOn = true;                 // recevoir le direct (sans service joignable : rien ne change)
+  std::string liveHost = "localhost";
+  int livePort = 10120;
+  bool liveShow = true;               // sondes du direct affichées
+  std::string liveClientId;           // identifiant anonyme de l'installation (UUID), tiré une fois
   bool bannerVertical = false;  // rampe verticale (sinon horizontale)
   unsigned version = 1;       // incrémenté à chaque changement de couleurs
   // Isobathes (calculées à la volée depuis la grille, mises en cache)
@@ -271,6 +278,12 @@ class BathyView_pi : public opencpn_plugin_118 {
                                   int canvasIndex, int priority) override;
 
   // --- API interne pour le dialogue
+  // Direct de HydroBridge : (re)démarre ou arrête le client selon les réglages ; état ; effacement
+  void ApplyLiveSettings();
+  const bathycore::c2::ClientView& LiveView() const { return m_liveView; }
+  size_t LiveCount() const { return m_livePts.size(); }
+  int64_t LiveFirstTime() const { return m_livePts.empty() ? 0 : m_liveFirstUs; }
+  void ClearLive();
   std::vector<pd::LayerPtr>& Layers() { return m_layers; }
   // Base de bathymétrie
   const std::vector<pd::DbSource>& DbSources() const { return m_dbSources; }
@@ -377,6 +390,9 @@ class BathyView_pi : public opencpn_plugin_118 {
   void ViewChanged();              // affichage des sondes, légende…
   void OnDialogClose();
   void OnTick();                   // suivi des chargements
+  void UpdateLive();               // direct : nouvelles sondes, état de la connexion
+  bool LiveVisible() const;        // quelque chose du direct à dessiner (sondes, bandeaux)
+  void RenderLive(wxDC* dc, PlugIn_ViewPort* vp);  // dc nul : OpenGL
   void SaveConfig();
   void TideChanged();              // réglage de marée modifié dans le panneau
   void UpdateTide(bool findStation);
@@ -438,6 +454,13 @@ class BathyView_pi : public opencpn_plugin_118 {
   double m_tideBox[4] = {0, 0, 0, 0};  // emprise des données (lon0 lon1 lat0 lat1)
   bool m_tideBoxOk = false;
   std::unique_ptr<BathyRenderer> m_renderer;
+  // direct de HydroBridge : client (fil à lui), copie des sondes pour le dessin, dernier état
+  std::unique_ptr<bathycore::c2::Client> m_live;
+  std::vector<bathycore::c2::LiveSounding> m_livePts;
+  uint64_t m_liveGen = 0, m_liveChanges = ~0ull;
+  int64_t m_liveFirstUs = 0;
+  bathycore::c2::ClientView m_liveView;
+  bool m_liveLost = false;  // connexion perdue après avoir été établie (bandeau « déconnecté »)
   std::vector<pd::LayerPtr> m_layers;
   std::vector<int> m_lastState;
   DisplaySettings m_set;

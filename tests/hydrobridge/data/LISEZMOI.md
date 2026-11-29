@@ -30,3 +30,15 @@ cd D:\Bathymetry\Projets\OpenBathy
 ```
 
 Session HydroSim figée (`t04ref00`) : la capture est reproduite à l'identique.
+
+## `hydrosim_c2_attendu.tsv` : sondes attendues de la recette « direct » (essai `hydrobridge_ws`)
+
+379 sondes (données simulées) calculées à partir de la capture ci-dessus par `tools/c2_expected.py`,
+indépendamment du code C++ (chemin `DPT`, `z` = profondeur + décalage, position interpolée, états et estime du
+contrat C2 § 2 bis). Temps en secondes simulées ; colonne `v` : vitesse de l'interpolation, qui fixe la
+tolérance de position de l'essai. Reproduite à l'identique (essai `hydrobridge_c2_attendu`) :
+
+```powershell
+python tools\c2_expected.py           # écrit
+python tools\c2_expected.py --check   # vérifie
+```

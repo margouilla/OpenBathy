@@ -35,8 +35,11 @@ class Acquisition {
   Acquisition(const Acquisition&) = delete;
   Acquisition& operator=(const Acquisition&) = delete;
 
-  // Vérifie toutes les connexions, ouvre la session, démarre les fils ; false et error() sinon (rien ne tourne)
-  bool start(const RawSessionOptions& session, const std::vector<ConnectionConfig>& connections);
+  // Vérifie toutes les connexions, ouvre la session, démarre les fils ; false et error() sinon (rien ne tourne).
+  // `sink` (facultatif) reçoit chaque phrase après son écriture dans le brut ; son argument `conn` est l'indice de
+  // la connexion dans `connections`.
+  bool start(const RawSessionOptions& session, const std::vector<ConnectionConfig>& connections,
+             SentenceSink sink = SentenceSink());
   // Arrête les connexions puis ferme la session (voir RawRecorder::close)
   bool stop(std::vector<RawFileInfo>* files = nullptr);
   bool running() const { return rec_.isOpen(); }

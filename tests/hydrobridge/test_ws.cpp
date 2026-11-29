@@ -1,0 +1,850 @@
+// OpenBathy - HydroBridge : essais du service du direct (recette « direct », lots de sondes, WebSocket C2)
+// Copyright (C) 2026 Marcaurelio Franzetti <marcaurelio.franzetti@gmail.com>
+//
+// This program is free software; you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation; either version 2 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// Usage : test_ws --capture <hydrosim_nmea0183.tsv> --expected <hydrosim_c2_attendu.tsv> [--dir <dossier>]
+//         test_ws --serve [--udp <port>] [--ws <port>] [--dir <dossier>] [--replay <capture.tsv>] [--speed <x>]
+// --serve : banc d'essai à la main (pas lancé par ctest) — le service du direct tourne jusqu'à « Entrée » :
+//   écoute NMEA 0183 en UDP sur 127.0.0.1:<port> (10110 par défaut : sortie de HydroSim) et WebSocket sur toutes
+//   les interfaces (10120 par défaut) ; session marquée simulée ; avec --replay, la capture est rejouée en boucle
+//   vers ce port (sans HydroSim).
+// 1. Décodage DPT / DBT / RMC / GGA.
+// 2. Recette « direct » sur des phrases fabriquées : chemin DBT puis passage définitif à DPT, immersion inconnue
+//    (douteux) ou réglée, attente de la position suivante, aucune position, estime (douteux puis rejeté), statut
+//    RMC « V » sans mode, mode simulateur, $PHBSIM.
+// 3. Capture HydroSim (données SIMULÉES, jamais DATAtest) rejouée en UDP, accélérée ×8 (×4 avec HB_TEST_LIGHT=1),
+//    vers le service : client A du début à la fin, client B coupé puis repris (resume), client brut qui note les
+//    status (estime annoncée), client brut final (version refusée, fetch par temps et par seq servis en partie par
+//    le .hbj, session inconnue, commande refusée) ; sondes comparées au calcul indépendant de
+//    tools/c2_expected.py ; journal .hbj relu.
+
+#include "decode/Nmea0183.h"
+#include "process/DirectRecipe.h"
+#include "service/Service.h"
+
+#include "bathycore/c2/Client.h"
+#include "bathycore/c2/Messages.h"
+#include "bathycore/model/Hbj.h"
+#include "bathycore/net/WebSocket.h"
+#include "bathycore/util/FileOpen.h"
+#include "bathycore/util/Json.h"
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <iostream>
+#include <map>
+#include <mutex>
+#include <string>
+#include <system_error>
+#include <thread>
+#include <vector>
+
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <windows.h>
+#else
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
+
+#define CHECK(c)                                                  \
+  do {                                                            \
+    if (!(c)) {                                                   \
+      std::printf("ÉCHEC %s:%d %s\n", __FILE__, __LINE__, #c);    \
+      return 1;                                                   \
+    }                                                             \
+  } while (0)
+
+namespace fs = std::filesystem;
+namespace c2 = bathycore::c2;
+namespace net = bathycore::net;
+using bathycore::model::Sounding;
+using bathycore::model::SoundingState;
+using bathycore::util::Json;
+using namespace hb;
+
+namespace {
+
+constexpr int64_t S = 1000000000LL;
+
+int64_t MonoNs() {
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(
+             std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
+void SleepMs(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
+bool WaitFor(const std::function<bool()>& f, int ms = 10000) {
+  const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+  while (std::chrono::steady_clock::now() < end) {
+    if (f()) return true;
+    SleepMs(10);
+  }
+  return f();
+}
+
+// Phrase NMEA avec sa somme de contrôle et « \r\n »
+std::string Nmea(const std::string& body) {
+  unsigned x = 0;
+  for (char c : body) x ^= static_cast<unsigned char>(c);
+  char t[8];
+  std::snprintf(t, sizeof t, "*%02X\r\n", x);
+  return "$" + body + t;
+}
+
+// ---------------------------------------------------------------- 1. décodage
+int TestDecode() {
+  decode::NmeaDepthReading d;
+  CHECK(decode::NmeaDepth(Nmea("SDDPT,15.59,0.60,200"), d));
+  CHECK(d.kind == decode::DepthSentence::Dpt && d.talker == "SD" && d.hasOffset);
+  CHECK(std::fabs(d.belowTransducer - 15.59) < 1e-12 && std::fabs(d.offset - 0.6) < 1e-12);
+  CHECK(decode::NmeaDepth(Nmea("IIDPT,4.2,-1.1"), d) && d.hasOffset && d.offset < 0);
+  CHECK(decode::NmeaDepth(Nmea("SDDPT,4.2,"), d) && !d.hasOffset);
+  CHECK(decode::NmeaDepth(Nmea("SDDBT,51.2,f,15.59,M,8.5,F"), d));
+  CHECK(d.kind == decode::DepthSentence::Dbt && std::fabs(d.belowTransducer - 15.59) < 1e-12);
+  CHECK(decode::NmeaDepth(Nmea("SDDBT,10.0,f,,M,,F"), d) && std::fabs(d.belowTransducer - 3.048) < 1e-9);
+  CHECK(!decode::NmeaDepth("$SDDPT,15.59,0.60,200*00\r\n", d));  // somme fausse
+  CHECK(!decode::NmeaDepth("$SDDPT,15.59,0.60,200\r\n", d));     // somme absente
+  CHECK(!decode::NmeaDepth(Nmea("SDDPT,,0.6"), d));
+  CHECK(!decode::NmeaDepth(Nmea("SDDPT,-1.0,0.6"), d));
+  CHECK(!decode::NmeaDepth(Nmea("GPRMC,100000.22,A,4822.80716,N,00429.53773,W,6.01,90.09,261126,1.2,W,R"), d));
+
+  decode::NmeaPositionReading p;
+  CHECK(decode::NmeaPosition(Nmea("GPRMC,100000.22,A,4822.80716,N,00429.53773,W,6.01,90.09,261126,1.2,W,R"), p));
+  CHECK(!p.gga && p.talker == "GP" && p.fix == 4 && p.statusValid);
+  CHECK(std::fabs(p.lat - (48 + 22.80716 / 60)) < 1e-12 && std::fabs(p.lon + (4 + 29.53773 / 60)) < 1e-12);
+  CHECK(p.todNs == (10 * 3600) * S + 220000000LL && std::fabs(p.sogMs - 6.01 * 1852 / 3600) < 1e-9);
+  CHECK(decode::NmeaPosition(Nmea("GPRMC,100200.22,V,4822.80724,N,00429.23764,W,6.02,89.59,261126,1.2,W,E"), p));
+  CHECK(p.fix == 6 && !p.statusValid);
+  CHECK(decode::NmeaPosition(Nmea("GPRMC,100200.22,A,3348.1,S,15112.5,E,0,0,261126,,"), p));  // sans mode
+  CHECK(p.fix == 1 && p.lat < 0 && p.lon > 0);
+  CHECK(decode::NmeaPosition(Nmea("GPRMC,100200.22,V,3348.1,S,15112.5,E,0,0,261126,,"), p) && p.fix == 0);
+  CHECK(decode::NmeaPosition(Nmea("GNGGA,100200.22,4822.80724,N,00429.23764,W,6,00,,2.86,M,51.0,M,,"), p));
+  CHECK(p.gga && p.fix == 6 && p.satsUsed == 0 && p.hdop < 0 && p.talker == "GN");
+  CHECK(decode::NmeaPosition(Nmea("GPGGA,100000.22,4822.80716,N,00429.53773,W,4,15,0.7,2.91,M,51.0,M,,"), p));
+  CHECK(p.fix == 4 && p.satsUsed == 15 && std::fabs(p.hdop - 0.7) < 1e-12);
+  CHECK(!decode::NmeaPosition(Nmea("GPGGA,100000.22,,,,,0,00,,,M,,M,,"), p));  // sans position
+  CHECK(!decode::NmeaPosition(Nmea("GPGGA,100000.22,9122.0,N,00429.5,W,1,05,1.0,0,M,0,M,,"), p));
+  std::printf("décodage DPT / DBT / RMC / GGA : OK\n");
+  return 0;
+}
+
+// ---------------------------------------------------------------- 2. recette sur des phrases fabriquées
+constexpr int64_t kUtc0 = 1795687200LL * S;
+
+process::DirectRecipe MakeRecipe(process::RecipeOptions o = process::RecipeOptions()) {
+  return process::DirectRecipe(o, {{"gnss", "UDP:127.0.0.1:1"}, {"sonde", "UDP:127.0.0.1:2"}},
+                               [](int64_t mono) { return mono + kUtc0; });
+}
+
+// Position GNSS de la seconde i (RMC puis GGA de la même heure)
+void Fix(process::DirectRecipe& r, int i, int quality, const char* mode = "A", const char* status = "A") {
+  char tod[16], lat[24];
+  std::snprintf(tod, sizeof tod, "1000%02d.00", i);
+  std::snprintf(lat, sizeof lat, "4800.%04d", i * 6);  // 0,0006' par seconde : 1e-5 °
+  r.onSentence(0, i * S, Nmea(std::string("GPRMC,") + tod + "," + status + "," + lat + ",N,00400.0000,W,5.0,90.0,261126,,," + mode));
+  char gga[160];
+  std::snprintf(gga, sizeof gga, "GPGGA,%s,%s,N,00400.0000,W,%d,10,0.9,1.0,M,50.0,M,,", tod, lat, quality);
+  r.onSentence(0, i * S + 1000000, Nmea(gga));
+}
+
+int TestRecipe() {
+  std::vector<Sounding> out;
+  {  // DBT seul, puis DPT : passage définitif
+    auto r = MakeRecipe();
+    for (int i = 0; i <= 12; ++i) Fix(r, i, 1);
+    r.onSentence(1, S / 2, Nmea("SDDBT,39.4,f,12.00,M,6.6,F"));
+    r.onSentence(1, 3 * S / 2, Nmea("SDDBT,39.4,f,12.00,M,6.6,F"));
+    r.poll(2 * S, out);
+    CHECK(out.empty() && r.streams().empty());  // fenêtre de choix (3 s) pas finie
+    r.onSentence(1, 5 * S / 2, Nmea("SDDBT,39.4,f,12.00,M,6.6,F"));
+    r.poll(3 * S + S / 2 + 1, out);  // 3 s après la première DBT : chemin DBT choisi
+    CHECK(out.size() == 3 && r.streams().size() == 1 && r.streams()[0].path == "DBT");
+    CHECK(out[0].stream == 1 && out[0].state == SoundingState::Doubtful && std::fabs(out[0].z - 12.0f) < 1e-6);
+    CHECK(std::fabs(out[0].lat - (48 + 0.5e-5)) < 1e-9 && out[0].fix == 1 && !out[0].simulated);
+    CHECK(out[1].t_us == (kUtc0 + 3 * S / 2) / 1000);
+    out.clear();
+    r.onSentence(1, 9 * S / 2, Nmea("SDDPT,11.0,0.5"));
+    r.onSentence(1, 9 * S / 2 + 1000, Nmea("SDDBT,36.1,f,11.00,M,6.0,F"));
+    r.poll(5 * S + S / 2, out);
+    CHECK(out.size() == 1 && out[0].stream == 2 && out[0].state == SoundingState::Valid);
+    CHECK(std::fabs(out[0].z - 11.5f) < 1e-6);
+    auto st = r.streams();
+    CHECK(st.size() == 2 && !st[0].active && st[1].active && st[1].path == "DPT");
+    CHECK(st[1].sensor == "Sondeur SD (DPT, UDP:127.0.0.1:2)");
+    CHECK(r.counters().otherPath == 1);
+    out.clear();
+    // attente de la position suivante, puis dernière position et « douteux » après 3 s
+    r.onSentence(1, 12 * S + S / 2, Nmea("SDDPT,11.0,0.5"));
+    r.poll(13 * S, out);
+    CHECK(out.empty());
+    r.poll(15 * S + S / 2 + 1, out);
+    CHECK(out.size() == 1 && out[0].state == SoundingState::Doubtful && std::fabs(out[0].lat - (48 + 12e-5)) < 1e-9);
+  }
+  {  // aucune position : sonde écartée
+    auto r = MakeRecipe();
+    r.onSentence(1, S / 2, Nmea("SDDPT,11.0,0.5"));
+    out.clear();
+    r.poll(S, out);
+    CHECK(out.empty() && r.counters().noPosition == 0);
+    r.poll(4 * S, out);
+    CHECK(out.empty() && r.counters().noPosition == 1);
+  }
+  {  // estime : douteux pendant 10 s, puis rejeté ; dr_since ; immersion réglée
+    process::RecipeOptions o;
+    o.transducerDepth["sonde/SD"] = 0.4;
+    auto r = MakeRecipe(o);
+    for (int i = 0; i <= 16; ++i) Fix(r, i, 6, "E", "V");
+    for (int i = 0; i < 15; ++i) r.onSentence(1, i * S + S / 2, Nmea("SDDBT,39.4,f,12.00,M,6.6,F"));
+    out.clear();
+    r.poll(100 * S, out);
+    CHECK(out.size() == 15);
+    CHECK(std::fabs(out[0].z - 12.4f) < 1e-6 && out[0].fix == 6 && out[0].deadReckoning);
+    CHECK(out[9].state == SoundingState::Doubtful && out[10].state == SoundingState::Rejected);
+    CHECK(r.gnss().known && r.gnss().fix == 6 && !r.gnss().valid && r.gnss().drSinceUs == kUtc0 / 1000);
+  }
+  {  // récepteur ancien sans mode, statut V : fix 0, rejeté ; puis mode simulateur
+    auto r = MakeRecipe();
+    for (int i = 0; i <= 3; ++i)
+      r.onSentence(0, i * S, Nmea("GPRMC,1000" + std::string(i < 10 ? "0" : "") + std::to_string(i) +
+                                  ".00,V,4800.0000,N,00400.0000,W,0,0,261126,,"));
+    r.onSentence(1, S / 2, Nmea("SDDPT,11.0,0.5"));
+    out.clear();
+    r.poll(10 * S, out);
+    CHECK(out.size() == 1 && out[0].state == SoundingState::Rejected && out[0].fix == 0 && !out[0].simulated);
+    CHECK(!r.simulated());
+    for (int i = 4; i <= 6; ++i) Fix(r, i, 8, "S");
+    r.onSentence(1, 4 * S + S / 2, Nmea("SDDPT,11.0,0.5"));
+    r.poll(10 * S, out);
+    CHECK(out.size() == 2 && out[1].simulated && out[1].state == SoundingState::Valid && out[1].fix == 8);
+    r.onSentence(1, 7 * S, Nmea("PHBSIM,1,s,set,0.0,0"));
+    CHECK(r.simulated() && r.sourceSimulated(1) && !r.sourceSimulated(0));
+  }
+  std::printf("recette « direct » : OK\n");
+  return 0;
+}
+
+// ---------------------------------------------------------------- 3. capture HydroSim rejouée vers le service
+struct Line {
+  double t = 0;
+  std::string output;
+  std::string bytes;
+};
+
+bool Unescape(const std::string& s, std::string& out) {
+  out.clear();
+  for (size_t i = 0; i < s.size(); ++i) {
+    if (s[i] != '\\') {
+      out.push_back(s[i]);
+      continue;
+    }
+    if (++i >= s.size()) return false;
+    switch (s[i]) {
+      case 'r': out.push_back('\r'); break;
+      case 'n': out.push_back('\n'); break;
+      case 't': out.push_back('\t'); break;
+      case '\\': out.push_back('\\'); break;
+      case 'x':
+        if (i + 2 >= s.size()) return false;
+        out.push_back(static_cast<char>(std::strtol(s.substr(i + 1, 2).c_str(), nullptr, 16)));
+        i += 2;
+        break;
+      default: return false;
+    }
+  }
+  return true;
+}
+
+std::vector<std::string> Split(const std::string& row, size_t n) {
+  std::vector<std::string> c;
+  size_t p = 0;
+  for (size_t k = 0; k + 1 < n; ++k) {
+    const size_t q = row.find('\t', p);
+    if (q == std::string::npos) return {};
+    c.push_back(row.substr(p, q - p));
+    p = q + 1;
+  }
+  c.push_back(row.substr(p));
+  return c;
+}
+
+bool LoadCapture(const std::string& path, std::vector<Line>& lines) {
+  std::ifstream f;
+  bathycore::util::OpenIn(f, path, std::ios::in | std::ios::binary);
+  if (!f) return false;
+  std::string row;
+  while (std::getline(f, row)) {
+    if (row.empty() || row[0] == '#') continue;
+    const auto c = Split(row, 5);
+    if (c.size() != 5) return false;
+    Line l;
+    l.t = std::strtod(c[0].c_str(), nullptr);
+    l.output = c[1];
+    if (!Unescape(c[4], l.bytes)) return false;
+    lines.push_back(l);
+  }
+  return !lines.empty();
+}
+
+struct Expected {
+  double t = 0, z = 0, lat = 0, lon = 0;
+  int q = 0, fix = 0;
+  double v = 0;  // vitesse de l'interpolation (degrés par seconde simulée)
+};
+struct ExpectedFile {
+  std::vector<Expected> s;
+  uint64_t dbtOk = 0;
+  std::vector<double> transitions;  // début / fin de l'estime, limite dr_max : tolérance d'ordre de réception
+};
+
+bool LoadExpected(const std::string& path, ExpectedFile& e) {
+  std::ifstream f;
+  bathycore::util::OpenIn(f, path, std::ios::in | std::ios::binary);
+  if (!f) return false;
+  std::string row;
+  double drMax = 10;
+  std::vector<double> starts;
+  while (std::getline(f, row)) {
+    if (!row.empty() && row.back() == '\r') row.pop_back();
+    if (row.empty()) continue;
+    if (row[0] == '#') {
+      const auto c = Split(row, 2);
+      if (c.size() == 2 && c[0] == "# dbt_ok") e.dbtOk = std::strtoull(c[1].c_str(), nullptr, 10);
+      if (c.size() == 2 && c[0] == "# dr_max_s") drMax = std::strtod(c[1].c_str(), nullptr);
+      if (c.size() == 2 && c[0] == "# dr_start_s") {
+        size_t p = 0;
+        while (p < c[1].size()) {
+          starts.push_back(std::strtod(c[1].c_str() + p, nullptr));
+          const size_t q = c[1].find(',', p);
+          if (q == std::string::npos) break;
+          p = q + 1;
+        }
+      }
+      continue;
+    }
+    const auto c = Split(row, 7);
+    if (c.size() != 7) return false;
+    Expected x;
+    x.t = std::strtod(c[0].c_str(), nullptr);
+    x.z = std::strtod(c[1].c_str(), nullptr);
+    x.lat = std::strtod(c[2].c_str(), nullptr);
+    x.lon = std::strtod(c[3].c_str(), nullptr);
+    x.q = std::atoi(c[4].c_str());
+    x.fix = std::atoi(c[5].c_str());
+    x.v = std::strtod(c[6].c_str(), nullptr);
+    e.s.push_back(x);
+  }
+  for (double s0 : starts) e.transitions.push_back(s0 + drMax);
+  // changements de fix (début et fin de l'estime) : relevés dans les sondes attendues
+  for (size_t i = 1; i < e.s.size(); ++i)
+    if (e.s[i].fix != e.s[i - 1].fix) e.transitions.push_back(e.s[i].t);
+  return !e.s.empty();
+}
+
+#if defined(_WIN32)
+using Sock = SOCKET;
+const Sock kNoSock = INVALID_SOCKET;
+void CloseSock(Sock s) { closesocket(s); }
+#else
+using Sock = int;
+const Sock kNoSock = -1;
+void CloseSock(Sock s) { ::close(s); }
+#endif
+
+sockaddr_in Loopback(int port) {
+  sockaddr_in a{};
+  a.sin_family = AF_INET;
+  a.sin_port = htons(static_cast<uint16_t>(port));
+  a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  return a;
+}
+
+// Client WebSocket brut : note les messages texte reçus
+struct RawClient {
+  net::WsClient ws;
+  std::mutex m;
+  std::vector<std::string> rx;
+  std::atomic<bool> closed{false};
+  bool connect(int port, std::string& err) {
+    net::WsClient::Handlers h;
+    h.onMessage = [this](net::WsMessage&& msg) {
+      std::lock_guard<std::mutex> lk(m);
+      rx.push_back(msg.data);
+    };
+    h.onClose = [this] { closed = true; };
+    return ws.connect("127.0.0.1", port, c2::kPath, 1500, h, err);
+  }
+  std::vector<std::string> take() {
+    std::lock_guard<std::mutex> lk(m);
+    return rx;
+  }
+  // indice du premier message de type `type` à partir de `from` (et dont le texte contient `with`) ; -1 sinon
+  int find(const std::string& type, size_t from = 0, const std::string& with = std::string()) {
+    std::lock_guard<std::mutex> lk(m);
+    for (size_t i = from; i < rx.size(); ++i)
+      if (rx[i].find("\"type\":\"" + type + "\"") != std::string::npos &&
+          (with.empty() || rx[i].find(with) != std::string::npos))
+        return static_cast<int>(i);
+    return -1;
+  }
+};
+
+std::string HelloText(const std::vector<std::string>& subs, const char* proto = "2.0") {
+  c2::Hello h;
+  h.from = "essai";
+  h.version = "0";
+  h.client = "eeeeeeee-0000-4000-8000-000000000000";
+  h.subscribe = subs;
+  std::string t = c2::Encode(h);
+  if (std::string(proto) != "2.0") t.replace(t.find("\"2.0\""), 5, std::string("\"") + proto + "\"");
+  return t;
+}
+
+// Sondes reçues par un client brut en réponse à `req` (rejeu)
+size_t CountReplay(RawClient& rc, int64_t req, std::vector<Sounding>* all = nullptr) {
+  size_t n = 0;
+  for (const auto& t : rc.take()) {
+    Json j;
+    std::string type, err;
+    bool major = false;
+    if (!c2::ParseEnvelope(t, j, type, major, err) || type != "soundings") continue;
+    c2::Soundings b;
+    if (!c2::Decode(j, b, err) || !b.replay || b.req != req) continue;
+    n += b.size();
+    if (all) {
+      std::vector<Sounding> s;
+      c2::ToSoundings(b, s);
+      all->insert(all->end(), s.begin(), s.end());
+    }
+  }
+  return n;
+}
+
+c2::ClientOptions ClientOpts(int port) {
+  c2::ClientOptions o;
+  o.host = "127.0.0.1";
+  o.port = port;
+  o.version = "essai";
+  o.clientId = "aaaaaaaa-0000-4000-8000-000000000000";
+  o.retryMs = 300;
+  return o;
+}
+
+bool SameTimes(std::vector<c2::LiveSounding> a, std::vector<c2::LiveSounding> b) {
+  auto key = [](const c2::LiveSounding& x) { return x.t_us; };
+  std::sort(a.begin(), a.end(), [&](const auto& x, const auto& y) { return key(x) < key(y); });
+  std::sort(b.begin(), b.end(), [&](const auto& x, const auto& y) { return key(x) < key(y); });
+  if (a.size() != b.size()) return false;
+  for (size_t i = 0; i < a.size(); ++i)
+    if (a[i].t_us != b[i].t_us || a[i].z != b[i].z || a[i].lat != b[i].lat || a[i].flags != b[i].flags) return false;
+  return true;
+}
+
+int TestService(const fs::path& base, const std::vector<Line>& capture, const ExpectedFile& ex, double speed) {
+  const fs::path dir = base / "service";
+  fs::create_directories(dir);
+  const auto scale = [&](int64_t ns) { return static_cast<int64_t>(double(ns) / speed); };
+
+  service::ServiceOptions so;
+  so.raw.dir = dir.u8string();
+  so.raw.hbVersion = "0.0.0-essai";
+  so.raw.simulated = true;
+  so.raw.hydrosimSession = "t04ref00";
+  so.raw.hostId = "0d1e2f3a-0000-4000-8000-00000000abcd";
+  so.raw.registryJson = R"({"schema":"hydrosim-set/1","name":"OpenBathy T04 NMEA 0183 direct"})";
+  io::ConnectionConfig g;
+  g.name = "gnss";
+  g.kind = io::ConnectionKind::Udp;
+  g.address = "127.0.0.1";
+  g.port = 0;
+  g.silenceNs = scale(12 * S);
+  g.retryNs = 500000000;
+  io::ConnectionConfig sd = g;
+  sd.name = "sonde";
+  so.connections = {g, sd};
+  so.recipe.pathWindowNs = scale(so.recipe.pathWindowNs);
+  so.recipe.positionWaitNs = scale(so.recipe.positionWaitNs);
+  so.recipe.maxFixGapNs = scale(so.recipe.maxFixGapNs);
+  so.recipe.drMaxNs = scale(so.recipe.drMaxNs);
+  so.recipe.gnssSilenceNs = scale(so.recipe.gnssSilenceNs);
+  so.memoryNs = 4 * S;  // au-delà, rejeu relu dans le .hbj
+  so.wsAddress = "127.0.0.1";
+  so.wsPort = 0;
+  so.journalEveryNs = S;
+  so.statusMinNs = S;
+
+  service::Service svc;
+  CHECK(svc.start(so));
+  const int wsPort = svc.wsPort();
+  CHECK(wsPort > 0);
+  int gPort = 0, sPort = 0;
+  CHECK(WaitFor([&] {
+    for (const auto& c : svc.acquisition().status()) {
+      if (c.name == "gnss") gPort = c.localPort;
+      if (c.name == "sonde") sPort = c.localPort;
+    }
+    return gPort > 0 && sPort > 0;
+  }));
+
+  // clients : A tout du long ; R note les status ; B coupé puis repris
+  c2::Client A, B;
+  A.start(ClientOpts(wsPort));
+  RawClient R;
+  std::string err;
+  CHECK(R.connect(wsPort, err));
+  CHECK(R.ws.sendText(HelloText({"status"})));
+  CHECK(WaitFor([&] { return A.view().state == c2::LinkState::Connected && R.find("status") >= 0; }));
+
+  // rejeu dans l'ordre de la capture, un seul fil (deux sockets UDP)
+  Sock udp = socket(AF_INET, SOCK_DGRAM, 0);
+  CHECK(udp != kNoSock);
+  const sockaddr_in toG = Loopback(gPort), toS = Loopback(sPort);
+  const int64_t simNs = static_cast<int64_t>(1e9 / speed);
+  const int64_t t0 = MonoNs() + 200000000;
+  bool bStarted = false, bStopped = false, bRestarted = false;
+  for (const Line& l : capture) {
+    // au rythme du temps simulé, à la ms près : sommeil jusqu'à 20 ms avant, puis attente active (le sommeil de
+    // Windows a une résolution d'environ 15 ms ; l'interpolation des positions y est sensible)
+    const int64_t at = t0 + static_cast<int64_t>(l.t * double(simNs));
+    const int64_t wait = at - MonoNs() - 20000000;
+    if (wait > 0) std::this_thread::sleep_for(std::chrono::nanoseconds(wait));
+    while (MonoNs() < at) std::this_thread::yield();
+    const sockaddr_in& to = l.output == "gnss0183" ? toG : toS;
+    sendto(udp, l.bytes.data(), static_cast<int>(l.bytes.size()), 0, reinterpret_cast<const sockaddr*>(&to),
+           sizeof to);
+    if (!bStarted && l.t >= 80) {
+      B.start(ClientOpts(wsPort));  // arrive en cours de session : rattrapage par fetch depuis le seq 1
+      bStarted = true;
+    }
+    if (!bStopped && l.t >= 130) {
+      B.stop();
+      bStopped = true;
+    }
+    if (!bRestarted && l.t >= 180) {
+      B.start(ClientOpts(wsPort));  // resume
+      bRestarted = true;
+    }
+  }
+  CloseSock(udp);
+  SleepMs(static_cast<int>(scale(so.recipe.positionWaitNs) / 1000000) + 1500);  // dernières sondes, derniers lots
+
+  // client brut : version refusée
+  {
+    RawClient C;
+    CHECK(C.connect(wsPort, err));
+    CHECK(C.ws.sendText(HelloText({"status"}, "3.0")));
+    CHECK(WaitFor([&] { return C.find("error", 0, "\"code\":\"proto\"") >= 0 && C.closed.load(); }));
+  }
+  // client brut : fetch par temps (toute la session), par seq, session inconnue, commande refusée
+  RawClient D;
+  CHECK(D.connect(wsPort, err));
+  CHECK(D.ws.sendText(HelloText({})));
+  CHECK(WaitFor([&] { return D.find("status") >= 0; }));
+  const std::string session = svc.session();
+  c2::Fetch f;
+  f.session = session;
+  f.req = 7;
+  f.hasSoundings = true;
+  f.stream = 1;
+  f.fromT = 0;
+  CHECK(D.ws.sendText(c2::Encode(f)));
+  f.req = 8;
+  f.fromT = -1;
+  f.fromSeq = 3;
+  CHECK(D.ws.sendText(c2::Encode(f)));
+  c2::Fetch bad = f;
+  bad.session = "99999999-0000-4000-8000-000000000000";
+  bad.req = 9;
+  CHECK(D.ws.sendText(c2::Encode(bad)));
+  CHECK(D.ws.sendText(R"({"type":"record_start","proto":"2.0","req":10})"));
+  CHECK(WaitFor([&] {
+    return D.find("fetch_end", 0, "\"req\":7") >= 0 && D.find("fetch_end", 0, "\"req\":8") >= 0 &&
+           D.find("error", 0, "\"code\":\"session\"") >= 0 && D.find("error", 0, "\"code\":\"refused\"") >= 0;
+  }));
+  std::vector<Sounding> fetched;
+  const size_t nAll = CountReplay(D, 7, &fetched);
+  const size_t nFrom3 = CountReplay(D, 8);
+
+  // fin de session
+  const service::ServiceStats stats = svc.stats();
+  const auto streams = svc.streams();
+  const auto rc = svc.recipeCounters();
+  CHECK(svc.stop());
+  CHECK(WaitFor([&] { return A.view().sessionEnded && B.view().sessionEnded; }));
+  const c2::ClientView va = A.view(), vb = B.view();
+  std::vector<c2::LiveSounding> sa, sb;
+  A.copy(0, 0, sa);
+  B.copy(0, 0, sb);
+  A.stop();
+  B.stop();
+
+  std::printf("service : %zu sondes reçues par A (attendu %zu), B %zu, fetch complet %zu ; %llu lots, %llu "
+              "renvoyés, %llu hello, %llu fetch\n",
+              sa.size(), ex.s.size(), sb.size(), nAll, static_cast<unsigned long long>(stats.batches),
+              static_cast<unsigned long long>(stats.replayed), static_cast<unsigned long long>(stats.hellos),
+              static_cast<unsigned long long>(stats.fetches));
+  // un seul flux : DPT du sondeur ; DBT laissé au brut
+  CHECK(streams.size() == 1 && streams[0].path == "DPT" && streams[0].active && streams[0].orderRefused == 0);
+  CHECK(rc.otherPath == ex.dbtOk && rc.noPosition == 0);
+  CHECK(va.lost == 0 && vb.lost == 0 && va.refused == 0 && vb.refused == 0);
+  CHECK(vb.connects >= 1);  // B repris : resume de la session (compteurs remis à zéro par start)
+  CHECK(vb.lastHello.find("\"resume\":{\"session\":\"" + session + "\"") != std::string::npos);
+
+  // status vu par A
+  CHECK(va.hasStatus && va.status.session == session && va.status.host == so.raw.hostId);
+  CHECK(va.status.state == "simulation" && va.status.simulated && va.status.streams.size() == 1);
+  CHECK(va.status.streams[0].sensor == "Sondeur SD (DPT, UDP:127.0.0.1:0)");
+  CHECK(va.status.sources.size() == 2 && va.status.sources[0].simulated);
+  CHECK(va.status.gnss.size() == 1 && va.status.gnss[0].fix == 4 && va.status.gnss[0].drSince == -1);
+  CHECK(va.status.hasJournal && va.status.journalRecords > 0 && va.status.journalRecords <= sa.size());
+  // estime annoncée par status pendant la coupure du RTK, puis levée
+  {
+    int dr = -1, back = -1;
+    const auto all = R.take();
+    for (size_t i = 0; i < all.size(); ++i) {
+      if (all[i].find("\"type\":\"status\"") == std::string::npos) continue;
+      if (dr < 0 && all[i].find("\"fix\":6") != std::string::npos &&
+          all[i].find("\"dr_since\":null") == std::string::npos)
+        dr = static_cast<int>(i);
+      if (dr >= 0 && back < 0 && all[i].find("\"fix\":4") != std::string::npos) back = static_cast<int>(i);
+    }
+    CHECK(dr >= 0 && back > dr);
+  }
+
+  // sondes de A comparées au calcul indépendant (temps à l'échelle du rejeu)
+  std::sort(sa.begin(), sa.end(), [](const auto& x, const auto& y) { return x.t_us < y.t_us; });
+  CHECK(sa.size() == ex.s.size());
+  int tolerated = 0;
+  const double tA0 = double(sa[0].t_us);
+  for (size_t i = 0; i < sa.size(); ++i) {
+    const auto& s = sa[i];
+    const Expected& e = ex.s[i];
+    const double tSim = ex.s[0].t + (double(s.t_us) - tA0) * 1e-6 * speed;
+    // position : 3e-6 ° (≈ 0,3 m), plus l'effet de 150 ms simulées d'écart de réception (≈ 19 ms réelles à ×8 :
+    // machines de la CI chargées)
+    const double tolPos = 3e-6 + 0.15 * e.v;
+    if (std::fabs(tSim - e.t) > 0.25 || std::fabs(double(s.z) - e.z) > 1e-4 || std::fabs(s.lat - e.lat) > tolPos ||
+        std::fabs(s.lon - e.lon) > tolPos || !s.simulated() || s.stream != 1) {
+      std::printf("sonde %zu : t %.3f / %.3f  z %.3f / %.3f  lat %.7f / %.7f  lon %.7f / %.7f\n", i, tSim, e.t,
+                  double(s.z), e.z, s.lat, e.lat, s.lon, e.lon);
+      return 1;
+    }
+    if (s.state() != e.q || s.fix != e.fix) {
+      // ordre de réception gnss / sonde (9 ms simulées d'écart) près d'un changement de fix : toléré
+      bool closeToChange = false;
+      for (double tr : ex.transitions) closeToChange = closeToChange || std::fabs(e.t - tr) < 0.6;
+      if (!closeToChange) {
+        std::printf("sonde %zu (t %.3f) : état %d / %d, fix %d / %d\n", i, e.t, s.state(), e.q, s.fix, e.fix);
+        return 1;
+      }
+      ++tolerated;
+    }
+    CHECK(s.deadReckoning() == (s.fix == 6));
+  }
+  CHECK(tolerated <= 3);
+  // B (arrivé en cours, coupé, repris) et le fetch complet : exactement les mêmes sondes que A
+  CHECK(SameTimes(sa, sb));
+  CHECK(nAll == sa.size() && fetched.size() == sa.size());
+  CHECK(nFrom3 > 0 && nFrom3 < nAll);
+  CHECK(stats.replayed > 0);
+
+  // journal .hbj relu
+  const auto files = svc.journalFiles();
+  CHECK(files.size() == 1);
+  bathycore::model::HbjReader rd;
+  CHECK(rd.open(files[0], err));
+  CHECK(rd.count() == sa.size() && rd.header().simulated && !rd.header().zrefDatum);
+  CHECK(rd.header().json.find("\"recipe\":\"direct-0.1-") != std::string::npos);
+  CHECK(rd.header().json.find("\"streams\":[{\"id\":1,\"sensor\":\"Sondeur SD (DPT, UDP:127.0.0.1:0)\"") !=
+        std::string::npos);
+  std::vector<Sounding> hs;
+  CHECK(rd.read(0, static_cast<size_t>(rd.count()), hs, err));
+  std::sort(fetched.begin(), fetched.end(), [](const auto& x, const auto& y) { return x.t_us < y.t_us; });
+  for (size_t i = 0; i < hs.size(); ++i) {
+    CHECK(hs[i].t_us == sa[i].t_us && hs[i].z == sa[i].z && hs[i].fix == sa[i].fix && hs[i].simulated);
+    CHECK(fetched[i].t_us == sa[i].t_us && fetched[i].replay);
+  }
+  std::printf("service du direct : OK (%d écarts d'état tolérés près d'un changement de fix)\n", tolerated);
+  return 0;
+}
+
+// ---------------------------------------------------------------- banc d'essai à la main (--serve)
+int Serve(const fs::path& dir, int udpPort, int wsPort, const std::string& replay, double speed) {
+  std::vector<Line> capture;
+  if (!replay.empty() && !LoadCapture(replay, capture)) {
+    std::printf("capture illisible : %s\n", replay.c_str());
+    return 1;
+  }
+  std::error_code ec;
+  fs::create_directories(dir, ec);
+  service::ServiceOptions so;
+  so.raw.dir = dir.u8string();
+  so.raw.hbVersion = "0.0.0-banc";
+  so.raw.simulated = true;  // banc d'essai : données de HydroSim, marquées simulées partout
+  so.raw.hostId = "banc-essai";
+  so.raw.registryJson = R"({"schema":"hydrosim-set/1","name":"banc d'essai test_ws --serve"})";
+  io::ConnectionConfig c;
+  c.name = "nmea";
+  c.kind = io::ConnectionKind::Udp;
+  c.address = "127.0.0.1";
+  c.port = udpPort;
+  so.connections = {c};
+  so.wsPort = wsPort;
+  service::Service svc;
+  if (!svc.start(so)) {
+    std::printf("démarrage impossible : %s\n", svc.error().c_str());
+    return 1;
+  }
+  std::printf("service du direct : NMEA 0183 UDP 127.0.0.1:%d -> WebSocket ws://<cette machine>:%d/v2\n", udpPort,
+              svc.wsPort());
+  std::printf("brut et journal .hbj : %s\n", dir.u8string().c_str());
+  std::printf("Entrée pour arrêter.\n");
+  std::atomic<bool> stop{false};
+  std::thread player;
+  if (!capture.empty()) {
+    player = std::thread([&] {
+      Sock udp = socket(AF_INET, SOCK_DGRAM, 0);
+      const sockaddr_in to = Loopback(udpPort);
+      while (!stop) {
+        const int64_t t0 = MonoNs();
+        for (const Line& l : capture) {
+          if (stop) break;
+          const int64_t at = t0 + static_cast<int64_t>(l.t * 1e9 / speed);
+          while (!stop && MonoNs() < at) SleepMs(5);
+          sendto(udp, l.bytes.data(), static_cast<int>(l.bytes.size()), 0, reinterpret_cast<const sockaddr*>(&to),
+                 sizeof to);
+        }
+      }
+      CloseSock(udp);
+    });
+    std::printf("capture rejouée en boucle (×%.1f) : %zu phrases\n", speed, capture.size());
+  }
+  std::thread ticker([&] {
+    while (!stop) {
+      for (int i = 0; i < 50 && !stop; ++i) SleepMs(100);
+      if (stop) break;
+      const auto st = svc.stats();
+      const auto rc = svc.recipeCounters();
+      std::printf("clients %llu, sondes %llu, lots %llu, renvoyés %llu\n", static_cast<unsigned long long>(st.clients),
+                  static_cast<unsigned long long>(rc.produced), static_cast<unsigned long long>(st.batches),
+                  static_cast<unsigned long long>(st.replayed));
+      std::fflush(stdout);
+    }
+  });
+  std::string line;
+  std::getline(std::cin, line);
+  stop = true;
+  if (player.joinable()) player.join();
+  ticker.join();
+  const bool ok = svc.stop();
+  std::printf("arrêté%s\n", ok ? "" : (" : " + svc.error()).c_str());
+  return ok ? 0 : 1;
+}
+
+int Run(const std::vector<std::string>& args) {
+  for (const auto& a : args)
+    if (a == "--serve") {
+      fs::path dir = fs::current_path() / "hb_serve";
+      int udp = 10110, ws = 10120;
+      double speed = 1;
+      std::string replay;
+      for (size_t i = 1; i < args.size(); ++i) {
+        if (args[i] == "--serve") continue;
+        if (args[i] == "--dir" && i + 1 < args.size()) dir = fs::u8path(args[++i]);
+        else if (args[i] == "--udp" && i + 1 < args.size()) udp = std::atoi(args[++i].c_str());
+        else if (args[i] == "--ws" && i + 1 < args.size()) ws = std::atoi(args[++i].c_str());
+        else if (args[i] == "--replay" && i + 1 < args.size()) replay = args[++i];
+        else if (args[i] == "--speed" && i + 1 < args.size()) speed = std::max(0.1, std::atof(args[++i].c_str()));
+        else {
+          std::printf("usage : test_ws --serve [--udp <port>] [--ws <port>] [--dir <dossier>] [--replay <capture.tsv>] "
+                      "[--speed <x>]\n");
+          return 2;
+        }
+      }
+      return Serve(dir, udp, ws, replay, speed);
+    }
+  fs::path dir = fs::current_path() / "hb_test_ws";
+  std::string capturePath, expectedPath;
+  for (size_t i = 1; i < args.size(); ++i) {
+    if (args[i] == "--dir" && i + 1 < args.size()) dir = fs::u8path(args[++i]);
+    else if (args[i] == "--capture" && i + 1 < args.size()) capturePath = args[++i];
+    else if (args[i] == "--expected" && i + 1 < args.size()) expectedPath = args[++i];
+    else {
+      std::printf("usage : test_ws --capture <capture.tsv> --expected <attendu.tsv> [--dir <dossier>]\n");
+      return 2;
+    }
+  }
+  std::vector<Line> capture;
+  ExpectedFile ex;
+  if (capturePath.empty() || !LoadCapture(capturePath, capture)) {
+    std::printf("capture HydroSim illisible : %s\n", capturePath.c_str());
+    return 1;
+  }
+  if (expectedPath.empty() || !LoadExpected(expectedPath, ex)) {
+    std::printf("sondes attendues illisibles : %s\n", expectedPath.c_str());
+    return 1;
+  }
+  std::printf("capture HydroSim (données simulées) : %zu phrases ; %zu sondes attendues\n", capture.size(),
+              ex.s.size());
+  const char* light = std::getenv("HB_TEST_LIGHT");
+  const bool isLight = light && *light && std::strcmp(light, "0") != 0;
+  std::error_code ec;
+  fs::remove_all(dir, ec);
+  fs::create_directories(dir, ec);
+  CHECK(!ec);
+  int fail = TestDecode();
+  if (!fail) fail = TestRecipe();
+  if (!fail) fail = TestService(dir, capture, ex, isLight ? 4.0 : 8.0);
+  if (fail) {
+    std::printf("ÉCHEC : fichiers gardés dans %s\n", dir.u8string().c_str());
+    return 1;
+  }
+  fs::remove_all(dir, ec);
+  std::printf("tous les essais du service du direct réussis\n");
+  return 0;
+}
+
+}  // namespace
+
+#if defined(_WIN32)
+int wmain(int argc, wchar_t** argv) {
+  SetConsoleOutputCP(CP_UTF8);
+  WSADATA w;
+  WSAStartup(MAKEWORD(2, 2), &w);
+  std::vector<std::string> a;
+  for (int i = 0; i < argc; ++i) {
+    const int n = WideCharToMultiByte(CP_UTF8, 0, argv[i], -1, nullptr, 0, nullptr, nullptr);
+    std::string u(n > 0 ? n - 1 : 0, '\0');
+    if (n > 1) WideCharToMultiByte(CP_UTF8, 0, argv[i], -1, &u[0], n, nullptr, nullptr);
+    a.push_back(u);
+  }
+  return Run(a);
+}
+#else
+int main(int argc, char** argv) { return Run(std::vector<std::string>(argv, argv + argc)); }
+#endif

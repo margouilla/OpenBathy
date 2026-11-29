@@ -52,10 +52,20 @@ class BathyDialog : public wxDialog {
   void RefreshDb();                       // liste des sources de la base
   void RefreshDatum();                    // référence verticale (texte, boutons)
   void SetDbStatus(const wxString& t);
+  void RefreshLive();                     // état du direct de HydroBridge (onglet Direct)
 
  private:
   wxSizer* BuildPaletteBox(wxWindow* p);
   wxSizer* BuildDisplayBox(wxWindow* p);
+  wxSizer* BuildLiveBox(wxWindow* p);  // onglet Direct : réception de HydroBridge
+  void OnLiveSettings();
+  wxCheckBox* m_liveOn = nullptr;
+  wxCheckBox* m_liveShow = nullptr;
+  wxTextCtrl* m_liveHost = nullptr;
+  wxSpinCtrl* m_livePort = nullptr;
+  wxStaticText* m_liveState = nullptr;
+  wxStaticText* m_liveSession = nullptr;
+  wxStaticText* m_liveSim = nullptr;
   void SetWrapped(wxStaticText* w, const wxString& t);  // texte coupé + page réorganisée
   void RelayoutPage(wxWindow* w);                       // page d'onglet contenant w
   wxString m_tideRaw, m_dbRaw;                          // textes avant coupure

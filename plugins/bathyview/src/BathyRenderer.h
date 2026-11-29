@@ -27,6 +27,7 @@
 #include "ocpn_plugin.h"
 #include "core/BathyLayer.h"
 #include "core/ColorRamp.h"
+#include "bathycore/c2/Client.h"
 #include "core/Contours.h"
 #include "core/Soundings.h"
 
@@ -84,6 +85,17 @@ class BathyRenderer {
   void RenderBannerGL(PlugIn_ViewPort* vp, const DisplaySettings& s);
   void RenderBannerDC(wxDC& dc, PlugIn_ViewPort* vp, const DisplaySettings& s);
   void RenderCursorDC(wxDC& dc, PlugIn_ViewPort* vp, const wxString& text, int fontSize);
+  // Direct de HydroBridge (A-VALIDER Q14) : sondes en points colorés par la palette (« douteux » cerclé,
+  // « rejeté » gris), bandeaux en haut au centre (SIMULATION, GNSS À L'ESTIME, déconnecté : A-VALIDER Q19)
+  struct LiveNote {
+    wxString text;
+    uint32_t bg = 0;   // couleur du fond (RGBA)
+    bool top = true;   // en haut au centre (les uns sous les autres), sinon en bas à gauche (inutilisé)
+  };
+  void RenderLiveGL(PlugIn_ViewPort* vp, const std::vector<bathycore::c2::LiveSounding>& pts,
+                    const pd::ColorRamp& ramp, const std::vector<LiveNote>& notes, int fontSize);
+  void RenderLiveDC(wxDC& dc, PlugIn_ViewPort* vp, const std::vector<bathycore::c2::LiveSounding>& pts,
+                    const pd::ColorRamp& ramp, const std::vector<LiveNote>& notes, int fontSize);
   // Position du curseur pour l'étiquette de lecture (on=false : masquée)
   void SetCursor(bool on, double lat, double lon) { m_curOn = on; m_curLat = lat; m_curLon = lon; }
   // couches ajoutées / retirées ; la vue adoptée (AdoptPending) garde ses textures et isobathes

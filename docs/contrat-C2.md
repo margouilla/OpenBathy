@@ -1,10 +1,33 @@
-# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.5)
+# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.6)
 
-Statut : **v0.5 du 2026-11-28**, première version d'OpenBathy (architecture v0.1, § 3 et § 8 étape 5). Remplace la
-v0.4 (`docs/hydrobridge/HydroBridge_pi-modele-donnees-contrat-v0.4.md`, dans l'historique git ; v0 à v0.3 dans
-`hydrobridge/archives/`). Rien n'est encore implémenté des échanges.
+Statut : **v0.6 du 2026-11-29** (session 4 : service WebSocket et direct). Protocole **2.0** inchangé. Implémenté :
+`hello`, `status`, `soundings`, `journal`, `session_end`, `fetch` (sondes), `fetch_end`, `error` — messages dans
+`libs/c2` (une seule implémentation pour les deux produits), transport WebSocket dans `libs/net` (CivetWeb 1.16),
+service dans `apps/hydrobridge/src/service/`, client du direct dans BathyView. `tiles` et `contacts` : pas encore
+(un `fetch` de tuiles ou de contacts reçoit seulement `fetch_end`).
 
-Changements depuis la v0.4 :
+Changements depuis la v0.5 (précisions de l'implémentation, aucun changement de format des messages) :
+- `status.host` : **identifiant anonyme de l'installation**, jamais le nom de la machine (A-VALIDER Q16 a, comme
+  `host_id` du brut, Q8) ; `status.sources[].sensor` : numéro de la connexion (à partir de 1) ; `status.state` :
+  `simulation` pour une session simulée, sinon `live`.
+- `resume` : les flux absents de `resume.soundings` sont renvoyés depuis le `seq` 1 ; les lots renvoyés portent
+  `"replay":true` sans `req` et ne sont pas suivis de `fetch_end`.
+- Un client qui arrive en cours de session (sans `resume`) reçoit le direct ; au premier lot dont le `seq` dépasse
+  1, il redemande le début par `fetch` (trou de `seq`).
+- `status` : envoyé à chaque changement visible (flux, fix, estime, simulé, fichier du journal), et pour une hausse
+  de `order_refused` au plus une fois toutes les 5 s.
+- `error.code` : `proto` (majeure inconnue : connexion fermée après le message), `session` (`fetch` d'une autre
+  session), `refused` (tout autre message que `hello` et `fetch` : aucune commande dans cette version, A-VALIDER
+  Q17), `invalid` (message illisible ou incomplet, `fetch` avant `hello`, message binaire : connexion fermée).
+- Un client trop lent (file d'envoi de plus de 32 Mio) est fermé ; il se reconnecte et rattrape par `resume`. Le
+  rejeu (`resume`, `fetch`) est servi tant que la file du client reste sous 1 Mio.
+- Journal `.hbj` (§ 6.5) : chaque lot y est écrit d'un coup (enregistrements contigus : un lot ancien se relit
+  exactement, même `seq`) ; l'entête décrit les flux connus à sa création ; un flux apparu ensuite ouvre le fichier
+  suivant de la session (`<nom>_2.hbj`, `_3`…), `status.journal.name` donne le fichier en cours et `records` le
+  total de la session. Champ `recipe` de l'entête : identifiant de la recette (`direct-0.1-<empreinte>`).
+- Recette « direct » (première production de sondes) : décrite au § 3 bis.
+
+Changements de la v0.5 depuis la v0.4 :
 - **Transport réseau** (§ 4) : HydroBridge est une application autonome (PC ou Raspberry Pi), plus un plugin. Les
   messages de plugin `HYDROBRIDGE_*_V1` d'OpenCPN sont remplacés par des **messages JSON sur WebSocket**, sur la
   seule interface réseau du service ; BathyView en est un client. Mêmes contenus ; version de protocole **2.0**
@@ -163,6 +186,23 @@ réduction utilise la hauteur ellipsoïdale, § 3).
 - Option : HydroBridge réduit lui-même (`zref = datum`, `datum` = « ZH », « IGN69 »…) quand il dispose d'une meilleure information (marégraphe en direct, GNSS RTK en hauteur ellipsoïdale). BathyView n'applique alors aucune marée. Cette option exige un fix 4 (RTK fixe) ; en 5 la réduction est faite mais la sonde passe « douteux » ; en dessous, retour à `zref = surface`.
 - BathyView ne doit jamais deviner : sans `zref`, le message est refusé.
 
+## 3 bis. Recette « direct » (v0.6)
+
+Première production de sondes en direct, à partir des phrases NMEA 0183 des connexions directes (identifiant
+`direct-0.1-<empreinte>`, description JSON dans l'entête du `.hbj`) :
+- **un chemin par sondeur** (conception § 13 B.9) : sondeur = connexion × émetteur NMEA ; `DPT` dès qu'il en arrive
+  un, sinon `DBT` après 3 s ; passage définitif à `DPT` s'il apparaît plus tard (nouveau flux) ; l'autre chemin
+  reste dans le brut seulement ;
+- `z` sous la surface (`zref = surface`) : immersion du transducteur réglée pour ce sondeur, sinon décalage `DPT`
+  positif ; sinon profondeur sous le transducteur, état « douteux » (A-VALIDER Q16 b) ;
+- temps = heure de réception de la phrase (horloge de la session du brut) ; latence de l'appareil : plus tard ;
+- position interpolée entre les deux positions GNSS qui encadrent la sonde (RMC et GGA d'une même heure
+  fusionnées), jamais extrapolée ; sans position suivante après 3 s : dernière position, « douteux » ; positions
+  espacées de plus de 3 s : la plus proche, « douteux » ; aucune position : sonde écartée (A-VALIDER Q16 c) ;
+- état et code `fix` selon le § 2 bis (GGA, sinon mode RMC ; statut `V` ⇒ au moins douteux ; estime douteuse
+  pendant `dr_max_s` = 10 s puis rejetée) ; la sonde prend l'état le plus mauvais des deux positions ;
+- phrases à somme fausse ou absente : jamais utilisées ; ordre G5 garanti par flux.
+
 ## 4. Échanges HydroBridge → BathyView (protocole 2.0)
 
 ### Canaux
@@ -192,7 +232,8 @@ réduction utilise la hauteur ellipsoïdale, § 3).
   ```
   `resume` (facultatif) donne les derniers `seq` reçus.
 - HydroBridge répond par `status`, puis envoie les messages des types demandés. Avec `resume` et la même session,
-  il renvoie d'abord ce qui manque (comme `fetch`) ; session différente ⇒ `resume` ignoré.
+  il renvoie d'abord ce qui manque (comme `fetch`, flux absents de `resume` depuis le `seq` 1, sans `fetch_end`) ;
+  session différente ⇒ `resume` ignoré.
 - Connexion perdue : BathyView affiche « HydroBridge : déconnecté » et réessaie toutes les 5 s ; rien n'est perdu
   (rattrapage par `resume`). HydroBridge garde en mémoire au moins les 10 dernières minutes de sondes, de tuiles
   et de contacts de la session ; au-delà, les sondes sont relues dans son `.hbj`, les tuiles recalculées depuis la
@@ -211,7 +252,7 @@ Les commentaires `//` sont illustratifs : ils ne figurent pas dans le JSON réel
 **`status`** (HydroBridge → BathyView) : à la connexion, à chaque changement (dont la qualité du fix, et une
 hausse de `order_refused`, au plus une fois toutes les 5 s).
 ```json
-{"type":"status","proto":"2.0","hb_version":"0.1.0","host":"raspberrypi",
+{"type":"status","proto":"2.0","hb_version":"0.1.0","host":"0d1e…uuid",   // identifiant anonyme (v0.6)
  "session":"3f2a…uuid","state":"live",            // idle | live | replay | simulation
  "simulated":false,                                // vrai si AU MOINS une source active est simulée
  "sources":[{"sensor":3,"name":"Sondeur proue (DPT, UDP:10110)","simulated":false}],
@@ -301,8 +342,8 @@ Réponse : les messages demandés, avec `"replay":true` et `"req":12`, puis `{"t
 Une session entière se redemande par `"from_t":0` ; HydroBridge relit alors son `.hbj`. Les messages `replay`
 peuvent arriver mêlés aux messages en direct : BathyView les reconnaît par `seq`.
 
-**`error`** : `{"type":"error","proto":"2.0","code":"proto|session|busy|…","message":"…","req":12}` (message
-en français ; la traduction est faite par le client).
+**`error`** : `{"type":"error","proto":"2.0","code":"proto|session|refused|invalid|busy","message":"…","req":12}`
+(message en français ; la traduction est faite par le client ; codes : voir les changements de la v0.6).
 
 ### 4.4 Messages binaires joints
 Un message texte qui annonce des données jointes (`bin` : 1, 2, …) est suivi **immédiatement**, sur la même
@@ -412,6 +453,8 @@ bit 5 édité (état forcé par l'utilisateur) · bits 6 à 15 réservés.
   brutal, le dernier enregistrement incomplet est ignoré.
 - Écriture par blocs avec `flush` toutes les secondes ; l'entête est écrit une fois, à la création, et n'est
   plus modifié (le nombre d'enregistrements n'y figure pas).
+- En direct (v0.6) : un lot C2 = des enregistrements contigus ; un flux absent de l'entête ouvre le fichier
+  suivant de la session (`<nom>_2.hbj`…).
 - Un écrivain qui n'a pas d'attributs de fond écrit des enregistrements de 36 octets (masque bits 2 à 6 à 0).
 - Lecture et écriture : `bathycore/model` (une seule implémentation pour HydroBridge et BathyView).
 - La ligne de commande exporte en CSV (lisible par l'import « format personnalisé » de BathyView).
@@ -463,8 +506,8 @@ bit 5 édité (état forcé par l'utilisateur) · bits 6 à 15 réservés.
 16. Format de la recette (liste des étapes, paramètres, empreinte) : à définir (conception v0.3, § 13).
 17. ~~Ordre des sondes, champ absent~~ → **fermés par G4 et G5** (architecture v0.9, § 3.2) : § 4 et § 6.5 ; écrivain
     de `bathycore/model` `v0.1.1`.
-18. Transport (v0.5) : port 10120, entête binaire de 8 octets, tuiles 256 × 256 sur 8 bits compressées zlib,
-    mémoire de 10 min : proposés, à confirmer à l'implémentation (essai de débit sur Raspberry Pi).
+18. Transport (v0.5) : port 10120 et mémoire de 10 min **retenus** (v0.6, session 4) ; entête binaire de 8 octets
+    et tuiles 256 × 256 sur 8 bits compressées zlib : à confirmer avec `tiles` (essai de débit sur Raspberry Pi).
 19. ~~Accès réseau au service~~ → **fermé** (A-VALIDER Q5) : réseau du bord, lecture libre, commandes avec code
     d'appairage (§ 4.2). Forme du code et de son stockage : à la page web (tâche de l'interface).
 20. Préfixe `HYDROBRIDGE_` (point 4) : sans objet en 2.0 (noms de type `soundings`…).

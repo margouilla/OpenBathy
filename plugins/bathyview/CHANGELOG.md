@@ -25,6 +25,17 @@
   - `.zip` archives over 4 GB (zip64) are now accepted; archives are read as a stream (less memory).
 - No compiler warning left (MSVC x86, GCC, Clang); 64 → 32-bit conversions that could truncate on a 32-bit
   system (point cloud cache, shapefile record) now give an error.
+- **Live data from HydroBridge** (contract C2, protocol 2.0, WebSocket `ws://<host>:10120/v2`): new **Live** tab
+  (receive on/off — on by default, HydroBridge address and port — `localhost:10120` by default, connection state,
+  session and number of soundings received, SIMULATION, show live soundings, clear live soundings). Live
+  soundings are drawn on the chart as points coloured by the palette (doubtful: ringed, rejected: grey), depths
+  below the surface as received, without tide; banners at the top of the chart: SIMULATION, GNSS DEAD
+  RECKONING, and "HydroBridge: disconnected" only after a lost connection. Reconnection every 5 s, catch-up of
+  missed soundings (`resume`, `fetch`); up to one million soundings kept in memory; nothing written to the
+  database yet. Read only: BathyView sends nothing but `hello` and `fetch`; an anonymous installation identifier
+  (random UUID) is sent, never the computer name. Texts in English and Russian.
+  The automatic palette also takes the live soundings into account; connection changes are written to
+  `opencpn.log`.
 
 ### 0.1.0-beta.16 (unreleased)
 
@@ -568,6 +579,18 @@ crash of OpenCPN when opening the plugin panel.
 - Plus aucun avertissement de compilation (MSVC x86, GCC, Clang) ; les conversions 64 → 32 bits qui
   pouvaient tronquer sur un système 32 bits (cache de nuage de points, enregistrement de shapefile) donnent
   maintenant une erreur.
+- **Direct de HydroBridge** (contrat C2, protocole 2.0, WebSocket `ws://<hôte>:10120/v2`) : nouvel onglet
+  **Direct** (réception oui / non — oui par défaut, adresse et port de HydroBridge — `localhost:10120` par défaut,
+  état de la connexion, session et nombre de sondes reçues, SIMULATION, affichage des sondes du direct,
+  effacement). Sondes du direct dessinées sur la carte en points colorés par la palette (douteuses : cerclées,
+  rejetées : grises), profondeurs sous la surface telles que reçues, sans marée ; bandeaux en haut de la carte :
+  SIMULATION, GNSS À L'ESTIME, et « HydroBridge : déconnecté » seulement après une perte de connexion (A-VALIDER Q19). Nouvel
+  essai toutes les 5 s, rattrapage des sondes manquées (`resume`, `fetch`) ; jusqu'à un million de sondes gardées
+  en mémoire ; rien n'est encore écrit dans la base. Lecture seule : BathyView n'envoie que `hello` et `fetch` ;
+  un identifiant anonyme de l'installation (UUID tiré au hasard) est envoyé, jamais le nom de l'ordinateur.
+  Textes en anglais et en russe (A-VALIDER Q14, Q15).
+  La palette automatique tient compte aussi des sondes du direct ; les changements de connexion sont écrits
+  dans `opencpn.log`.
 
 ### 0.1.0-beta.16 (non publiée)
 

@@ -77,6 +77,9 @@ class RawRecorder {
   bool open(const RawSessionOptions& options);
   bool isOpen() const;
   std::string sessionId() const;
+  // Heure UTC (ns) d'une heure monotone de la session (même décalage que log_time, fixé à l'ouverture) : temps des
+  // sondes de la recette « direct »
+  int64_t utcNs(int64_t monoNs) const;
 
   // Ajoute une connexion (canal /raw/<name>) ; rend son numéro, ou -1 (error())
   int addConnection(const RawConnection& c);

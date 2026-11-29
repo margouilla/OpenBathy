@@ -1,7 +1,8 @@
 # OpenBathy - HydroBridge : acquisition et traitement des instruments (application autonome, 64 bits)
 # Copyright (C) 2026 Marcaurelio Franzetti - GPL-2.0-or-later
 #
-# Pour l'instant : bibliothèques hb_decode et hb_io (brut MCAP, connexions directes) et leurs essais. Construit depuis le
+# Pour l'instant : bibliothèques hb_decode, hb_io (brut MCAP, connexions directes), hb_process (recette « direct »),
+# hb_service (sondes, WebSocket du contrat C2) et leurs essais. Construit depuis le
 # CMakeLists.txt de la racine (OPENBATHY_ROOT), avec bathycore::util de libs/.
 
 if(MSVC)
@@ -19,11 +20,12 @@ set(HB_MCAP_INCLUDE ${OPENBATHY_ROOT}/deps/mcap-cpp-2.2.0/cpp/mcap/include)
 
 find_package(Threads REQUIRED)
 
-# ---- hb_decode : décodeurs par encodage (T04 : lecture minimale de NMEA 0183, heures ZDA / RMC)
+# ---- hb_decode : décodeurs par encodage (NMEA 0183 : heures ZDA / RMC, profondeurs DPT / DBT, positions RMC / GGA)
 add_library(hb_decode STATIC
   src/decode/Nmea0183.h
   src/decode/Nmea0183.cpp)
 target_include_directories(hb_decode PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(hb_decode PRIVATE bathycore::util)
 set_target_properties(hb_decode PROPERTIES POSITION_INDEPENDENT_CODE ON
   CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 
@@ -61,6 +63,26 @@ target_compile_definitions(hb_io PUBLIC
 set_target_properties(hb_io PROPERTIES POSITION_INDEPENDENT_CODE ON
   CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 
+# ---- hb_process : traitements ; recette « direct » (sondes à partir des phrases NMEA 0183, contrat C2 § 2 bis)
+add_library(hb_process STATIC
+  src/process/DirectRecipe.h
+  src/process/DirectRecipe.cpp)
+target_include_directories(hb_process PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(hb_process PUBLIC bathycore::model hb_decode)
+set_target_properties(hb_process PROPERTIES POSITION_INDEPENDENT_CODE ON
+  CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+
+# ---- hb_service : service du direct (acquisition → recette → lots de sondes, journal .hbj → WebSocket C2)
+add_library(hb_service STATIC
+  src/service/SoundingStore.h
+  src/service/SoundingStore.cpp
+  src/service/Service.h
+  src/service/Service.cpp)
+target_include_directories(hb_service PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(hb_service PUBLIC hb_io hb_process bathycore::c2)
+set_target_properties(hb_service PROPERTIES POSITION_INDEPENDENT_CODE ON
+  CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+
 # ---- essais
 if(HB_BUILD_TESTS)
   add_executable(test_io ${OPENBATHY_ROOT}/tests/hydrobridge/test_io.cpp)
@@ -93,4 +115,20 @@ if(HB_BUILD_TESTS)
   endif()
   add_test(NAME hydrobridge_nmea COMMAND test_nmea ${_hb_nmea_args})
   set_tests_properties(hydrobridge_nmea PROPERTIES TIMEOUT 600)
+
+  # service du direct (session 4) : décodage DPT / DBT / RMC / GGA, recette « direct » (chemin par sondeur, position,
+  # qualité GNSS), puis capture HydroSim (données simulées) rejouée en UDP → service → clients C2 (direct, resume,
+  # fetch par seq et par temps, relecture du .hbj, refus) ; sondes comparées à tests/hydrobridge/data/
+  # hydrosim_c2_attendu.tsv (calcul indépendant : tools/c2_expected.py)
+  add_executable(test_ws ${OPENBATHY_ROOT}/tests/hydrobridge/test_ws.cpp)
+  target_link_libraries(test_ws PRIVATE hb_service)
+  add_test(NAME hydrobridge_ws COMMAND test_ws --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_ws
+    --capture ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_nmea0183.tsv
+    --expected ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_c2_attendu.tsv)
+  set_tests_properties(hydrobridge_ws PROPERTIES TIMEOUT 600)
+  find_package(Python3 3.10 COMPONENTS Interpreter)
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME hydrobridge_c2_attendu
+      COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/c2_expected.py --check)
+  endif()
 endif()

@@ -17,6 +17,7 @@
 #include "core/WaterLevel.h"
 #include "GaugeManager.h"
 #include "bathycore/util/FileOpen.h"
+#include "bathycore/util/Uuid.h"
 #include "BathyView_pi.h"
 
 #include <wx/dir.h>
@@ -135,6 +136,12 @@ int BathyView_pi::Init() {
   m_timer = std::make_unique<Ticker>(this);
   m_timer->Start(250);
   m_cursorRefresh = std::make_unique<CursorRefresh>();
+  // direct de HydroBridge : identifiant anonyme de l'installation tiré une fois (jamais le nom de la machine)
+  if (m_set.liveClientId.empty()) {
+    m_set.liveClientId = bathycore::util::Uuid::Random().str();
+    SaveConfig();
+  }
+  ApplyLiveSettings();
 
   return WANTS_OVERLAY_CALLBACK | WANTS_OPENGL_OVERLAY_CALLBACK | WANTS_CURSOR_LATLON |
          WANTS_TOOLBAR_CALLBACK | INSTALLS_TOOLBAR_TOOL | WANTS_CONFIG | WANTS_PREFERENCES |
@@ -143,6 +150,8 @@ int BathyView_pi::Init() {
 
 bool BathyView_pi::DeInit() {
   SaveConfig();
+  if (m_live) m_live->stop();  // fil du client arrêté avant le déchargement du plugin (≤ 2 s)
+  m_live.reset();
   if (m_ctxMenuId >= 0) RemoveCanvasContextMenuItem(m_ctxMenuId);
   if (m_timer) m_timer->Stop();
   m_timer.reset();
@@ -379,6 +388,7 @@ void BathyView_pi::PerfLogTick() {
 
 void BathyView_pi::OnTick() {
   PerfLogTick();
+  UpdateLive();
   // sondes et valeurs décalées pendant le déplacement : nouvelle sélection à l'arrêt
   if (m_renderer && m_renderer->LabelsShifted() && (wxGetLocalTimeMillis() - m_vpMoveTime).ToDouble() > 300) {
     m_renderer->RefreshLabels();
@@ -985,10 +995,18 @@ bool BathyView_pi::RenderOverlayMultiCanvas(wxDC& dc, PlugIn_ViewPort* vp, int,
                                                 int priority) {
   if (!vp) return false;
   StoreViewport(vp);
+  if (priority == OVERLAY_CHARTS) m_hostHasChartsPriority = true;
   const auto layers = DrawLayers();
   const auto img = ImgLayers();
-  if (layers.empty() && img.empty()) return false;
+  // direct : redessiné à chaque image (passe d'interface ; hôte ancien : passe LEGACY)
+  const bool live = LiveVisible() && (m_hostHasChartsPriority ? priority == OVERLAY_OVER_UI
+                                                              : (priority == OVERLAY_LEGACY || priority == -1));
+  if (layers.empty() && img.empty()) {
+    if (live) RenderLive(&dc, vp);
+    return live;
+  }
   if (priority == OVERLAY_OVER_UI && m_hostHasChartsPriority) {
+    if (live) RenderLive(&dc, vp);
     m_renderer->RenderCursorDC(dc, vp, CursorTextFor(priority), m_set.fontSize);
     return true;
   }
@@ -1017,6 +1035,7 @@ bool BathyView_pi::RenderOverlayMultiCanvas(wxDC& dc, PlugIn_ViewPort* vp, int,
   }
   m_lastPpd = (layers.empty() ? m_imgRenderer : m_renderer)->LastPixelsPerDegLon();
   m_lastRenderGL = false;
+  if (live) RenderLive(&dc, vp);
   return true;
 }
 
@@ -1024,10 +1043,18 @@ bool BathyView_pi::RenderGLOverlayMultiCanvas(wxGLContext*, PlugIn_ViewPort* vp,
                                                   int priority) {
   if (!vp) return false;
   StoreViewport(vp);
+  if (priority == OVERLAY_CHARTS) m_hostHasChartsPriority = true;
   const auto layers = DrawLayers();
   const auto img = ImgLayers();
-  if (layers.empty() && img.empty()) return false;
+  // direct : redessiné à chaque image (passe d'interface ; hôte ancien : passe LEGACY)
+  const bool live = LiveVisible() && (m_hostHasChartsPriority ? priority == OVERLAY_OVER_UI
+                                                              : (priority == OVERLAY_LEGACY || priority == -1));
+  if (layers.empty() && img.empty()) {
+    if (live) RenderLive(nullptr, vp);
+    return live;
+  }
   if (priority == OVERLAY_OVER_UI && m_hostHasChartsPriority) {
+    if (live) RenderLive(nullptr, vp);
     m_renderer->RenderCursorGL(vp, CursorTextFor(priority), m_set.fontSize);
     return true;
   }
@@ -1056,6 +1083,7 @@ bool BathyView_pi::RenderGLOverlayMultiCanvas(wxGLContext*, PlugIn_ViewPort* vp,
   }
   m_lastPpd = (layers.empty() ? m_imgRenderer : m_renderer)->LastPixelsPerDegLon();
   m_lastRenderGL = true;
+  if (live) RenderLive(nullptr, vp);
   // nouvelle vue en préparation : images suivantes demandées tout de suite
   const bool pending = (m_renderer->Pending() && !m_renderer->PendingDone()) ||
                        (m_imgRenderer->Pending() && !m_imgRenderer->PendingDone());
@@ -1162,6 +1190,11 @@ void BathyView_pi::SaveConfig() {
   c->Write("Shown", m_set.shown);
   c->Write("ToolbarMode", m_set.toolbarMode);
   c->Write("PanelTab", m_set.panelTab);
+  c->Write("LiveOn", m_set.liveOn);
+  c->Write("LiveHost", W8(m_set.liveHost.c_str()));
+  c->Write("LivePort", m_set.livePort);
+  c->Write("LiveShow", m_set.liveShow);
+  c->Write("LiveClientId", W8(m_set.liveClientId.c_str()));
   c->Write("BannerVertical", m_set.bannerVertical);
   c->Write("BathyShow", m_set.bathyShow);
   c->Write("ImgShow", m_set.imgShow);
@@ -1304,6 +1337,15 @@ void BathyView_pi::LoadConfig() {
   c->Read("ToolbarMode", &m_set.toolbarMode, m_set.toolbarMode);
   if (m_set.toolbarMode != 1) { m_set.toolbarMode = 0; m_set.shown = true; }
   c->Read("PanelTab", &m_set.panelTab, m_set.panelTab);
+  c->Read("LiveOn", &m_set.liveOn, m_set.liveOn);
+  {
+    wxString h;
+    if (c->Read("LiveHost", &h) && !h.empty()) m_set.liveHost = h.ToUTF8().data();
+    if (c->Read("LiveClientId", &h)) m_set.liveClientId = h.ToUTF8().data();
+  }
+  c->Read("LivePort", &m_set.livePort, m_set.livePort);
+  if (m_set.livePort <= 0 || m_set.livePort > 65535) m_set.livePort = 10120;
+  c->Read("LiveShow", &m_set.liveShow, m_set.liveShow);
   c->Read("BannerVertical", &m_set.bannerVertical, m_set.bannerVertical);
   c->Read("BathyShow", &m_set.bathyShow, m_set.bathyShow);
   c->Read("ImgShow", &m_set.imgShow, m_set.imgShow);
@@ -2666,11 +2708,24 @@ void BathyView_pi::UpdateAutoPalette(bool force) {
         hi = std::max(hi, d.zmax - off);
       }
   }
-  if (lo > hi) return;  // rien à afficher pour l'instant
-  if (s.tideOk && s.tide) {  // profondeurs du moment
+  if (lo <= hi && s.tideOk && s.tide) {  // profondeurs du moment
     lo += s.tide->gridded() ? s.tide->hMin : s.tide->h0;
     hi += s.tide->gridded() ? s.tide->hMax : s.tide->h0;
   }
+  // sondes du direct affichées (déjà sous la surface du moment : pas de marée ajoutée) ; rejetées exclues ;
+  // zone affichée : seulement celles de l'écran
+  if (m_set.liveOn && m_set.liveShow) {
+    const bool zone = s.autoSource == 1;
+    if (!zone || m_vpValid) {
+      for (const auto& p : m_livePts) {
+        if (p.state() >= 2) continue;
+        if (zone && (p.lon < m_vpBox[0] || p.lon > m_vpBox[1] || p.lat < m_vpBox[2] || p.lat > m_vpBox[3])) continue;
+        lo = std::min(lo, p.z);
+        hi = std::max(hi, p.z);
+      }
+    }
+  }
+  if (lo > hi) return;  // rien à afficher pour l'instant
   // arrondi au décimètre : pas de recalcul pour un simple déplacement
   lo = std::floor(lo * 10.f) / 10.f;
   hi = std::ceil(hi * 10.f) / 10.f;
@@ -3389,4 +3444,102 @@ void BathyView_pi::ShowTideChart() {
   m_chart->Show();
   m_chart->Raise();
   m_chart->TideUpdated();
+}
+
+// ------------------------------------------------- direct de HydroBridge (contrat C2 ; A-VALIDER Q14, Q15)
+void BathyView_pi::ApplyLiveSettings() {
+  if (!m_set.liveOn) {
+    if (m_live) m_live->stop();
+    m_liveView = bathycore::c2::ClientView();
+    m_liveLost = false;
+    m_liveChanges = ~0ull;
+    if (m_dlg) m_dlg->RefreshLive();
+    RequestRefresh(GetOCPNCanvasWindow());
+    return;
+  }
+  if (!m_live) m_live = std::make_unique<bathycore::c2::Client>();
+  bathycore::c2::ClientOptions o;
+  o.host = m_set.liveHost.empty() ? std::string("localhost") : m_set.liveHost;
+  o.port = m_set.livePort;
+  o.from = "BathyView";
+  o.version = std::to_string(PLUGIN_VERSION_MAJOR) + "." + std::to_string(PLUGIN_VERSION_MINOR) + "." +
+              std::to_string(PLUGIN_VERSION_PATCH);
+  o.clientId = m_set.liveClientId;
+  m_live->start(o);  // les sondes déjà reçues sont gardées (même session : resume)
+  m_liveLost = false;
+  m_liveChanges = ~0ull;
+}
+
+void BathyView_pi::ClearLive() {
+  if (m_live) m_live->clear();
+  m_livePts.clear();
+  m_liveFirstUs = 0;
+  m_liveChanges = ~0ull;
+  UpdateLive();
+  RequestRefresh(GetOCPNCanvasWindow());
+}
+
+// Appelé par le minuteur (250 ms) : copie les nouvelles sondes reçues par le fil du client
+void BathyView_pi::UpdateLive() {
+  if (!m_live || !m_set.liveOn) return;
+  const bathycore::c2::ClientView v = m_live->view();
+  if (v.changes == m_liveChanges) return;
+  m_liveChanges = v.changes;
+  std::vector<bathycore::c2::LiveSounding> add;
+  const uint64_t gen = m_live->copy(m_liveGen, m_livePts.size(), add);
+  if (gen != m_liveGen) {
+    m_livePts.swap(add);
+    m_liveGen = gen;
+    m_liveFirstUs = 0;
+    add = m_livePts;
+  } else {
+    m_livePts.insert(m_livePts.end(), add.begin(), add.end());
+  }
+  for (const auto& s : add)
+    if (m_liveFirstUs == 0 || s.t_us < m_liveFirstUs) m_liveFirstUs = s.t_us;
+  if (v.state != m_liveView.state) {  // journal d'OpenCPN (opencpn.log) : diagnostic du direct
+    static const char* const kState[] = {"arrêté", "connexion", "connecté", "déconnecté", "version incompatible"};
+    wxLogMessage("BathyView : HydroBridge %s:%d %s%s", wxString::FromUTF8(m_set.liveHost.c_str()), m_set.livePort,
+                 wxString::FromUTF8(kState[static_cast<int>(v.state)]),
+                 v.error.empty() ? wxString() : " (" + wxString::FromUTF8(v.error.c_str()) + ")");
+  }
+  if (v.state == bathycore::c2::LinkState::Connected)
+    m_liveLost = false;
+  else if (v.everConnected && (v.state == bathycore::c2::LinkState::Disconnected ||
+                               v.state == bathycore::c2::LinkState::Connecting))
+    m_liveLost = true;
+  m_liveView = v;
+  if (m_dlg) m_dlg->RefreshLive();
+  RequestRefresh(GetOCPNCanvasWindow());
+}
+
+namespace {
+bool LiveSimulated(const bathycore::c2::ClientView& v) { return v.hasStatus && v.status.simulated; }
+bool LiveDeadReckoning(const bathycore::c2::ClientView& v) {
+  if (v.state != bathycore::c2::LinkState::Connected || !v.hasStatus) return false;
+  for (const auto& g : v.status.gnss)
+    if (g.fix == 6 || g.drSince >= 0) return true;
+  return false;
+}
+}  // namespace
+
+bool BathyView_pi::LiveVisible() const {
+  if (!m_live || !m_set.liveOn) return false;
+  const bool pts = m_set.liveShow && !m_livePts.empty();
+  return pts || m_liveLost || LiveDeadReckoning(m_liveView) ||
+         (LiveSimulated(m_liveView) && (pts || m_liveView.state == bathycore::c2::LinkState::Connected));
+}
+
+void BathyView_pi::RenderLive(wxDC* dc, PlugIn_ViewPort* vp) {
+  static const std::vector<bathycore::c2::LiveSounding> kNone;
+  const auto& pts = m_set.liveShow ? m_livePts : kNone;
+  std::vector<BathyRenderer::LiveNote> notes;
+  if (LiveSimulated(m_liveView) && (!pts.empty() || m_liveView.state == bathycore::c2::LinkState::Connected))
+    notes.push_back({U8("SIMULATION"), pd::RGBA(200, 30, 30), true});
+  if (LiveDeadReckoning(m_liveView)) notes.push_back({U8("GNSS À L'ESTIME"), pd::RGBA(215, 110, 0), true});
+  if (m_liveLost) notes.push_back({U8("HydroBridge : déconnecté"), pd::RGBA(90, 90, 90), true});  // en haut (A-VALIDER Q19)
+  if (dc)
+    m_renderer->RenderLiveDC(*dc, vp, pts, m_set.ramp, notes, m_set.fontSize);
+  else
+    m_renderer->RenderLiveGL(vp, pts, m_set.ramp, notes, m_set.fontSize);
 }

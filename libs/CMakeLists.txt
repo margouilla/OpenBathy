@@ -27,7 +27,23 @@ add_library(bathycore_deps_lzma STATIC
   ${_lz}/Delta.c ${_lz}/Lzma2Dec.c ${_lz}/LzmaDec.c)
 target_include_directories(bathycore_deps_lzma SYSTEM PUBLIC ${OPENBATHY_ROOT}/deps/lzma-26.06)
 
-foreach(_d bathycore_deps_miniz bathycore_deps_lzma)
+# CivetWeb 1.16 (MIT) : serveur et client WebSocket de bathycore::net. Sans TLS, sans CGI, sans aucun accès aux
+# fichiers (NO_FILESYSTEMS : messages d'erreur et journal d'accès fournis par libs/net/src/civetweb_ext/) ;
+# CIVETWEB_API vide : aucun symbole exporté
+find_package(Threads REQUIRED)
+add_library(bathycore_deps_civetweb STATIC ${OPENBATHY_ROOT}/deps/civetweb-1.16/src/civetweb.c)
+target_include_directories(bathycore_deps_civetweb SYSTEM PUBLIC ${OPENBATHY_ROOT}/deps/civetweb-1.16/include)
+target_include_directories(bathycore_deps_civetweb PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/net/src/civetweb_ext)
+target_compile_definitions(bathycore_deps_civetweb PUBLIC CIVETWEB_API=)
+target_compile_definitions(bathycore_deps_civetweb PRIVATE
+  NO_SSL NO_CGI NO_FILES NO_FILESYSTEMS NO_CACHING USE_WEBSOCKET
+  MG_EXTERNAL_FUNCTION_mg_cry_internal_impl MG_EXTERNAL_FUNCTION_log_access)
+target_link_libraries(bathycore_deps_civetweb PUBLIC Threads::Threads)
+if(WIN32)
+  target_link_libraries(bathycore_deps_civetweb PUBLIC ws2_32)
+endif()
+
+foreach(_d bathycore_deps_miniz bathycore_deps_lzma bathycore_deps_civetweb)
   set_target_properties(${_d} PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
   if(MSVC)
     target_compile_options(${_d} PRIVATE /W0)
@@ -73,6 +89,33 @@ set_target_properties(bathycore_model PROPERTIES POSITION_INDEPENDENT_CODE ON
   CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 add_library(bathycore::model ALIAS bathycore_model)
 
+# ---- net : WebSocket (serveur, client) sur CivetWeb ; transport du contrat C2
+add_library(bathycore_net STATIC
+  net/include/bathycore/net/WebSocket.h
+  net/src/WebSocket.cpp)
+target_include_directories(bathycore_net PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/net/include)
+target_link_libraries(bathycore_net PRIVATE bathycore_deps_civetweb)
+target_link_libraries(bathycore_net PUBLIC Threads::Threads)
+if(WIN32)
+  target_link_libraries(bathycore_net PUBLIC ws2_32)
+endif()
+set_target_properties(bathycore_net PROPERTIES POSITION_INDEPENDENT_CODE ON
+  CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+add_library(bathycore::net ALIAS bathycore_net)
+
+# ---- c2 : messages du contrat C2 (protocole 2.0) et client du direct (BathyView, ligne de commande, essais) ;
+#      dépend de util, model, net
+add_library(bathycore_c2 STATIC
+  c2/include/bathycore/c2/Messages.h
+  c2/include/bathycore/c2/Client.h
+  c2/src/Messages.cpp
+  c2/src/Client.cpp)
+target_include_directories(bathycore_c2 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/c2/include)
+target_link_libraries(bathycore_c2 PUBLIC bathycore::util bathycore::model bathycore::net)
+set_target_properties(bathycore_c2 PROPERTIES POSITION_INDEPENDENT_CODE ON
+  CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+add_library(bathycore::c2 ALIAS bathycore_c2)
+
 # ---- essais
 if(OPENBATHY_LIBS_TESTS)
   set(_t ${OPENBATHY_ROOT}/tests/libs)
@@ -107,6 +150,13 @@ if(OPENBATHY_LIBS_TESTS)
     add_test(NAME exports COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/check_exports.py
              $<TARGET_FILE:test_plugin_a> --allow bc_plugin_a_check)
   endif()
+
+  # contrat C2 : messages (aller-retour, refus) et client du direct face à un faux serveur (trou de seq, fetch,
+  # resume, version incompatible, nouvelle session)
+  add_executable(test_c2 ${_t}/test_c2.cpp)
+  target_link_libraries(test_c2 PRIVATE bathycore::c2)
+  add_test(NAME c2 COMMAND test_c2)
+  set_tests_properties(c2 PROPERTIES TIMEOUT 300)
 
   add_executable(test_model ${_t}/test_model.cpp)
   target_link_libraries(test_model PRIVATE bathycore::model)

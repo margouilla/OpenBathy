@@ -2,6 +2,33 @@
 
 ## Non publié
 
+### 2026-11-29 — Session 4 : service WebSocket et direct (contrat C2 v0.6)
+
+- `hb_decode` : profondeurs `DPT` / `DBT` (`NmeaDepth`), positions `RMC` / `GGA` avec le code de qualité du fix
+  du contrat § 2 bis (`NmeaPosition`).
+- `hb_process` : **recette « direct »** (`src/process/DirectRecipe.*`, contrat § 3 bis) — un chemin par sondeur
+  (`DPT`, sinon `DBT` après 3 s, passage définitif à `DPT`), `z` sous la surface (immersion réglée, sinon
+  décalage `DPT` positif, sinon « douteux », A-VALIDER Q16 b), position interpolée entre deux positions GNSS
+  (attente de la suivante ≤ 3 s, A-VALIDER Q16 c), états et estime du § 2 bis, simulé, ordre G5.
+- `hb_service` : `SoundingStore` (lots de 1 s / 2 000 sondes, `seq` par flux, journal `.hbj` écrit lot par lot,
+  10 min en mémoire puis relecture exacte dans le `.hbj`) et `Service` (connexions → brut et recette → lots →
+  WebSocket `ws://<hôte>:10120/v2`, réseau du bord : `hello`, `status`, `soundings`, `journal`, `session_end`,
+  `fetch`, `fetch_end`, `error` ; `resume` ; lecture seule, A-VALIDER Q17 ; `host` = identifiant anonyme,
+  A-VALIDER Q16 a).
+- `Connection` / `Acquisition` : chaque phrase, une fois dans le brut, est aussi passée à la recette (format C1
+  inchangé) ; `RawRecorder::utcNs` (heure UTC d'une heure monotone de la session).
+- Essai `hydrobridge_ws` (`tests/hydrobridge/test_ws.cpp`) : décodage, recette sur des phrases fabriquées, puis
+  **capture HydroSim rejouée** (données simulées) vers le service : 379 sondes identiques au calcul indépendant de
+  `tools/c2_expected.py` (`tests/hydrobridge/data/hydrosim_c2_attendu.tsv`, essai `hydrobridge_c2_attendu`) ;
+  client arrivé en cours, coupé puis repris (`resume`) : mêmes sondes ; `fetch` par temps et par `seq` servis en
+  partie par le `.hbj` ; estime annoncée par `status` ; version refusée, session inconnue, commande refusée.
+- Banc d'essai à la main : `test_ws --serve` (service du direct jusqu'à « Entrée » : NMEA 0183 UDP
+  `127.0.0.1:10110` → WebSocket port 10120, session simulée ; `--replay <capture>` rejoue une capture en boucle).
+
+Résultats sur le poste : `build.ps1 -Cible hydrobridge` (MSVC x64) et `-Cible bathyview` (x86, `msvcp140.dll`
+d'OpenCPN) : 0 erreur, 0 avertissement, tous les essais réussis ; WSL Debian GCC 14.2 et Clang 19.1 (libs,
+HydroBridge, BathyView) : 0 avertissement dans notre code, 14 / 14 essais réussis.
+
 ### 2026-11-29 — T04 : connexions NMEA 0183 directes
 
 - `hb::io::Acquisition` (`src/io/Acquisition.*`) : ouvre la session `RawRecorder`, un canal `/raw/<connexion>`

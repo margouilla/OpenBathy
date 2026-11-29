@@ -19,7 +19,8 @@ namespace hb::io {
 
 Acquisition::~Acquisition() { stop(); }
 
-bool Acquisition::start(const RawSessionOptions& session, const std::vector<ConnectionConfig>& connections) {
+bool Acquisition::start(const RawSessionOptions& session, const std::vector<ConnectionConfig>& connections,
+                        SentenceSink sink) {
   stop();
   conns_.clear();
   err_.clear();
@@ -51,8 +52,14 @@ bool Acquisition::start(const RawSessionOptions& session, const std::vector<Conn
     }
     ids.push_back(id);
   }
-  for (size_t i = 0; i < connections.size(); ++i)
-    conns_.push_back(std::make_unique<Connection>(rec_, ids[i], connections[i]));
+  for (size_t i = 0; i < connections.size(); ++i) {
+    SentenceSink s;
+    if (sink) {
+      const int index = static_cast<int>(i);
+      s = [sink, index](int, int64_t mono, std::string_view sentence) { sink(index, mono, sentence); };
+    }
+    conns_.push_back(std::make_unique<Connection>(rec_, ids[i], connections[i], std::move(s)));
+  }
   for (auto& c : conns_) c->start();
   return true;
 }

@@ -2,6 +2,22 @@
 
 ## Non publié
 
+### 2026-11-29 — `net` et `c2` : WebSocket et messages du contrat C2 (session 4)
+
+- `bathycore::net` (`net/include/bathycore/net/WebSocket.h`) : `WsServer` (écoute, un chemin WebSocket, une file
+  et un fil d'envoi par client, file bornée : client trop lent fermé ; fermeture après les messages en file) et
+  `WsClient` (sondage TCP borné avant la poignée de main, messages fragmentés recollés, fermeture en ≤ 2 s), sur
+  **CivetWeb 1.16** (`deps/civetweb-1.16/`, MIT) compilé sans TLS, sans CGI, **sans aucun accès aux fichiers**
+  (`NO_FILESYSTEMS` ; messages d'erreur et journal d'accès : `net/src/civetweb_ext/`) et sans symbole exporté.
+- `bathycore::c2` (`c2/include/bathycore/c2/`) : `Messages.h` — écriture et lecture des messages `hello`,
+  `status`, `soundings` (colonnes facultatives, `null`), `journal`, `session_end`, `fetch`, `fetch_end`, `error` ;
+  refus d'un lot sans `zref`, de colonnes de longueurs différentes, d'un `dt` décroissant ; majeure de `proto`
+  inconnue signalée ; passage lot ↔ `model::Sounding`. `Client.h` — client du direct (fil à lui, reconnexion
+  toutes les 5 s, `resume`, `fetch` sur trou de `seq`, lots en double écartés, trous restés après `fetch_end`
+  comptés perdus, nouvelle session, version incompatible, mémoire bornée).
+- Essai `c2` (`tests/libs/test_c2.cpp`) : aller-retour des messages, refus, WebSocket en local (texte, binaire de
+  3 Mio, fermeture par le serveur, chemin inconnu, personne à l'écoute), client face à un faux HydroBridge.
+
 ### 2026-11-29 — essai `exports` sous Clang
 
 - Le plugin d'essai A (`tests/libs/plugin/plugin_a.cpp`) est compilé en symboles cachés, comme un vrai plugin :

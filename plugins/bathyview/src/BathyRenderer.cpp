@@ -1811,3 +1811,163 @@ void BathyRenderer::RenderDC(wxDC& dc, PlugIn_ViewPort* vp, const std::vector<La
   if (s.banner) { dc.SetFont(fontBig); DrawBannerDC(dc, vp, s); }
   else m_banner.valid = false;
 }
+
+// ------------------------------------------------- direct de HydroBridge
+namespace {
+struct LiveDot {
+  float x, y;
+  uint32_t c;
+  int st;  // 0 valide, 1 douteux, 2 rejeté
+};
+const uint32_t kLiveGrey = RGBA(140, 140, 140);
+constexpr int kLiveCell = 3;  // un point par case de 3 pixels (le plus récent)
+
+double MercY(double lat) { return std::log(std::tan(M_PI / 4 + lat * M_PI / 360)); }
+
+// Points visibles, en pixels : Mercator (projection habituelle) par une application affine exacte calée sur trois
+// points d'OpenCPN ; autres projections : un appel d'OpenCPN par point
+void ProjectLive(PlugIn_ViewPort* vp, const std::vector<bathycore::c2::LiveSounding>& pts, const pd::ColorRamp& ramp,
+                 std::vector<LiveDot>& out) {
+  out.clear();
+  const int W = vp->pix_width, H = vp->pix_height;
+  if (W <= 0 || H <= 0 || pts.empty()) return;
+  const bool merc = vp->m_projection_type == PI_PROJECTION_MERCATOR && std::fabs(vp->clat) < 85;
+  wxPoint2DDouble p0, pa, pb;
+  double du = 1, dv = 1, m0 = 0;
+  if (merc) {
+    const double dl = std::max(1e-6, std::min(10.0, std::fabs(vp->lon_max - vp->lon_min) / 2));
+    m0 = MercY(vp->clat);
+    du = dl * M_PI / 180;
+    dv = du;
+    const double latB = (2 * std::atan(std::exp(m0 + dv)) - M_PI / 2) * 180 / M_PI;
+    GetDoubleCanvasPixLL(vp, &p0, vp->clat, vp->clon);
+    GetDoubleCanvasPixLL(vp, &pa, vp->clat, vp->clon + dl);
+    GetDoubleCanvasPixLL(vp, &pb, latB, vp->clon);
+  }
+  const double margin = 0.1 * std::fabs(vp->lat_max - vp->lat_min) + 1e-6;
+  const int cw = W / kLiveCell + 1, ch = H / kLiveCell + 1;
+  std::vector<uint8_t> used(static_cast<size_t>(cw) * static_cast<size_t>(ch), 0);
+  for (size_t k = pts.size(); k-- > 0;) {  // du plus récent au plus ancien : le plus récent garde la case
+    const auto& s = pts[k];
+    if (s.lat < vp->lat_min - margin || s.lat > vp->lat_max + margin) continue;
+    double x, y;
+    if (merc) {
+      double u = (s.lon - vp->clon) * M_PI / 180;
+      if (u > M_PI) u -= 2 * M_PI;
+      if (u < -M_PI) u += 2 * M_PI;
+      const double v = MercY(s.lat) - m0;
+      x = p0.m_x + u / du * (pa.m_x - p0.m_x) + v / dv * (pb.m_x - p0.m_x);
+      y = p0.m_y + u / du * (pa.m_y - p0.m_y) + v / dv * (pb.m_y - p0.m_y);
+    } else {
+      wxPoint2DDouble p;
+      GetDoubleCanvasPixLL(vp, &p, s.lat, s.lon);
+      x = p.m_x;
+      y = p.m_y;
+    }
+    if (x < 0 || y < 0 || x >= W || y >= H) continue;
+    uint8_t& cell = used[static_cast<size_t>(y / kLiveCell) * static_cast<size_t>(cw) + static_cast<size_t>(x / kLiveCell)];
+    if (cell) continue;
+    cell = 1;
+    const int st = std::min(s.state(), 2);
+    out.push_back({static_cast<float>(x), static_cast<float>(y), st == 2 ? kLiveGrey : ramp.colorAt(s.z), st});
+  }
+  std::reverse(out.begin(), out.end());  // les plus anciens dessinés d'abord
+}
+}  // namespace
+
+void BathyRenderer::RenderLiveGL(PlugIn_ViewPort* vp, const std::vector<bathycore::c2::LiveSounding>& pts,
+                                 const pd::ColorRamp& ramp, const std::vector<LiveNote>& notes, int fontSize) {
+  std::vector<LiveDot> dots;
+  ProjectLive(vp, pts, ramp, dots);
+  GLHostState hostState(vp->pix_width, vp->pix_height);
+  glDisable(GL_TEXTURE_2D);
+  glEnable(GL_BLEND);
+  glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+  if (!dots.empty()) {
+    // contour : sombre pour les sondes valides, blanc (cercle) pour les douteuses
+    glPointSize(8.f);
+    glBegin(GL_POINTS);
+    for (const auto& d : dots) {
+      if (d.st == 2) continue;
+      if (d.st == 1)
+        glColor4f(1, 1, 1, 1);
+      else
+        glColor4f(R_(kInk) / 255.f, G_(kInk) / 255.f, B_(kInk) / 255.f, 0.8f);
+      glVertex2f(d.x, d.y);
+    }
+    glEnd();
+    for (int pass = 0; pass < 2; ++pass) {
+      glPointSize(pass == 0 ? 6.f : 4.f);
+      glBegin(GL_POINTS);
+      for (const auto& d : dots) {
+        if ((pass == 0) != (d.st == 0)) continue;  // 6 px : valides ; 4 px : douteuses (dans le cercle), rejetées
+        glColor4f(R_(d.c) / 255.f, G_(d.c) / 255.f, B_(d.c) / 255.f, 1);
+        glVertex2f(d.x, d.y);
+      }
+      glEnd();
+    }
+    glPointSize(1.f);
+  }
+  if (!notes.empty()) {
+    glEnable(GL_TEXTURE_2D);
+    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    BuildGlyphs(fontSize + 2);
+    int yTop = 8;
+    for (const auto& n : notes) {
+      const int w = (int)GLTextWidth(n.text, 1.f) + 20, h = m_glyphs->lineH + 8;
+      const int x = n.top ? (vp->pix_width - w) / 2 : 8;
+      const int y = n.top ? yTop : vp->pix_height - h - 8;
+      if (n.top) yTop += h + 4;
+      glDisable(GL_TEXTURE_2D);
+      glColor4f(R_(n.bg) / 255.f, G_(n.bg) / 255.f, B_(n.bg) / 255.f, 0.9f);
+      glBegin(GL_QUADS);
+      glVertex2i(x, y); glVertex2i(x + w, y); glVertex2i(x + w, y + h); glVertex2i(x, y + h);
+      glEnd();
+      glEnable(GL_TEXTURE_2D);
+      glColor4f(1, 1, 1, 1);
+      m_glLight = true;
+      DrawGLText(x + w / 2.f, y + h / 2.f, n.text, 1.f, true);
+      m_glLight = false;
+    }
+    glDisable(GL_TEXTURE_2D);
+  }
+}
+
+void BathyRenderer::RenderLiveDC(wxDC& dc, PlugIn_ViewPort* vp, const std::vector<bathycore::c2::LiveSounding>& pts,
+                                 const pd::ColorRamp& ramp, const std::vector<LiveNote>& notes, int fontSize) {
+  std::vector<LiveDot> dots;
+  ProjectLive(vp, pts, ramp, dots);
+  const wxColour ink(R_(kInk), G_(kInk), B_(kInk));
+  for (const auto& d : dots) {
+    const wxColour c(R_(d.c), G_(d.c), B_(d.c));
+    const int x = (int)std::lround(d.x), y = (int)std::lround(d.y);
+    if (d.st == 0) {
+      dc.SetPen(wxPen(ink, 1));
+      dc.SetBrush(wxBrush(c));
+      dc.DrawRectangle(x - 3, y - 3, 6, 6);
+    } else if (d.st == 1) {
+      dc.SetPen(wxPen(*wxWHITE, 2));
+      dc.SetBrush(wxBrush(c));
+      dc.DrawCircle(x, y, 4);
+    } else {
+      dc.SetPen(*wxTRANSPARENT_PEN);
+      dc.SetBrush(wxBrush(c));
+      dc.DrawRectangle(x - 2, y - 2, 4, 4);
+    }
+  }
+  if (notes.empty()) return;
+  dc.SetFont(wxFont(fontSize + 2, wxFONTFAMILY_SWISS, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD));
+  int yTop = 8;
+  for (const auto& n : notes) {
+    const wxSize t = dc.GetTextExtent(n.text);
+    const int w = t.x + 20, h = t.y + 8;
+    const int x = n.top ? (vp->pix_width - w) / 2 : 8;
+    const int y = n.top ? yTop : vp->pix_height - h - 8;
+    if (n.top) yTop += h + 4;
+    dc.SetPen(*wxTRANSPARENT_PEN);
+    dc.SetBrush(wxBrush(wxColour(R_(n.bg), G_(n.bg), B_(n.bg))));
+    dc.DrawRectangle(x, y, w, h);
+    dc.SetTextForeground(*wxWHITE);
+    dc.DrawText(n.text, x + 10, y + 4);
+  }
+}

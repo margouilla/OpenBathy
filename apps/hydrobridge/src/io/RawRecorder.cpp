@@ -421,6 +421,11 @@ std::string RawRecorder::sessionId() const {
   return d_->session;
 }
 
+int64_t RawRecorder::utcNs(int64_t monoNs) const {
+  std::lock_guard<std::mutex> lk(d_->m);
+  return monoNs + d_->offsetNs;
+}
+
 int RawRecorder::addConnection(const RawConnection& c) {
   std::lock_guard<std::mutex> lk(d_->m);
   Impl& d = *d_;

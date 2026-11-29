@@ -15,6 +15,10 @@
 
 #include "decode/Nmea0183.h"
 
+#include "bathycore/util/Number.h"
+
+#include <cmath>
+
 namespace hb::decode {
 
 namespace {
@@ -149,6 +153,119 @@ bool NmeaGnssTime(std::string_view data, int64_t& utcNs, std::string* kind) {
   }
   utcNs = day * 86400LL * 1000000000LL + tod;
   if (kind) kind->assign(n.address.data(), n.address.size());
+  return true;
+}
+
+namespace {
+
+bool Real(std::string_view f, double& v) {
+  if (f.empty()) return false;
+  return bathycore::util::ParseNumber(std::string(f), '.', v) && std::isfinite(v);
+}
+
+// « ddmm.mmmm » / « dddmm.mmmm » + hémisphère → degrés ; false si absent ou hors limites
+bool Angle(std::string_view f, std::string_view hemi, int degDigits, double& out) {
+  if (f.size() < static_cast<size_t>(degDigits + 2) || !Digits(f.substr(0, static_cast<size_t>(degDigits))))
+    return false;
+  double minutes = 0;
+  if (!Real(f.substr(static_cast<size_t>(degDigits)), minutes) || minutes < 0 || minutes >= 60) return false;
+  const double deg = Num(f.substr(0, static_cast<size_t>(degDigits))) + minutes / 60.0;
+  if (hemi == "S" || hemi == "W")
+    out = -deg;
+  else if (hemi == "N" || hemi == "E")
+    out = deg;
+  else
+    return false;
+  return std::fabs(out) <= (degDigits == 2 ? 90.0 : 180.0);
+}
+
+// Mode RMC / GLL / VTG / GNS → code § 2 bis ; -1 inconnu
+int ModeFix(std::string_view m) {
+  if (m.size() != 1) return -1;
+  switch (m[0]) {
+    case 'N': return 0;
+    case 'A': return 1;
+    case 'D': return 2;
+    case 'P': return 3;
+    case 'R': return 4;
+    case 'F': return 5;
+    case 'E': return 6;
+    case 'M': return 7;
+    case 'S': return 8;
+    default: return -1;
+  }
+}
+
+// Tri rapide : « $ttXXX, » avec XXX = type
+bool IsType(std::string_view s, std::string_view type) {
+  return s.size() >= 8 && s[0] == '$' && s[6] == ',' && s.substr(3, 3) == type;
+}
+
+}  // namespace
+
+bool NmeaDepth(std::string_view data, NmeaDepthReading& out) {
+  const std::string_view s = Trim(data);
+  const bool dpt = IsType(s, "DPT"), dbt = IsType(s, "DBT");
+  if (!dpt && !dbt) return false;
+  NmeaSentence n;
+  if (!ParseNmea(s, n) || !n.checksumOk || n.address.size() != 5) return false;
+  out = NmeaDepthReading();
+  out.talker.assign(n.address.data(), 2);
+  double d = 0;
+  if (dpt) {
+    out.kind = DepthSentence::Dpt;
+    if (n.fields.empty() || !Real(n.fields[0], d)) return false;
+    if (n.fields.size() > 1 && Real(n.fields[1], out.offset)) out.hasOffset = true;
+  } else {
+    out.kind = DepthSentence::Dbt;
+    if (n.fields.size() >= 4 && n.fields[3] == "M" && Real(n.fields[2], d)) {
+      // mètres
+    } else if (n.fields.size() >= 2 && n.fields[1] == "f" && Real(n.fields[0], d)) {
+      d *= 0.3048;
+    } else {
+      return false;
+    }
+  }
+  if (d < 0) return false;
+  out.belowTransducer = d;
+  return true;
+}
+
+bool NmeaPosition(std::string_view data, NmeaPositionReading& out) {
+  const std::string_view s = Trim(data);
+  const bool rmc = IsType(s, "RMC"), gga = IsType(s, "GGA");
+  if (!rmc && !gga) return false;
+  NmeaSentence n;
+  if (!ParseNmea(s, n) || !n.checksumOk || n.address.size() != 5) return false;
+  out = NmeaPositionReading();
+  out.talker.assign(n.address.data(), 2);
+  out.gga = gga;
+  int64_t tod = 0;
+  if (rmc) {
+    // RMC,hhmmss.ss,A,lat,N,lon,E,sog,cog,jjmmaa,var,E,mode[,état]
+    if (n.fields.size() < 6 || !Angle(n.fields[2], n.fields[3], 2, out.lat) ||
+        !Angle(n.fields[4], n.fields[5], 3, out.lon))
+      return false;
+    if (TimeOfDay(n.fields[0], tod)) out.todNs = tod;
+    out.statusValid = n.fields[1] == "A";
+    const int mode = n.fields.size() > 11 ? ModeFix(n.fields[11]) : -1;
+    out.fix = mode >= 0 ? mode : (out.statusValid ? 1 : 0);  // récepteurs NMEA < 2.3 : sans mode
+    double sog = 0;
+    if (n.fields.size() > 6 && Real(n.fields[6], sog) && sog >= 0) out.sogMs = sog * 1852.0 / 3600.0;
+  } else {
+    // GGA,hhmmss.ss,lat,N,lon,E,qualité,sats,hdop,alt,M,…
+    if (n.fields.size() < 6 || !Angle(n.fields[1], n.fields[2], 2, out.lat) ||
+        !Angle(n.fields[3], n.fields[4], 3, out.lon))
+      return false;
+    if (TimeOfDay(n.fields[0], tod)) out.todNs = tod;
+    if (n.fields.size() < 6 || n.fields[5].size() != 1 || !Digits(n.fields[5])) return false;
+    out.fix = Num(n.fields[5]);
+    if (out.fix > 8) return false;
+    out.statusValid = out.fix > 0;
+    if (n.fields.size() > 6 && Digits(n.fields[6])) out.satsUsed = Num(n.fields[6]);
+    double h = 0;
+    if (n.fields.size() > 7 && Real(n.fields[7], h) && h >= 0) out.hdop = h;
+  }
   return true;
 }
 

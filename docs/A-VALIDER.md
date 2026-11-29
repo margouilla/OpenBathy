@@ -222,3 +222,110 @@ des boucles (OpenCPN qui renverrait le flux à HydroBridge).
 - **Recommandation** : option 1.
 - **Réponse** (2026-11-29) : **b) accepté** : renvoi vers OpenCPN dans une tâche à part (T04b). **a)** laissé au choix de Claude Code
   (2026-11-29) : **comme proposé**, écrit dans `apps/hydrobridge/README.md` (« Matériel pour les connexions NMEA 0183 »).
+
+## Q14 — 2026-11-29 — Session 4 : réglages et textes du direct dans BathyView (§ 6.2, point 1)
+
+Contrat C2 § 4.2 et § 7. Proposé :
+
+- **Fenêtre BathyView, nouvel onglet « Direct »** (après « Affichage ») :
+  - case « Recevoir le direct de HydroBridge » — **cochée par défaut** (sans service joignable, rien ne change ;
+    BathyView réessaie toutes les 5 s, sans message) ;
+  - « Adresse de HydroBridge » (défaut `localhost`) et « Port » (défaut `10120`) ;
+  - ligne d'état : « HydroBridge : déconnecté » · « HydroBridge : connexion… » · « HydroBridge : connecté
+    (<adresse>) » · « HydroBridge : version incompatible (protocole <x>) » ; dessous : « Session : <début UTC> —
+    <n> sondes reçues » et, s'il y a lieu, « SIMULATION » ;
+  - case « Afficher les sondes du direct » (cochée) ; bouton « Effacer les sondes du direct ».
+- **Sur la carte** :
+  - sondes du direct en points colorés par la palette de BathyView (même échelle que la bathymétrie) ;
+    « douteux » : point cerclé ; « rejeté » : point gris ;
+  - bandeau « SIMULATION » (en haut, rouge) tant que la session reçue est simulée ;
+  - bandeau « GNSS À L'ESTIME » quand `status.gnss` l'annonce (contrat § 7) ;
+  - « HydroBridge : déconnecté » en petit en bas de carte **seulement après une perte** de connexion (jamais si
+    BathyView n'a jamais été connecté : l'utilisateur sans HydroBridge ne voit rien).
+- Traductions anglaise et russe proposées dans les tables (`LangTable.inc`, `LangTableRu.inc`, `.po`), sur le modèle
+  des textes existants : « Direct » → *Live* / *Прямой приём* ; « HydroBridge : déconnecté » → *HydroBridge:
+  disconnected* / *HydroBridge: нет связи* ; « SIMULATION » → *SIMULATION* / *СИМУЛЯЦИЯ* ; « GNSS À L'ESTIME » →
+  *GNSS DEAD RECKONING* / *GNSS: СЧИСЛЕНИЕ* (liste complète relue avec vous avant le commit).
+
+- **Options** : 1. comme proposé ; 2. case décochée par défaut (le direct s'active à la main) ; 3. autre
+  disposition (dans l'onglet « Données »).
+- **Recommandation** : option 1.
+- **Réponse** (2026-11-29) : **option 1** (comme proposé). Plan de la session 4 validé.
+
+## Q15 — 2026-11-29 — Session 4 : profondeurs affichées en direct et mémoire (§ 6.2, points 1 et 4)
+
+HydroBridge envoie des profondeurs **sous la surface** (`zref = surface`, contrat § 3) ; le contrat § 7 prévoit la
+réduction au ZH par le module de marée de BathyView et une mise en grille dans une source « Direct ».
+
+- **Options** :
+  1. **Cette session : affichage seul**, profondeurs **sous la surface** telles que reçues (légende de l'onglet :
+     « profondeurs sous la surface, sans marée ») ; rien n'est écrit dans la base ; sondes de la session gardées en
+     mémoire jusqu'à **1 million** (≈ 40 Mo ; au-delà les plus anciennes sont retirées de l'affichage, elles restent
+     chez HydroBridge). Réduction au ZH, source « Direct » et mise en grille : tâche suivante.
+  2. Réduction au ZH dès cette session, par le réglage de marée courant de BathyView (allonge la tâche).
+- **Recommandation** : option 1.
+- **Réponse** (2026-11-29) : **option 1** (affichage seul, sous la surface, 1 million de sondes). Plan de la session 4 validé.
+
+## Q16 — 2026-11-29 — Session 4 : sondes produites par HydroBridge (§ 6.2, points 4 et 5)
+
+a) **Nom de la machine dans `status.host`** : l'exemple du contrat porte `"host":"raspberrypi"`. Comme pour le brut
+   (Q8), proposé : **jamais le nom de la machine** ; `host` = identifiant anonyme de l'installation (le même que
+   `host_id` du brut). Le contrat passe en v0.6 sur ce point.
+
+b) **Profondeur sous la surface sans immersion connue du transducteur** : `DPT` donne la profondeur sous le
+   transducteur et un décalage (positif : vers la surface ; négatif : vers la quille) ; `DBT` seulement sous le
+   transducteur. Proposé : réglage par sondeur « immersion du transducteur » (structure C++ aujourd'hui, visible
+   dans la page web en T05). Ordre : réglage s'il est donné, sinon décalage `DPT` positif ; **sinon** la sonde est
+   envoyée sous le transducteur avec l'état **« douteux »** (jamais présentée comme juste).
+   Variante : sondes refusées tant que l'immersion est inconnue.
+
+c) **Retard du direct** : la position de chaque sonde est interpolée entre deux positions GNSS (pas extrapolée) ;
+   une sonde attend donc la position suivante (≤ 1 s à 1 Hz), plus le lot de 1 s : ≈ **2 s** entre la mesure et
+   l'affichage dans BathyView. Sans nouvelle position après 3 s, la sonde part avec la dernière position connue et
+   l'état « douteux ».
+
+- **Recommandation** : a) identifiant anonyme ; b) comme proposé (douteux) ; c) comme proposé.
+- **Réponse** (2026-11-29) : **comme recommandé** : a) identifiant anonyme ; b) douteux ; c) comme proposé. Plan de la session 4 validé.
+
+## Q17 — 2026-11-29 — Session 4 : code d'appairage (§ 6.2, points 1 et 5)
+
+Q5 a fixé le principe (lecture libre, commandes avec code) et renvoyé la forme du code à la page web. Cette
+session ne crée **aucune commande** : le service n'accepte que `hello` et `fetch` ; tout autre message reçoit
+`error` (`"code":"refused"`), qu'il vienne d'un appareil appairé ou non.
+
+- **Options** :
+  1. **Rien d'appairage dans cette session** ; forme du code (longueur, affichage, fichier de la carte SD, durée de
+     validité) proposée avec la page web (T05).
+  2. Le proposer dès maintenant (code de 6 chiffres tiré au premier lancement, écrit dans un fichier du dossier de
+     HydroBridge, saisi une fois par appareil, appairages révocables), sans commande à protéger encore.
+- **Recommandation** : option 1.
+- **Réponse** (2026-11-29) : **option 1** (appairage avec la page web, T05). Plan de la session 4 validé.
+
+## Q18 — 2026-11-29 — Avis de licence du code tiers dans le paquet de BathyView (§ 6.2, point 3 : licence)
+
+Le paquet de BathyView (`pd-package`, « Artifacts » de la CI) ne contient que `license.txt` (GPL d'OpenBathy).
+Or le plugin inclut du code tiers sous licence MIT qui demande que son avis accompagne toute copie : **miniz**
+(déjà le cas avant cette session) et désormais **CivetWeb** (session 4) ; SQLite et le SDK LZMA sont dans le
+domaine public (aucun avis exigé). Même question plus tard pour les paquets de HydroBridge (MCAP, miniz, CivetWeb).
+
+- **Options** :
+  1. **Ajouter au paquet un fichier `third-party-licenses.txt`** : avis MIT de miniz et de CivetWeb (texte
+     de leurs fichiers `LICENSE` de `deps/`), mention du domaine public pour SQLite et le SDK LZMA ; même règle pour
+     HydroBridge quand il aura un paquet.
+  2. Ne rien changer tant qu'aucune version n'est publiée (les paquets de la CI ne sont pas une publication).
+- **Recommandation** : option 1, dans une petite tâche à part (aucune version publiée d'ici là).
+- **Réponse** : _en attente_.
+
+## Q19 — 2026-11-29 — Place du message « HydroBridge : déconnecté » sur la carte (§ 6.2, point 1)
+
+Essai de l'auteur : le message n'a pas été vu. Il est dessiné tout en bas à gauche de la carte (Q14), là où
+OpenCPN met sa barre des cartes et l'échelle, qui le cachent probablement (le client détecte bien la perte : essai
+`c2` ; la ligne d'état de l'onglet Direct passe à « HydroBridge : déconnecté » ; chaque changement d'état est
+désormais écrit dans `opencpn.log`, ligne « BathyView : HydroBridge … »).
+
+- **Options** :
+  1. **En haut au centre, sous les autres bandeaux** (SIMULATION, GNSS À L'ESTIME), fond gris, même taille.
+  2. En bas à gauche mais remonté au-dessus de la barre des cartes d'OpenCPN (hauteur de cette barre variable
+     selon les réglages d'OpenCPN : placement moins sûr).
+- **Recommandation** : option 1.
+- **Réponse** (2026-11-29) : **option 1**. Liste des textes du direct (Q14) relue et acceptée.
