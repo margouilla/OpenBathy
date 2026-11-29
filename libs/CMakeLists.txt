@@ -86,6 +86,9 @@ if(OPENBATHY_LIBS_TESTS)
   # cohabitation avec un autre plugin qui exporte miniz / zlib / LZMA (D13) : aucun symbole de deps/ visible
   add_library(test_plugin_a MODULE ${_t}/plugin/plugin_a.cpp)
   target_link_libraries(test_plugin_a PRIVATE bathycore::util bathycore::model)
+  # compilé comme un vrai plugin (BathyView) : symboles cachés ; sinon Clang exporte les modèles instanciés dans
+  # le plugin lui-même (ex. std::vector<bathycore::util::ArchiveEntry>), signalés par l'essai « exports »
+  set_target_properties(test_plugin_a PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
   add_library(test_plugin_b MODULE ${_t}/plugin/plugin_b.c)
   add_executable(test_plugin_host ${_t}/plugin/host.cpp)
   target_link_libraries(test_plugin_host PRIVATE ${CMAKE_DL_LIBS})

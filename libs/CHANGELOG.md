@@ -2,6 +2,13 @@
 
 ## Non publié
 
+### 2026-11-29 — essai `exports` sous Clang
+
+- Le plugin d'essai A (`tests/libs/plugin/plugin_a.cpp`) est compilé en symboles cachés, comme un vrai plugin :
+  sous Clang (Linux), le destructeur de `std::vector<bathycore::util::ArchiveEntry>` instancié dans le plugin
+  lui-même ressortait et faisait échouer l'essai (vu sous WSL Debian, Clang 19 ; la CI n'a pas de Clang Linux).
+  Aucun changement de `libs/`.
+
 ### 2026-11-29 — `util` : apports pour le passage de BathyView sur `libs/`
 
 - `FileOpen.h` : `OpenIn` / `OpenOut` (flux C++ sur un chemin UTF-8), `U8Path`, `FileSize` (64 bits, -1 si
