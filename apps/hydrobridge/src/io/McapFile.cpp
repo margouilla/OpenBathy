@@ -77,6 +77,36 @@ void HbFileWriter::sync() {
 #endif
 }
 
+int HbFileWriter::dupForSync() {
+  if (!f_) return -1;
+#if defined(_WIN32)
+  return _dup(_fileno(f_));
+#else
+  return dup(fileno(f_));
+#endif
+}
+
+bool HbFileWriter::SyncAndClose(int fd) {
+  if (fd < 0) return true;
+#if defined(_WIN32)
+  const bool ok = _commit(fd) == 0;
+  _close(fd);
+#else
+  const bool ok = fsync(fd) == 0;
+  close(fd);
+#endif
+  return ok;
+}
+
+void HbFileWriter::CloseDup(int fd) {
+  if (fd < 0) return;
+#if defined(_WIN32)
+  _close(fd);
+#else
+  close(fd);
+#endif
+}
+
 // ---- lecture
 
 HbFileReader::~HbFileReader() { close(); }

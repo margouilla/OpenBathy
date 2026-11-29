@@ -51,6 +51,12 @@ class HbFileWriter final : public mcap::IWritable {
   // Vide les tampons puis demande au système d'écrire sur le support (fsync / _commit) : un arrêt brutal ou une
   // coupure d'alimentation ne perd que ce qui suit
   void sync();
+  // Descripteur dupliqué du fichier, pour l'écrire sur le support (SyncAndClose) hors du verrou de l'appelant, même
+  // si le fichier est fermé entre-temps ; -1 si impossible. Les tampons doivent avoir été vidés (flush).
+  int dupForSync();
+  // fsync / _commit puis fermeture du descripteur dupliqué ; false si le système refuse
+  static bool SyncAndClose(int fd);
+  static void CloseDup(int fd);
   uint64_t size() const override { return size_; }
 
  private:

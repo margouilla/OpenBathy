@@ -143,6 +143,7 @@ struct RawRecorder::Impl {
   std::vector<RawFileInfo> done;     // fermés, empreinte connue
   std::vector<RawFileInfo> pending;  // fermés, empreinte à calculer par le fil de service
   bool hashing = false;              // le fil de service calcule une empreinte hors du verrou
+  int syncFd = -1;                   // descripteur dupliqué à écrire sur le support (fil de service, hors du verrou)
   std::string err;
   bool failed = false;
 
@@ -306,12 +307,35 @@ struct RawRecorder::Impl {
     return info;
   }
 
-  // Bloc fermé et écrit sur le support
+  // Bloc fermé et confié au système ; l'écriture sur le support (fsync, parfois des dizaines de ms) est faite par le
+  // fil de service hors du verrou : les phrases reçues pendant ce temps sont horodatées sans attendre
   void flushChunk(int64_t mono) {
     w->closeLastChunk();
-    file->sync();
+    file->flush();
+    const int fd = file->dupForSync();
+    if (fd < 0) {
+      file->sync();  // repli : sous le verrou
+    } else {
+      HbFileWriter::CloseDup(syncFd);  // un fsync plus récent couvre le précédent (même fichier)
+      syncFd = fd;
+      cv.notify_all();
+    }
     checkSink();
     lastChunkMono = mono;
+  }
+
+  // Écriture sur le support demandée par flushChunk ; appelé avec `lk` tenu, le relâche pendant le fsync
+  void syncOutsideLock(std::unique_lock<std::mutex>& lk) {
+    if (syncFd < 0) return;
+    const int fd = syncFd;
+    syncFd = -1;
+    lk.unlock();
+    const bool ok = HbFileWriter::SyncAndClose(fd);
+    lk.lock();
+    if (!ok && !failed) {
+      failed = true;
+      err = "écriture sur le support impossible (" + path + ") : enregistrement arrêté";
+    }
   }
 
   bool rollIfNeeded(int64_t mono) {
@@ -353,6 +377,7 @@ struct RawRecorder::Impl {
       if (mono - lastClockMono >= o.clockIntervalNs) clockMark();
       if (mono - lastChunkMono >= o.chunkIntervalNs) flushChunk(mono);
       if (!failed) rollIfNeeded(mono);
+      syncOutsideLock(lk);
     }
   }
 
@@ -548,6 +573,11 @@ bool RawRecorder::close(std::vector<RawFileInfo>* files) {
   d_->stopService();  // attend une empreinte en cours
   std::lock_guard<std::mutex> lk(d_->m);
   Impl& d = *d_;
+  if (d.syncFd >= 0 && !HbFileWriter::SyncAndClose(d.syncFd) && !d.failed) {
+    d.failed = true;
+    d.err = "écriture sur le support impossible (" + d.path + ")";
+  }
+  d.syncFd = -1;
   bool ok = !d.failed;
   if (d.open) {
     // empreintes restantes : notées dans le dernier fichier
@@ -587,6 +617,8 @@ void RawRecorder::crashForTests() {
   d_->stopService();
   std::lock_guard<std::mutex> lk(d_->m);
   Impl& d = *d_;
+  HbFileWriter::CloseDup(d.syncFd);
+  d.syncFd = -1;
   if (!d.open) return;
   d.sink->cut();
   d.w->close();
