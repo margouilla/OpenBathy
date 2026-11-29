@@ -36,7 +36,7 @@ const int kStationsMaxAge = 30 * 86400;
 }  // namespace
 
 GaugeManager::GaugeManager(BathyView_pi* pi) : m_pi(pi) {
-  Connect(wxEVT_DOWNLOAD_EVENT, (wxObjectEventFunction)(wxEventFunction)&GaugeManager::OnDownload);
+  Bind(wxEventTypeTag<OCPN_downloadEvent>(wxEVT_DOWNLOAD_EVENT), &GaugeManager::OnDownload, this);
 }
 
 GaugeManager::~GaugeManager() { Stop(); }

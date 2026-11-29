@@ -8,6 +8,7 @@
 //   - in_circle : tolérance relative (points cocirculaires des grilles, FMA sur ARM) ;
 //   - legalize : garde-fou contre une boucle sans fin (exception au-delà d'un million d'échanges) ;
 //   - legalize : enveloppe parcourue par hull_prev (comme la version JavaScript), nombre de pas borné.
+// Retouche d'OpenBathy (marquée « OpenBathy ») : hull_size, jamais lu, déclaré [[maybe_unused]] (0 avertissement).
 // Les corrections sont distribuées sous la même licence MIT que le reste de ce fichier.
 //
 // MIT License
@@ -360,7 +361,7 @@ Delaunator::Delaunator(std::vector<double> const& in_coords)
 
     hull_start = i0;
 
-    size_t hull_size = 3;
+    [[maybe_unused]] size_t hull_size = 3;  // OpenBathy : tenu à jour par l'original, jamais lu
 
     hull_next[i0] = hull_prev[i2] = i1;
     hull_next[i1] = hull_prev[i0] = i2;

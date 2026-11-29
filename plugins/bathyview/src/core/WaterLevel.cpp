@@ -194,7 +194,7 @@ std::string FormatTime(long long t, bool seconds) {
   const unsigned d = doy - (153 * mp + 2) / 5 + 1;
   const unsigned m = mp < 10 ? mp + 3 : mp - 9;
   const long long y = y0 + (m <= 2);
-  char b[40];
+  char b[96];  // large : GCC ne peut pas borner les champs %lld (-Wformat-truncation)
   if (seconds)
     std::snprintf(b, sizeof b, "%04lld-%02u-%02u %02lld:%02lld:%02lld", y, m, d, s / 3600, (s / 60) % 60, s % 60);
   else
