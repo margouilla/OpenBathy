@@ -469,13 +469,136 @@ réglage et page web.
 - **Recommandation** : option 1 (option 2 possible plus tard sans rien casser).
 - **Réponse** (2026-11-30) : **option 1** (comme recommandé) ; plan de T05a validé.
 
-## Q26 — 2026-11-30 — T05b : maquette et textes de la page web (§ 6.2, point 1)
+## Q26 — 2026-11-30 — T05b : maquette et textes de la page web (§ 6.2, points 1, 4 et 5)
 
-À proposer au début de T05b (maquette des vues État / Réglages / Appareil, liste complète des textes FR / EN). En
-T05a, seul texte de page : « HydroBridge <version> — page en préparation » (anglais : « HydroBridge <version> —
-page in preparation »).
+Page servie par HydroBridge sur `http://<machine>:10120/` (PC, tablette, téléphone), sans Internet ni ressource
+extérieure. Une seule page, trois onglets ; elle se met à jour seule (état toutes les secondes) et se reconnecte
+seule. Langue : celle du service (Q25), changée dans les réglages.
 
-- **Réponse** :
+**Bandeau du haut** (toujours visible) :
+
+```
+┌──────────────────────────────────────────────────────────────┐
+│ HydroBridge 0.1.0          ● Enregistrement 00:42:17  [Fin]  │   ou   ○ En attente  [Début]
+│ [ État ]  [ Réglages ]  [ Appareils ]                        │
+├──────────────────────────────────────────────────────────────┤
+│ SIMULATION                                    (rouge, si simulé) │
+│ Lecture seule : appairez cet appareil pour commander. [Appairer] │  (si non appairé)
+│ Connexion à HydroBridge perdue — nouvel essai…  (gris, si perdue) │
+└──────────────────────────────────────────────────────────────┘
+```
+
+Boutons **Début / Fin** : seulement pour un appareil appairé (ou la machine elle-même). « Fin » demande
+confirmation : « Arrêter l'enregistrement ? ».
+
+**Onglet État** (cartes empilées sur téléphone, sur deux colonnes sur PC) :
+
+```
+Enregistrement                         Sources
+ Session     213f4876                   Nom    Transport            État     Phrases  Sommes fausses  Pertes
+ Début       30/11 18:28 (heure locale)  gnss   UDP:127.0.0.1:10110  active    1 204        0            0
+ Durée       00:42:17                   sonde  COM3 4800 8N1        perdue      380        2            1
+ Taille      12,4 Mo   Place libre 41 Go                                       motif : silence
+ Fichiers    2 fermés
+Renvoi vers OpenCPN                    Direct (BathyView)
+ Destination 127.0.0.1:10111            Appareils connectés  2
+ Renvoyées   1 520   Écartées  12       Sondes produites     8 231
+ Abandonnées 0       Erreurs   0        Flux : sonde/SD (DPT) 5,0 Hz [simulé]   refusées (ordre) 0
+Messages (200 derniers, le plus récent en haut ; avertissements en orange, erreurs en rouge)
+ 18:28:26  source « gnss » active
+```
+
+Une source perdue est en orange, un renvoi en erreur en orange, une erreur du service en rouge en tête de l'onglet.
+
+**Onglet Réglages** (champs grisés si l'appareil n'est pas appairé) :
+
+```
+Général      Langue [Français ▾]   ☑ Enregistrer dès le lancement   ☐ Session simulée (essais avec HydroSim)
+             Dossier des données [C:\Users\…\Documents\HydroBridge]  (masqué si non appairé)
+Connexions   nmea   UDP   toutes les interfaces : 10110            [Modifier] [Supprimer]
+             [+ Ajouter une connexion]
+               ↳ formulaire : Nom · Type (Série / UDP / TCP) · Port série + Débit (série) · Adresse + Port
+                 (UDP : adresse d'écoute, vide = toutes les interfaces ; TCP : hôte) · Délai de silence (s) ·
+                 Nouvel essai (s)
+Sondeurs     Immersion du transducteur (m), par connexion ou connexion/émetteur : sonde/SD 0,50  [Supprimer]
+             [+ Ajouter]
+Renvoi vers  ☑ Actif   Adresse [127.0.0.1]  Port [10111]
+OpenCPN      ☐ Renvoyer les phrases à somme fausse   ☑ Renvoyer $PHBSIM (marque de simulation)
+             Par connexion : nmea [Toutes ▾ | Aucune | Types : RMC, GGA, …]
+Brut         Nouveau fichier toutes les [60] min ou [500] Mo · Bloc écrit toutes les [1] s · Repère d'horloge
+             toutes les [10] s
+Direct       Lots de sondes toutes les [1] s (0,2 à 5)
+Réseau       Adresse [toutes les interfaces]  Port [10120]   (appliqué au prochain lancement)
+                                                  [Annuler les changements]  [Enregistrer les réglages]
+```
+
+- Enregistrer pendant un enregistrement : confirmation « Un enregistrement est en cours : ces réglages ferment la
+  session et en ouvrent une nouvelle (coupure de 1 à 2 s). Continuer ? » (Q23).
+- Réglages refusés : la liste des messages du service sous le bouton, rien n'est changé.
+
+**Onglet Appareils** :
+
+```
+Non appairé :  Code d'appairage [______]  Nom de cet appareil [Tablette cockpit]  [Appairer]
+               Le code est affiché dans la console de HydroBridge et écrit dans appairage-code.txt.
+Appairé :      Cet appareil : Tablette cockpit
+               Appareils appairés : Tablette cockpit (30/11/2026) [Révoquer] · PC de navigation [Révoquer]
+               [Nouveau code d'appairage] → « Nouveau code : 482913 (les appareils appairés le restent) »
+Machine elle-même : « Cette machine commande HydroBridge sans code. »
+```
+
+Révoquer cet appareil-ci demande confirmation (« Révoquer cet appareil ? Il faudra le code pour l'appairer de
+nouveau. »). Le jeton est gardé par le navigateur (stockage local de la page, propre à l'adresse de HydroBridge).
+
+**Présentation** : thème clair ou sombre selon le réglage du système de l'appareil ; gros boutons (doigt, bateau
+qui bouge) ; nombres avec la virgule en français ; heures en heure locale de l'appareil.
+
+**Textes** (français → anglais) :
+
+| Français | Anglais |
+|---|---|
+| État · Réglages · Appareils | Status · Settings · Devices |
+| ● Enregistrement · ○ En attente · Début · Fin | ● Recording · ○ Waiting · Start · Stop |
+| Arrêter l'enregistrement ? | Stop recording? |
+| SIMULATION | SIMULATION |
+| Lecture seule : appairez cet appareil pour commander. · Appairer | Read only: pair this device to control HydroBridge. · Pair |
+| Connexion à HydroBridge perdue — nouvel essai… | Connection to HydroBridge lost — retrying… |
+| Enregistrement · Session · Début · Durée · Taille · Place libre · Fichiers · {0} fermés | Recording · Session · Started · Duration · Size · Free space · Files · {0} closed |
+| Aucun enregistrement | No recording |
+| Sources · Nom · Transport · État · Phrases · Sommes fausses · Pertes · motif : {0} | Sources · Name · Transport · State · Sentences · Bad checksums · Losses · reason: {0} |
+| en attente · active · perdue | waiting · active · lost |
+| Renvoi vers OpenCPN · Destination · Renvoyées · Écartées · Abandonnées · Erreurs · inactif | Forwarding to OpenCPN · Destination · Forwarded · Filtered · Dropped · Errors · off |
+| Direct (BathyView) · Appareils connectés · Sondes produites · Flux · simulé · refusées (ordre) | Live (BathyView) · Connected devices · Soundings produced · Streams · simulated · refused (order) |
+| Messages | Messages |
+| Général · Langue · Français · English | General · Language · Français · English |
+| Enregistrer dès le lancement · Session simulée (essais avec HydroSim) · Dossier des données | Record at launch · Simulated session (tests with HydroSim) · Data folder |
+| Connexions · Ajouter une connexion · Modifier · Supprimer · Valider · Annuler | Connections · Add a connection · Edit · Remove · OK · Cancel |
+| Nom · Type · Série · UDP · TCP · Port série · Débit · Adresse · Port | Name · Type · Serial · UDP · TCP · Serial port · Baud rate · Address · Port |
+| toutes les interfaces · Hôte · Délai de silence (s) · Nouvel essai (s) | all interfaces · Host · Silence delay (s) · Retry (s) |
+| Sondeurs · Immersion du transducteur (m) · connexion ou connexion/émetteur · Ajouter | Sounders · Transducer depth (m) · connection or connection/talker · Add |
+| Actif · Renvoyer les phrases à somme fausse · Renvoyer $PHBSIM (marque de simulation) | On · Forward sentences with a bad checksum · Forward $PHBSIM (simulation mark) |
+| Par connexion · Toutes · Aucune · Types | Per connection · All · None · Types |
+| Brut · Nouveau fichier toutes les {0} min ou {1} Mo · Bloc écrit toutes les {0} s · Repère d'horloge toutes les {0} s | Raw data · New file every {0} min or {1} MB · Block written every {0} s · Clock mark every {0} s |
+| Direct · Lots de sondes toutes les {0} s | Live · Sounding batches every {0} s |
+| Réseau · appliqué au prochain lancement | Network · applied at next launch |
+| Annuler les changements · Enregistrer les réglages · Réglages enregistrés | Discard changes · Save settings · Settings saved |
+| Un enregistrement est en cours : ces réglages ferment la session et en ouvrent une nouvelle (coupure de 1 à 2 s). Continuer ? | A recording is running: these settings close the session and open a new one (1 to 2 s gap). Continue? |
+| Code d'appairage · Nom de cet appareil · Le code est affiché dans la console de HydroBridge et écrit dans appairage-code.txt. | Pairing code · Name of this device · The code is shown in the HydroBridge console and written to appairage-code.txt. |
+| Cet appareil : {0} · Appareils appairés · ajouté le {0} · Révoquer | This device: {0} · Paired devices · added {0} · Revoke |
+| Révoquer cet appareil ? Il faudra le code pour l'appairer de nouveau. | Revoke this device? The code will be needed to pair it again. |
+| Nouveau code d'appairage · Nouveau code : {0} (les appareils appairés le restent) | New pairing code · New code: {0} (paired devices stay paired) |
+| Cette machine commande HydroBridge sans code. | This machine controls HydroBridge without a code. |
+| Mo · Go · Hz | MB · GB · Hz |
+
+Les messages du service (erreurs, journal) gardent les textes validés en Q27.
+
+- **Options** :
+  1. **Comme proposé** (trois onglets, thème du système, textes ci-dessus).
+  2. Comme 1, avec en plus un **mode nuit** (rouge sur noir, pour garder la vision de nuit au cockpit), choisi
+     dans la page.
+  3. Autre disposition (dire laquelle : un seul écran déroulant sans onglets, autre ordre…).
+- **Recommandation** : option 1 ; mode nuit plus tard si l'usage en mer le demande (rien ne l'empêche ensuite).
+- **Réponse** (2026-11-30) : **option 1** (« option a » : comme proposé, sans mode nuit).
 
 ## Q27 — 2026-11-30 — T05a : relecture des textes de la console et des messages d'erreur (§ 6.2, points 1 et 4)
 
@@ -508,4 +631,4 @@ l'affichage du direct dans BathyView (les sondes restent dans le `.hbj`).
   2. Textes à reprendre (dire lesquels) ; et / ou BathyView garde l'affichage des sessions précédentes dès
      maintenant (petite tâche BathyView à part).
 - **Recommandation** : option 1.
-- **Réponse** :
+- **Réponse** (2026-11-30) : **option 1** (textes comme dans `LangEn.inc` ; effacement dans BathyView accepté, plusieurs sessions avec la source « Direct »).

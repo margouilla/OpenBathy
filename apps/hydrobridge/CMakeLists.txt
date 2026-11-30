@@ -85,6 +85,14 @@ target_link_libraries(hb_service PUBLIC hb_io hb_process bathycore::c2)
 set_target_properties(hb_service PROPERTIES POSITION_INDEPENDENT_CODE ON
   CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 
+# ---- page web (T05b) : fichiers de web/ compilés dans l'exécutable (src/app/WebFiles.h)
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedWeb.cmake)
+set(HB_WEB_FILES
+  ${CMAKE_CURRENT_SOURCE_DIR}/web/index.html
+  ${CMAKE_CURRENT_SOURCE_DIR}/web/style.css
+  ${CMAKE_CURRENT_SOURCE_DIR}/web/app.js)
+hb_embed_web(${CMAKE_CURRENT_BINARY_DIR}/WebFiles.cpp ${HB_WEB_FILES})
+
 # ---- hb_app : service autonome (T05a) — configuration, identifiant d'installation, appairage, commandes, langue
 add_library(hb_app STATIC
   src/app/Lang.h
@@ -97,7 +105,9 @@ add_library(hb_app STATIC
   src/app/Pairing.h
   src/app/Pairing.cpp
   src/app/App.h
-  src/app/App.cpp)
+  src/app/App.cpp
+  src/app/WebFiles.h
+  ${CMAKE_CURRENT_BINARY_DIR}/WebFiles.cpp)
 target_include_directories(hb_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(hb_app PUBLIC hb_service)
 if(WIN32)
@@ -174,8 +184,15 @@ if(HB_BUILD_TESTS)
   add_executable(test_app ${OPENBATHY_ROOT}/tests/hydrobridge/test_app.cpp)
   target_link_libraries(test_app PRIVATE hb_app)
   add_test(NAME hydrobridge_app COMMAND test_app --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_app
-    --capture ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_nmea0183.tsv --exe $<TARGET_FILE:hydrobridge>)
+    --capture ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_nmea0183.tsv --web ${CMAKE_CURRENT_SOURCE_DIR}/web
+    --exe $<TARGET_FILE:hydrobridge>)
   set_tests_properties(hydrobridge_app PROPERTIES TIMEOUT 300)
+
+  # page web : syntaxe du JavaScript (Node.js, s'il est là ; présent sur les machines de la CI)
+  find_program(HB_NODE NAMES node nodejs DOC "Node.js, facultatif (essai hydrobridge_page_js)")
+  if(HB_NODE)
+    add_test(NAME hydrobridge_page_js COMMAND ${HB_NODE} --check ${CMAKE_CURRENT_SOURCE_DIR}/web/app.js)
+  endif()
 
   find_package(Python3 3.10 COMPONENTS Interpreter)
   if(Python3_Interpreter_FOUND)

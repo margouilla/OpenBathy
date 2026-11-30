@@ -1,0 +1,54 @@
+<!doctype html>
+<!-- OpenBathy - HydroBridge : page web locale (T05b, A-VALIDER Q26)
+     Copyright (C) 2026 Marcaurelio Franzetti - SPDX-License-Identifier: GPL-2.0-or-later
+     Textes en français ; data-t : texte traduit par la table de HydroBridge (/lang.json), data-c : contexte. -->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HydroBridge</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="top">
+    <span class="brand">HydroBridge <span id="version"></span></span>
+    <span id="rec" class="rec"></span>
+    <button id="recBtn" class="big" hidden></button>
+  </div>
+  <nav>
+    <button class="tab" data-tab="status" data-t="État">État</button>
+    <button class="tab" data-tab="settings" data-t="Réglages">Réglages</button>
+    <button class="tab" data-tab="devices" data-t="Appareils">Appareils</button>
+  </nav>
+  <div id="simBanner" class="banner sim" hidden data-t="SIMULATION">SIMULATION</div>
+  <div id="roBanner" class="banner ro" hidden>
+    <span data-t="Lecture seule : appairez cet appareil pour commander.">Lecture seule : appairez cet appareil pour commander.</span>
+    <button id="roPair" data-t="Appairer">Appairer</button>
+  </div>
+  <div id="lostBanner" class="banner lost" hidden data-t="Connexion à HydroBridge perdue — nouvel essai…">Connexion à HydroBridge perdue — nouvel essai…</div>
+</header>
+<main>
+  <section id="status" class="view">
+    <div id="svcError" class="error" hidden></div>
+    <div class="cards">
+      <div class="card" id="cardRec"></div>
+      <div class="card" id="cardSources"></div>
+      <div class="card" id="cardForward"></div>
+      <div class="card" id="cardLive"></div>
+    </div>
+    <div class="card wide">
+      <h2 data-t="Messages">Messages</h2>
+      <ul id="log" class="log"></ul>
+    </div>
+  </section>
+  <section id="settings" class="view" hidden>
+    <form id="settingsForm" autocomplete="off"></form>
+  </section>
+  <section id="devices" class="view" hidden>
+    <div class="card wide" id="devicesCard"></div>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

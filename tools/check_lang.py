@@ -4,9 +4,11 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Contrôle de apps/hydrobridge/src/app/LangEn.inc (consigne T05a, A-VALIDER Q25).
 
-Toute chaîne passée à Tr("…") dans apps/hydrobridge/src, et tout motif de perte de source (constantes de
-`namespace reason` de io/Transport.h, kSilence de io/Connection.cpp, affichés traduits), doit avoir sa traduction
-anglaise ; aucune entrée inutile ; mêmes {0}, {1}… des deux côtés ; pas d'entrée en double.
+Toute chaîne passée à Tr("…") dans apps/hydrobridge/src, tout motif de perte de source (constantes de
+`namespace reason` de io/Transport.h, kSilence de io/Connection.cpp, affichés traduits) et tout texte de la page web
+(apps/hydrobridge/web : T('…') ou T('…', 'contexte') du JavaScript, data-t="…" [data-c="contexte"] du HTML ; clé
+« contexte|texte » dans la table) doit avoir sa traduction anglaise ; aucune entrée inutile ; mêmes {0}, {1}… des
+deux côtés ; pas d'entrée en double.
 
 Usage : check_lang.py [--root <dépôt>] [--missing]   (--missing : écrit les entrées manquantes, à compléter)
 Code de sortie 0 si tout va bien, 1 sinon.
@@ -21,6 +23,9 @@ TR = re.compile(r'\bTr\(\s*' + LIT + r'\s*\)')
 REASON = re.compile(r'constexpr const char\* k\w+ = ' + LIT + ';')
 ENTRY = re.compile(r'^\s*\{\s*' + LIT + r'\s*,\s*' + LIT + r'\s*\},\s*$')
 PH = re.compile(r'\{(\d+)\}')
+# T('…') ou T("…"), contexte facultatif : T('Début', 'carte')
+JS_T = re.compile(r"""\bT\(\s*(['"])((?:(?!\1)[^\\]|\\.)*)\1\s*(?:,\s*(['"])([^'"]*)\3\s*)?\)""")
+HTML_T = re.compile(r'data-t="([^"]*)"(\s+data-c="([^"]*)")?')
 
 
 def main():
@@ -41,6 +46,17 @@ def main():
         if p.name == 'Transport.h' or p.name == 'Connection.cpp':
             for m in REASON.finditer(text):
                 used.setdefault(m.group(1), str(p.relative_to(root)))
+    web = root / 'apps' / 'hydrobridge' / 'web'
+    for p in sorted(web.glob('*.js')):
+        text = '\n'.join(l for l in p.read_text(encoding='utf-8').splitlines() if not l.lstrip().startswith('//'))
+        for m in JS_T.finditer(text):
+            fr, ctx = m.group(2), m.group(4)
+            used.setdefault((ctx + '|' if ctx else '') + fr, str(p.relative_to(root)))
+    for p in sorted(web.glob('*.html')):
+        for m in HTML_T.finditer(p.read_text(encoding='utf-8')):
+            fr = m.group(1).replace('&amp;', '&')
+            ctx = m.group(3)
+            used.setdefault((ctx + '|' if ctx else '') + fr, str(p.relative_to(root)))
     table = {}
     errors = []
     inc = src / 'app' / 'LangEn.inc'

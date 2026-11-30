@@ -18,7 +18,7 @@ Trop gros pour une session : deux sessions, chacune avec sa CI verte, ses journa
 | Session | Contenu | Questions |
 |---|---|---|
 | **T05a** (**faite** le 2026-11-30 ; Q21 à Q25 validées ; textes : Q27) | exécutable `hydrobridge`, fichier de configuration, identifiant d'installation, enregistrement démarré / arrêté, commandes et appairage dans le protocole, pages servies en HTTP sur le port du WebSocket (mécanisme seulement), table de traduction FR / EN | Q21 à Q25 |
-| **T05b** | page web (état, réglages, appairage), ses textes et leur traduction, essai par l'auteur dans un navigateur (PC, téléphone) | Q26 (maquette et liste des textes, proposées au début de T05b) |
+| **T05b** (**faite** le 2026-11-30 ; Q26 validée) | page web (état, réglages, appairage), ses textes et leur traduction, essai par l'auteur dans un navigateur (PC, téléphone) | Q26 (maquette et liste des textes, proposées au début de T05b) |
 
 ## T05a — à faire
 

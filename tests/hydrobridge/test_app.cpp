@@ -13,14 +13,16 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// Usage : test_app --dir <dossier> --capture <hydrosim_nmea0183.tsv> [--exe <hydrobridge>]
+// Usage : test_app --dir <dossier> --capture <hydrosim_nmea0183.tsv> --web <apps/hydrobridge/web>
+//                 [--exe <hydrobridge>]
 // 1. Briques : Format, fichiers remplacés d'un coup, lecture / écriture / refus de la configuration (messages
 //    traduits), appairage (code faux, blocage, jeton, révocation, nouveau code), en-tête Origin.
 // 2. Premier lancement : configuration, identifiant d'installation et code créés ; identifiant stable.
 // 3. Service en marche (dans le processus), capture HydroSim (données SIMULÉES, jamais DATAtest) rejouée en UDP :
 //    état et sondes lus sans code ; commandes refusées sans appairage ; appairage ; fin et début d'enregistrement
 //    (dossier par session, brut complet, sondes de la session finie encore servies) ; réglages refusés / appliqués
-//    (nouvelle session, Q23) ; révocation ; nouveau code ; pages HTTP ; redémarrage : identifiant et jeton gardés,
+//    (nouvelle session, Q23) ; révocation ; nouveau code ; page web (fichiers servis identiques à web/,
+//    types, en-têtes, /lang.json) ; whoami ; redémarrage : identifiant et jeton gardés,
 //    machine locale sans code (Q24).
 // 4. Exécutable `hydrobridge` lancé par l'essai : page, WebSocket, arrêt propre (Ctrl+Break sous Windows, SIGTERM
 //    ailleurs) avec un brut complet.
@@ -143,8 +145,9 @@ int FreePort(int type) {
   return port;
 }
 
-// Requête HTTP/1.0 minimale ; rend le code (0 : pas de réponse) et le corps
-int HttpGet(int port, const std::string& method, const std::string& path, std::string& body) {
+// Requête HTTP/1.0 minimale ; rend le code (0 : pas de réponse), le corps et (si `head`) les en-têtes
+int HttpGet(int port, const std::string& method, const std::string& path, std::string& body,
+            std::string* head = nullptr) {
   body.clear();
   Sock s = socket(AF_INET, SOCK_STREAM, 0);
   const sockaddr_in a = Loopback(port);
@@ -166,6 +169,7 @@ int HttpGet(int port, const std::string& method, const std::string& path, std::s
   const size_t sp = r.find(' ');
   const size_t he = r.find("\r\n\r\n");
   if (he != std::string::npos) body = r.substr(he + 4);
+  if (head) *head = r.substr(0, he);
   return std::atoi(r.c_str() + sp + 1);
 }
 
@@ -492,7 +496,7 @@ int TestFirstLaunch(const fs::path& dir) {
 }
 
 // ================================================================ 3. service en marche
-int TestService(const fs::path& dir, const std::vector<Line>& cap) {
+int TestService(const fs::path& dir, const std::vector<Line>& cap, const std::string& webDir) {
   const fs::path conf = dir / "service" / "conf";
   const fs::path data = dir / "service" / util::U8Path("données");
   fs::create_directories(conf);
@@ -549,6 +553,9 @@ int TestService(const fs::path& dir, const std::vector<Line>& cap) {
   CHECK(st["host"].str() == install && st["simulated"].boolean());
   CHECK(st["sources"].size() == 2 && st["sources"][size_t(0)]["sentences"].integer() > 0);
   CHECK(st["live"]["soundings"].integer() > 0 && st["log"].size() > 0);
+  CHECK(st["now"].num() >= st["session_start"].num() && st["session_start"].num() > 1.7e15);
+  Json who = P.call("whoami");
+  CHECK(who["type"].str() == "whoami" && !who["authorized"].boolean() && !who["local"].boolean());
   Json cf = P.call("get_config");
   CHECK(cf["type"].str() == "config" && cf["config"]["connections"].size() == 2);
   CHECK(!cf["config"].has("data_dir"));
@@ -572,6 +579,9 @@ int TestService(const fs::path& dir, const std::vector<Line>& cap) {
   const std::string token = r["token"].str();
   const std::string devId = r["device"].str();
   CHECK(token.size() == 64);
+  who = P.call("whoami");
+  CHECK(who["authorized"].boolean() && !who["local"].boolean() && who["device"].str() == r["device"].str() &&
+        who["name"].str() == "Tablette");
   cf = P.call("get_config");
   CHECK(cf["config"]["data_dir"].str() == data.u8string());
 
@@ -655,8 +665,31 @@ int TestService(const fs::path& dir, const std::vector<Line>& cap) {
 
   // pages HTTP sur le port du WebSocket
   std::string body;
-  CHECK(HttpGet(port, "GET", "/", body) == 200);
-  CHECK(body.find("HydroBridge 0.0.0-essai") != std::string::npos);
+  std::string head;
+  CHECK(HttpGet(port, "GET", "/", body, &head) == 200);
+  CHECK(head.find("Content-Type: text/html; charset=utf-8") != std::string::npos);
+  CHECK(head.find("Content-Security-Policy: default-src 'none'") != std::string::npos);
+  CHECK(body.find("<title>HydroBridge</title>") != std::string::npos);
+  // fichiers que la page demande : servis, avec leur type, identiques à ceux de web/
+  const fs::path web = util::U8Path(webDir);
+  for (const auto& f : {std::make_pair("style.css", "text/css"), std::make_pair("app.js", "text/javascript")}) {
+    CHECK(body.find(std::string("\"") + f.first + "\"") != std::string::npos);
+    CHECK(HttpGet(port, "GET", std::string("/") + f.first, body, &head) == 200);
+    CHECK(head.find(std::string("Content-Type: ") + f.second) != std::string::npos);
+    CHECK(body == ReadFile(web / f.first));
+    CHECK(HttpGet(port, "GET", "/", body) == 200);
+  }
+  CHECK(HttpGet(port, "GET", "/index.html", body) == 200 && body == ReadFile(web / "index.html"));
+  // table de traduction de la page
+  CHECK(HttpGet(port, "GET", "/lang.json", body, &head) == 200);
+  CHECK(head.find("application/json") != std::string::npos);
+  {
+    Json lj;
+    std::string e;
+    CHECK(Json::Parse(body, lj, e));
+    CHECK(lj["language"].str() == "fr" && lj["t"].size() == app::EnglishTable().size());
+    CHECK(lj["t"][u8"Réglages"].str() == "Settings" && lj["t"][u8"colonne|État"].str() == "State");
+  }
   CHECK(HttpGet(port, "GET", "/absent", body) == 404);
   CHECK(HttpGet(port, "POST", "/", body) == 405);
   CHECK(HttpGet(port, "GET", "/v2", body) == 404);
@@ -774,17 +807,23 @@ int TestExe(const fs::path& dir, const std::string& exe, const std::vector<Line>
 
 int Run(const std::vector<std::string>& args) {
   fs::path dir = fs::current_path() / "tmp_app";
-  std::string capture, exe;
+  std::string capture, exe, webDir;
   for (size_t i = 1; i < args.size(); ++i) {
     if (args[i] == "--dir" && i + 1 < args.size()) dir = util::U8Path(args[++i]);
     else if (args[i] == "--capture" && i + 1 < args.size()) capture = args[++i];
     else if (args[i] == "--exe" && i + 1 < args.size()) exe = args[++i];
+    else if (args[i] == "--web" && i + 1 < args.size()) webDir = args[++i];
     else {
-      std::printf("usage : test_app --dir <dossier> --capture <capture.tsv> [--exe <hydrobridge>]\n");
+      std::printf("usage : test_app --dir <dossier> --capture <capture.tsv> --web <dossier web> "
+                  "[--exe <hydrobridge>]\n");
       return 2;
     }
   }
   std::vector<Line> cap;
+  if (webDir.empty()) {
+    std::printf("--web <dossier de la page> attendu\n");
+    return 2;
+  }
   if (capture.empty() || !LoadCapture(capture, cap)) {
     std::printf("capture illisible : %s\n", capture.c_str());
     return 1;
@@ -803,7 +842,7 @@ int Run(const std::vector<std::string>& args) {
   fs::create_directories(work);
   if (TestBricks(work)) return 1;
   if (TestFirstLaunch(work)) return 1;
-  if (TestService(work, cap)) return 1;
+  if (TestService(work, cap, webDir)) return 1;
   if (!exe.empty() && TestExe(work, exe, cap)) return 1;
   if (exe.empty()) std::printf("exécutable : non essayé (--exe absent)\n");
   fs::remove_all(dir, ec);

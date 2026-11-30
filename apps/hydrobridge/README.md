@@ -12,7 +12,7 @@ réseau local et la navigation à OpenCPN (UDP). Voir [`../../docs/architecture.
 **État : développement (V0).** Le dossier contient le brut d'acquisition (MCAP), les connexions NMEA 0183
 directes (série, UDP, TCP), le service du direct (sondes `DPT` / `DBT` positionnées par le GNSS, envoyées à
 BathyView par WebSocket, port 10120, contrat C2), le renvoi de la navigation vers OpenCPN et l'exécutable du
-service autonome (`hydrobridge` : configuration par fichier, appairage, commandes ; page web en préparation), avec
+service autonome (`hydrobridge` : configuration par fichier, page web locale, appairage, commandes), avec
 leurs essais (`tests/hydrobridge/`). Repris de `HydroBridge_pi` (historique conservé).
 
 ### Lancer le service
@@ -22,6 +22,11 @@ leurs essais (`tests/hydrobridge/`). Repris de `HydroBridge_pi` (historique cons
 .\build-x64\bin\Release\hydrobridge.exe --config D:\essai\hydrobridge.json
 .\build-x64\bin\Release\hydrobridge.exe --nouveau-code        # nouveau code d'appairage, puis s'arrête
 ```
+
+La **page web** (`http://localhost:10120/` sur la machine, `http://<adresse de la machine>:10120/` depuis une
+tablette ou un téléphone du bord) montre l'état des sources, du brut, du renvoi et du direct, et permet de régler
+HydroBridge, de commencer ou d'arrêter un enregistrement et de gérer les appareils appairés ; elle marche sans
+Internet.
 
 Le service tourne dans sa console jusqu'à **Ctrl+C** (ou la fermeture de la console, ou `SIGTERM` sous Linux) ;
 l'enregistrement en cours est alors fermé proprement. Au lancement, il affiche l'adresse de la page
@@ -77,7 +82,8 @@ over WebSocket, port 10120), and forwarding of navigation to OpenCPN (NMEA 0183 
 default: in OpenCPN, add a network UDP connection on that port, **input only**), and the standalone service
 executable `hydrobridge` (settings file `hydrobridge.json` in `%APPDATA%\OpenBathy\HydroBridge\` or
 `~/.config/hydrobridge/`, data in `Documents\HydroBridge\` or `~/HydroBridge/`, one folder per session; commands
-need the 6-digit pairing code shown at launch, except from the machine itself; stop with Ctrl+C), with tests. For a serial link, an **opto-isolated USB – NMEA 0183 / RS-422
+need the 6-digit pairing code shown at launch, except from the machine itself; stop with Ctrl+C) and its local web page (`http://<machine>:10120/`: status, settings, start / stop, paired
+devices; works offline), with tests. For a serial link, an **opto-isolated USB – NMEA 0183 / RS-422
 adapter** is recommended (no brand required); never wire a Raspberry Pi's 3.3 V UART pins directly. Design
 documents are in French.
 

@@ -2,6 +2,23 @@
 
 ## Non publié
 
+### 2026-11-30 — T05b : page web locale
+
+- **Page web** (`web/index.html`, `style.css`, `app.js` ; HTML, CSS et JavaScript sans bibliothèque ni ressource
+  extérieure), servie sur `http://<hôte>:10120/` (A-VALIDER Q26) : bandeau (version, enregistrement et durée,
+  Début / Fin, SIMULATION, lecture seule, connexion perdue), onglets **État** (enregistrement, sources, renvoi vers
+  OpenCPN, direct, messages), **Réglages** (tous les réglages du fichier, confirmation pendant un enregistrement,
+  erreurs du service affichées) et **Appareils** (appairage, appareils appairés, révocation, nouveau code) ; thème
+  clair ou sombre du système ; utilisable sur téléphone ; reconnexion seule ; onglet choisi par l'adresse
+  (`#status`, `#settings`, `#devices`).
+- Fichiers de la page compilés dans l'exécutable (`cmake/EmbedWeb.cmake`, `src/app/WebFiles.h`) ; `/lang.json`
+  (table de traduction, textes de la page compris, clés `contexte|texte`) ; en-têtes `Content-Security-Policy`
+  (rien d'extérieur) et `Referrer-Policy`.
+- Interface de commande : requête `whoami`, champ `now` de `state` ; `interface-commande.md` v0.2.
+- Essais : `hydrobridge_app` (fichiers servis identiques à `web/`, types, en-têtes, `/lang.json`, `whoami`),
+  `hydrobridge_lang` (textes de la page), `hydrobridge_page_js` (syntaxe du JavaScript, `node --check`, si Node.js
+  est là).
+
 ### 2026-11-30 — T05a : service autonome (exécutable, configuration, appairage, commandes)
 
 - **Exécutable `hydrobridge`** (`src/app/main.cpp`) : `--config <fichier>`, `--version`, `--nouveau-code` ;
@@ -18,8 +35,6 @@
 - **Interface de commande** (protocole 2.1, `docs/hydrobridge/interface-commande.md`) : `get_state`, `get_config`,
   `pair`, `auth`, `set_config`, `record_start`, `record_stop`, `devices`, `unpair`, `new_code` ; messages `state`,
   `log`, `config` ; machine locale sans code, page d'un autre site toujours refusée.
-- Page provisoire « HydroBridge <version> — page en préparation » sur `http://<hôte>:10120/` (la page web vient
-  en T05b).
 - `hb_service` : le service vit plus longtemps qu'un enregistrement (`startRecording`, `stopRecording`,
   `status.state` = `idle` avec la dernière session, encore servie par `fetch` / `resume`), gestionnaire des
   autres messages et pages HTTP donnés par l'appelant, accesseurs sans `acquisition()` (`connections()`,

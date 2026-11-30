@@ -1,6 +1,6 @@
 # HydroBridge — interface de commande (protocole 2.1)
 
-Statut : **v0.1 du 2026-11-30** (T05a). Complète le [contrat C2](../contrat-C2.md), qui ne décrit que ce dont
+Statut : **v0.2 du 2026-11-30** (T05a ; T05b : `whoami`, `state.now`, page web). Complète le [contrat C2](../contrat-C2.md), qui ne décrit que ce dont
 BathyView a besoin. Même WebSocket (`ws://<hôte>:10120/v2`), même enveloppe (`{"type":…,"proto":…}`), même
 `hello`. Les types ajoutés ici portent `"proto":"2.1"` ; un client 2.0 (BathyView) les ignore (contrat § 4.1).
 Implémentation : `apps/hydrobridge/src/app/App.cpp` ; essai : `tests/hydrobridge/test_app.cpp`.
@@ -9,7 +9,7 @@ Clients : la page web (T05b), plus tard la ligne de commande et un panneau dans 
 
 ## 1. Accès (A-VALIDER Q5, Q24)
 
-- **Lecture libre** : `hello`, `fetch` (contrat C2), `get_state`, `get_config`, et les abonnements `state`,
+- **Lecture libre** : `hello`, `fetch` (contrat C2), `get_state`, `get_config`, `whoami`, et les abonnements `state`,
   `config` (dans `hello.subscribe`).
 - **Appairage** : `pair` (code de 6 chiffres affiché au lancement, rangé dans `appairage-code.txt` du dossier de
   configuration) rend un **jeton** (64 chiffres hexadécimaux) que l'appareil garde ; `auth` le présente une fois
@@ -32,6 +32,7 @@ Toute requête peut porter `req` (entier) ; la réponse (ou l'`error`) le repren
 | Requête | Champs | Réponse |
 |---|---|---|
 | `get_state` | — | `state` complet, avec `log` (200 derniers messages) |
+| `whoami` | — | `whoami` : `authorized` (cette connexion peut commander), `local` (machine elle-même), `device`, `name` (appareil authentifié) |
 | `get_config` | — | `config` ; `data_dir` seulement pour une connexion autorisée (le chemin contient souvent le nom de l'utilisateur) |
 | `pair` | `code`, `name` (facultatif ; défaut « Appareil n ») | `paired` : `device` (UUID), `name`, `token` |
 | `auth` | `token` | `auth_ok` : `device`, `name` |
@@ -55,7 +56,7 @@ port occupé, disque…) ; `message` dans la langue du service.
 
 - **`state`** (abonnés `state`, toutes les secondes et après chaque commande) :
   `hb_version`, `host` (identifiant anonyme), `language`, `recording`, `session` (en cours ou dernière),
-  `session_start` (µs UTC), `simulated`, `network_next_launch`, `error` (dernière erreur du service) ;
+  `session_start` (µs UTC), `now` (heure du service, µs UTC : durée juste même si l'horloge de l'appareil est fausse), `simulated`, `network_next_launch`, `error` (dernière erreur du service) ;
   `raw` : `files_closed`, `bytes` (dossier de la session), `free_bytes` (place libre, −1 inconnue) ;
   `sources` : `name`, `transport`, `state` (`waiting` | `active` | `lost`), `open`, `reason` (motif de la perte,
   traduit), `detail`, `sentences`, `bytes`, `bad_checksum`, `discarded_bytes`, `cut`, `losses`, `gnss_marks` ;
@@ -70,3 +71,13 @@ port occupé, disque…) ; `message` dans la langue du service.
 Le service reste joignable sans enregistrer : `status.state` = `idle`, `status.session` = la dernière session (ses
 sondes restent servies par `fetch` et `resume` jusqu'au prochain enregistrement). Un nouvel enregistrement est une
 nouvelle session (contrat C2 : BathyView change de session à réception du `status`).
+
+## 5. Page web (T05b)
+
+Servie sur la même adresse : `GET /` (ou `/index.html`), `/style.css`, `/app.js` (fichiers de
+`apps/hydrobridge/web/`, compilés dans l'exécutable) et `/lang.json` (`{"language":"fr|en","t":{français:
+anglais}}` : la table du service ; clé `contexte|texte` quand un même mot a deux traductions). Autre chemin : 404 ;
+autre méthode que `GET` / `HEAD` : 405. En-têtes : `Content-Security-Policy` (rien d'extérieur : scripts, styles
+et connexions vers HydroBridge seulement ; aucun cadre), `Referrer-Policy: no-referrer`, `Cache-Control: no-store`,
+`X-Content-Type-Options: nosniff`. Onglet ouvert par l'adresse : `#status`, `#settings`, `#devices`. Le jeton
+d'appairage est gardé dans le stockage local du navigateur (propre à l'adresse de HydroBridge).

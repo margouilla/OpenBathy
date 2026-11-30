@@ -17,6 +17,7 @@
 
 #include "app/Lang.h"
 #include "app/Platform.h"
+#include "app/WebFiles.h"
 #include "io/Transport.h"
 #include "service/Service.h"
 
@@ -249,6 +250,7 @@ struct App::Impl {
     const bool rec = svc.recording();
     w.key("recording").value(rec).key("session").value(svc.session());
     w.key("session_start").value(svc.sessionStartUs()).key("simulated").value(svc.simulated());
+    w.key("now").value(NowUtcUs());  // heure du service : durée juste même si l'horloge de l'appareil est fausse
     w.key("network_next_launch").value(netPending);
     w.key("error").value(svc.error());
     // brut : fichiers fermés, octets du dossier de la session, place libre
@@ -414,6 +416,24 @@ struct App::Impl {
     }
     if (type == "get_config") {
       svc.sendTo(c, configText(authorized(c, peer), req));
+      return;
+    }
+    if (type == "whoami") {
+      const bool ok = authorized(c, peer);
+      const bool local = ok && o.localTrusted && (peer.ip == "127.0.0.1" || peer.ip == "::1");
+      std::string dev, name;
+      {
+        std::lock_guard<std::mutex> lk(authM);
+        auto it = auth.find(c);
+        if (it != auth.end()) dev = it->second;
+      }
+      for (const auto& d : pairing.devices())
+        if (d.id == dev) name = d.name;
+      JsonWriter w;
+      begin(w, "whoami", req);
+      w.key("authorized").value(ok).key("local").value(local).key("device").value(ok ? dev : std::string());
+      w.key("name").value(ok ? name : std::string()).endObject();
+      svc.sendTo(c, w.str());
       return;
     }
     if (type == "pair") {
@@ -630,32 +650,37 @@ struct App::Impl {
     }
   }
 
-  // ---------------------------------------------------------------- pages (T05b : la vraie page)
+  // ---------------------------------------------------------------- page web (T05b)
   void http(const bathycore::net::HttpRequest& rq, bathycore::net::HttpResponse& rs) {
     if (rq.method != "GET" && rq.method != "HEAD") {
       rs.status = 405;
       rs.body = "405";
       return;
     }
-    if (rq.path == "/" || rq.path == "/index.html") {
-      const std::string title =
-          Format(Tr("HydroBridge {0} — page en préparation"), {o.hbVersion});
-      std::string esc;
-      for (char ch : title) {
-        if (ch == '<') esc += "&lt;";
-        else if (ch == '>') esc += "&gt;";
-        else if (ch == '&') esc += "&amp;";
-        else esc += ch;
-      }
+    // rien d'extérieur : scripts, styles et connexions de la page seulement vers HydroBridge lui-même
+    const std::string ws = rq.host.empty() ? std::string() : " ws://" + rq.host;
+    rs.headers.push_back({"Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; "
+                                                     "img-src 'self' data:; connect-src 'self'" + ws +
+                                                     "; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"});
+    rs.headers.push_back({"Referrer-Policy", "no-referrer"});
+    if (rq.path == "/lang.json") {  // table de traduction (Q25) : la page traduit ses textes comme le service
+      JsonWriter w;
+      w.beginObject().key("language").value(LanguageCode(CurrentLanguage())).key("t").beginObject();
+      for (const auto& kv : EnglishTable()) w.key(kv.first).value(kv.second);
+      w.endObject().endObject();
       rs.status = 200;
-      rs.contentType = "text/html; charset=utf-8";
-      rs.headers.push_back({"Content-Security-Policy", "default-src 'none'"});
-      rs.body = "<!doctype html>\n<html lang=\"" + LanguageCode(CurrentLanguage()) +
-                "\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, "
-                "initial-scale=1\"><title>" +
-                esc + "</title></head><body><p>" + esc + "</p></body></html>\n";
+      rs.contentType = "application/json; charset=utf-8";
+      rs.body = w.str();
       return;
     }
+    const std::string path = rq.path == "/" ? std::string("/index.html") : rq.path;
+    for (size_t i = 0; i < kWebFileCount; ++i)
+      if (path == kWebFiles[i].path) {
+        rs.status = 200;
+        rs.contentType = kWebFiles[i].contentType;
+        rs.body.assign(reinterpret_cast<const char*>(kWebFiles[i].data), kWebFiles[i].size);
+        return;
+      }
     rs.status = 404;
     rs.body = "404";
   }
