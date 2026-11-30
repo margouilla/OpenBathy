@@ -159,6 +159,9 @@ if(PD_BUILD_PLUGIN)
       add_subdirectory(${opencpn_libs_SOURCE_DIR}/api-21 ${CMAKE_BINARY_DIR}/ocpn-api)
     endif()
 
+    # avis de licence du code tiers (miniz, CivetWeb, delaunator-cpp : MIT) : paquet et installation (A-VALIDER Q18)
+    set(PD_NOTICES ${CMAKE_CURRENT_BINARY_DIR}/third-party-licenses.txt)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/PdNotices.cmake)
     add_library(BathyView_pi SHARED
       src/BathyView_pi.cpp src/BathyRenderer.cpp src/BathyDialog.cpp src/ImportDialog.cpp src/DataDialog.cpp src/TideChart.cpp src/TextFormatDialog.cpp
       src/WaterLevelDialog.cpp src/ExternalDataDialog.cpp src/GaugeDialog.cpp src/GaugeManager.cpp)
@@ -190,11 +193,13 @@ if(PD_BUILD_PLUGIN)
       install(TARGETS BathyView_pi RUNTIME DESTINATION plugins)
       install(FILES data/bathyview.svg DESTINATION plugins/BathyView_pi/data)
       install(DIRECTORY data/lang DESTINATION plugins/BathyView_pi/data)
+      install(FILES ${PD_NOTICES} DESTINATION plugins/BathyView_pi/data)
     else()
       install(TARGETS BathyView_pi LIBRARY DESTINATION lib/opencpn)
       install(FILES data/bathyview.svg
               DESTINATION share/opencpn/plugins/BathyView_pi/data)
       install(DIRECTORY data/lang DESTINATION share/opencpn/plugins/BathyView_pi/data)
+      install(FILES ${PD_NOTICES} DESTINATION share/opencpn/plugins/BathyView_pi/data)
     endif()
 
     # ------------------------------------- paquet pour OpenCPN (.tar.gz)
@@ -246,6 +251,7 @@ if(PD_BUILD_PLUGIN)
     endif()
     add_custom_target(pd-package
       COMMAND ${CMAKE_COMMAND} -DLIB=$<TARGET_FILE:BathyView_pi> -DSRC=${CMAKE_CURRENT_SOURCE_DIR} -DLICENSE=${OPENBATHY_ROOT}/LICENSE
+              -DNOTICES=${PD_NOTICES}
               -DBIN=${CMAKE_CURRENT_BINARY_DIR} -DNAME=${PD_PACKAGE_NAME} -DLAYOUT=${_layout}
               -DOUT=${OPENBATHY_ROOT}/dist -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/PdPackage.cmake
       DEPENDS BathyView_pi VERBATIM)

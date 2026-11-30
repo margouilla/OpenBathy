@@ -1,7 +1,8 @@
 # BathyView_pi - paquet du gestionnaire de plugins d'OpenCPN (.tar.gz)
 # Copyright (C) 2026 Marcaurelio Franzetti - GPL-2.0-or-later
 #
-# cmake -DLIB=<bibliothèque> -DSRC=<sources> -DLICENSE=<fichier LICENSE> -DBIN=<build> -DNAME=<nom du paquet>
+# cmake -DLIB=<bibliothèque> -DSRC=<sources> -DLICENSE=<fichier LICENSE> -DNOTICES=<avis du code tiers>
+#       -DBIN=<build> -DNAME=<nom du paquet>
 #       -DLAYOUT=<msvc|darwin|flatpak|linux> -DOUT=<dossier de sortie> -P PdPackage.cmake
 #
 # Arborescence attendue par l'import d'OpenCPN (Options › Plugins › Importer) :
@@ -10,7 +11,7 @@
 #             OpenCPN.app/Contents/SharedSupport/plugins/BathyView_pi/data/
 #   flatpak : lib/opencpn/libBathyView_pi.so, share/opencpn/plugins/BathyView_pi/data/
 #   linux   : usr/lib/opencpn/libBathyView_pi.so, usr/share/opencpn/plugins/BathyView_pi/data/
-foreach(v LIB SRC LICENSE BIN NAME LAYOUT OUT)
+foreach(v LIB SRC LICENSE NOTICES BIN NAME LAYOUT OUT)
   if(NOT DEFINED ${v})
     message(FATAL_ERROR "PdPackage.cmake : ${v} manquant")
   endif()
@@ -38,6 +39,7 @@ file(COPY "${LIB}" DESTINATION "${libdir}"
 file(COPY "${SRC}/data/bathyview.svg" DESTINATION "${datadir}")
 file(COPY "${SRC}/data/lang" DESTINATION "${datadir}")  # traductions .po
 configure_file("${LICENSE}" "${datadir}/license.txt" COPYONLY)
+configure_file("${NOTICES}" "${datadir}/third-party-licenses.txt" COPYONLY)  # miniz, CivetWeb, delaunator-cpp
 configure_file("${BIN}/metadata.xml" "${top}/metadata.xml" COPYONLY)
 file(MAKE_DIRECTORY "${OUT}")
 set(tgz "${OUT}/${NAME}.tar.gz")

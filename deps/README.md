@@ -21,7 +21,9 @@ archives 7z sont lues par un flux `ISeekInStream` posé sur `bathycore::util` `F
 
 Avis à reprendre dans les paquets qui incluent `bathycore::util` : `miniz-3.1.2/LICENSE` (MIT) ; ceux qui
 incluent MCAP : `mcap-cpp-2.2.0/LICENSE` (MIT) ; ceux qui incluent `bathycore::net` (HydroBridge, BathyView) :
-`civetweb-1.16/LICENSE.md` (MIT). Le SDK LZMA est dans le domaine public (aucun avis exigé ; on le
+`civetweb-1.16/LICENSE.md` (MIT). BathyView : fichier `third-party-licenses.txt` du paquet et de l'installation,
+écrit à la configuration par `plugins/bathyview/cmake/PdNotices.cmake` (miniz, CivetWeb, delaunator-cpp ; SQLite et
+SDK LZMA mentionnés) ; HydroBridge : même règle quand il aura un paquet. Le SDK LZMA est dans le domaine public (aucun avis exigé ; on le
 mentionne quand même).
 
 SQLite : cible `pd_thirdparty` de BathyView (`plugins/bathyview/CMakeLists.txt`), mêmes règles (avertissements du

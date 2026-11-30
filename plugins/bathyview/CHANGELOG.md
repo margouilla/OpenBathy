@@ -36,6 +36,7 @@
   (random UUID) is sent, never the computer name. Texts in English and Russian.
   The automatic palette also takes the live soundings into account; connection changes are written to
   `opencpn.log`.
+- The package now includes `third-party-licenses.txt` (MIT notices of miniz, CivetWeb and delaunator-cpp).
 
 ### 0.1.0-beta.16 (unreleased)
 
@@ -591,6 +592,7 @@ crash of OpenCPN when opening the plugin panel.
   Textes en anglais et en russe (A-VALIDER Q14, Q15).
   La palette automatique tient compte aussi des sondes du direct ; les changements de connexion sont écrits
   dans `opencpn.log`.
+- Le paquet contient désormais `third-party-licenses.txt` (avis MIT de miniz, CivetWeb et delaunator-cpp).
 
 ### 0.1.0-beta.16 (non publiée)
 

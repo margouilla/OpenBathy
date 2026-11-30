@@ -314,7 +314,9 @@ domaine public (aucun avis exigé). Même question plus tard pour les paquets de
      HydroBridge quand il aura un paquet.
   2. Ne rien changer tant qu'aucune version n'est publiée (les paquets de la CI ne sont pas une publication).
 - **Recommandation** : option 1, dans une petite tâche à part (aucune version publiée d'ici là).
-- **Réponse** : _en attente_.
+- **Réponse** (2026-11-30) : **option 1** ; fait dans la suite de la session 4 (`third-party-licenses.txt`, avec en
+  plus l'avis MIT de delaunator-cpp, code d'origine MIT dans BathyView). Renvoi vers OpenCPN (T04b) : accepté, dans
+  une nouvelle session.
 
 ## Q19 — 2026-11-29 — Place du message « HydroBridge : déconnecté » sur la carte (§ 6.2, point 1)
 
