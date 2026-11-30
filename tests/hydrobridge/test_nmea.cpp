@@ -528,7 +528,10 @@ int TestReplay(const fs::path& base, const std::vector<Line>& capture, double sp
   const sockaddr_in udpTo = Loopback(udpPort);
 
   // rejeu : un fil par cible, au rythme du temps simulé
+  // entrées créées avant les fils : chaque fil n'écrit ensuite que dans son vecteur (deux operator[] concurrents sur
+  // la même std::map perdaient une entrée : vu en CI macOS, « 0 phrases émises »)
   std::map<std::string, std::vector<std::string>> sent;
+  for (const char* t : {"/raw/gnss-udp", "/raw/sonde-tcp", "/raw/gnss-serie"}) sent[t];
   std::atomic<int> sendErrors{0};
   const int64_t t0 = MonoNs() + 200000000;
   const auto pace = [&](double ts) {
@@ -538,7 +541,7 @@ int TestReplay(const fs::path& base, const std::vector<Line>& capture, double sp
   };
   std::vector<std::thread> th;
   th.emplace_back([&] {
-    auto& v = sent["/raw/gnss-udp"];
+    auto& v = sent.at("/raw/gnss-udp");
     for (const Line& l : capture) {
       if (l.output != "gnss0183") continue;
       pace(l.t);
@@ -550,7 +553,7 @@ int TestReplay(const fs::path& base, const std::vector<Line>& capture, double sp
     }
   });
   th.emplace_back([&] {
-    auto& v = sent["/raw/sonde-tcp"];
+    auto& v = sent.at("/raw/sonde-tcp");
     bool cut = false;
     for (const Line& l : capture) {
       if (l.output != "sonde0183") continue;
@@ -574,7 +577,7 @@ int TestReplay(const fs::path& base, const std::vector<Line>& capture, double sp
   });
   if (withSerial)
     th.emplace_back([&] {
-      auto& v = sent["/raw/gnss-serie"];
+      auto& v = sent.at("/raw/gnss-serie");
       for (const Line& l : capture) {
         if (l.output != "gnss0183") continue;
         pace(l.t);
