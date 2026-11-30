@@ -1,0 +1,450 @@
+// OpenBathy - HydroBridge : fichier de configuration du service (hydrobridge.json)
+// Copyright (C) 2026 Marcaurelio Franzetti <marcaurelio.franzetti@gmail.com>
+//
+// This program is free software; you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation; either version 2 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "app/Config.h"
+
+#include "bathycore/util/JsonWriter.h"
+#include "bathycore/util/Text.h"
+
+#include <cmath>
+#include <initializer_list>
+#include <set>
+
+namespace hb::app {
+
+using bathycore::util::Format;
+using bathycore::util::Json;
+using bathycore::util::JsonWriter;
+using bathycore::util::Tr;
+
+namespace {
+
+std::string Num(double v) {
+  JsonWriter w;
+  w.value(v);
+  return w.str();
+}
+
+// Lecture d'un objet : membres connus, types, erreurs avec le chemin de la clé (« connections[0].port »)
+class Reader {
+ public:
+  Reader(const Json& j, std::string path, std::vector<std::string>& errors)
+      : j_(j), path_(std::move(path)), errors_(errors) {}
+
+  bool object() {
+    if (j_.isObject()) return true;
+    error(Tr("{0} : objet attendu"));
+    return false;
+  }
+  // Clés inconnues : une erreur chacune
+  void only(std::initializer_list<const char*> keys) {
+    const std::set<std::string> k(keys.begin(), keys.end());
+    for (const auto& kv : j_.members())
+      if (!k.count(kv.first)) errors_.push_back(Format(Tr("clé inconnue : {0}"), {sub(kv.first)}));
+  }
+  void str(const char* k, std::string& v) {
+    if (!j_.has(k)) return;
+    if (j_[k].type() != Json::String) {
+      errors_.push_back(Format(Tr("{0} : texte attendu"), {sub(k)}));
+      return;
+    }
+    v = j_[k].str();
+  }
+  void boolean(const char* k, bool& v) {
+    if (!j_.has(k)) return;
+    if (j_[k].type() != Json::Bool) {
+      errors_.push_back(Format(Tr("{0} : true ou false attendu"), {sub(k)}));
+      return;
+    }
+    v = j_[k].boolean();
+  }
+  void number(const char* k, double& v, double lo, double hi) {
+    if (!j_.has(k)) return;
+    const Json& x = j_[k];
+    if (x.type() != Json::Number || !std::isfinite(x.num())) {
+      errors_.push_back(Format(Tr("{0} : nombre attendu"), {sub(k)}));
+      return;
+    }
+    if (x.num() < lo || x.num() > hi) {
+      errors_.push_back(Format(Tr("{0} : {1} hors limites ({2} à {3})"), {sub(k), Num(x.num()), Num(lo), Num(hi)}));
+      return;
+    }
+    v = x.num();
+  }
+  void integer(const char* k, int& v, int lo, int hi) {
+    double d = v;
+    const size_t before = errors_.size();
+    number(k, d, lo, hi);
+    if (errors_.size() != before || !j_.has(k)) return;
+    if (d != std::floor(d)) {
+      errors_.push_back(Format(Tr("{0} : nombre entier attendu"), {sub(k)}));
+      return;
+    }
+    v = static_cast<int>(d);
+  }
+  const Json& at(const char* k) const { return j_[k]; }
+  bool has(const char* k) const { return j_.has(k); }
+  std::string sub(const std::string& k) const { return path_.empty() ? k : path_ + "." + k; }
+  void error(const char* tpl) { errors_.push_back(Format(tpl, {path_.empty() ? std::string("configuration") : path_})); }
+
+ private:
+  const Json& j_;
+  std::string path_;
+  std::vector<std::string>& errors_;
+};
+
+bool NameOk(const std::string& n) {
+  if (n.empty() || n.size() > 64) return false;
+  for (char c : n)
+    if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' ||
+          c == '.'))
+      return false;
+  return true;
+}
+
+const char* KindText(io::ConnectionKind k) {
+  switch (k) {
+    case io::ConnectionKind::Serial: return "serial";
+    case io::ConnectionKind::Tcp: return "tcp";
+    case io::ConnectionKind::Udp: break;
+  }
+  return "udp";
+}
+
+const char* SelectText(io::ForwardSelect s) {
+  switch (s) {
+    case io::ForwardSelect::None: return "none";
+    case io::ForwardSelect::Types: return "types";
+    case io::ForwardSelect::All: break;
+  }
+  return "all";
+}
+
+}  // namespace
+
+AppConfig DefaultConfig(const std::string& dataDir, const std::string& language) {
+  AppConfig c;
+  c.language = language;
+  c.dataDir = dataDir;
+  io::ConnectionConfig n;
+  n.name = "nmea";
+  n.kind = io::ConnectionKind::Udp;
+  n.port = 10110;
+  c.connections.push_back(n);
+  return c;
+}
+
+bool ConfigFromJson(const Json& j, const AppConfig& base, AppConfig& out, std::vector<std::string>& errors) {
+  const size_t before = errors.size();
+  AppConfig c = base;
+  Reader r(j, "", errors);
+  if (!r.object()) return false;
+  r.only({"format", "language", "data_dir", "record_at_start", "simulation", "network", "connections", "sounders",
+          "forward", "raw", "live"});
+  if (r.has("format")) {  // obligatoire dans le fichier (ParseConfig), facultatif dans set_config
+    std::string format;
+    r.str("format", format);
+    if (format != kConfigFormat)
+      errors.push_back(Format(Tr("format : « {0} » attendu (trouvé : « {1} »)"), {kConfigFormat, format}));
+  }
+  r.str("language", c.language);
+  r.str("data_dir", c.dataDir);
+  r.boolean("record_at_start", c.recordAtStart);
+  r.boolean("simulation", c.simulation);
+  if (r.has("network")) {
+    Reader n(r.at("network"), "network", errors);
+    if (n.object()) {
+      n.only({"address", "port"});
+      n.str("address", c.netAddress);
+      n.integer("port", c.netPort, 0, 65535);
+    }
+  }
+  if (r.has("connections")) {
+    const Json& a = r.at("connections");
+    if (!a.isArray()) {
+      errors.push_back(Format(Tr("{0} : liste attendue"), {"connections"}));
+    } else {
+      c.connections.clear();
+      for (size_t i = 0; i < a.size(); ++i) {
+        Reader x(a[i], "connections[" + std::to_string(i) + "]", errors);
+        if (!x.object()) continue;
+        x.only({"name", "kind", "device", "baud", "address", "port", "silence_s", "retry_s"});
+        io::ConnectionConfig cc;
+        x.str("name", cc.name);
+        std::string kind = "udp";
+        x.str("kind", kind);
+        if (kind == "serial") cc.kind = io::ConnectionKind::Serial;
+        else if (kind == "tcp") cc.kind = io::ConnectionKind::Tcp;
+        else if (kind == "udp") cc.kind = io::ConnectionKind::Udp;
+        else errors.push_back(Format(Tr("{0} : « serial », « udp » ou « tcp » attendu"), {x.sub("kind")}));
+        x.str("device", cc.device);
+        x.integer("baud", cc.baud, 1, 10000000);
+        x.str("address", cc.address);
+        x.integer("port", cc.port, 0, 65535);
+        double silence = 5, retry = 2;
+        x.number("silence_s", silence, 0.5, 3600);
+        x.number("retry_s", retry, 0.5, 3600);
+        cc.silenceNs = static_cast<int64_t>(std::llround(silence * 1e9));
+        cc.retryNs = static_cast<int64_t>(std::llround(retry * 1e9));
+        c.connections.push_back(cc);
+      }
+    }
+  }
+  if (r.has("sounders")) {
+    const Json& a = r.at("sounders");
+    if (!a.isArray()) {
+      errors.push_back(Format(Tr("{0} : liste attendue"), {"sounders"}));
+    } else {
+      c.sounders.clear();
+      for (size_t i = 0; i < a.size(); ++i) {
+        Reader x(a[i], "sounders[" + std::to_string(i) + "]", errors);
+        if (!x.object()) continue;
+        x.only({"key", "transducer_depth_m"});
+        SounderSetting s;
+        x.str("key", s.key);
+        s.transducerDepthM = -1;
+        x.number("transducer_depth_m", s.transducerDepthM, 0, 50);
+        if (s.transducerDepthM < 0) {
+          if (!x.has("transducer_depth_m"))
+            errors.push_back(Format(Tr("{0} : valeur manquante"), {x.sub("transducer_depth_m")}));
+          continue;
+        }
+        c.sounders.push_back(s);
+      }
+    }
+  }
+  if (r.has("forward")) {
+    Reader f(r.at("forward"), "forward", errors);
+    if (f.object()) {
+      f.only({"enabled", "address", "port", "bad_checksum", "hbsim", "filters"});
+      f.boolean("enabled", c.forward.enabled);
+      f.str("address", c.forward.address);
+      f.integer("port", c.forward.port, 1, 65535);
+      f.boolean("bad_checksum", c.forward.badChecksum);
+      f.boolean("hbsim", c.forward.hbsim);
+      if (f.has("filters")) {
+        const Json& a = f.at("filters");
+        if (!a.isArray()) {
+          errors.push_back(Format(Tr("{0} : liste attendue"), {"forward.filters"}));
+        } else {
+          c.forward.filters.clear();
+          for (size_t i = 0; i < a.size(); ++i) {
+            Reader x(a[i], "forward.filters[" + std::to_string(i) + "]", errors);
+            if (!x.object()) continue;
+            x.only({"connection", "select", "types"});
+            io::ForwardFilter ff;
+            x.str("connection", ff.connection);
+            std::string sel = "all";
+            x.str("select", sel);
+            if (sel == "all") ff.select = io::ForwardSelect::All;
+            else if (sel == "none") ff.select = io::ForwardSelect::None;
+            else if (sel == "types") ff.select = io::ForwardSelect::Types;
+            else errors.push_back(Format(Tr("{0} : « all », « none » ou « types » attendu"), {x.sub("select")}));
+            if (x.has("types")) {
+              const Json& t = x.at("types");
+              if (!t.isArray()) errors.push_back(Format(Tr("{0} : liste attendue"), {x.sub("types")}));
+              for (const Json& e : t.items()) {
+                if (e.type() != Json::String) {
+                  errors.push_back(Format(Tr("{0} : texte attendu"), {x.sub("types")}));
+                  break;
+                }
+                ff.types.push_back(e.str());
+              }
+            }
+            c.forward.filters.push_back(ff);
+          }
+        }
+      }
+    }
+  }
+  if (r.has("raw")) {
+    Reader x(r.at("raw"), "raw", errors);
+    if (x.object()) {
+      x.only({"file_minutes", "file_mb", "chunk_s", "clock_s"});
+      x.number("file_minutes", c.fileMinutes, 1, 1440);
+      x.number("file_mb", c.fileMb, 1, 100000);
+      x.number("chunk_s", c.chunkS, 0.1, 10);
+      x.number("clock_s", c.clockS, 1, 600);
+    }
+  }
+  if (r.has("live")) {
+    Reader x(r.at("live"), "live", errors);
+    if (x.object()) {
+      x.only({"batch_s"});
+      x.number("batch_s", c.batchS, 0.2, 5);
+    }
+  }
+  if (errors.size() != before) return false;
+  if (!CheckConfig(c, errors)) return false;
+  out = c;
+  return true;
+}
+
+bool ParseConfig(const std::string& text, AppConfig& out, std::vector<std::string>& errors) {
+  Json j;
+  std::string e;
+  if (!Json::Parse(text, j, e)) {
+    errors.push_back(Format(Tr("JSON illisible : {0}"), {e}));
+    return false;
+  }
+  if (!j.has("format")) {
+    errors.push_back(Format(Tr("format : « {0} » attendu (trouvé : « {1} »)"), {kConfigFormat, ""}));
+    return false;
+  }
+  return ConfigFromJson(j, AppConfig(), out, errors);
+}
+
+bool CheckConfig(const AppConfig& c, std::vector<std::string>& errors) {
+  const size_t before = errors.size();
+  if (c.language != "fr" && c.language != "en")
+    errors.push_back(Format(Tr("language : « fr » ou « en » attendu (trouvé : « {0} »)"), {c.language}));
+  if (c.dataDir.empty()) errors.push_back(Tr("data_dir : dossier des données manquant"));
+  if (c.netPort < 0 || c.netPort > 65535)
+    errors.push_back(Format(Tr("network.port : {0} hors limites (1 à 65535)"), {std::to_string(c.netPort)}));
+  std::set<std::string> names;
+  for (const auto& cc : c.connections) {
+    if (!NameOk(cc.name)) {
+      errors.push_back(Format(Tr("nom de connexion invalide « {0} » (lettres, chiffres, « _ », « - », « . »)"),
+                              {cc.name}));
+      continue;
+    }
+    if (!names.insert(cc.name).second)
+      errors.push_back(Format(Tr("nom de connexion en double « {0} »"), {cc.name}));
+    std::string e;
+    if (!io::CheckConnectionConfig(cc, e)) errors.push_back(e);
+  }
+  // deux connexions sur le même port d'écoute UDP : la seconde ne pourrait pas s'ouvrir (accès exclusif)
+  for (size_t i = 0; i < c.connections.size(); ++i)
+    for (size_t k = 0; k < i; ++k) {
+      const auto& a = c.connections[i];
+      const auto& b = c.connections[k];
+      if (a.kind == io::ConnectionKind::Udp && b.kind == io::ConnectionKind::Udp && a.port != 0 && a.port == b.port)
+        errors.push_back(Format(Tr("connexions « {0} » et « {1} » : même port UDP {2}"),
+                                {b.name, a.name, std::to_string(a.port)}));
+      if (a.kind == io::ConnectionKind::Serial && b.kind == io::ConnectionKind::Serial && a.device == b.device)
+        errors.push_back(Format(Tr("connexions « {0} » et « {1} » : même port série {2}"), {b.name, a.name, a.device}));
+    }
+  std::set<std::string> keys;
+  for (const auto& s : c.sounders) {
+    const std::string conn = s.key.substr(0, s.key.find('/'));
+    if (!names.count(conn))
+      errors.push_back(Format(Tr("sondeur « {0} » : connexion inconnue « {1} »"), {s.key, conn}));
+    if (!keys.insert(s.key).second) errors.push_back(Format(Tr("sondeur en double « {0} »"), {s.key}));
+  }
+  if (errors.size() == before) {
+    std::string e;
+    if (!io::CheckForwardConfig(c.forward, c.connections, e)) errors.push_back(e);
+  }
+  return errors.size() == before;
+}
+
+std::string ConfigToJson(const AppConfig& c, bool pretty, bool withDataDir, bool withLanguage) {
+  JsonWriter w;
+  w.beginObject().key("format").value(kConfigFormat);
+  if (withLanguage) w.key("language").value(c.language);
+  if (withDataDir) w.key("data_dir").value(c.dataDir);
+  w.key("record_at_start").value(c.recordAtStart).key("simulation").value(c.simulation);
+  w.key("network").beginObject().key("address").value(c.netAddress).key("port").value(c.netPort).endObject();
+  w.key("connections").beginArray();
+  for (const auto& cc : c.connections) {
+    w.beginObject().key("name").value(cc.name).key("kind").value(KindText(cc.kind));
+    if (cc.kind == io::ConnectionKind::Serial) w.key("device").value(cc.device).key("baud").value(cc.baud);
+    else w.key("address").value(cc.address).key("port").value(cc.port);
+    w.key("silence_s").value(double(cc.silenceNs) * 1e-9).key("retry_s").value(double(cc.retryNs) * 1e-9);
+    w.endObject();
+  }
+  w.endArray();
+  w.key("sounders").beginArray();
+  for (const auto& s : c.sounders)
+    w.beginObject().key("key").value(s.key).key("transducer_depth_m").value(s.transducerDepthM).endObject();
+  w.endArray();
+  const io::ForwardConfig& f = c.forward;
+  w.key("forward").beginObject().key("enabled").value(f.enabled).key("address").value(f.address);
+  w.key("port").value(f.port).key("bad_checksum").value(f.badChecksum).key("hbsim").value(f.hbsim);
+  w.key("filters").beginArray();
+  for (const auto& ff : f.filters) {
+    w.beginObject().key("connection").value(ff.connection).key("select").value(SelectText(ff.select));
+    if (ff.select == io::ForwardSelect::Types) {
+      w.key("types").beginArray();
+      for (const auto& t : ff.types) w.value(t);
+      w.endArray();
+    }
+    w.endObject();
+  }
+  w.endArray().endObject();
+  w.key("raw").beginObject().key("file_minutes").value(c.fileMinutes).key("file_mb").value(c.fileMb);
+  w.key("chunk_s").value(c.chunkS).key("clock_s").value(c.clockS).endObject();
+  w.key("live").beginObject().key("batch_s").value(c.batchS).endObject();
+  w.endObject();
+  return pretty ? PrettyJson(w.str()) : w.str();
+}
+
+std::string PrettyJson(const std::string& s) {
+  std::string out;
+  int depth = 0;
+  bool inStr = false, esc = false;
+  auto nl = [&] {
+    out += '\n';
+    out.append(static_cast<size_t>(depth) * 2, ' ');
+  };
+  for (size_t i = 0; i < s.size(); ++i) {
+    const char ch = s[i];
+    if (inStr) {
+      out += ch;
+      if (esc) esc = false;
+      else if (ch == '\\') esc = true;
+      else if (ch == '"') inStr = false;
+      continue;
+    }
+    switch (ch) {
+      case '"':
+        inStr = true;
+        out += ch;
+        break;
+      case '{':
+      case '[': {
+        out += ch;
+        const char close = ch == '{' ? '}' : ']';
+        if (i + 1 < s.size() && s[i + 1] == close) {  // vide : sur la même ligne
+          out += close;
+          ++i;
+        } else {
+          ++depth;
+          nl();
+        }
+        break;
+      }
+      case '}':
+      case ']':
+        --depth;
+        nl();
+        out += ch;
+        break;
+      case ',':
+        out += ch;
+        nl();
+        break;
+      case ':':
+        out += ": ";
+        break;
+      default:
+        out += ch;
+    }
+  }
+  out += '\n';
+  return out;
+}
+
+}  // namespace hb::app

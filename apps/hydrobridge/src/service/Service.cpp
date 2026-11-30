@@ -21,6 +21,7 @@
 #include "bathycore/net/WebSocket.h"
 #include "bathycore/util/JsonWriter.h"
 #include "bathycore/util/Sha256.h"
+#include "bathycore/util/Text.h"
 
 #include <chrono>
 #include <condition_variable>
@@ -36,6 +37,8 @@ namespace hb::service {
 namespace c2 = bathycore::c2;
 namespace net = bathycore::net;
 using bathycore::model::Sounding;
+using bathycore::util::Format;
+using bathycore::util::Tr;
 
 namespace {
 
@@ -73,6 +76,7 @@ std::string DirectRecipeId(const process::RecipeOptions& o) {
 
 struct Service::Impl {
   struct Job {
+    std::string session;  // session des lots demandés : servis seulement si c'est encore celle du service
     int stream = 0;
     int64_t fromSeq = -1, fromT = -1;
     int64_t req = -1;  // -1 : resume (pas de fetch_end)
@@ -88,22 +92,34 @@ struct Service::Impl {
     std::string resumeSession;
     std::map<int, int64_t> resume;
     std::deque<Job> jobs;
+    net::WsPeer peer;
+  };
+  // Un enregistrement (une session) ; gardé après sa fin pour servir ses sondes (fetch, resume) jusqu'au suivant
+  struct Rec {
+    ServiceOptions o;
+    io::Acquisition acq;
+    std::unique_ptr<process::DirectRecipe> recipe;
+    SoundingStore store;
+    std::string recipeId;
+    bool active = false;
+    int64_t startUs = 0;
+    std::vector<io::RawFileInfo> files;  // après la fin
   };
 
   ServiceOptions o;
-  io::Acquisition acq;
-  std::unique_ptr<process::DirectRecipe> recipe;
-  SoundingStore store;
   net::WsServer ws;
-  std::string recipeId;
 
-  mutable std::mutex m;  // clients, stats, err, store (lu par les accesseurs)
+  mutable std::mutex recM;  // rec ; pris avant m, jamais pendant que m est tenu
+  std::unique_ptr<Rec> rec;
+
+  mutable std::mutex m;  // clients, stats, err
   std::condition_variable cv;
   std::map<net::WsServer::ClientId, Client> clients;
   ServiceStats st;
   std::string err;
   bool stopReq = false;
   bool running = false;
+  bool statusDirty = false;
   std::thread th;
 
   int64_t lastJournalMsg = 0, lastStatus = 0;
@@ -115,6 +131,11 @@ struct Service::Impl {
       std::lock_guard<std::mutex> lk(m);
       ++st.closedSlow;
     }
+  }
+
+  std::string currentSession() const {
+    std::lock_guard<std::mutex> lk(recM);
+    return rec ? rec->store.session() : std::string();
   }
 
   // ---- fils de CivetWeb
@@ -130,19 +151,21 @@ struct Service::Impl {
       ++st.refusedMessages;
     };
     if (msg.binary) {
-      refuse("invalid", "message binaire inattendu", -1, true);
+      refuse("invalid", Tr("message binaire inattendu"), -1, true);
       return;
     }
     bathycore::util::Json j;
     std::string type, e;
     bool major = false;
     if (!c2::ParseEnvelope(msg.data, j, type, major, e)) {
-      refuse("invalid", "message illisible : " + e, -1, false);
+      refuse("invalid", Format(Tr("message illisible : {0}"), {e}), -1, false);
       return;
     }
     if (!major) {
-      refuse("proto", "version de protocole non prise en charge (" + j["proto"].str() + ") ; ce service parle " +
-                          c2::kProto, -1, true);
+      refuse("proto",
+             Format(Tr("version de protocole non prise en charge ({0}) ; ce service parle {1}"),
+                    {j["proto"].str(), c2::kProto}),
+             -1, true);
       return;
     }
     if (type == "hello") {
@@ -169,17 +192,19 @@ struct Service::Impl {
         refuse("invalid", e, j["req"].integer(-1), false);
         return;
       }
-      if (f.session != store.session()) {
-        refuse("session", "session inconnue : " + f.session, f.req, false);
+      const std::string cur = currentSession();
+      if (cur.empty() || f.session != cur) {
+        refuse("session", Format(Tr("session inconnue : {0}"), {f.session}), f.req, false);
         return;
       }
       std::lock_guard<std::mutex> lk(m);
       auto it = clients.find(c);
       if (it == clients.end() || !it->second.hello) {
-        refuse("invalid", "hello attendu avant fetch", f.req, false);
+        refuse("invalid", Tr("hello attendu avant fetch"), f.req, false);
         return;
       }
       Job job;
+      job.session = f.session;
       job.req = f.req;
       if (f.hasSoundings) {
         job.stream = f.stream;
@@ -193,22 +218,43 @@ struct Service::Impl {
       cv.notify_all();
       return;
     }
-    refuse("refused", "message refusé : ce service n'accepte que hello et fetch (lecture seule)", j["req"].integer(-1),
-           false);
+    if (o.commands) {
+      net::WsPeer peer;
+      {
+        std::lock_guard<std::mutex> lk(m);
+        auto it = clients.find(c);
+        if (it != clients.end()) peer = it->second.peer;
+      }
+      o.commands(c, peer, type, j);
+      return;
+    }
+    refuse("refused", Tr("message refusé : ce service n'accepte que hello et fetch (lecture seule)"),
+           j["req"].integer(-1), false);
   }
 
-  // ---- fil du service
+  // ---- fil du service (recM tenu)
   std::string statusText() {
     c2::Status s;
     s.hbVersion = o.raw.hbVersion;
     s.host = o.raw.hostId;
-    s.session = store.session();
-    s.simulated = recipe->simulated();
-    s.state = o.raw.simulated ? "simulation" : "live";
-    for (size_t i = 0; i < o.connections.size(); ++i)
-      s.sources.push_back({static_cast<int>(i) + 1, o.connections[i].name + " (" + io::TransportText(o.connections[i]) + ")",
-                           recipe->sourceSimulated(static_cast<int>(i))});
-    const process::RecipeGnss g = recipe->gnss();
+    s.state = "idle";
+    if (!rec) return c2::Encode(s);
+    Rec& r = *rec;
+    s.session = r.store.session();
+    const std::string jn = r.store.journalName();
+    if (!jn.empty()) {
+      s.hasJournal = true;
+      s.journalName = jn;
+      s.journalRecords = r.store.records();
+    }
+    if (!r.active) return c2::Encode(s);
+    s.simulated = r.recipe->simulated();
+    s.state = r.o.raw.simulated ? "simulation" : "live";
+    for (size_t i = 0; i < r.o.connections.size(); ++i)
+      s.sources.push_back({static_cast<int>(i) + 1,
+                           r.o.connections[i].name + " (" + io::TransportText(r.o.connections[i]) + ")",
+                           r.recipe->sourceSimulated(static_cast<int>(i))});
+    const process::RecipeGnss g = r.recipe->gnss();
     if (g.known) {
       c2::StatusGnss x;
       x.sensor = g.source + 1;
@@ -219,7 +265,7 @@ struct Service::Impl {
       x.drSince = g.drSinceUs;
       s.gnss.push_back(x);
     }
-    for (const auto& rs : recipe->streams()) {
+    for (const auto& rs : r.recipe->streams()) {
       if (!rs.active) continue;
       c2::StatusStream x;
       x.id = rs.id;
@@ -230,27 +276,21 @@ struct Service::Impl {
       x.orderRefused = rs.orderRefused;
       s.streams.push_back(x);
     }
-    const std::string jn = store.journalName();
-    if (!jn.empty()) {
-      s.hasJournal = true;
-      s.journalName = jn;
-      s.journalRecords = store.records();
-    }
     return c2::Encode(s);
   }
 
   void resolve(Job& j) {
     if (j.resolved) return;
     j.resolved = true;
-    if (j.endOnly) {
+    if (j.endOnly || !rec || j.session != rec->store.session()) {  // session remplacée entre-temps : rien
       j.next = 1;
       j.last = 0;
       return;
     }
-    store.range(j.stream, j.fromSeq, j.fromT, j.next, j.last);
+    rec->store.range(j.stream, j.fromSeq, j.fromT, j.next, j.last);
   }
 
-  // Une passe : rend vrai s'il reste du rejeu à servir
+  // Une passe (recM tenu, rec non nul) : rend vrai s'il reste du rejeu à servir
   bool serveJobs() {
     int budget = kReplayPerTick;
     bool more = false;
@@ -283,7 +323,7 @@ struct Service::Impl {
           continue;
         }
         std::string e;
-        const std::string t = store.replayText(job.stream, job.next, job.req, e);
+        const std::string t = rec->store.replayText(job.stream, job.next, job.req, e);
         if (!t.empty()) {
           send(c, t);
           --budget;
@@ -309,31 +349,40 @@ struct Service::Impl {
     for (auto c : ids) send(c, t);
   }
 
+  // recM tenu ; `final` : dernières sondes de l'enregistrement (connexions déjà arrêtées)
   void step(bool final) {
     const int64_t now = MonoNs();
-    std::vector<Sounding> s;
-    recipe->poll(final ? now + (int64_t(1) << 50) : now, s);
-    store.add(s, recipe->streams(), now);
     std::vector<std::string> batches;
-    std::string e;
-    if (!store.tick(now, final, batches, e)) {
-      std::lock_guard<std::mutex> lk(m);
-      if (err.empty()) err = "journal : " + e;
+    if (rec && rec->active) {
+      Rec& r = *rec;
+      std::vector<Sounding> s;
+      r.recipe->poll(final ? now + (int64_t(1) << 50) : now, s);
+      r.store.add(s, r.recipe->streams(), now);
+      std::string e;
+      if (!r.store.tick(now, final, batches, e)) {
+        std::lock_guard<std::mutex> lk(m);
+        if (err.empty()) err = Format(Tr("journal : {0}"), {e});
+      }
     }
     // nouveaux clients : status d'abord, puis rejeu de la session reprise (resume)
     std::vector<net::WsServer::ClientId> fresh;
+    const std::string session = rec ? rec->store.session() : std::string();
+    bool dirty = false;
     {
       std::lock_guard<std::mutex> lk(m);
       st.batches += batches.size();
+      dirty = statusDirty;
+      statusDirty = false;
       for (auto& kv : clients) {
         Client& cl = kv.second;
         if (!cl.needStatus) continue;
         fresh.push_back(kv.first);
         cl.needStatus = false;
-        if (cl.hasResume && cl.resumeSession == store.session()) {
+        if (rec && cl.hasResume && cl.resumeSession == session) {
           std::deque<Job> js;
-          for (const auto& ls : store.lastSeq()) {  // flux absents du resume : depuis le début
+          for (const auto& ls : rec->store.lastSeq()) {  // flux absents du resume : depuis le début
             Job j;
+            j.session = session;
             j.stream = ls.first;
             auto r = cl.resume.find(ls.first);
             j.fromSeq = r == cl.resume.end() ? 1 : r->second + 1;
@@ -348,25 +397,29 @@ struct Service::Impl {
     for (auto c : fresh) send(c, status);
     // status à tous : changement d'état ; hausse de order_refused au plus toutes les statusMinNs
     uint64_t refused = 0;
-    for (const auto& rs : recipe->streams()) refused += rs.orderRefused;
-    const bool changed = recipe->takeChanged();  // flux, fix, estime, simulé
-    const bool journalChanged = store.journalName() != lastJournalName;
+    bool changed = dirty;
+    if (rec && rec->active) {
+      for (const auto& rs : rec->recipe->streams()) refused += rs.orderRefused;
+      changed = rec->recipe->takeChanged() || changed;  // flux, fix, estime, simulé
+    }
+    const std::string jn = rec ? rec->store.journalName() : std::string();
+    const bool journalChanged = jn != lastJournalName;
     if (changed || journalChanged || (refused > lastRefused && now - lastStatus >= o.statusMinNs)) {
       broadcast("status", status);
       lastStatus = now;
       lastRefused = refused;
-      lastJournalName = store.journalName();
+      lastJournalName = jn;
     }
     for (const auto& b : batches) broadcast("soundings", b);
-    if (now - lastJournalMsg >= o.journalEveryNs && !store.journalName().empty()) {
+    if (rec && rec->active && now - lastJournalMsg >= o.journalEveryNs && !jn.empty()) {
       c2::Journal jm;
-      jm.session = store.session();
-      jm.name = store.journalName();
-      jm.records = store.records();
+      jm.session = session;
+      jm.name = jn;
+      jm.records = rec->store.records();
       broadcast("journal", c2::Encode(jm));
       lastJournalMsg = now;
     }
-    serveJobs();
+    if (rec) serveJobs();
   }
 
   void run() {
@@ -376,8 +429,81 @@ struct Service::Impl {
         cv.wait_for(lk, std::chrono::milliseconds(kTickMs), [&] { return stopReq; });
         if (stopReq) break;
       }
+      std::lock_guard<std::mutex> lk(recM);
       step(false);
     }
+  }
+
+  // recM tenu ; la session précédente (terminée) n'est remplacée que si l'ouverture réussit
+  bool openRecording(const ServiceOptions& ro) {
+    auto r = std::make_unique<Rec>();
+    r->o = ro;
+    r->o.recipe.sessionSimulated = ro.raw.simulated;
+    r->recipeId = DirectRecipeId(r->o.recipe);
+    std::vector<process::RecipeSource> srcs;
+    for (const auto& c : ro.connections) srcs.push_back({c.name, io::TransportText(c)});
+    io::Acquisition& acq = r->acq;
+    r->recipe = std::make_unique<process::DirectRecipe>(
+        r->o.recipe, srcs, [&acq](int64_t mono) { return acq.recorder().utcNs(mono); });
+    process::DirectRecipe* rp = r->recipe.get();
+    std::string e;
+    if (!r->acq.start(ro.raw, ro.connections,
+                      [rp](int conn, int64_t mono, std::string_view s) { rp->onSentence(conn, mono, s); },
+                      &r->o.forward)) {
+      e = r->acq.error();
+    } else {
+      StoreOptions so;
+      so.dir = ro.journalDir.empty() ? ro.raw.dir : ro.journalDir;
+      so.session = r->acq.recorder().sessionId();
+      so.hbVersion = ro.raw.hbVersion;
+      so.hydrosimSession = ro.raw.hydrosimSession;
+      so.recipe = r->recipeId;
+      so.recipeJson = DirectRecipeJson(r->o.recipe);
+      so.simulated = ro.raw.simulated;
+      so.batchNs = ro.batchNs;
+      so.memoryNs = ro.memoryNs;
+      if (!r->store.open(so, e)) {
+        if (e.empty()) e = Tr("journal : ouverture impossible");
+        r->acq.stop();
+      }
+    }
+    if (!e.empty()) {
+      std::lock_guard<std::mutex> lk(m);
+      err = e;
+      return false;
+    }
+    r->active = true;
+    r->startUs = r->acq.recorder().utcNs(MonoNs()) / 1000;
+    rec = std::move(r);
+    lastJournalMsg = 0;
+    lastRefused = 0;
+    std::lock_guard<std::mutex> lk(m);
+    err.clear();
+    statusDirty = true;
+    return true;
+  }
+
+  // recM tenu
+  bool closeRecording() {
+    if (!rec || !rec->active) return true;
+    Rec& r = *rec;
+    // connexions arrêtées d'abord (plus de phrase), puis dernières sondes, lots, rejeux en cours, session_end
+    const bool acqOk = r.acq.stop(&r.files);
+    step(true);
+    r.active = false;
+    for (int i = 0; i < 100 && serveJobs(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    c2::SessionEnd se;
+    se.session = r.store.session();
+    se.records = r.store.records();
+    se.recipe = r.recipeId;
+    broadcast(std::string(), c2::Encode(se));
+    std::string e;
+    const bool storeOk = r.store.close(e);
+    std::lock_guard<std::mutex> lk(m);
+    statusDirty = true;
+    if (!storeOk && err.empty()) err = Format(Tr("journal : {0}"), {e});
+    if (!acqOk && err.empty()) err = r.acq.error();
+    return acqOk && storeOk;
   }
 };
 
@@ -389,57 +515,39 @@ bool Service::start(const ServiceOptions& o) {
   d_ = std::make_unique<Impl>();
   Impl& d = *d_;
   d.o = o;
-  d.o.recipe.sessionSimulated = o.raw.simulated;
-  d.recipeId = DirectRecipeId(d.o.recipe);
-  std::vector<process::RecipeSource> srcs;
-  for (const auto& c : o.connections) srcs.push_back({c.name, io::TransportText(c)});
-  io::Acquisition& acq = d.acq;
-  d.recipe = std::make_unique<process::DirectRecipe>(
-      d.o.recipe, srcs, [&acq](int64_t mono) { return acq.recorder().utcNs(mono); });
-  process::DirectRecipe* rec = d.recipe.get();
-  if (!d.acq.start(o.raw, o.connections,
-                   [rec](int conn, int64_t mono, std::string_view s) { rec->onSentence(conn, mono, s); },
-                   &d.o.forward)) {
-    d.err = d.acq.error();
-    return false;
-  }
-  StoreOptions so;
-  so.dir = o.journalDir.empty() ? o.raw.dir : o.journalDir;
-  so.session = d.acq.recorder().sessionId();
-  so.hbVersion = o.raw.hbVersion;
-  so.hydrosimSession = o.raw.hydrosimSession;
-  so.recipe = d.recipeId;
-  so.recipeJson = DirectRecipeJson(d.o.recipe);
-  so.simulated = o.raw.simulated;
-  so.batchNs = o.batchNs;
-  so.memoryNs = o.memoryNs;
-  std::string e;
-  if (!d.store.open(so, e)) {
-    d.err = e;
-    d.acq.stop();
-    return false;
-  }
   net::WsServer::Options wo;
   wo.address = o.wsAddress;
   wo.port = o.wsPort;
   wo.maxQueueBytes = o.wsMaxQueueBytes;
+  wo.http = o.http;
   net::WsServer::Handlers h;
   Impl* p = &d;
-  h.onOpen = [p](net::WsServer::ClientId c, const std::string&) {
+  h.onOpen = [p](net::WsServer::ClientId c, const net::WsPeer& peer) {
     std::lock_guard<std::mutex> lk(p->m);
-    p->clients[c];
+    p->clients[c].peer = peer;
     ++p->st.clients;
   };
   h.onMessage = [p](net::WsServer::ClientId c, net::WsMessage&& msg) { p->onMessage(c, std::move(msg)); };
   h.onClose = [p](net::WsServer::ClientId c) {
-    std::lock_guard<std::mutex> lk(p->m);
-    p->clients.erase(c);
-    if (p->st.clients) --p->st.clients;
+    {
+      std::lock_guard<std::mutex> lk(p->m);
+      p->clients.erase(c);
+      if (p->st.clients) --p->st.clients;
+    }
+    if (p->o.onClientClosed) p->o.onClientClosed(c);
   };
+  if (o.recordAtStart) {
+    std::lock_guard<std::mutex> lk(d.recM);
+    if (!d.openRecording(o)) return false;
+  }
+  std::string e;
   if (!d.ws.start(wo, h, e)) {
-    d.err = "WebSocket : " + e;
-    d.store.close(e);
-    d.acq.stop();
+    {
+      std::lock_guard<std::mutex> lk(d.recM);
+      d.closeRecording();
+    }
+    std::lock_guard<std::mutex> lk(d.m);
+    d.err = Format(Tr("WebSocket : {0}"), {e});
     return false;
   }
   d.running = true;
@@ -447,8 +555,36 @@ bool Service::start(const ServiceOptions& o) {
   return true;
 }
 
+bool Service::startRecording(const ServiceOptions* o) {
+  Impl& d = *d_;
+  if (!d.running) return false;
+  std::lock_guard<std::mutex> lk(d.recM);
+  if (d.rec && d.rec->active) return true;
+  if (o) {
+    d.o.raw = o->raw;
+    d.o.connections = o->connections;
+    d.o.forward = o->forward;
+    d.o.recipe = o->recipe;
+    d.o.journalDir = o->journalDir;
+    d.o.batchNs = o->batchNs;
+    d.o.memoryNs = o->memoryNs;
+  }
+  return d.openRecording(d.o);
+}
+
+bool Service::stopRecording() {
+  Impl& d = *d_;
+  std::lock_guard<std::mutex> lk(d.recM);
+  return d.closeRecording();
+}
+
+bool Service::recording() const {
+  std::lock_guard<std::mutex> lk(d_->recM);
+  return d_->rec && d_->rec->active;
+}
+
 bool Service::stop() {
-  if (!d_ || !d_->running) return d_ ? d_->err.empty() : true;
+  if (!d_ || !d_->running) return d_ ? error().empty() : true;
   Impl& d = *d_;
   {
     std::lock_guard<std::mutex> lk(d.m);
@@ -456,16 +592,10 @@ bool Service::stop() {
   }
   d.cv.notify_all();
   if (d.th.joinable()) d.th.join();
-  // connexions arrêtées d'abord (plus de phrase), puis dernières sondes, lots, rejeux en cours, session_end
-  std::vector<io::RawFileInfo> files;
-  const bool acqOk = d.acq.stop(&files);
-  d.step(true);
-  for (int i = 0; i < 100 && d.serveJobs(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
-  c2::SessionEnd se;
-  se.session = d.store.session();
-  se.records = d.store.records();
-  se.recipe = d.recipeId;
-  d.broadcast(std::string(), c2::Encode(se));
+  {
+    std::lock_guard<std::mutex> lk(d.recM);
+    d.closeRecording();
+  }
   // files d'envoi vidées (≤ 2 s) avant de fermer
   for (int i = 0; i < 200; ++i) {
     bool empty = true;
@@ -478,11 +608,7 @@ bool Service::stop() {
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
   d.ws.stop();
-  std::string e;
-  const bool storeOk = d.store.close(e);
   std::lock_guard<std::mutex> lk(d.m);
-  if (!storeOk && d.err.empty()) d.err = "journal : " + e;
-  if (!acqOk && d.err.empty()) d.err = d.acq.error();
   d.running = false;
   return d.err.empty();
 }
@@ -494,19 +620,58 @@ std::string Service::error() const {
   return d_->err;
 }
 
+bool Service::sendTo(uint64_t client, const std::string& text) { return d_->ws.sendText(client, text); }
+
+void Service::publish(const std::string& topic, const std::string& text) { d_->broadcast(topic, text); }
+
 int Service::wsPort() const { return d_->ws.port(); }
-std::string Service::session() const { return d_->store.session(); }
-std::vector<std::string> Service::journalFiles() const { return d_->store.journalFiles(); }
+
+std::string Service::session() const { return d_->currentSession(); }
+
+std::vector<std::string> Service::journalFiles() const {
+  std::lock_guard<std::mutex> lk(d_->recM);
+  return d_->rec ? d_->rec->store.journalFiles() : std::vector<std::string>();
+}
+
 std::vector<process::RecipeStream> Service::streams() const {
-  return d_->recipe ? d_->recipe->streams() : std::vector<process::RecipeStream>();
+  std::lock_guard<std::mutex> lk(d_->recM);
+  return d_->rec ? d_->rec->recipe->streams() : std::vector<process::RecipeStream>();
 }
+
 process::RecipeCounters Service::recipeCounters() const {
-  return d_->recipe ? d_->recipe->counters() : process::RecipeCounters();
+  std::lock_guard<std::mutex> lk(d_->recM);
+  return d_->rec ? d_->rec->recipe->counters() : process::RecipeCounters();
 }
+
+std::vector<io::ConnectionStatus> Service::connections() const {
+  std::lock_guard<std::mutex> lk(d_->recM);
+  return d_->rec ? d_->rec->acq.status() : std::vector<io::ConnectionStatus>();
+}
+
+io::ForwardStatus Service::forwardStatus() const {
+  std::lock_guard<std::mutex> lk(d_->recM);
+  return d_->rec ? d_->rec->acq.forwardStatus() : io::ForwardStatus();
+}
+
+std::vector<io::RawFileInfo> Service::rawFiles() const {
+  std::lock_guard<std::mutex> lk(d_->recM);
+  if (!d_->rec) return {};
+  return d_->rec->active ? d_->rec->acq.recorder().files() : d_->rec->files;
+}
+
+int64_t Service::sessionStartUs() const {
+  std::lock_guard<std::mutex> lk(d_->recM);
+  return d_->rec ? d_->rec->startUs : 0;
+}
+
+bool Service::simulated() const {
+  std::lock_guard<std::mutex> lk(d_->recM);
+  return d_->rec && (d_->rec->o.raw.simulated || d_->rec->recipe->simulated());
+}
+
 ServiceStats Service::stats() const {
   std::lock_guard<std::mutex> lk(d_->m);
   return d_->st;
 }
-io::Acquisition& Service::acquisition() { return d_->acq; }
 
 }  // namespace hb::service

@@ -15,12 +15,17 @@
 
 #include "io/NavForwarder.h"
 
+#include "bathycore/util/Text.h"
+
 #include "decode/Nmea0183.h"
 #include "io/Transport.h"
 
 #include <algorithm>
 
 namespace hb::io {
+
+using bathycore::util::Format;
+using bathycore::util::Tr;
 
 namespace {
 
@@ -77,15 +82,15 @@ bool CheckForwardConfig(const ForwardConfig& f, const std::vector<ConnectionConf
   if (!f.enabled) return true;
   NetAddress dest;
   if (!ParseNetAddress(f.address, dest)) {
-    err = "renvoi : adresse invalide « " + f.address + " » (adresse IP attendue, ex. 127.0.0.1)";
+    err = Format(Tr("renvoi : adresse invalide « {0} » (adresse IP attendue, ex. 127.0.0.1)"), {f.address});
     return false;
   }
   if (f.port < 1 || f.port > 65535) {
-    err = "renvoi : port invalide " + std::to_string(f.port) + " (1 à 65535)";
+    err = Format(Tr("renvoi : port invalide {0} (1 à 65535)"), {std::to_string(f.port)});
     return false;
   }
   if (f.queueBytes < 2048) {
-    err = "renvoi : file trop petite";
+    err = Tr("renvoi : file trop petite");
     return false;
   }
   for (size_t i = 0; i < f.filters.size(); ++i) {
@@ -93,22 +98,22 @@ bool CheckForwardConfig(const ForwardConfig& f, const std::vector<ConnectionConf
     const bool known = std::any_of(conns.begin(), conns.end(),
                                    [&](const ConnectionConfig& c) { return c.name == r.connection; });
     if (!known) {
-      err = "renvoi : connexion inconnue « " + r.connection + " »";
+      err = Format(Tr("renvoi : connexion inconnue « {0} »"), {r.connection});
       return false;
     }
     for (size_t k = 0; k < i; ++k)
       if (f.filters[k].connection == r.connection) {
-        err = "renvoi : choix des phrases en double pour la connexion « " + r.connection + " »";
+        err = Format(Tr("renvoi : choix des phrases en double pour la connexion « {0} »"), {r.connection});
         return false;
       }
     if (r.select == ForwardSelect::Types) {
       if (r.types.empty()) {
-        err = "renvoi : aucun type de phrase choisi pour la connexion « " + r.connection + " »";
+        err = Format(Tr("renvoi : aucun type de phrase choisi pour la connexion « {0} »"), {r.connection});
         return false;
       }
       for (const auto& t : r.types)
         if (!TypeOk(Upper(t))) {
-          err = "renvoi : type de phrase invalide « " + t + " » (ex. RMC, GGA, DPT)";
+          err = Format(Tr("renvoi : type de phrase invalide « {0} » (ex. RMC, GGA, DPT)"), {t});
           return false;
         }
     }
@@ -117,9 +122,8 @@ bool CheckForwardConfig(const ForwardConfig& f, const std::vector<ConnectionConf
   for (const auto& c : conns) {
     if (c.kind != ConnectionKind::Udp || c.port != f.port || c.port == 0) continue;
     if (!Reaches(dest, c.address, local)) continue;
-    err = "renvoi refusé : HydroBridge écoute déjà " +
-          Destination(c.address.empty() ? std::string("0.0.0.0") : c.address, c.port) + " (connexion " + c.name +
-          ") — choisir un autre port";
+    err = Format(Tr("renvoi refusé : HydroBridge écoute déjà {0} (connexion {1}) — choisir un autre port"),
+                 {Destination(c.address.empty() ? std::string("0.0.0.0") : c.address, c.port), c.name});
     return false;
   }
   return true;

@@ -1,0 +1,72 @@
+# HydroBridge — interface de commande (protocole 2.1)
+
+Statut : **v0.1 du 2026-11-30** (T05a). Complète le [contrat C2](../contrat-C2.md), qui ne décrit que ce dont
+BathyView a besoin. Même WebSocket (`ws://<hôte>:10120/v2`), même enveloppe (`{"type":…,"proto":…}`), même
+`hello`. Les types ajoutés ici portent `"proto":"2.1"` ; un client 2.0 (BathyView) les ignore (contrat § 4.1).
+Implémentation : `apps/hydrobridge/src/app/App.cpp` ; essai : `tests/hydrobridge/test_app.cpp`.
+
+Clients : la page web (T05b), plus tard la ligne de commande et un panneau dans OpenCPN (architecture § 2).
+
+## 1. Accès (A-VALIDER Q5, Q24)
+
+- **Lecture libre** : `hello`, `fetch` (contrat C2), `get_state`, `get_config`, et les abonnements `state`,
+  `config` (dans `hello.subscribe`).
+- **Appairage** : `pair` (code de 6 chiffres affiché au lancement, rangé dans `appairage-code.txt` du dossier de
+  configuration) rend un **jeton** (64 chiffres hexadécimaux) que l'appareil garde ; `auth` le présente une fois
+  par connexion. HydroBridge ne garde que l'empreinte SHA-256 du jeton (`appairage.json`).
+- **Commandes** (`set_config`, `record_start`, `record_stop`, `devices`, `unpair`, `new_code`) : connexion
+  authentifiée par `auth` ou `pair`, ou ouverte **depuis la machine elle-même** (`127.0.0.1`, `::1`) sans code.
+- **Autre site** : une connexion dont l'en-tête `Origin` existe et diffère de `http://<Host>` (page d'un autre site
+  ouverte dans le navigateur du bord) ne peut ni s'appairer, ni s'authentifier, ni commander, même depuis la
+  machine elle-même. Un client qui n'est pas un navigateur n'envoie pas `Origin`.
+- **Essais faux** : après 5 codes faux, `pair` reçoit `error` `busy` pendant 60 s (tous les appareils).
+- Un appareil révoqué (`unpair`) perd ses droits tout de suite sur toutes ses connexions ; un nouveau code
+  (`new_code`) ne révoque personne.
+- La page est en HTTP simple : un jeton peut être vu par un appareil qui écoute le Wi-Fi du bord (zone de
+  confiance de Q5).
+
+## 2. Requêtes et réponses
+
+Toute requête peut porter `req` (entier) ; la réponse (ou l'`error`) le reprend.
+
+| Requête | Champs | Réponse |
+|---|---|---|
+| `get_state` | — | `state` complet, avec `log` (200 derniers messages) |
+| `get_config` | — | `config` ; `data_dir` seulement pour une connexion autorisée (le chemin contient souvent le nom de l'utilisateur) |
+| `pair` | `code`, `name` (facultatif ; défaut « Appareil n ») | `paired` : `device` (UUID), `name`, `token` |
+| `auth` | `token` | `auth_ok` : `device`, `name` |
+| `set_config` | `config` : objet partiel (clés du fichier `hydrobridge.json`, `format` facultatif ; une clé absente garde sa valeur, une liste donnée remplace l'ancienne) | `config_ok` : `restarted` (nouvelle session ouverte, Q23), `recording`, `network_next_launch` |
+| `record_start` / `record_stop` | — | `record_ok` : `recording`, `session` |
+| `devices` | — | `devices` : `self` (appareil de cette connexion), `devices` : [`id`, `name`, `added` (µs UTC)] |
+| `unpair` | `device` | `unpair_ok` : `device` |
+| `new_code` | — | `new_code_ok` : `code` |
+
+`set_config` : réglages vérifiés en entier (comme au lancement) ; refusés ⇒ `error` `invalid` avec `errors` (liste
+de messages) et rien ne change. Acceptés ⇒ fichier réécrit d'un coup ; langue appliquée tout de suite ; adresse et
+port de la page au prochain lancement ; connexions, sondeurs, renvoi, brut, lots, dossier des données ou session
+simulée changés pendant un enregistrement ⇒ session fermée et nouvelle session ouverte (Q23). Puis `config`
+(sans `data_dir`) aux abonnés de `config`.
+
+**`error`** (format du contrat C2) : `code` parmi `refused` (non appairé, code faux, autre site), `busy` (trop de
+codes faux), `invalid` (type inconnu, réglages refusés : `errors`), `failed` (commande acceptée mais impossible :
+port occupé, disque…) ; `message` dans la langue du service.
+
+## 3. Messages poussés
+
+- **`state`** (abonnés `state`, toutes les secondes et après chaque commande) :
+  `hb_version`, `host` (identifiant anonyme), `language`, `recording`, `session` (en cours ou dernière),
+  `session_start` (µs UTC), `simulated`, `network_next_launch`, `error` (dernière erreur du service) ;
+  `raw` : `files_closed`, `bytes` (dossier de la session), `free_bytes` (place libre, −1 inconnue) ;
+  `sources` : `name`, `transport`, `state` (`waiting` | `active` | `lost`), `open`, `reason` (motif de la perte,
+  traduit), `detail`, `sentences`, `bytes`, `bad_checksum`, `discarded_bytes`, `cut`, `losses`, `gnss_marks` ;
+  `forward` : `enabled`, `destination`, `open`, `sent`, `filtered`, `bad_checksum`, `dropped`, `send_errors`,
+  `last_error` ; `live` : `clients`, `soundings`, `batches`, `streams` (`id`, `sensor`, `rate_hz`, `simulated`,
+  `order_refused`), `journal` (fichier en cours).
+- **`log`** (abonnés `state`) : `t` (µs UTC), `level` (`info` | `warning` | `error`), `text`.
+- **`config`** (abonnés `config`, après `set_config`) : `config` sans `data_dir`.
+
+## 4. Sans enregistrement
+
+Le service reste joignable sans enregistrer : `status.state` = `idle`, `status.session` = la dernière session (ses
+sondes restent servies par `fetch` et `resume` jusqu'au prochain enregistrement). Un nouvel enregistrement est une
+nouvelle session (contrat C2 : BathyView change de session à réception du `status`).

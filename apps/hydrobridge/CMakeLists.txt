@@ -85,6 +85,33 @@ target_link_libraries(hb_service PUBLIC hb_io hb_process bathycore::c2)
 set_target_properties(hb_service PROPERTIES POSITION_INDEPENDENT_CODE ON
   CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 
+# ---- hb_app : service autonome (T05a) — configuration, identifiant d'installation, appairage, commandes, langue
+add_library(hb_app STATIC
+  src/app/Lang.h
+  src/app/Lang.cpp
+  src/app/LangEn.inc
+  src/app/Platform.h
+  src/app/Platform.cpp
+  src/app/Config.h
+  src/app/Config.cpp
+  src/app/Pairing.h
+  src/app/Pairing.cpp
+  src/app/App.h
+  src/app/App.cpp)
+target_include_directories(hb_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(hb_app PUBLIC hb_service)
+if(WIN32)
+  target_link_libraries(hb_app PUBLIC shell32 ole32)  # SHGetKnownFolderPath, CoTaskMemFree
+endif()
+set_target_properties(hb_app PROPERTIES POSITION_INDEPENDENT_CODE ON
+  CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+
+# ---- hydrobridge : exécutable du service (A-VALIDER Q21)
+add_executable(hydrobridge src/app/main.cpp)
+target_link_libraries(hydrobridge PRIVATE hb_app)
+target_compile_definitions(hydrobridge PRIVATE HB_VERSION="${PROJECT_VERSION}")
+set_target_properties(hydrobridge PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+
 # ---- essais
 if(HB_BUILD_TESTS)
   add_executable(test_io ${OPENBATHY_ROOT}/tests/hydrobridge/test_io.cpp)
@@ -141,8 +168,20 @@ if(HB_BUILD_TESTS)
     --capture ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_nmea0183.tsv
     --expected ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_c2_attendu.tsv --cross ${_hb_cross})
   set_tests_properties(hydrobridge_ws PROPERTIES TIMEOUT 600 FIXTURES_SETUP hb_ws_croise)
+  # service autonome (T05a) : configuration, identifiant d'installation, appairage, commandes, début / fin
+  # d'enregistrement, pages HTTP, capture HydroSim (données simulées) rejouée ; puis l'exécutable lui-même (lancé,
+  # page et WebSocket, arrêt propre)
+  add_executable(test_app ${OPENBATHY_ROOT}/tests/hydrobridge/test_app.cpp)
+  target_link_libraries(test_app PRIVATE hb_app)
+  add_test(NAME hydrobridge_app COMMAND test_app --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_app
+    --capture ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_nmea0183.tsv --exe $<TARGET_FILE:hydrobridge>)
+  set_tests_properties(hydrobridge_app PROPERTIES TIMEOUT 300)
+
   find_package(Python3 3.10 COMPONENTS Interpreter)
   if(Python3_Interpreter_FOUND)
+    # table de traduction : tout texte Tr("…") de HydroBridge traduit en anglais (A-VALIDER Q25)
+    add_test(NAME hydrobridge_lang COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/check_lang.py
+      --root ${OPENBATHY_ROOT})
     add_test(NAME hydrobridge_c2_attendu
       COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/c2_expected.py --check)
     # essai croisé : sondes de hydrobridge_ws recalculées par tools/c2_expected.py aux heures de réception réelles

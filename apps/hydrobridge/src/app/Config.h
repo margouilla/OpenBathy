@@ -1,0 +1,94 @@
+// OpenBathy - HydroBridge : fichier de configuration du service (hydrobridge.json)
+// Copyright (C) 2026 Marcaurelio Franzetti <marcaurelio.franzetti@gmail.com>
+//
+// This program is free software; you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation; either version 2 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// Configuration (consigne T05a, A-VALIDER Q22) : JSON versionné « hydrobridge-config/1 », lisible et modifiable à la
+// main ; clés en anglais (comme les messages du contrat C2), textes de l'interface traduits. Aucun secret ni
+// identifiant (rangés à part : installation.json, appairage.json) : le fichier peut être envoyé pour une aide.
+// Lecture stricte : clé inconnue, type faux, valeur hors limites refusés, un message par erreur ; les réglages des
+// connexions et du renvoi sont vérifiés par les fonctions de hb_io (boucles comprises).
+//
+// {
+//   "format": "hydrobridge-config/1",
+//   "language": "fr",                         fr | en
+//   "data_dir": "C:\\Users\\…\\Documents\\HydroBridge",
+//   "record_at_start": true,
+//   "simulation": false,                      session simulée (essais avec HydroSim)
+//   "network": {"address": "", "port": 10120},  page web et WebSocket ; "" : toutes les interfaces
+//   "connections": [{"name": "nmea", "kind": "udp", "address": "", "port": 10110, "silence_s": 5, "retry_s": 2}],
+//                  série : "kind": "serial", "device": "COM3", "baud": 4800 ; TCP : "kind": "tcp", "address": hôte
+//   "sounders": [{"key": "nmea/SD", "transducer_depth_m": 0.5}],   clé : connexion ou connexion/émetteur
+//   "forward": {"enabled": true, "address": "127.0.0.1", "port": 10111, "bad_checksum": false, "hbsim": true,
+//               "filters": [{"connection": "nmea", "select": "types", "types": ["RMC", "GGA"]}]},  all | none | types
+//   "raw": {"file_minutes": 60, "file_mb": 500, "chunk_s": 1, "clock_s": 10},
+//   "live": {"batch_s": 1}
+// }
+#pragma once
+
+#include "io/Connection.h"
+#include "io/NavForwarder.h"
+
+#include "bathycore/util/Json.h"
+
+#include <string>
+#include <vector>
+
+namespace hb::app {
+
+constexpr const char* kConfigFormat = "hydrobridge-config/1";
+
+struct SounderSetting {
+  std::string key;  // « connexion » ou « connexion/émetteur » (ex. « nmea/SD »)
+  double transducerDepthM = 0;
+};
+
+struct AppConfig {
+  std::string language = "fr";
+  std::string dataDir;
+  bool recordAtStart = true;
+  bool simulation = false;
+  std::string netAddress;  // vide : toutes les interfaces (réseau du bord, A-VALIDER Q5)
+  int netPort = 10120;     // 0 : tiré par le système (essais)
+  std::vector<io::ConnectionConfig> connections;
+  std::vector<SounderSetting> sounders;
+  io::ForwardConfig forward;
+  double fileMinutes = 60;  // A-VALIDER Q7
+  double fileMb = 500;
+  double chunkS = 1;
+  double clockS = 10;
+  double batchS = 1;  // lots du direct (0,2 à 5 s)
+};
+
+// Valeurs du premier lancement (A-VALIDER Q22) : une connexion UDP « nmea » sur 10110, toutes les interfaces ;
+// renvoi vers 127.0.0.1:10111 ; enregistrement dès le lancement
+AppConfig DefaultConfig(const std::string& dataDir, const std::string& language);
+
+// Lecture du texte ; false et `errors` (messages traduits) sinon. Les réglages sont aussi vérifiés (CheckConfig).
+bool ParseConfig(const std::string& text, AppConfig& out, std::vector<std::string>& errors);
+// Objet JSON lu par-dessus `base` : une clé absente garde la valeur de `base` (une liste donnée remplace celle de
+// `base`) ; fichier : base = AppConfig() ; commande set_config : base = configuration courante
+bool ConfigFromJson(const bathycore::util::Json& j, const AppConfig& base, AppConfig& out,
+                    std::vector<std::string>& errors);
+// Vérification complète (limites, noms, connexions, renvoi, boucles)
+bool CheckConfig(const AppConfig& c, std::vector<std::string>& errors);
+
+// Texte JSON : `pretty` sur plusieurs lignes (fichier) ; `withDataDir` faux : dossier des données omis (registre du
+// brut, configuration lue par un appareil non appairé : le chemin contient souvent le nom de l'utilisateur) ;
+// `withLanguage` faux : langue omise (registre)
+std::string ConfigToJson(const AppConfig& c, bool pretty, bool withDataDir = true, bool withLanguage = true);
+
+// Réécrit un JSON compact sur plusieurs lignes (indentation de 2 espaces)
+std::string PrettyJson(const std::string& compact);
+
+}  // namespace hb::app

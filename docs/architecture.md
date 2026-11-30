@@ -48,7 +48,8 @@ Le découpage reste réversible : les fonctions sont des bibliothèques communes
   version, taille d'enregistrement et masque ; ordre croissant par flux ; champ absent = inconnu). En direct :
   **messages JSON sur le réseau local** (HydroBridge → BathyView), mêmes contenus que les anciens messages de
   plugin `HYDROBRIDGE_*` (`STATUS`, `SOUNDINGS`, produits, contacts). Détail : [`contrat-C2.md`](contrat-C2.md)
-  v0.6 (WebSocket, protocole 2.0 ; v0.5 du 2026-11-28, précisée le 2026-11-29 par la première implémentation).
+  v0.7 (WebSocket, protocole 2.0 ; v0.5 du 2026-11-28, précisée les 2026-11-29 et 2026-11-30 par l'implémentation) ;
+  commandes de la page web : [`hydrobridge/interface-commande.md`](hydrobridge/interface-commande.md) (protocole 2.1).
 - **Base (C3)** : tuiles `.pdb` (surfaces), `.pdi` (imagerie, couches d'attributs de fond, couverture,
   contacts). **BathyView est le seul écrivain de la base**, y compris pour la mosaïque en direct reçue de
   HydroBridge ; HydroBridge n'écrit jamais dans la base. Les modifications de contacts par l'utilisateur sont

@@ -10,9 +10,42 @@ d'**acquisition** des instruments du bord (GNSS, compas, centrale d'attitude, so
 réseau local et la navigation à OpenCPN (UDP). Voir [`../../docs/architecture.md`](../../docs/architecture.md).
 
 **État : développement (V0).** Le dossier contient le brut d'acquisition (MCAP), les connexions NMEA 0183
-directes (série, UDP, TCP) et le service du direct (sondes `DPT` / `DBT` positionnées par le GNSS, envoyées à
-BathyView par WebSocket, port 10120, contrat C2) et le renvoi de la navigation vers OpenCPN, avec leurs essais (`tests/hydrobridge/`). Repris de `HydroBridge_pi` (historique
-conservé).
+directes (série, UDP, TCP), le service du direct (sondes `DPT` / `DBT` positionnées par le GNSS, envoyées à
+BathyView par WebSocket, port 10120, contrat C2), le renvoi de la navigation vers OpenCPN et l'exécutable du
+service autonome (`hydrobridge` : configuration par fichier, appairage, commandes ; page web en préparation), avec
+leurs essais (`tests/hydrobridge/`). Repris de `HydroBridge_pi` (historique conservé).
+
+### Lancer le service
+
+```powershell
+.\build-x64\bin\Release\hydrobridge.exe                      # configuration par défaut
+.\build-x64\bin\Release\hydrobridge.exe --config D:\essai\hydrobridge.json
+.\build-x64\bin\Release\hydrobridge.exe --nouveau-code        # nouveau code d'appairage, puis s'arrête
+```
+
+Le service tourne dans sa console jusqu'à **Ctrl+C** (ou la fermeture de la console, ou `SIGTERM` sous Linux) ;
+l'enregistrement en cours est alors fermé proprement. Au lancement, il affiche l'adresse de la page
+(`http://localhost:10120/`, et l'adresse de la machine sur le réseau du bord), le **code d'appairage** et le
+dossier des données.
+
+| Fichier | Windows | Linux / Raspberry Pi | macOS |
+|---|---|---|---|
+| Dossier de configuration | `%APPDATA%\OpenBathy\HydroBridge\` | `~/.config/hydrobridge/` | `~/Library/Application Support/HydroBridge/` |
+| Données (un dossier par session : brut `.hbr.mcap` et journal `.hbj`) | `Documents\HydroBridge\` | `~/HydroBridge/` | `~/Documents/HydroBridge/` |
+
+Dans le dossier de configuration (ou celui du fichier donné par `--config`) :
+- `hydrobridge.json` : réglages, créés au premier lancement (une connexion UDP `nmea` sur le port 10110, renvoi
+  vers `127.0.0.1:10111`, page sur le port 10120, enregistrement dès le lancement), modifiables à la main ou par la
+  page web ; un fichier mal écrit empêche le démarrage, avec un message par erreur ; il ne contient rien de
+  personnel ni de secret (il peut être envoyé pour une aide) ;
+- `installation.json` : identifiant anonyme de l'installation (tiré une fois ; jamais le nom de la machine) ;
+- `appairage-code.txt` : code d'appairage (6 chiffres ; on peut y écrire le sien) ; `appairage.json` : appareils
+  appairés (empreinte de leur jeton seulement).
+
+Lecture libre depuis le réseau du bord (BathyView, état) ; les **commandes** (réglages, début / fin
+d'enregistrement, appareils) demandent le code, saisi une fois par appareil ; depuis la machine elle-même, pas de
+code. Protocole : [`../../docs/hydrobridge/interface-commande.md`](../../docs/hydrobridge/interface-commande.md).
+Le banc d'essai `test_ws --serve` (rejeu d'une capture HydroSim) reste disponible pour les essais à la main.
 
 ### Matériel pour les connexions NMEA 0183
 
@@ -41,7 +74,10 @@ OpenCPN renverrait le flux à HydroBridge). HydroBridge refuse lui-même un renv
 over the local network. **Status: development (V0)** — raw-data recording (MCAP), direct NMEA 0183
 connections (serial, UDP, TCP) and the live service (`DPT` / `DBT` soundings positioned by GNSS, sent to BathyView
 over WebSocket, port 10120), and forwarding of navigation to OpenCPN (NMEA 0183 over UDP to `127.0.0.1:10111` by
-default: in OpenCPN, add a network UDP connection on that port, **input only**), with tests. For a serial link, an **opto-isolated USB – NMEA 0183 / RS-422
+default: in OpenCPN, add a network UDP connection on that port, **input only**), and the standalone service
+executable `hydrobridge` (settings file `hydrobridge.json` in `%APPDATA%\OpenBathy\HydroBridge\` or
+`~/.config/hydrobridge/`, data in `Documents\HydroBridge\` or `~/HydroBridge/`, one folder per session; commands
+need the 6-digit pairing code shown at launch, except from the machine itself; stop with Ctrl+C), with tests. For a serial link, an **opto-isolated USB – NMEA 0183 / RS-422
 adapter** is recommended (no brand required); never wire a Raspberry Pi's 3.3 V UART pins directly. Design
 documents are in French.
 

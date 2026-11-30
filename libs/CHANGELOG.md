@@ -2,6 +2,17 @@
 
 ## Non publié
 
+### 2026-11-30 — `util` et `net` pour le service autonome de HydroBridge (T05a)
+
+- `util` : `ReadWholeFile`, `WriteFileReplace` (fichier temporaire écrit sur le support puis remplacement d'un
+  coup : jamais de fichier à moitié écrit) dans `FileOpen.h` ; `Format` (`{0}`, `{1}`… dans un modèle déjà
+  traduit) dans `Text.h`.
+- `net` : `WsServer` sert aussi des **pages HTTP** sur le port de la WebSocket (`Options::http` : gestionnaire de
+  l'appelant, contenus en mémoire, aucun fichier ouvert par CivetWeb) ; `Handlers::onOpen` reçoit `WsPeer`
+  (adresse, en-têtes `Origin` et `Host`) au lieu du seul texte de l'adresse.
+- Essais : `util` (lecture et remplacement sur chemin accentué, `Format`), `c2` (page, `HEAD`, 404, `/v2` sans
+  poignée de main, en-têtes vus par le serveur).
+
 ### 2026-11-29 — `net` et `c2` : WebSocket et messages du contrat C2 (session 4)
 
 - `bathycore::net` (`net/include/bathycore/net/WebSocket.h`) : `WsServer` (écoute, un chemin WebSocket, une file

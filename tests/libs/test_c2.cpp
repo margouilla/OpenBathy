@@ -38,7 +38,17 @@
 #include <vector>
 
 #if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
 #include <windows.h>
+#else
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
 #endif
 
 #define CHECK(c)                                                  \
@@ -199,6 +209,35 @@ int TestMessages() {
 }
 
 // ---------------------------------------------------------------- 2. WebSocket
+// Requête HTTP/1.0 vers 127.0.0.1:port ; rend la réponse entière (vide : pas de réponse)
+std::string HttpRaw(int port, const std::string& request) {
+#if defined(_WIN32)
+  SOCKET s = socket(AF_INET, SOCK_STREAM, 0);
+#else
+  int s = socket(AF_INET, SOCK_STREAM, 0);
+#endif
+  sockaddr_in a{};
+  a.sin_family = AF_INET;
+  a.sin_port = htons(static_cast<uint16_t>(port));
+  a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  std::string r;
+  if (connect(s, reinterpret_cast<const sockaddr*>(&a), sizeof a) == 0) {
+    send(s, request.data(), static_cast<int>(request.size()), 0);
+    char buf[4096];
+    for (;;) {
+      const int n = static_cast<int>(recv(s, buf, sizeof buf, 0));
+      if (n <= 0) break;
+      r.append(buf, static_cast<size_t>(n));
+    }
+  }
+#if defined(_WIN32)
+  closesocket(s);
+#else
+  close(s);
+#endif
+  return r;
+}
+
 int TestWebSocket() {
   net::WsServer srv;
   std::mutex m;
@@ -206,9 +245,11 @@ int TestWebSocket() {
   std::atomic<int> opened{0}, closed{0};
   net::WsServer::ClientId last = 0;
   net::WsServer::Handlers h;
-  h.onOpen = [&](net::WsServer::ClientId c, const std::string&) {
+  net::WsPeer peer;
+  h.onOpen = [&](net::WsServer::ClientId c, const net::WsPeer& p) {
     std::lock_guard<std::mutex> lk(m);
     last = c;
+    peer = p;
     ++opened;
   };
   h.onMessage = [&](net::WsServer::ClientId c, net::WsMessage&& msg) {
@@ -220,9 +261,34 @@ int TestWebSocket() {
   net::WsServer::Options o;
   o.address = "127.0.0.1";
   o.port = 0;
+  std::atomic<int> pages{0};
+  o.http = [&](const net::HttpRequest& rq, net::HttpResponse& rs) {  // pages sur le même port
+    ++pages;
+    if (rq.path == u8"/é" && rq.query == "a=1" && rq.ip == "127.0.0.1") {
+      rs.status = 200;
+      rs.contentType = "text/html; charset=utf-8";
+      rs.body = u8"<p>été</p>";
+      rs.headers.push_back({"X-Essai", "1"});
+    }
+  };
   std::string err;
   CHECK(srv.start(o, h, err));
   CHECK(srv.port() > 0);
+  {
+    const std::string hostLine = "Host: 127.0.0.1:" + std::to_string(srv.port()) + "\r\n\r\n";
+    std::string r = HttpRaw(srv.port(), "GET /%C3%A9?a=1 HTTP/1.0\r\n" + hostLine);
+    CHECK(r.compare(0, 12, "HTTP/1.1 200") == 0 || r.compare(0, 12, "HTTP/1.0 200") == 0);
+    CHECK(r.find("X-Essai: 1") != std::string::npos && r.find("Cache-Control: no-store") != std::string::npos);
+    CHECK(r.size() > 10 && r.compare(r.size() - std::string(u8"<p>été</p>").size(), std::string::npos,
+                                     u8"<p>été</p>") == 0);
+    r = HttpRaw(srv.port(), "HEAD /%C3%A9?a=1 HTTP/1.0\r\n" + hostLine);
+    CHECK(r.find(" 200") != std::string::npos && r.find(u8"été") == std::string::npos);
+    r = HttpRaw(srv.port(), "GET /absent HTTP/1.0\r\n" + hostLine);
+    CHECK(r.find(" 404") != std::string::npos);
+    r = HttpRaw(srv.port(), "GET /v2 HTTP/1.0\r\n" + hostLine);  // la WebSocket sans poignée de main : page
+    CHECK(r.find(" 404") != std::string::npos);
+    CHECK(pages == 4);
+  }
 
   net::WsClient cl;
   std::deque<net::WsMessage> echo;
@@ -235,6 +301,12 @@ int TestWebSocket() {
   ch.onClose = [&] { peerClosed = true; };
   CHECK(cl.connect("127.0.0.1", srv.port(), "/v2", 1500, ch, err));
   CHECK(WaitFor([&] { return opened == 1; }));
+  {
+    std::lock_guard<std::mutex> lk(m);
+    CHECK(peer.ip == "127.0.0.1" && peer.address.compare(0, 10, "127.0.0.1:") == 0);
+    CHECK(peer.origin.empty() && !peer.host.empty());  // client qui n'est pas un navigateur : pas d'Origin
+  }
+  CHECK(pages == 4);  // la WebSocket ne passe pas par les pages
   CHECK(cl.sendText(u8"{\"type\":\"hello\",\"é\":1}"));
   std::string big(3u << 20, 'x');  // 3 Mio : trames longues
   for (size_t i = 0; i < big.size(); ++i) big[i] = static_cast<char>('a' + i % 26);
@@ -274,7 +346,7 @@ struct FakeHb {
 
   bool start(std::string& err) {
     net::WsServer::Handlers h;
-    h.onOpen = [this](net::WsServer::ClientId c, const std::string&) {
+    h.onOpen = [this](net::WsServer::ClientId c, const net::WsPeer&) {
       std::lock_guard<std::mutex> lk(m);
       client = c;
       open = true;

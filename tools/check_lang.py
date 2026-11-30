@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+# OpenBathy - outils : contrôle de la table de traduction de HydroBridge
+# Copyright (C) 2026 Marcaurelio Franzetti
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Contrôle de apps/hydrobridge/src/app/LangEn.inc (consigne T05a, A-VALIDER Q25).
+
+Toute chaîne passée à Tr("…") dans apps/hydrobridge/src, et tout motif de perte de source (constantes de
+`namespace reason` de io/Transport.h, kSilence de io/Connection.cpp, affichés traduits), doit avoir sa traduction
+anglaise ; aucune entrée inutile ; mêmes {0}, {1}… des deux côtés ; pas d'entrée en double.
+
+Usage : check_lang.py [--root <dépôt>] [--missing]   (--missing : écrit les entrées manquantes, à compléter)
+Code de sortie 0 si tout va bien, 1 sinon.
+"""
+import argparse
+import pathlib
+import re
+import sys
+
+LIT = r'"((?:[^"\\]|\\.)*)"'
+TR = re.compile(r'\bTr\(\s*' + LIT + r'\s*\)')
+REASON = re.compile(r'constexpr const char\* k\w+ = ' + LIT + ';')
+ENTRY = re.compile(r'^\s*\{\s*' + LIT + r'\s*,\s*' + LIT + r'\s*\},\s*$')
+PH = re.compile(r'\{(\d+)\}')
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--root', default=str(pathlib.Path(__file__).resolve().parent.parent))
+    ap.add_argument('--missing', action='store_true')
+    a = ap.parse_args()
+    root = pathlib.Path(a.root)
+    src = root / 'apps' / 'hydrobridge' / 'src'
+    used = {}
+    for p in sorted(src.rglob('*')):
+        if p.suffix not in ('.cpp', '.h'):
+            continue
+        # lignes de commentaire écartées (exemples « Tr("…") » dans les explications)
+        text = '\n'.join(l for l in p.read_text(encoding='utf-8').splitlines() if not l.lstrip().startswith('//'))
+        for m in TR.finditer(text):
+            used.setdefault(m.group(1), str(p.relative_to(root)))
+        if p.name == 'Transport.h' or p.name == 'Connection.cpp':
+            for m in REASON.finditer(text):
+                used.setdefault(m.group(1), str(p.relative_to(root)))
+    table = {}
+    errors = []
+    inc = src / 'app' / 'LangEn.inc'
+    for n, line in enumerate(inc.read_text(encoding='utf-8').splitlines(), 1):
+        s = line.strip()
+        if not s or s.startswith('//'):
+            continue
+        m = ENTRY.match(line)
+        if not m:
+            errors.append(f'{inc.name}:{n} : ligne illisible')
+            continue
+        fr, en = m.group(1), m.group(2)
+        if fr in table:
+            errors.append(f'{inc.name}:{n} : entrée en double « {fr} »')
+        table[fr] = en
+        if sorted(PH.findall(fr)) != sorted(PH.findall(en)):
+            errors.append(f'{inc.name}:{n} : {{n}} différents dans « {fr} » / « {en} »')
+        if not en:
+            errors.append(f'{inc.name}:{n} : traduction vide pour « {fr} »')
+    missing = [k for k in used if k not in table]
+    for k in missing:
+        errors.append(f'sans traduction ({used[k]}) : « {k} »')
+    for k in table:
+        if k not in used:
+            errors.append(f'entrée inutile : « {k} »')
+    if a.missing:
+        for k in missing:
+            print('    {"%s", ""},' % k)
+        return 0
+    for e in errors:
+        print(e)
+    print(f'{len(used)} textes, {len(table)} traductions, {len(errors)} erreur(s)')
+    return 1 if errors else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

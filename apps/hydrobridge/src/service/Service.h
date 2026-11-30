@@ -18,10 +18,15 @@
 // Protocole servi (2.0) : hello → status puis messages demandés (`subscribe`) ; `resume` de la même session :
 // lots manquants renvoyés d'abord (`replay`) ; fetch (soundings par seq ou par temps ; tiles / contacts : pas
 // encore, fetch_end seul) → messages `replay` + `req`, puis fetch_end ; status à chaque changement (au plus une fois
-// toutes les 5 s pour une hausse de order_refused) ; journal toutes les 5 s ; session_end à l'arrêt.
-// Lecture libre (A-VALIDER Q5) ; aucune commande dans cette version : tout autre message reçoit `error`
-// (`refused`) (A-VALIDER Q17). Réseau du bord : toutes les interfaces par défaut. Jamais le nom de la machine
-// (`host` = identifiant anonyme de l'installation, A-VALIDER Q16 a).
+// toutes les 5 s pour une hausse de order_refused) ; journal toutes les 5 s ; session_end à la fin d'un
+// enregistrement.
+// Le service vit plus longtemps qu'un enregistrement (T05, A-VALIDER Q23) : sans enregistrement, `status.state` =
+// `idle` et `session` = la dernière session (ses sondes restent servies par fetch / resume) ; startRecording ouvre
+// une nouvelle session, stopRecording la ferme.
+// Lecture libre (A-VALIDER Q5) ; tout autre message que hello / fetch est confié au gestionnaire de commandes de
+// l'appelant (T05 : appairage, réglages…), sinon refusé (`error` `refused`). Pages HTTP de l'appelant sur le même
+// port. Réseau du bord : toutes les interfaces par défaut. Jamais le nom de la machine (`host` = identifiant anonyme
+// de l'installation, A-VALIDER Q16 a).
 // Un fil de service (toutes les 50 ms) : recette, lots, envois ; les messages reçus sont traités dans les fils de
 // CivetWeb, qui ne font que noter les demandes.
 #pragma once
@@ -29,12 +34,20 @@
 #include "io/Acquisition.h"
 #include "process/DirectRecipe.h"
 
+#include "bathycore/net/WebSocket.h"
+#include "bathycore/util/Json.h"
+
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
 
 namespace hb::service {
+
+// Message reçu qui n'est ni hello ni fetch (fil de CivetWeb de ce client) : `type` et message lu
+using CommandHandler = std::function<void(uint64_t client, const bathycore::net::WsPeer& peer, const std::string& type,
+                                          const bathycore::util::Json& msg)>;
 
 struct ServiceOptions {
   io::RawSessionOptions raw;                     // session du brut (dossier, version, simulé, identifiant du poste)
@@ -50,6 +63,10 @@ struct ServiceOptions {
   size_t replayHighWater = 1u << 20;              // rejeu servi tant que la file du client est sous ce seuil
   int64_t journalEveryNs = 5000000000LL;
   int64_t statusMinNs = 5000000000LL;             // hausse de order_refused : status au plus toutes les 5 s
+  bool recordAtStart = true;                      // false : service sans enregistrement (`idle`) au départ
+  bathycore::net::HttpHandler http;               // pages HTTP sur le port du WebSocket (facultatif)
+  CommandHandler commands;                        // autres messages (facultatif ; sinon `error` `refused`)
+  std::function<void(uint64_t client)> onClientClosed;  // facultatif
 };
 
 struct ServiceStats {
@@ -69,19 +86,38 @@ class Service {
   Service(const Service&) = delete;
   Service& operator=(const Service&) = delete;
 
+  // WebSocket et pages, puis enregistrement si `recordAtStart` ; false et error() si l'un échoue (rien ne tourne)
   bool start(const ServiceOptions& o);
-  // session_end envoyé, lots en cours fermés, puis tout arrêté (WebSocket, acquisition, journal)
+  // Fin d'enregistrement (session_end, lots en cours fermés) puis tout arrêté (WebSocket, acquisition, journal)
   bool stop();
   bool running() const;
   std::string error() const;
 
+  // Nouvel enregistrement (nouvelle session) ; `o` non nul : réglages d'enregistrement remplacés (raw, connections,
+  // forward, recipe, journalDir, batchNs, memoryNs ; réseau et gestionnaires inchangés). Sans effet s'il y en a déjà
+  // un. false et error() si l'ouverture échoue (le service reste sans enregistrement).
+  bool startRecording(const ServiceOptions* o = nullptr);
+  // Fin de l'enregistrement en cours : connexions arrêtées, dernières sondes, session_end, fichiers fermés
+  bool stopRecording();
+  bool recording() const;
+
+  // Envoi à un client (commandes) ; false s'il n'existe plus
+  bool sendTo(uint64_t client, const std::string& text);
+  // Envoi aux clients qui ont fait hello en s'abonnant à `topic`
+  void publish(const std::string& topic, const std::string& text);
+
   int wsPort() const;
+  // Session en cours, ou dernière session (vide avant le premier enregistrement) ; accesseurs suivants : idem
   std::string session() const;
   std::vector<std::string> journalFiles() const;
   std::vector<process::RecipeStream> streams() const;
   process::RecipeCounters recipeCounters() const;
+  std::vector<io::ConnectionStatus> connections() const;
+  io::ForwardStatus forwardStatus() const;
+  std::vector<io::RawFileInfo> rawFiles() const;  // fichiers du brut fermés
+  int64_t sessionStartUs() const;                 // µs UTC du début de la session ; 0 sans session
+  bool simulated() const;                         // vrai si la session ou une de ses sources est simulée
   ServiceStats stats() const;
-  io::Acquisition& acquisition();  // état des connexions et du renvoi (forwardStatus)
 
  private:
   struct Impl;

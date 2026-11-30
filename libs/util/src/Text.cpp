@@ -16,6 +16,7 @@
 #include "bathycore/util/Text.h"
 
 #include <atomic>
+#include <vector>
 
 namespace bathycore::util {
 
@@ -30,6 +31,31 @@ const char* Tr(const char* fr) {
   if (!t || !fr) return fr;
   const char* r = t(fr);
   return r ? r : fr;
+}
+
+std::string Format(const char* tpl, std::initializer_list<std::string> args) {
+  const std::vector<std::string> a(args);
+  std::string out;
+  if (!tpl) return out;
+  for (const char* p = tpl; *p; ++p) {
+    if (p[0] == '{' && p[1] == '{') {
+      out += '{';
+      ++p;
+      continue;
+    }
+    if (p[0] == '{' && p[1] >= '0' && p[1] <= '9') {
+      const char* q = p + 1;
+      size_t n = 0;
+      while (*q >= '0' && *q <= '9') n = n * 10 + static_cast<size_t>(*q++ - '0');
+      if (*q == '}' && n < a.size()) {
+        out += a[n];
+        p = q;
+        continue;
+      }
+    }
+    out += *p;
+  }
+  return out;
 }
 
 }  // namespace bathycore::util

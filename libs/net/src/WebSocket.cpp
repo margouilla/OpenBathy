@@ -232,6 +232,8 @@ struct WsServer::Impl {
 
   static int OnConnect(const mg_connection*, void*) { return 0; }
 
+  static int OnHttp(mg_connection* conn, void* cb);  // hors de la classe
+
   static void OnReady(mg_connection* conn, void* cb);  // hors de la classe : voir sa définition
 
   static int OnData(mg_connection* conn, int flags, char* data, size_t len, void* cb) {
@@ -285,10 +287,45 @@ void WsServer::Impl::OnReady(mg_connection* conn, void* cb) {
   }
   mg_set_user_connection_data(conn, c.get());
   c->th = std::thread([c] { Sender(c); });  // lambda : aucun type de std::thread visible hors du module
-  std::string peer;
-  if (const mg_request_info* ri = mg_get_request_info(conn))
-    peer = std::string(ri->remote_addr) + ":" + std::to_string(ri->remote_port);
+  WsPeer peer;
+  if (const mg_request_info* ri = mg_get_request_info(conn)) {
+    peer.ip = ri->remote_addr;
+    peer.address = peer.ip + ":" + std::to_string(ri->remote_port);
+  }
+  if (const char* o = mg_get_header(conn, "Origin")) peer.origin = o;
+  if (const char* hh = mg_get_header(conn, "Host")) peer.host = hh;
   if (d->h.onOpen) d->h.onOpen(c->id, peer);
+}
+
+int WsServer::Impl::OnHttp(mg_connection* conn, void* cb) {
+  auto* d = static_cast<Impl*>(cb);
+  const mg_request_info* ri = mg_get_request_info(conn);
+  if (!ri || !d->opt.http) return 0;
+  HttpRequest rq;
+  rq.method = ri->request_method ? ri->request_method : "";
+  rq.path = ri->local_uri ? ri->local_uri : "/";
+  rq.query = ri->query_string ? ri->query_string : "";
+  rq.ip = ri->remote_addr;
+  if (const char* hh = mg_get_header(conn, "Host")) rq.host = hh;
+  HttpResponse rs;
+  try {
+    d->opt.http(rq, rs);
+  } catch (...) {
+    rs = HttpResponse();
+    rs.status = 500;
+    rs.body = "erreur interne";
+  }
+  if (rs.status < 100 || rs.status > 599) rs.status = 500;
+  mg_response_header_start(conn, rs.status);
+  mg_response_header_add(conn, "Content-Type", rs.contentType.c_str(), -1);
+  const std::string len = std::to_string(rs.body.size());
+  mg_response_header_add(conn, "Content-Length", len.c_str(), -1);
+  mg_response_header_add(conn, "Cache-Control", "no-store", -1);
+  mg_response_header_add(conn, "X-Content-Type-Options", "nosniff", -1);
+  for (const auto& kv : rs.headers) mg_response_header_add(conn, kv.first.c_str(), kv.second.c_str(), -1);
+  mg_response_header_send(conn);
+  if (rq.method != "HEAD" && !rs.body.empty()) mg_write(conn, rs.body.data(), rs.body.size());
+  return rs.status;
 }
 
 WsServer::WsServer() = default;
@@ -330,6 +367,9 @@ bool WsServer::start(const Options& o, Handlers h, std::string& err) {
   }
   mg_set_websocket_handler(d->ctx, o.path.c_str(), &Impl::OnConnect, &Impl::OnReady, &Impl::OnData,
                            &Impl::OnClose, d.get());
+  // pages : toute requête qui n'est pas une ouverture de WebSocket (CivetWeb choisit le gestionnaire WebSocket pour
+  // celles-ci) ; enregistrées après la WebSocket, comme elle
+  if (o.http) mg_set_request_handler(d->ctx, "/", &Impl::OnHttp, d.get());
   mg_server_port sp[4];
   std::memset(sp, 0, sizeof(sp));
   const int n = mg_get_server_ports(d->ctx, 4, sp);

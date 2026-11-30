@@ -118,6 +118,20 @@ int TestAccents(const fs::path& dir) {
   RemoveFile(u8o);
   CHECK(FileSize(u8o) == -1);
   RemoveFile(u8o);  // absent : sans effet
+  // fichier lu en entier, remplacé d'un coup (jamais à moitié écrit)
+  const std::string u8r = U8(sub / P(u8"réglages é.json"));
+  std::string content, err;
+  CHECK(!ReadWholeFile(u8r, content));
+  CHECK(WriteFileReplace(u8r, u8"{\"a\":\"é\"}", err));
+  CHECK(WriteFileReplace(u8r, "{}", err));
+  CHECK(ReadWholeFile(u8r, content) && content == "{}");
+  CHECK(FileSize(u8r + ".tmp") == -1);
+  CHECK(!WriteFileReplace(U8(sub / P(u8"absent é") / P("x.json")), "x", err) && !err.empty());
+  CHECK(ReadWholeFile(u8r, content) && content == "{}");
+  RemoveFile(u8r);
+  // texte à trous ({0}, {1}… ; « {{ »)
+  CHECK(Format(u8"{1} et {0} — {{0} {2}", {u8"été", "b"}) == u8"b et été — {0} {2}");
+  CHECK(Format("", {"x"}).empty() && Format(nullptr, {}).empty());
   std::printf("chemin accentué (%s) : OK\n", U8(sub.filename()).c_str());
   return 0;
 }

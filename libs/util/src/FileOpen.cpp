@@ -17,12 +17,16 @@
 
 #include <sys/stat.h>
 
+#include <cerrno>
+#include <cstring>
 #include <system_error>
 
 #if defined(_WIN32)
+#include <io.h>
 #include <windows.h>
 #else
 #include <sys/types.h>
+#include <unistd.h>
 #endif
 
 namespace bathycore::util {
@@ -87,6 +91,55 @@ void RemoveFile(const std::string& path) {
     std::filesystem::remove(U8Path(path), ec);
   } catch (...) {
   }
+}
+
+bool ReadWholeFile(const std::string& path, std::string& out) {
+  out.clear();
+  std::FILE* f = OpenUtf8(path, "rb");
+  if (!f) return false;
+  char buf[65536];
+  size_t n;
+  while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) out.append(buf, n);
+  const bool ok = !std::ferror(f);
+  std::fclose(f);
+  return ok;
+}
+
+bool WriteFileReplace(const std::string& path, const std::string& data, std::string& err) {
+  const std::string tmp = path + ".tmp";
+  std::FILE* f = OpenUtf8(tmp, "wb");
+  if (!f) {
+    err = std::strerror(errno);
+    return false;
+  }
+  bool ok = data.empty() || std::fwrite(data.data(), 1, data.size(), f) == data.size();
+  ok = std::fflush(f) == 0 && ok;
+#if defined(_WIN32)
+  ok = _commit(_fileno(f)) == 0 && ok;
+#else
+  ok = fsync(fileno(f)) == 0 && ok;
+#endif
+  if (!ok) err = std::strerror(errno);
+  ok = std::fclose(f) == 0 && ok;
+  if (!ok) {
+    if (err.empty()) err = std::strerror(errno);
+    RemoveFile(tmp);
+    return false;
+  }
+#if defined(_WIN32)
+  if (!MoveFileExW(Widen(tmp).c_str(), Widen(path).c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+    err = "MoveFileEx : erreur " + std::to_string(GetLastError());
+    RemoveFile(tmp);
+    return false;
+  }
+#else
+  if (std::rename(tmp.c_str(), path.c_str()) != 0) {
+    err = std::strerror(errno);
+    RemoveFile(tmp);
+    return false;
+  }
+#endif
+  return true;
 }
 
 int Seek64(std::FILE* f, int64_t offset, int whence) {

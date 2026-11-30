@@ -1,12 +1,25 @@
-# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.6)
+# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.7)
 
-Statut : **v0.6 du 2026-11-29** (session 4 : service WebSocket et direct). Protocole **2.0** inchangé. Implémenté :
+Statut : **v0.7 du 2026-11-30** (T05a : service autonome). Protocole **2.0** inchangé pour BathyView ; les commandes
+de la page web (types ajoutés, `proto` 2.1) sont décrites à part : [`hydrobridge/interface-commande.md`](hydrobridge/interface-commande.md).
+Implémenté :
 `hello`, `status`, `soundings`, `journal`, `session_end`, `fetch` (sondes), `fetch_end`, `error` — messages dans
 `libs/c2` (une seule implémentation pour les deux produits), transport WebSocket dans `libs/net` (CivetWeb 1.16),
 service dans `apps/hydrobridge/src/service/`, client du direct dans BathyView. `tiles` et `contacts` : pas encore
 (un `fetch` de tuiles ou de contacts reçoit seulement `fetch_end`).
 
-Changements depuis la v0.5 (précisions de l'implémentation, aucun changement de format des messages) :
+Changements depuis la v0.6 (T05a, aucun changement de format des messages de ce contrat) :
+- Le service vit plus longtemps qu'un enregistrement : sans enregistrement, `status.state` = **`idle`** et
+  `status.session` = **la dernière session** (vide avant le premier enregistrement) ; ses sondes restent servies
+  par `fetch` et `resume` jusqu'au suivant. Un nouvel enregistrement (commande de la page, ou réglages changés
+  pendant un enregistrement, A-VALIDER Q23) est une **nouvelle session** : `session_end` de l'ancienne, puis
+  `status` de la nouvelle.
+- Tout autre message que `hello` et `fetch` relève de l'interface de commande (`interface-commande.md`) ; un
+  message de commande sans appairage reçoit `error` `refused` ; nouveaux codes d'erreur pour les commandes :
+  `busy`, `failed`. BathyView n'envoie toujours que `hello` et `fetch`.
+- La même adresse sert aussi la page web en HTTP (`http://<hôte>:10120/`) ; `/v2` reste la WebSocket.
+
+Changements de la v0.6 depuis la v0.5 (précisions de l'implémentation, aucun changement de format des messages) :
 - `status.host` : **identifiant anonyme de l'installation**, jamais le nom de la machine (A-VALIDER Q16 a, comme
   `host_id` du brut, Q8) ; `status.sources[].sensor` : numéro de la connexion (à partir de 1) ; `status.state` :
   `simulation` pour une session simulée, sinon `live`.
@@ -509,5 +522,6 @@ bit 5 édité (état forcé par l'utilisateur) · bits 6 à 15 réservés.
 18. Transport (v0.5) : port 10120 et mémoire de 10 min **retenus** (v0.6, session 4) ; entête binaire de 8 octets
     et tuiles 256 × 256 sur 8 bits compressées zlib : à confirmer avec `tiles` (essai de débit sur Raspberry Pi).
 19. ~~Accès réseau au service~~ → **fermé** (A-VALIDER Q5) : réseau du bord, lecture libre, commandes avec code
-    d'appairage (§ 4.2). Forme du code et de son stockage : à la page web (tâche de l'interface).
+    d'appairage (§ 4.2). Forme du code et de son stockage : **fermé** (A-VALIDER Q24, T05a) :
+    `hydrobridge/interface-commande.md` § 1.
 20. Préfixe `HYDROBRIDGE_` (point 4) : sans objet en 2.0 (noms de type `soundings`…).

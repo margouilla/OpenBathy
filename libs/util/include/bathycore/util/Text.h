@@ -18,6 +18,9 @@
 // traduction, les messages restent en français.
 #pragma once
 
+#include <initializer_list>
+#include <string>
+
 namespace bathycore::util {
 
 // Rend la traduction de `fr` (ou `fr` lui-même) ; la chaîne rendue doit rester valide pendant tout le programme.
@@ -28,5 +31,9 @@ void SetTranslator(Translator t);
 
 // Message `fr` traduit par la fonction donnée, sinon `fr`.
 const char* Tr(const char* fr);
+
+// Remplace {0}, {1}… de `tpl` par les arguments (modèle traduit d'abord : Format(Tr("port {0} invalide"), {p})) ;
+// « {{ » donne « { » ; un numéro sans argument reste tel quel.
+std::string Format(const char* tpl, std::initializer_list<std::string> args);
 
 }  // namespace bathycore::util

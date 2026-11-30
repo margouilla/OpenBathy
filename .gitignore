@@ -11,3 +11,5 @@ __pycache__/
 # notes gardées hors du dépôt public (décision de l'auteur)
 docs/note-format-deeprey.md
 /.ci-tools/
+# sortie du banc d'essai test_ws --serve (données simulées)
+hb_serve/

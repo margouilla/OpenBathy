@@ -20,10 +20,15 @@
 #include "io/RawRecorder.h"
 #include "io/Transport.h"
 
+#include "bathycore/util/Text.h"
+
 #include <chrono>
 #include <cstdio>
 
 namespace hb::io {
+
+using bathycore::util::Format;
+using bathycore::util::Tr;
 
 namespace {
 
@@ -41,39 +46,39 @@ int64_t MonoNs() {
 
 bool CheckConnectionConfig(const ConnectionConfig& c, std::string& err) {
   if (c.silenceNs <= 0 || c.retryNs <= 0) {
-    err = c.name + " : délai de silence et intervalle de nouvel essai doivent être positifs";
+    err = Format(Tr("{0} : délai de silence et intervalle de nouvel essai doivent être positifs"), {c.name});
     return false;
   }
   switch (c.kind) {
     case ConnectionKind::Serial:
       if (c.device.empty()) {
-        err = c.name + " : port série manquant";
+        err = Format(Tr("{0} : port série manquant"), {c.name});
         return false;
       }
       if (!SerialBaudOk(c.baud)) {
-        err = c.name + " : débit non pris en charge (" + std::to_string(c.baud) +
-              ") ; choix : 4800, 9600, 19200, 38400, 57600, 115200";
+        err = Format(Tr("{0} : débit non pris en charge ({1}) ; choix : 4800, 9600, 19200, 38400, 57600, 115200"),
+                     {c.name, std::to_string(c.baud)});
         return false;
       }
       return true;
     case ConnectionKind::Udp:
       if (c.port < 0 || c.port > 65535) {
-        err = c.name + " : port UDP invalide";
+        err = Format(Tr("{0} : port UDP invalide"), {c.name});
         return false;
       }
       return true;
     case ConnectionKind::Tcp:
       if (c.address.empty()) {
-        err = c.name + " : hôte TCP manquant";
+        err = Format(Tr("{0} : hôte TCP manquant"), {c.name});
         return false;
       }
       if (c.port <= 0 || c.port > 65535) {
-        err = c.name + " : port TCP invalide";
+        err = Format(Tr("{0} : port TCP invalide"), {c.name});
         return false;
       }
       return true;
   }
-  err = c.name + " : type de connexion inconnu";
+  err = Format(Tr("{0} : type de connexion inconnu"), {c.name});
   return false;
 }
 

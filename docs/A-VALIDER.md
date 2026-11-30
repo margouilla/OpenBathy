@@ -362,3 +362,150 @@ dit de régler la connexion d'OpenCPN en **entrée seule**.
   3. Comme 1, mais phrases à somme fausse renvoyées aussi (flux strictement identique à l'entrée).
 - **Recommandation** : option 1.
 - **Réponse** (2026-11-30) : **option 1** (comme le tableau) ; plan de T04b accepté.
+
+## Q21 — 2026-11-30 — T05a : exécutable, emplacements des fichiers (§ 6.2, points 1 et 4)
+
+Le service devient un exécutable à part, lancé en console (l'installer comme service du système — systemd, service
+Windows, image Raspberry Pi — est une tâche de distribution, plus tard).
+
+| Élément | Proposé |
+|---|---|
+| Nom de l'exécutable | `hydrobridge` (`hydrobridge.exe`) |
+| Options | `--config <fichier>` (autre fichier de configuration), `--version`, `--nouveau-code` (tire un nouveau code d'appairage et s'arrête) ; noms français comme le reste de l'interface |
+| Dossier de configuration | Windows `%APPDATA%\OpenBathy\HydroBridge\` ; Linux / Raspberry Pi `~/.config/hydrobridge/` ; macOS `~/Library/Application Support/HydroBridge/` |
+| Dossier des données (brut, `.hbj`) | Windows et macOS `Documents\HydroBridge\` ; Linux / Raspberry Pi `~/HydroBridge/` ; réglable |
+| Rangement | **un dossier par session** : `<données>\2026-11-30_1723_49ea4512\` (brut `.hbr.mcap` et `.hbj` de la session ensemble : une session se copie ou se donne d'un bloc) |
+| Messages | console (au lancement : version, adresse de la page, code d'appairage, dossier des données ; puis changements d'état des sources et erreurs) ; les 200 derniers aussi dans la page |
+
+- **Options** :
+  1. **Comme le tableau**.
+  2. Comme 1, mais tous les fichiers de la session à plat dans le dossier des données (comme le banc d'essai).
+- **Recommandation** : option 1.
+- **Réponse** (2026-11-30) : **option 1** (comme recommandé) ; plan de T05a validé.
+
+## Q22 — 2026-11-30 — T05a : fichier de configuration et valeurs au premier lancement (§ 6.2, points 1, 4 et 5)
+
+Fichier `hydrobridge.json` dans le dossier de configuration, lisible et modifiable à la main (la page web l'écrira
+en T05b). Créé au premier lancement avec :
+
+| Réglage | Premier lancement |
+|---|---|
+| Langue | celle du système si français, sinon anglais (Q25) |
+| Dossier des données | Q21 |
+| Enregistrer dès le lancement | **oui** (Raspberry Pi sans écran : rien à toucher en mer) |
+| Session simulée (essais avec HydroSim) | **non** ; les sondes restent marquées simulées dès qu'une `$PHBSIM` arrive (règle actuelle) |
+| Page web et WebSocket | toutes les interfaces (réseau du bord, Q5), port **10120** |
+| Connexions | **une** connexion UDP `nmea`, port **10110**, toutes les interfaces (Q11, Q12) ; série et TCP à ajouter |
+| Sondeurs | aucune immersion réglée (sondes « douteux » sans décalage `DPT`, Q16 b) |
+| Renvoi vers OpenCPN | actif, `127.0.0.1:10111`, toutes les phrases (Q20) |
+| Brut | fichier toutes les 60 min ou 500 Mo, bloc 1 s, repère 10 s (Q7) |
+| Lots du direct | 1 s (0,2 à 5 s) |
+
+Fichier mal écrit ou réglage refusé au lancement : le service **ne démarre pas** et dit pourquoi (message par
+erreur), sans toucher au fichier. L'identifiant d'installation et l'appairage sont rangés **à part**
+(`installation.json`, `appairage.json`) : le fichier de configuration peut être envoyé pour une aide sans rien
+de personnel ni de secret.
+
+- **Options** :
+  1. **Comme le tableau**.
+  2. Aucune connexion au premier lancement (l'utilisateur ajoute la sienne ; rien n'écoute le réseau avant).
+  3. Enregistrement non démarré au lancement (début par la page seulement).
+- **Recommandation** : option 1.
+- **Réponse** (2026-11-30) : **option 1** (comme recommandé) ; plan de T05a validé.
+
+## Q23 — 2026-11-30 — T05a : début / fin d'enregistrement et réglages changés en cours (§ 6.2, points 1 et 4)
+
+Le service tourne sans enregistrer (`idle`) : la page reste joignable, rien n'est ouvert. « Début » ouvre les
+connexions, le brut et le journal (nouvelle session, nouveau dossier) ; « Fin » ferme tout (`session_end`). Le
+renvoi vers OpenCPN ne marche que pendant un enregistrement (les ports des instruments ne sont ouverts qu'alors).
+
+Réglages changés **pendant** un enregistrement (connexions, renvoi, brut, sondeurs) :
+
+- **Options** :
+  1. **Appliqués tout de suite en fermant la session et en ouvrant une nouvelle** (coupure de 1 à 2 s ; deux
+     sessions, chacune avec des réglages constants : une recette et un brut cohérents). La page prévient avant.
+  2. Gardés pour le prochain « Début » (rien ne change tant que l'enregistrement dure ; la page le signale).
+  3. Comme 1 pour les connexions et le brut, mais renvoi et immersion appliqués sans changer de session.
+- Changement du port de la page / du WebSocket : toujours au prochain lancement (sinon la page se couperait
+  elle-même).
+- **Recommandation** : option 1.
+- **Réponse** (2026-11-30) : **option 1** (comme recommandé) ; plan de T05a validé.
+
+## Q24 — 2026-11-30 — T05a : code d'appairage (§ 6.2, points 1 et 5 ; suite de Q5 et Q17)
+
+Lecture libre (BathyView, état) ; commandes (réglages, début / fin, appareils) avec appairage.
+
+| Élément | Proposé |
+|---|---|
+| Code | **6 chiffres**, tiré au hasard au premier lancement ; gardé jusqu'à ce qu'on en demande un nouveau (`--nouveau-code`, ou depuis un appareil appairé) |
+| Où le lire | console au lancement ; fichier `appairage-code.txt` du dossier de configuration (Raspberry Pi sans écran : par SSH, ou carte SD lue sur un PC) |
+| Saisie | une fois par appareil (navigateur), avec un nom d'appareil (défaut « Appareil 1 », « Appareil 2 »…) ; le service rend un jeton aléatoire que le navigateur garde ; le service n'en garde que l'empreinte |
+| Durée | appairage valable jusqu'à sa révocation (liste des appareils dans la page) ; un nouveau code ne révoque pas les appareils déjà appairés |
+| Essais faux | après **5** codes faux, plus aucun essai accepté pendant **60 s** (un million de codes : des mois pour tout essayer) |
+| Machine locale | une page ouverte **sur la machine de HydroBridge** (`127.0.0.1`) n'a **pas** besoin de code (qui y a accès lit déjà le fichier du code) |
+
+Limite à connaître : la page est en HTTP simple (pas de chiffrement) ; un appareil qui écoute le Wi-Fi du bord
+pourrait voir passer un jeton. C'est la zone de confiance de Q5 ; HTTPS demanderait des certificats que les
+navigateurs refusent sur un réseau local.
+
+- **Options** :
+  1. **Comme le tableau**.
+  2. Comme 1, mais la machine locale aussi avec code.
+  3. Code à usage unique (nouveau code tiré après chaque appairage réussi).
+- **Recommandation** : option 1.
+- **Réponse** (2026-11-30) : **option 1** (comme recommandé) ; plan de T05a validé.
+
+## Q25 — 2026-11-30 — T05a : langue de HydroBridge (§ 6.2, point 1)
+
+Textes écrits en français, table de traduction anglaise (architecture § 5) ; messages de la console, erreurs de
+réglage et page web.
+
+- **Options** :
+  1. **Une langue pour tout le service**, réglage `langue` (`fr` / `en`), défaut : langue du système (français si
+     le système est en français, sinon anglais) ; changée dans la page (s'applique tout de suite à la page, aux
+     messages suivants de la console).
+  2. Page dans la langue de chaque navigateur (un téléphone en anglais, un PC en français), console dans la langue
+     du système (les messages d'erreur du service traduits pour chaque appareil : un peu plus de travail).
+- **Recommandation** : option 1 (option 2 possible plus tard sans rien casser).
+- **Réponse** (2026-11-30) : **option 1** (comme recommandé) ; plan de T05a validé.
+
+## Q26 — 2026-11-30 — T05b : maquette et textes de la page web (§ 6.2, point 1)
+
+À proposer au début de T05b (maquette des vues État / Réglages / Appareil, liste complète des textes FR / EN). En
+T05a, seul texte de page : « HydroBridge <version> — page en préparation » (anglais : « HydroBridge <version> —
+page in preparation »).
+
+- **Réponse** :
+
+## Q27 — 2026-11-30 — T05a : relecture des textes de la console et des messages d'erreur (§ 6.2, points 1 et 4)
+
+Q21 a validé **ce que** la console affiche ; les phrases exactes (99 textes, français et anglais) sont dans
+`apps/hydrobridge/src/app/LangEn.inc` (une ligne par texte : français, anglais). Exemple de lancement :
+
+```
+19:28:25  HydroBridge 0.1.0
+19:28:25  configuration : C:\Users\…\AppData\Roaming\OpenBathy\HydroBridge\hydrobridge.json
+19:28:25  page web : http://localhost:10120/
+19:28:25  page web sur le réseau du bord : http://192.168.4.20:10120/
+19:28:25  code d'appairage : 108687 (fichier C:\Users\…\appairage-code.txt)
+19:28:25  données : C:\Users\…\Documents\HydroBridge
+19:28:25  enregistrement commencé : session 213f4876-…, dossier C:\Users\…\Documents\HydroBridge\2026-11-30_1828_213f4876
+19:28:26  source « gnss » active
+19:28:31  source « sonde » perdue : silence
+arrêt demandé : fin de l'enregistrement…
+19:28:39  enregistrement arrêté : session 213f4876-…
+19:28:40  HydroBridge arrêté
+```
+
+Effet visible à connaître : un nouvel enregistrement est une nouvelle session ; **BathyView efface alors les sondes
+du direct de la session précédente** (comportement de la session 4 : une session à la fois). Avec Q23 (réglage
+changé pendant un enregistrement ⇒ nouvelle session), changer l'immersion d'un sondeur en mer efface donc
+l'affichage du direct dans BathyView (les sondes restent dans le `.hbj`).
+
+- **Options** :
+  1. **Textes comme dans `LangEn.inc`** ; effet sur BathyView accepté pour l'instant ; garder plusieurs sessions
+     affichées dans BathyView : avec la source « Direct » (tâche suivante de BathyView).
+  2. Textes à reprendre (dire lesquels) ; et / ou BathyView garde l'affichage des sessions précédentes dès
+     maintenant (petite tâche BathyView à part).
+- **Recommandation** : option 1.
+- **Réponse** :

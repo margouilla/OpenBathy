@@ -2,6 +2,33 @@
 
 ## Non publié
 
+### 2026-11-30 — T05a : service autonome (exécutable, configuration, appairage, commandes)
+
+- **Exécutable `hydrobridge`** (`src/app/main.cpp`) : `--config <fichier>`, `--version`, `--nouveau-code` ;
+  tourne jusqu'à Ctrl+C, Ctrl+Break, la fermeture de la console ou `SIGTERM`, puis ferme proprement
+  l'enregistrement ; messages de la console horodatés (version, adresses de la page, code d'appairage, dossier
+  des données, début / fin d'enregistrement, sources actives ou perdues, erreurs).
+- `hb_app` (`src/app/`) : **configuration** `hydrobridge.json` (JSON `hydrobridge-config/1` : langue, dossier des
+  données, enregistrement au lancement, session simulée, réseau, connexions, sondeurs, renvoi, brut, lots), créée
+  au premier lancement (A-VALIDER Q22), lecture stricte avec un message par erreur, écriture remplacée d'un coup ;
+  **identifiant anonyme de l'installation** (`installation.json`, Q8) ; **appairage** (`appairage-code.txt`,
+  `appairage.json`, Q24) ; **enregistrement** démarré ou arrêté à la demande, un dossier par session (Q21),
+  nouvelle session si les réglages changent pendant un enregistrement (Q23) ; **langue** FR / EN pour tout le
+  service (Q25, table `LangEn.inc`).
+- **Interface de commande** (protocole 2.1, `docs/hydrobridge/interface-commande.md`) : `get_state`, `get_config`,
+  `pair`, `auth`, `set_config`, `record_start`, `record_stop`, `devices`, `unpair`, `new_code` ; messages `state`,
+  `log`, `config` ; machine locale sans code, page d'un autre site toujours refusée.
+- Page provisoire « HydroBridge <version> — page en préparation » sur `http://<hôte>:10120/` (la page web vient
+  en T05b).
+- `hb_service` : le service vit plus longtemps qu'un enregistrement (`startRecording`, `stopRecording`,
+  `status.state` = `idle` avec la dernière session, encore servie par `fetch` / `resume`), gestionnaire des
+  autres messages et pages HTTP donnés par l'appelant, accesseurs sans `acquisition()` (`connections()`,
+  `forwardStatus()`, `rawFiles()`…) ; contrat C2 v0.7.
+- `hb_io` : messages des vérifications de connexion et de renvoi traduisibles (`Tr`, `Format`).
+- Essais `hydrobridge_app` (`tests/hydrobridge/test_app.cpp` : briques, premier lancement, service avec la capture
+  HydroSim rejouée, appairage et commandes, pages, exécutable lancé puis arrêté proprement) et `hydrobridge_lang`
+  (`tools/check_lang.py`).
+
 ### 2026-11-30 — T04b : renvoi de la navigation vers OpenCPN
 
 - `hb_io` : **renvoi vers OpenCPN** (`src/io/NavForwarder.*`) — phrases NMEA 0183 reçues renvoyées **telles

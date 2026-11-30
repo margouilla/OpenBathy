@@ -588,7 +588,7 @@ int TestService(const fs::path& base, const std::vector<Line>& capture, const Ex
   CHECK(wsPort > 0);
   int gPort = 0, sPort = 0;
   CHECK(WaitFor([&] {
-    for (const auto& c : svc.acquisition().status()) {
+    for (const auto& c : svc.connections()) {
       if (c.name == "gnss") gPort = c.localPort;
       if (c.name == "sonde") sPort = c.localPort;
     }
@@ -810,7 +810,7 @@ int Serve(const fs::path& dir, int udpPort, int wsPort, const std::string& repla
               svc.wsPort());
   std::printf("brut et journal .hbj : %s\n", dir.u8string().c_str());
   if (forward.enabled)
-    std::printf("navigation renvoyée vers OpenCPN : UDP %s\n", svc.acquisition().forwardStatus().destination.c_str());
+    std::printf("navigation renvoyée vers OpenCPN : UDP %s\n", svc.forwardStatus().destination.c_str());
   else
     std::printf("navigation non renvoyée vers OpenCPN\n");
   std::printf("Entrée pour arrêter.\n");
@@ -840,7 +840,7 @@ int Serve(const fs::path& dir, int udpPort, int wsPort, const std::string& repla
       if (stop) break;
       const auto st = svc.stats();
       const auto rc = svc.recipeCounters();
-      const auto fw = svc.acquisition().forwardStatus();
+      const auto fw = svc.forwardStatus();
       std::printf("clients %llu, sondes %llu, lots %llu, lots rejoués %llu ; vers OpenCPN : %llu phrases, %llu "
                   "abandonnées, %llu erreurs%s%s\n",
                   static_cast<unsigned long long>(st.clients), static_cast<unsigned long long>(rc.produced),

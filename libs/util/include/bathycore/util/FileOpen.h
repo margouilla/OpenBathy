@@ -49,6 +49,14 @@ int64_t FileMTime(const std::string& path);
 // Efface un fichier ; sans effet ni erreur s'il n'existe pas.
 void RemoveFile(const std::string& path);
 
+// Lit tout le fichier `path` dans `out` (octets tels quels) ; false s'il est introuvable ou illisible.
+bool ReadWholeFile(const std::string& path, std::string& out);
+
+// Écrit `data` dans `path` sans jamais laisser un fichier à moitié écrit : écriture dans « <path>.tmp », écriture
+// sur le support (fsync / _commit), puis remplacement de `path` d'un coup (rename / MoveFileExW). false et `err`
+// (message du système) sinon ; l'ancien fichier reste alors intact.
+bool WriteFileReplace(const std::string& path, const std::string& data, std::string& err);
+
 // Déplace la position (SEEK_SET, SEEK_CUR, SEEK_END) ; 0 si réussi, comme fseek.
 int Seek64(std::FILE* f, int64_t offset, int whence);
 

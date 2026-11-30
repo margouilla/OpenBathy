@@ -18,6 +18,8 @@
 // fichiers (NO_FILESYSTEMS), symboles cachés.
 //  - WsServer : écoute (adresse, port ; port 0 = tiré par le système), un chemin WebSocket ; une file d'envoi et un
 //    fil d'envoi par client, bornés : un client trop lent est fermé (il se reconnecte et rattrape).
+//  - Pages HTTP (facultatif) : un gestionnaire appelé pour toute requête HTTP qui n'est pas la WebSocket, sur le même
+//    port (page web de HydroBridge, T05) ; contenus fournis par l'appelant (aucun fichier ouvert par CivetWeb).
 //  - WsClient : connexion bornée dans le temps (sondage TCP non bloquant avant la poignée de main), messages reçus
 //    dans le fil de lecture de CivetWeb ; close() rend la main en au plus ≈ 2 s.
 // Toutes les méthodes peuvent être appelées depuis plusieurs fils ; les rappels ne doivent pas appeler stop() /
@@ -29,6 +31,8 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace bathycore::net {
 
@@ -37,6 +41,30 @@ struct WsMessage {
   bool binary = false;
   std::string data;
 };
+
+// Client qui ouvre une WebSocket
+struct WsPeer {
+  std::string address;  // « 192.168.4.2:51234 »
+  std::string ip;       // « 192.168.4.2 »
+  std::string origin;   // en-tête Origin (navigateur) ; vide sinon
+  std::string host;     // en-tête Host
+};
+
+// Requête HTTP (hors WebSocket) et réponse
+struct HttpRequest {
+  std::string method;  // « GET », « HEAD »…
+  std::string path;    // chemin décodé, sans la requête (« /lang/en.json »)
+  std::string query;   // après « ? », tel que reçu
+  std::string ip;      // adresse du client
+  std::string host;    // en-tête Host
+};
+struct HttpResponse {
+  int status = 404;
+  std::string contentType = "text/plain; charset=utf-8";
+  std::string body;
+  std::vector<std::pair<std::string, std::string>> headers;  // en-têtes ajoutés
+};
+using HttpHandler = std::function<void(const HttpRequest&, HttpResponse&)>;
 
 class WsServer {
  public:
@@ -47,9 +75,10 @@ class WsServer {
     std::string path = "/v2"; // chemin de la WebSocket
     size_t maxQueueBytes = 32u << 20;  // file d'envoi d'un client au-delà de laquelle il est fermé
     int threads = 24;         // fils de CivetWeb (un par connexion ouverte)
+    HttpHandler http;         // pages HTTP ; absent : CivetWeb répond 404
   };
   struct Handlers {
-    std::function<void(ClientId, const std::string& peer)> onOpen;  // peer : « 192.168.4.2:51234 »
+    std::function<void(ClientId, const WsPeer& peer)> onOpen;
     std::function<void(ClientId, WsMessage&&)> onMessage;
     std::function<void(ClientId)> onClose;  // plus aucun envoi possible vers ce client
   };

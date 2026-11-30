@@ -185,7 +185,8 @@ bool SoundingStore::tick(int64_t now, bool all, std::vector<std::string>& out, s
 bool SoundingStore::close(std::string& err) {
   bool ok = true;
   if (w_.isOpen()) ok = w_.close(err);
-  readers_.clear();
+  for (auto& r : readers_) r.reset();  // rouverts à la demande : les lots se relisent après la fin (fetch, resume)
+  readers_.resize(files_.size());
   isOpen_ = false;
   return ok;
 }
