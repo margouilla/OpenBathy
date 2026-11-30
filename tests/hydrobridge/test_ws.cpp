@@ -360,6 +360,9 @@ bool LoadExpected(const std::string& path, ExpectedFile& e) {
     e.s.push_back(x);
   }
   for (double s0 : starts) e.transitions.push_back(s0 + drMax);
+  // première sonde : 9 ms simulées après la première position ; reçue avant elle, elle n'a pas de position
+  // précédente et devient « douteux » (règle de la recette) : même tolérance d'ordre de réception
+  if (!e.s.empty()) e.transitions.push_back(e.s.front().t);
   // changements de fix (début et fin de l'estime) : relevés dans les sondes attendues
   for (size_t i = 1; i < e.s.size(); ++i)
     if (e.s[i].fix != e.s[i - 1].fix) e.transitions.push_back(e.s[i].t);
