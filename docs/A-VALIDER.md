@@ -331,3 +331,34 @@ désormais écrit dans `opencpn.log`, ligne « BathyView : HydroBridge … »).
      selon les réglages d'OpenCPN : placement moins sûr).
 - **Recommandation** : option 1.
 - **Réponse** (2026-11-29) : **option 1**. Liste des textes du direct (Q14) relue et acceptée.
+
+## Q20 — 2026-11-30 — T04b : renvoi de la navigation vers OpenCPN, réglages et valeurs par défaut (§ 6.2, points 1, 4 et 5)
+
+HydroBridge ouvre seul les ports des instruments ; il renvoie à OpenCPN les phrases reçues, **telles quelles**
+(octets du brut, somme comprise), en UDP, une phrase par datagramme, au fil de l'eau. Dans OpenCPN, l'utilisateur
+ajoute une fois une connexion réseau « UDP, entrée seule » sur le port choisi. Réglages que montrera la page web
+(T05) :
+
+| Réglage | Proposé |
+|---|---|
+| Renvoi actif | **oui** (sans lui, le bateau n'est plus sur la carte d'OpenCPN) |
+| Destination | **`127.0.0.1:10111`** (OpenCPN sur la même machine ; 10110 est déjà l'écoute de HydroBridge) ; autre adresse possible (OpenCPN sur une tablette du bord) |
+| Phrases renvoyées | **toutes**, de toutes les connexions ; sinon, par connexion : « toutes », « aucune » ou une liste de types (`RMC`, `GGA`, `VTG`, `HDT`, `ZDA`, `DPT`…, quel que soit l'émetteur `GP` / `GN` / `SD`…) |
+| Phrases à somme fausse ou absente, phrases coupées | **non renvoyées** (OpenCPN les rejette ; comptées) |
+| `$PHBSIM` (marque de HydroSim) | **renvoyée** (une source simulée reste simulée pour OpenCPN aussi ; OpenCPN l'ignore) |
+
+**Boucles** : un renvoi vers une adresse et un port qu'écoute une connexion UDP de HydroBridge (même machine,
+adresse de diffusion, ou toutes les interfaces) est **refusé** au démarrage, avec le message « renvoi refusé :
+HydroBridge écoute déjà <adresse>:<port> (connexion <nom>) — choisir un autre port ». Une boucle réglée dans
+OpenCPN lui-même (sortie d'OpenCPN vers le port d'écoute de HydroBridge) ne se voit pas d'ici : la documentation
+dit de régler la connexion d'OpenCPN en **entrée seule**.
+
+**Compromis visible** : si OpenCPN est lent ou absent, les phrases en trop sont **abandonnées pour OpenCPN**
+(file bornée, comptées), jamais retardées : le brut et les sondes ne sont jamais touchés.
+
+- **Options** :
+  1. **Comme le tableau** (renvoi actif vers `127.0.0.1:10111`, toutes les phrases, sauf sommes fausses).
+  2. Renvoi inactif par défaut (l'utilisateur l'active en réglant OpenCPN).
+  3. Comme 1, mais phrases à somme fausse renvoyées aussi (flux strictement identique à l'entrée).
+- **Recommandation** : option 1.
+- **Réponse** (2026-11-30) : **option 1** (comme le tableau) ; plan de T04b accepté.

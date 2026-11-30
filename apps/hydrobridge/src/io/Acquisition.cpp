@@ -20,7 +20,7 @@ namespace hb::io {
 Acquisition::~Acquisition() { stop(); }
 
 bool Acquisition::start(const RawSessionOptions& session, const std::vector<ConnectionConfig>& connections,
-                        SentenceSink sink) {
+                        SentenceSink sink, const ForwardConfig* forward) {
   stop();
   conns_.clear();
   err_.clear();
@@ -32,6 +32,10 @@ bool Acquisition::start(const RawSessionOptions& session, const std::vector<Conn
         return false;
       }
   }
+  ForwardConfig fc;
+  fc.enabled = false;
+  if (forward) fc = *forward;
+  if (!CheckForwardConfig(fc, connections, err_)) return false;
   if (!rec_.open(session)) {
     err_ = rec_.error();
     return false;
@@ -52,11 +56,16 @@ bool Acquisition::start(const RawSessionOptions& session, const std::vector<Conn
     }
     ids.push_back(id);
   }
+  fwd_.start(fc, connections);  // avant les connexions : ses règles ne changent plus ensuite
+  NavForwarder* fwd = fc.enabled ? &fwd_ : nullptr;
   for (size_t i = 0; i < connections.size(); ++i) {
     SentenceSink s;
-    if (sink) {
+    if (sink || fwd) {
       const int index = static_cast<int>(i);
-      s = [sink, index](int, int64_t mono, std::string_view sentence) { sink(index, mono, sentence); };
+      s = [sink, fwd, index](int, int64_t mono, std::string_view sentence) {
+        if (fwd) fwd->offer(index, sentence);  // ne bloque jamais (file bornée)
+        if (sink) sink(index, mono, sentence);
+      };
     }
     conns_.push_back(std::make_unique<Connection>(rec_, ids[i], connections[i], std::move(s)));
   }
@@ -66,6 +75,7 @@ bool Acquisition::start(const RawSessionOptions& session, const std::vector<Conn
 
 bool Acquisition::stop(std::vector<RawFileInfo>* files) {
   for (auto& c : conns_) c->stop();  // gardées : leurs compteurs restent lisibles jusqu'au prochain start
+  fwd_.stop();
   if (!rec_.isOpen()) return err_.empty();
   const bool ok = rec_.close(files);
   if (!ok) err_ = rec_.error();

@@ -2,6 +2,31 @@
 
 ## Non publié
 
+### 2026-11-30 — T04b : renvoi de la navigation vers OpenCPN
+
+- `hb_io` : **renvoi vers OpenCPN** (`src/io/NavForwarder.*`) — phrases NMEA 0183 reçues renvoyées **telles
+  quelles** (octets du brut, somme et fin de ligne comprises), une phrase par datagramme UDP, dans l'ordre
+  d'arrivée ; réglages par défaut (A-VALIDER Q20) : actif, `127.0.0.1:10111`, toutes les phrases de toutes les
+  connexions, sommes fausses ou absentes écartées, `$PHBSIM` renvoyée ; choix par connexion (« toutes »,
+  « aucune », liste de types `RMC`, `GGA`, `DPT`… quel que soit l'émetteur).
+- Le fil de la connexion ne fait que filtrer et copier la phrase dans une file bornée (256 Kio) ; un fil d'envoi
+  la vide (socket non bloquante) ; file ou tampon pleins : phrase abandonnée pour OpenCPN et comptée. Le brut et
+  les sondes ne sont jamais retardés ; une socket d'envoi impossible à ouvrir n'arrête pas l'acquisition.
+- **Boucles** : `Acquisition::start` refuse un renvoi vers une adresse et un port qu'écoute une connexion UDP
+  (écoute sur toutes les interfaces, adresse de cette machine, de bouclage, de diffusion, ou celle de l'écoute) :
+  « renvoi refusé : HydroBridge écoute déjà 0.0.0.0:10110 (connexion gnss) — choisir un autre port ».
+- État : `Acquisition::forwardStatus()` (destination, phrases renvoyées, écartées par le choix, à somme fausse,
+  abandonnées, erreurs d'envoi, dernier message du système) ; `ServiceOptions::forward`.
+- `Transport` : `UdpSender`, adresses numériques (`ParseNetAddress`), adresses et diffusions des interfaces de la
+  machine (`ListLocalAddresses` : `GetAdaptersAddresses`, `getifaddrs`).
+- Essai `hydrobridge_forward` (`tests/hydrobridge/test_forward.cpp`) : types et réglages, boucles (toutes les
+  combinaisons écoute / destination), renvoi seul (filtres, réglages inverses, file pleine : abandons comptés,
+  ordre gardé), **capture HydroSim rejouée** (données simulées) vers deux acquisitions : phrases reçues identiques
+  octet pour octet au brut relu, dans l'ordre de chaque connexion, et sous-ensemble exact avec un filtre ; boucle
+  volontaire refusée sans fichier écrit ; destination absente : brut complet, aucune perte de source.
+- Banc d'essai `test_ws --serve` : navigation renvoyée vers `127.0.0.1:10111` par défaut (`--forward
+  <adresse:port>`, `--no-forward`), compteurs du renvoi affichés toutes les 5 s.
+
 ### 2026-11-29 — Session 4 : service WebSocket et direct (contrat C2 v0.6)
 
 - `hb_decode` : profondeurs `DPT` / `DBT` (`NmeaDepth`), positions `RMC` / `GGA` avec le code de qualité du fix

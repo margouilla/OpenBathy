@@ -398,7 +398,8 @@ bool Service::start(const ServiceOptions& o) {
       d.o.recipe, srcs, [&acq](int64_t mono) { return acq.recorder().utcNs(mono); });
   process::DirectRecipe* rec = d.recipe.get();
   if (!d.acq.start(o.raw, o.connections,
-                   [rec](int conn, int64_t mono, std::string_view s) { rec->onSentence(conn, mono, s); })) {
+                   [rec](int conn, int64_t mono, std::string_view s) { rec->onSentence(conn, mono, s); },
+                   &d.o.forward)) {
     d.err = d.acq.error();
     return false;
   }

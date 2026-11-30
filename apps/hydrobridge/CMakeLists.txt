@@ -30,7 +30,7 @@ set_target_properties(hb_decode PROPERTIES POSITION_INDEPENDENT_CODE ON
   CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 
 # ---- hb_io : adaptateurs MCAP sur la couche de fichiers de bathycore::util, enregistreur et lecteur du brut (C1),
-#      connexions directes (T04 : série, UDP, TCP ; un fil par connexion)
+#      connexions directes (T04 : série, UDP, TCP ; un fil par connexion), renvoi vers OpenCPN (T04b)
 add_library(hb_io STATIC
   src/io/McapFile.h
   src/io/McapFile.cpp
@@ -44,13 +44,15 @@ add_library(hb_io STATIC
   src/io/Transport.cpp
   src/io/Connection.h
   src/io/Connection.cpp
+  src/io/NavForwarder.h
+  src/io/NavForwarder.cpp
   src/io/Acquisition.h
   src/io/Acquisition.cpp)
 target_include_directories(hb_io PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_include_directories(hb_io SYSTEM PUBLIC ${HB_MCAP_INCLUDE})
 target_link_libraries(hb_io PUBLIC bathycore::util hb_decode Threads::Threads)
 if(WIN32)
-  target_link_libraries(hb_io PUBLIC ws2_32)
+  target_link_libraries(hb_io PUBLIC ws2_32 iphlpapi)
 endif()
 # Règles MCAP (docs/hydrobridge/HydroBridge_pi-essai-mcap.md) : PUBLIC pour que tout fichier qui inclut MCAP les
 # voie à l'identique.
@@ -115,6 +117,15 @@ if(HB_BUILD_TESTS)
   endif()
   add_test(NAME hydrobridge_nmea COMMAND test_nmea ${_hb_nmea_args})
   set_tests_properties(hydrobridge_nmea PROPERTIES TIMEOUT 600)
+
+  # renvoi de la navigation vers OpenCPN (T04b) : réglages et boucles, renvoi seul (filtres, file pleine), capture
+  # HydroSim (données simulées) rejouée en UDP → acquisition → socket d'essai (octet pour octet, dans l'ordre),
+  # boucle volontaire refusée, destination absente sans effet sur le brut
+  add_executable(test_forward ${OPENBATHY_ROOT}/tests/hydrobridge/test_forward.cpp)
+  target_link_libraries(test_forward PRIVATE hb_io)
+  add_test(NAME hydrobridge_forward COMMAND test_forward --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_forward
+    --capture ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_nmea0183.tsv)
+  set_tests_properties(hydrobridge_forward PROPERTIES TIMEOUT 300)
 
   # service du direct (session 4) : décodage DPT / DBT / RMC / GGA, recette « direct » (chemin par sondeur, position,
   # qualité GNSS), puis capture HydroSim (données simulées) rejouée en UDP → service → clients C2 (direct, resume,

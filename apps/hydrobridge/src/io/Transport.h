@@ -20,11 +20,14 @@
 //  - TCP : client vers hôte:port.
 // Chaque lecture attend au plus `timeoutMs` pour que le fil de la connexion puisse s'arrêter vite. Les motifs
 // d'échec (`reason`) sont ceux des événements source_lost (note fichiers § 2.7).
+// Envoi (renvoi de la navigation vers OpenCPN, consigne T04b) : UdpSender, adresses numériques et adresses des
+// interfaces de la machine (contrôle des boucles).
 #pragma once
 
 #include <cstddef>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace hb::io {
 
@@ -60,5 +63,44 @@ bool SerialBaudOk(int baud);
 std::unique_ptr<Transport> MakeSerial(const std::string& device, int baud);
 std::unique_ptr<Transport> MakeUdp(const std::string& bindAddress, int port);
 std::unique_ptr<Transport> MakeTcpClient(const std::string& host, int port, int connectTimeoutMs);
+
+// ---------------------------------------------------------------- envoi (renvoi de la navigation, consigne T04b)
+
+// Adresse IP numérique (IPv4 ou IPv6), octets dans l'ordre du réseau
+struct NetAddress {
+  int family = 0;  // 4 ou 6 ; 0 : vide
+  unsigned char bytes[16] = {};
+  bool operator==(const NetAddress& o) const;
+};
+// « 192.168.1.20 », « ::1 », « localhost » (→ 127.0.0.1) ; pas de nom à résoudre (aucune attente du réseau)
+bool ParseNetAddress(const std::string& text, NetAddress& out);
+bool IsAnyAddress(const NetAddress& a);        // 0.0.0.0, ::
+bool IsLoopbackAddress(const NetAddress& a);   // 127.0.0.0/8, ::1
+bool IsLimitedBroadcast(const NetAddress& a);  // 255.255.255.255
+
+// Adresses de cette machine : celles de ses interfaces, et les adresses de diffusion de ses réseaux IPv4
+struct LocalAddresses {
+  std::vector<NetAddress> unicast;
+  std::vector<NetAddress> broadcast;
+};
+LocalAddresses ListLocalAddresses();
+
+// Envoi UDP non connecté, non bloquant (la diffusion est permise)
+class UdpSender {
+ public:
+  UdpSender();
+  ~UdpSender();
+  UdpSender(const UdpSender&) = delete;
+  UdpSender& operator=(const UdpSender&) = delete;
+
+  bool open(const NetAddress& to, int port, std::string& detail);
+  // 1 : envoyé ; 0 : pas de place dans le tampon du système pendant `timeoutMs` ; -1 : erreur (`detail`)
+  int send(const char* data, size_t size, int timeoutMs, std::string& detail);
+  void close();
+
+ private:
+  struct Impl;
+  std::unique_ptr<Impl> d_;
+};
 
 }  // namespace hb::io

@@ -18,6 +18,7 @@
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -25,11 +26,14 @@
 #endif
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <iphlpapi.h>
 #include <windows.h>
 #else
 #include <arpa/inet.h>
 #include <cerrno>
 #include <fcntl.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <poll.h>
@@ -529,6 +533,192 @@ std::unique_ptr<Transport> MakeUdp(const std::string& bindAddress, int port) {
 }
 std::unique_ptr<Transport> MakeTcpClient(const std::string& host, int port, int connectTimeoutMs) {
   return std::make_unique<TcpTransport>(host, port, connectTimeoutMs);
+}
+
+// ---------------------------------------------------------------- envoi (renvoi de la navigation)
+
+bool NetAddress::operator==(const NetAddress& o) const {
+  return family == o.family && std::memcmp(bytes, o.bytes, family == 4 ? 4 : 16) == 0;
+}
+
+bool ParseNetAddress(const std::string& text, NetAddress& out) {
+  out = NetAddress();
+  const std::string t = text == "localhost" ? std::string("127.0.0.1") : text;
+  in_addr a4{};
+  if (inet_pton(AF_INET, t.c_str(), &a4) == 1) {
+    out.family = 4;
+    std::memcpy(out.bytes, &a4, 4);
+    return true;
+  }
+  in6_addr a6{};
+  if (inet_pton(AF_INET6, t.c_str(), &a6) == 1) {
+    out.family = 6;
+    std::memcpy(out.bytes, &a6, 16);
+    return true;
+  }
+  return false;
+}
+
+bool IsAnyAddress(const NetAddress& a) {
+  if (a.family == 0) return false;
+  const int n = a.family == 4 ? 4 : 16;
+  for (int i = 0; i < n; ++i)
+    if (a.bytes[i] != 0) return false;
+  return true;
+}
+
+bool IsLoopbackAddress(const NetAddress& a) {
+  if (a.family == 4) return a.bytes[0] == 127;
+  if (a.family != 6) return false;
+  for (int i = 0; i < 15; ++i)
+    if (a.bytes[i] != 0) return false;
+  return a.bytes[15] == 1;
+}
+
+bool IsLimitedBroadcast(const NetAddress& a) {
+  return a.family == 4 && a.bytes[0] == 255 && a.bytes[1] == 255 && a.bytes[2] == 255 && a.bytes[3] == 255;
+}
+
+namespace {
+
+bool FromSockaddr(const sockaddr* sa, NetAddress& out) {
+  out = NetAddress();
+  if (!sa) return false;
+  if (sa->sa_family == AF_INET) {
+    out.family = 4;
+    std::memcpy(out.bytes, &reinterpret_cast<const sockaddr_in*>(sa)->sin_addr, 4);
+    return true;
+  }
+  if (sa->sa_family == AF_INET6) {
+    out.family = 6;
+    std::memcpy(out.bytes, &reinterpret_cast<const sockaddr_in6*>(sa)->sin6_addr, 16);
+    return true;
+  }
+  return false;
+}
+
+}  // namespace
+
+LocalAddresses ListLocalAddresses() {
+  LocalAddresses r;
+  NetAddress a;
+#if defined(_WIN32)
+  ULONG size = 16384;
+  std::vector<unsigned char> buf;
+  ULONG rc = ERROR_BUFFER_OVERFLOW;
+  for (int k = 0; k < 4 && rc == ERROR_BUFFER_OVERFLOW; ++k) {
+    buf.resize(size);
+    rc = GetAdaptersAddresses(AF_UNSPEC, GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER,
+                              nullptr, reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buf.data()), &size);
+  }
+  if (rc != NO_ERROR) return r;
+  for (auto* ad = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buf.data()); ad; ad = ad->Next) {
+    for (auto* u = ad->FirstUnicastAddress; u; u = u->Next) {
+      if (!FromSockaddr(u->Address.lpSockaddr, a)) continue;
+      r.unicast.push_back(a);
+      const unsigned len = u->OnLinkPrefixLength;
+      if (a.family == 4 && len > 0 && len < 31) {  // diffusion du réseau : bits d'hôte à 1
+        uint32_t v = 0;
+        std::memcpy(&v, a.bytes, 4);
+        v = ntohl(v) | (0xFFFFFFFFu >> len);
+        v = htonl(v);
+        NetAddress b = a;
+        std::memcpy(b.bytes, &v, 4);
+        r.broadcast.push_back(b);
+      }
+    }
+  }
+#else
+  ifaddrs* list = nullptr;
+  if (getifaddrs(&list) != 0) return r;
+  for (ifaddrs* i = list; i; i = i->ifa_next) {
+    if (!FromSockaddr(i->ifa_addr, a)) continue;
+    r.unicast.push_back(a);
+    NetAddress b;
+    if (a.family == 4 && (i->ifa_flags & IFF_BROADCAST) && FromSockaddr(i->ifa_broadaddr, b) && b.family == 4)
+      r.broadcast.push_back(b);
+  }
+  freeifaddrs(list);
+#endif
+  return r;
+}
+
+struct UdpSender::Impl {
+  Sock s = kNoSock;
+  sockaddr_storage to{};
+  socklen_t toLen = 0;
+};
+
+UdpSender::UdpSender() : d_(std::make_unique<Impl>()) {}
+UdpSender::~UdpSender() { close(); }
+
+bool UdpSender::open(const NetAddress& to, int port, std::string& detail) {
+  close();
+  if (!NetInit(detail)) return false;
+  if (to.family == 4) {
+    auto* a = reinterpret_cast<sockaddr_in*>(&d_->to);
+    a->sin_family = AF_INET;
+    a->sin_port = htons(static_cast<uint16_t>(port));
+    std::memcpy(&a->sin_addr, to.bytes, 4);
+    d_->toLen = sizeof(sockaddr_in);
+  } else if (to.family == 6) {
+    auto* a = reinterpret_cast<sockaddr_in6*>(&d_->to);
+    a->sin6_family = AF_INET6;
+    a->sin6_port = htons(static_cast<uint16_t>(port));
+    std::memcpy(&a->sin6_addr, to.bytes, 16);
+    d_->toLen = sizeof(sockaddr_in6);
+  } else {
+    detail = "adresse vide";
+    return false;
+  }
+  d_->s = socket(to.family == 4 ? AF_INET : AF_INET6, SOCK_DGRAM, 0);
+  if (d_->s == kNoSock) {
+    detail = SockMessage(SockErr());
+    return false;
+  }
+  if (to.family == 4) {
+    int on = 1;  // diffusion vers le réseau du bord permise (OpenCPN sur une tablette)
+    setsockopt(d_->s, SOL_SOCKET, SO_BROADCAST, reinterpret_cast<const char*>(&on), sizeof on);
+  }
+  int snd = 256 << 10;
+  setsockopt(d_->s, SOL_SOCKET, SO_SNDBUF, reinterpret_cast<const char*>(&snd), sizeof snd);
+  if (!SetNonBlocking(d_->s)) {
+    detail = SockMessage(SockErr());
+    close();
+    return false;
+  }
+  return true;
+}
+
+int UdpSender::send(const char* data, size_t size, int timeoutMs, std::string& detail) {
+  if (d_->s == kNoSock) {
+    detail = "socket fermée";
+    return -1;
+  }
+  for (int pass = 0; pass < 2; ++pass) {
+    const auto n = sendto(d_->s, data, static_cast<int>(size), 0, reinterpret_cast<const sockaddr*>(&d_->to),
+                          d_->toLen);
+    if (n >= 0) return 1;
+    const int e = SockErr();
+    if (!WouldBlock(e)) {
+#if defined(_WIN32)
+      if (e == WSAECONNRESET) return 1;  // ICMP « port injoignable » d'un envoi précédent : sans objet en UDP
+#else
+      if (e == ECONNREFUSED) return 1;
+#endif
+      detail = SockMessage(e);
+      return -1;
+    }
+    if (pass == 0 && WaitSock(d_->s, true, timeoutMs) <= 0) return 0;
+  }
+  return 0;
+}
+
+void UdpSender::close() {
+  if (d_ && d_->s != kNoSock) {
+    CloseSock(d_->s);
+    d_->s = kNoSock;
+  }
 }
 
 }  // namespace hb::io

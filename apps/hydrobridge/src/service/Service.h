@@ -39,6 +39,7 @@ namespace hb::service {
 struct ServiceOptions {
   io::RawSessionOptions raw;                     // session du brut (dossier, version, simulé, identifiant du poste)
   std::vector<io::ConnectionConfig> connections;  // connexions NMEA 0183 directes
+  io::ForwardConfig forward;                      // renvoi vers OpenCPN (actif par défaut, A-VALIDER Q20)
   process::RecipeOptions recipe;                  // sessionSimulated pris de raw.simulated
   std::string journalDir;                         // dossier du .hbj ; vide : celui du brut
   int64_t batchNs = 1000000000LL;                 // lots de 1 s (0,2 à 5 s)
@@ -80,7 +81,7 @@ class Service {
   std::vector<process::RecipeStream> streams() const;
   process::RecipeCounters recipeCounters() const;
   ServiceStats stats() const;
-  io::Acquisition& acquisition();
+  io::Acquisition& acquisition();  // état des connexions et du renvoi (forwardStatus)
 
  private:
   struct Impl;

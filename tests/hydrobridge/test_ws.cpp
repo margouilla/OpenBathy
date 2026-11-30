@@ -15,10 +15,12 @@
 
 // Usage : test_ws --capture <hydrosim_nmea0183.tsv> --expected <hydrosim_c2_attendu.tsv> [--dir <dossier>]
 //         test_ws --serve [--udp <port>] [--ws <port>] [--dir <dossier>] [--replay <capture.tsv>] [--speed <x>]
+//                         [--forward <adresse:port> | --no-forward]
 // --serve : banc d'essai à la main (pas lancé par ctest) — le service du direct tourne jusqu'à « Entrée » :
 //   écoute NMEA 0183 en UDP sur 127.0.0.1:<port> (10110 par défaut : sortie de HydroSim) et WebSocket sur toutes
 //   les interfaces (10120 par défaut) ; session marquée simulée ; avec --replay, la capture est rejouée en boucle
-//   vers ce port (sans HydroSim).
+//   vers ce port (sans HydroSim). La navigation est renvoyée vers OpenCPN (réglage par défaut : UDP
+//   127.0.0.1:10111 ; dans OpenCPN, connexion réseau UDP en entrée seule sur ce port).
 // 1. Décodage DPT / DBT / RMC / GGA.
 // 2. Recette « direct » sur des phrases fabriquées : chemin DBT puis passage définitif à DPT, immersion inconnue
 //    (douteux) ou réglée, attente de la position suivante, aucune position, estime (douteux puis rejeté), statut
@@ -578,6 +580,7 @@ int TestService(const fs::path& base, const std::vector<Line>& capture, const Ex
   so.wsPort = 0;
   so.journalEveryNs = S;
   so.statusMinNs = S;
+  so.forward.enabled = false;  // renvoi vers OpenCPN : essai hydrobridge_forward
 
   service::Service svc;
   CHECK(svc.start(so));
@@ -775,7 +778,8 @@ int TestService(const fs::path& base, const std::vector<Line>& capture, const Ex
 }
 
 // ---------------------------------------------------------------- banc d'essai à la main (--serve)
-int Serve(const fs::path& dir, int udpPort, int wsPort, const std::string& replay, double speed) {
+int Serve(const fs::path& dir, int udpPort, int wsPort, const std::string& replay, double speed,
+          const io::ForwardConfig& forward) {
   std::vector<Line> capture;
   if (!replay.empty() && !LoadCapture(replay, capture)) {
     std::printf("capture illisible : %s\n", replay.c_str());
@@ -795,6 +799,7 @@ int Serve(const fs::path& dir, int udpPort, int wsPort, const std::string& repla
   c.address = "127.0.0.1";
   c.port = udpPort;
   so.connections = {c};
+  so.forward = forward;
   so.wsPort = wsPort;
   service::Service svc;
   if (!svc.start(so)) {
@@ -804,6 +809,10 @@ int Serve(const fs::path& dir, int udpPort, int wsPort, const std::string& repla
   std::printf("service du direct : NMEA 0183 UDP 127.0.0.1:%d -> WebSocket ws://<cette machine>:%d/v2\n", udpPort,
               svc.wsPort());
   std::printf("brut et journal .hbj : %s\n", dir.u8string().c_str());
+  if (forward.enabled)
+    std::printf("navigation renvoyée vers OpenCPN : UDP %s\n", svc.acquisition().forwardStatus().destination.c_str());
+  else
+    std::printf("navigation non renvoyée vers OpenCPN\n");
   std::printf("Entrée pour arrêter.\n");
   std::atomic<bool> stop{false};
   std::thread player;
@@ -831,9 +840,14 @@ int Serve(const fs::path& dir, int udpPort, int wsPort, const std::string& repla
       if (stop) break;
       const auto st = svc.stats();
       const auto rc = svc.recipeCounters();
-      std::printf("clients %llu, sondes %llu, lots %llu, renvoyés %llu\n", static_cast<unsigned long long>(st.clients),
-                  static_cast<unsigned long long>(rc.produced), static_cast<unsigned long long>(st.batches),
-                  static_cast<unsigned long long>(st.replayed));
+      const auto fw = svc.acquisition().forwardStatus();
+      std::printf("clients %llu, sondes %llu, lots %llu, lots rejoués %llu ; vers OpenCPN : %llu phrases, %llu "
+                  "abandonnées, %llu erreurs%s%s\n",
+                  static_cast<unsigned long long>(st.clients), static_cast<unsigned long long>(rc.produced),
+                  static_cast<unsigned long long>(st.batches), static_cast<unsigned long long>(st.replayed),
+                  static_cast<unsigned long long>(fw.sent), static_cast<unsigned long long>(fw.dropped),
+                  static_cast<unsigned long long>(fw.sendErrors), fw.lastError.empty() ? "" : " : ",
+                  fw.lastError.c_str());
       std::fflush(stdout);
     }
   });
@@ -854,8 +868,27 @@ int Run(const std::vector<std::string>& args) {
       int udp = 10110, ws = 10120;
       double speed = 1;
       std::string replay;
+      io::ForwardConfig forward;  // réglage par défaut (A-VALIDER Q20)
       for (size_t i = 1; i < args.size(); ++i) {
         if (args[i] == "--serve") continue;
+        if (args[i] == "--no-forward") {
+          forward.enabled = false;
+          continue;
+        }
+        if (args[i] == "--forward" && i + 1 < args.size()) {
+          const std::string v = args[++i];
+          const size_t c = v.rfind(':');
+          if (c == std::string::npos) {
+            std::printf("--forward : <adresse:port> attendu\n");
+            return 2;
+          }
+          forward.address = v.substr(0, c);
+          if (forward.address.size() > 2 && forward.address.front() == '[' && forward.address.back() == ']')
+            forward.address = forward.address.substr(1, forward.address.size() - 2);
+          forward.port = std::atoi(v.c_str() + c + 1);
+          forward.enabled = true;
+          continue;
+        }
         if (args[i] == "--dir" && i + 1 < args.size()) dir = fs::u8path(args[++i]);
         else if (args[i] == "--udp" && i + 1 < args.size()) udp = std::atoi(args[++i].c_str());
         else if (args[i] == "--ws" && i + 1 < args.size()) ws = std::atoi(args[++i].c_str());
@@ -863,11 +896,11 @@ int Run(const std::vector<std::string>& args) {
         else if (args[i] == "--speed" && i + 1 < args.size()) speed = std::max(0.1, std::atof(args[++i].c_str()));
         else {
           std::printf("usage : test_ws --serve [--udp <port>] [--ws <port>] [--dir <dossier>] [--replay <capture.tsv>] "
-                      "[--speed <x>]\n");
+                      "[--speed <x>] [--forward <adresse:port> | --no-forward]\n");
           return 2;
         }
       }
-      return Serve(dir, udp, ws, replay, speed);
+      return Serve(dir, udp, ws, replay, speed, forward);
     }
   fs::path dir = fs::current_path() / "hb_test_ws";
   std::string capturePath, expectedPath;
