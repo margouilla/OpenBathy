@@ -23,7 +23,7 @@
 // 2. Recette « direct » sur des phrases fabriquées : chemin DBT puis passage définitif à DPT, immersion inconnue
 //    (douteux) ou réglée, attente de la position suivante, aucune position, estime (douteux puis rejeté), statut
 //    RMC « V » sans mode, mode simulateur, $PHBSIM.
-// 3. Capture HydroSim (données SIMULÉES, jamais DATAtest) rejouée en UDP, accélérée ×8 (×4 avec HB_TEST_LIGHT=1),
+// 3. Capture HydroSim (données SIMULÉES, jamais DATAtest) rejouée en UDP, accélérée ×4 (×2 avec HB_TEST_LIGHT=1),
 //    vers le service : client A du début à la fin, client B coupé puis repris (resume), client brut qui note les
 //    status (estime annoncée), client brut final (version refusée, fetch par temps et par seq servis en partie par
 //    le .hbj, session inconnue, commande refusée) ; sondes comparées au calcul indépendant de
@@ -66,6 +66,7 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
+#include <mmsystem.h>
 #else
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -538,10 +539,11 @@ int TestService(const fs::path& base, const std::vector<Line>& capture, const Ex
   const int64_t t0 = MonoNs() + 200000000;
   bool bStarted = false, bStopped = false, bRestarted = false;
   for (const Line& l : capture) {
-    // au rythme du temps simulé, à la ms près : sommeil jusqu'à 20 ms avant, puis attente active (le sommeil de
-    // Windows a une résolution d'environ 15 ms ; l'interpolation des positions y est sensible)
+    // au rythme du temps simulé, à la ms près : sommeil jusqu'à 2 ms avant (Windows : résolution de 1 ms demandée
+    // par timeBeginPeriod), puis courte attente active ; une attente active plus longue prenait un cœur entier aux
+    // fils de réception (CI macOS, 3 cœurs : sondes reçues par paquets)
     const int64_t at = t0 + static_cast<int64_t>(l.t * double(simNs));
-    const int64_t wait = at - MonoNs() - 20000000;
+    const int64_t wait = at - MonoNs() - 2000000;
     if (wait > 0) std::this_thread::sleep_for(std::chrono::nanoseconds(wait));
     while (MonoNs() < at) std::this_thread::yield();
     const sockaddr_in& to = l.output == "gnss0183" ? toG : toS;
@@ -665,7 +667,7 @@ int TestService(const fs::path& base, const std::vector<Line>& capture, const Ex
     const Expected& e = ex.s[i];
     const double tSim = double(s.t_us) * 1e-6 * speed - off;
     CHECK(std::fabs(double(s.z) - e.z) <= 1e-4 && s.simulated() && s.stream == 1);
-    // position : 3e-6 ° (≈ 0,3 m), plus l'effet de 150 ms simulées d'écart de réception (≈ 19 ms réelles à ×8)
+    // position : 3e-6 ° (≈ 0,3 m), plus l'effet de 150 ms simulées d'écart de réception (≈ 38 ms réelles à ×4)
     const double tolPos = 3e-6 + 0.15 * e.v;
     const double dt = std::fabs(tSim - e.t), dp = std::max(std::fabs(s.lat - e.lat), std::fabs(s.lon - e.lon));
     if (dt > 0.25 || dp > tolPos) {
@@ -841,7 +843,7 @@ int Run(const std::vector<std::string>& args) {
   CHECK(!ec);
   int fail = TestDecode();
   if (!fail) fail = TestRecipe();
-  if (!fail) fail = TestService(dir, capture, ex, isLight ? 4.0 : 8.0);
+  if (!fail) fail = TestService(dir, capture, ex, isLight ? 2.0 : 4.0);  // ×4 : 60 s ; moins sensible aux retards
   if (fail) {
     std::printf("ÉCHEC : fichiers gardés dans %s\n", dir.u8string().c_str());
     return 1;
@@ -856,6 +858,7 @@ int Run(const std::vector<std::string>& args) {
 #if defined(_WIN32)
 int wmain(int argc, wchar_t** argv) {
   SetConsoleOutputCP(CP_UTF8);
+  timeBeginPeriod(1);  // sommeil à la ms près pour le rejeu (essai seulement)
   WSADATA w;
   WSAStartup(MAKEWORD(2, 2), &w);
   std::vector<std::string> a;

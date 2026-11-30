@@ -122,6 +122,9 @@ if(HB_BUILD_TESTS)
   # hydrosim_c2_attendu.tsv (calcul indépendant : tools/c2_expected.py)
   add_executable(test_ws ${OPENBATHY_ROOT}/tests/hydrobridge/test_ws.cpp)
   target_link_libraries(test_ws PRIVATE hb_service)
+  if(WIN32)
+    target_link_libraries(test_ws PRIVATE winmm)  # timeBeginPeriod : rejeu cadencé à la ms
+  endif()
   add_test(NAME hydrobridge_ws COMMAND test_ws --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_ws
     --capture ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_nmea0183.tsv
     --expected ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_c2_attendu.tsv)
