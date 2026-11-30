@@ -29,6 +29,11 @@ Les temps sont ceux de la capture (secondes simulées) ; l'essai les compare à 
 
   c2_expected.py            écrit le fichier attendu
   c2_expected.py --check    vérifie que le fichier rangé est reproduit (essai ctest hydrobridge_c2_attendu)
+  c2_expected.py --capture recu.tsv --compare sondes.tsv
+                            essai croisé (hydrobridge_ws_croise) : sondes recalculées à partir des phrases telles que
+                            HydroBridge les a reçues (heures de réception relues dans son brut) et comparées exactement
+                            à celles qu'il a envoyées (même temps à 1 ms simulée, même position à 1e-7 °, même z, même
+                            état, même fix)
 
 Format (UTF-8, tabulations) : t_sim_s  z_m  lat  lon  q  fix  v ; lignes « # » : commentaires (dont les compteurs).
 v : vitesse de l'interpolation (degrés par seconde simulée, plus grande des deux composantes ; 0 sans
@@ -118,9 +123,9 @@ def angle(v: str, h: str, dd: int):
 MODE = {"N": 0, "A": 1, "D": 2, "P": 3, "R": 4, "F": 5, "E": 6, "M": 7, "S": 8}
 
 
-def load():
+def load(path=CAPTURE):
     rows = []
-    with open(CAPTURE, encoding="utf-8") as f:
+    with open(path, encoding="utf-8") as f:
         for line in f:
             if line.startswith("#") or not line.strip():
                 continue
@@ -250,12 +255,43 @@ def text(res, dbt_ok, drs) -> str:
     return "\n".join(lines) + "\n"
 
 
+def compare(res, path) -> int:
+    got = []
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("#") or not line.strip():
+                continue
+            c = line.rstrip("\n").split("\t")
+            got.append((float(c[0]), float(c[1]), float(c[2]), float(c[3]), int(c[4]), int(c[5])))
+    got.sort()
+    bad = 0
+    if len(got) != len(res):
+        print("nombre de sondes : %d reçues, %d attendues" % (len(got), len(res)))
+        bad += 1
+    for i, (g, e) in enumerate(zip(got, res)):
+        t, z, lat, lon, q, fx = g
+        et, ez, elat, elon, eq, efx, _ = e
+        if abs(t - et) > 1e-3 or abs(z - ez) > 1e-3 or abs(lat - elat) > 1e-7 or abs(lon - elon) > 1e-7 or \
+                q != eq or fx != efx:
+            if bad < 20:
+                print("sonde %d : t %.4f / %.4f  z %.3f / %.3f  lat %.8f / %.8f  lon %.8f / %.8f  état %d / %d  "
+                      "fix %d / %d" % (i, t, et, z, ez, lat, elat, lon, elon, q, eq, fx, efx))
+            bad += 1
+    print("essai croisé : %d sondes comparées aux heures de réception réelles, %s" %
+          (len(got), "identiques" if not bad else "%d écart(s)" % bad))
+    return 0 if not bad else 1
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--out", default=OUT)
+    ap.add_argument("--capture", default=CAPTURE)
+    ap.add_argument("--compare", default=None)
     a = ap.parse_args()
-    res, dbt_ok, drs = compute(load())
+    res, dbt_ok, drs = compute(load(a.capture))
+    if a.compare:
+        return compare(res, a.compare)
     t = text(res, dbt_ok, drs)
     if a.check:
         with open(a.out, encoding="utf-8", newline="") as f:

@@ -125,13 +125,20 @@ if(HB_BUILD_TESTS)
   if(WIN32)
     target_link_libraries(test_ws PRIVATE winmm)  # timeBeginPeriod : rejeu cadencé à la ms
   endif()
+  set(_hb_cross ${CMAKE_CURRENT_BINARY_DIR}/ws_croise)
   add_test(NAME hydrobridge_ws COMMAND test_ws --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_ws
     --capture ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_nmea0183.tsv
-    --expected ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_c2_attendu.tsv)
-  set_tests_properties(hydrobridge_ws PROPERTIES TIMEOUT 600)
+    --expected ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_c2_attendu.tsv --cross ${_hb_cross})
+  set_tests_properties(hydrobridge_ws PROPERTIES TIMEOUT 600 FIXTURES_SETUP hb_ws_croise)
   find_package(Python3 3.10 COMPONENTS Interpreter)
   if(Python3_Interpreter_FOUND)
     add_test(NAME hydrobridge_c2_attendu
       COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/c2_expected.py --check)
+    # essai croisé : sondes de hydrobridge_ws recalculées par tools/c2_expected.py aux heures de réception réelles
+    # (relues dans le brut), comparées exactement ; indépendant du rythme de la machine
+    add_test(NAME hydrobridge_ws_croise
+      COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/c2_expected.py
+              --capture ${_hb_cross}/recu.tsv --compare ${_hb_cross}/sondes.tsv)
+    set_tests_properties(hydrobridge_ws_croise PROPERTIES FIXTURES_REQUIRED hb_ws_croise)
   endif()
 endif()

@@ -22,6 +22,8 @@
   `tools/c2_expected.py` (`tests/hydrobridge/data/hydrosim_c2_attendu.tsv`, essai `hydrobridge_c2_attendu`) ;
   client arrivé en cours, coupé puis repris (`resume`) : mêmes sondes ; `fetch` par temps et par `seq` servis en
   partie par le `.hbj` ; estime annoncée par `status` ; version refusée, session inconnue, commande refusée.
+- Essai croisé `hydrobridge_ws_croise` : les sondes de `hydrobridge_ws` sont recalculées par `tools/c2_expected.py`
+  aux heures de réception réelles relues dans le brut et comparées exactement (indépendant du rythme de la machine).
 - `RawRecorder` : l'écriture sur le support de chaque bloc (`fsync`) se fait hors du verrou : une phrase reçue
   pendant un `fsync` lent n'est plus horodatée en retard.
 - Banc d'essai à la main : `test_ws --serve` (service du direct jusqu'à « Entrée » : NMEA 0183 UDP

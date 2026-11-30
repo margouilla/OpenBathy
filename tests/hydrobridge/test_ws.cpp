@@ -30,6 +30,7 @@
 //    tools/c2_expected.py ; journal .hbj relu.
 
 #include "decode/Nmea0183.h"
+#include "io/RawReader.h"
 #include "process/DirectRecipe.h"
 #include "service/Service.h"
 
@@ -469,7 +470,83 @@ bool SameTimes(std::vector<c2::LiveSounding> a, std::vector<c2::LiveSounding> b)
   return true;
 }
 
-int TestService(const fs::path& base, const std::vector<Line>& capture, const ExpectedFile& ex, double speed) {
+// Fichiers de l'essai croisé (hydrobridge_ws_croise) : phrases reçues relues dans le brut, au format de la capture,
+// temps = heure de réception réelle ramenée en secondes simulées (× accélération, origine : première phrase) ; et
+// sondes de A avec la même origine. tools/c2_expected.py --capture recu.tsv --compare sondes.tsv recalcule les
+// sondes à partir des heures réelles et les compare exactement.
+std::string Escape(const std::string& b) {
+  std::string o;
+  for (unsigned char c : b) {
+    if (c == '\r') o += "\\r";
+    else if (c == '\n') o += "\\n";
+    else if (c == '\t') o += "\\t";
+    else if (c == '\\') o += "\\\\";
+    else if (c < 32 || c > 126) {
+      char h[8];
+      std::snprintf(h, sizeof h, "\\x%02x", c);
+      o += h;
+    } else {
+      o.push_back(static_cast<char>(c));
+    }
+  }
+  return o;
+}
+
+int WriteCross(const fs::path& cross, const fs::path& rawDir, const std::string& sid, double speed,
+               const std::vector<c2::LiveSounding>& sa) {
+  std::error_code ec;
+  fs::create_directories(cross, ec);
+  io::RawSessionReader r;
+  CHECK(r.open(io::RawSessionReader::FindFiles(rawDir.u8string(), sid)));
+  struct Msg {
+    uint64_t t;
+    std::string out, bytes;
+  };
+  std::vector<Msg> msgs;
+  for (size_t i = 0; i < r.size(); ++i)
+    CHECK(r.file(i).forEach([&](const io::RawMessage& m) {
+      const std::string& topic = m.channel->topic;
+      if (topic == "/raw/gnss") msgs.push_back({m.logTime, "gnss0183", m.text()});
+      if (topic == "/raw/sonde") msgs.push_back({m.logTime, "sonde0183", m.text()});
+      return true;
+    }));
+  CHECK(!msgs.empty());
+  std::stable_sort(msgs.begin(), msgs.end(), [](const Msg& a, const Msg& b) { return a.t < b.t; });
+  const uint64_t t0 = msgs.front().t;
+  const auto sim = [&](double ns) { return (ns - double(t0)) * 1e-9 * speed; };
+  {
+    std::ofstream f;
+    bathycore::util::OpenOut(f, (cross / "recu.tsv").u8string(), std::ios::out | std::ios::binary | std::ios::trunc);
+    CHECK(f.good());
+    f << "# OpenBathy - phrases reçues par HydroBridge (données SIMULÉES), relues dans le brut de l'essai "
+         "hydrobridge_ws\n# temps : réception réelle × " << speed << ", origine : première phrase\n";
+    char t[32];
+    for (const auto& m : msgs) {
+      std::snprintf(t, sizeof t, "%.9f", sim(double(m.t)));
+      f << t << '\t' << m.out << "\t1\t-\t" << Escape(m.bytes) << '\n';
+    }
+    CHECK(f.good());
+  }
+  {
+    std::ofstream f;
+    bathycore::util::OpenOut(f, (cross / "sondes.tsv").u8string(), std::ios::out | std::ios::binary | std::ios::trunc);
+    CHECK(f.good());
+    f << "# sondes reçues par le client A : t_sim_s z_m lat lon q fix\n";
+    char line[160];
+    for (const auto& s : sa) {
+      std::snprintf(line, sizeof line, "%.9f\t%.3f\t%.9f\t%.9f\t%d\t%d\n", sim(double(s.t_us) * 1000.0),
+                    double(s.z), s.lat, s.lon, s.state(), s.fix == 255 ? -1 : s.fix);
+      f << line;
+    }
+    CHECK(f.good());
+  }
+  std::printf("essai croisé : %zu phrases reçues et %zu sondes écrites dans %s\n", msgs.size(), sa.size(),
+              cross.u8string().c_str());
+  return 0;
+}
+
+int TestService(const fs::path& base, const std::vector<Line>& capture, const ExpectedFile& ex, double speed,
+                const fs::path& cross) {
   const fs::path dir = base / "service";
   fs::create_directories(dir);
   const auto scale = [&](int64_t ns) { return static_cast<int64_t>(double(ns) / speed); };
@@ -648,48 +725,29 @@ int TestService(const fs::path& base, const std::vector<Line>& capture, const Ex
     CHECK(dr >= 0 && back > dr);
   }
 
-  // sondes de A comparées au calcul indépendant (temps à l'échelle du rejeu)
+  // Sondes de A comparées au calcul indépendant de la capture, aux temps simulés : contrôle de vraisemblance
+  // seulement (bornes larges : 2 s simulées, ≈ 4 m), car le rythme réel du rejeu dépend de la machine (CI macOS :
+  // fils réveillés avec des dizaines de ms de retard). Le contrôle exact se fait aux heures de réception réelles,
+  // relues dans le brut : fichiers écrits pour l'essai hydrobridge_ws_croise (tools/c2_expected.py --compare).
   std::sort(sa.begin(), sa.end(), [](const auto& x, const auto& y) { return x.t_us < y.t_us; });
   CHECK(sa.size() == ex.s.size());
-  int tolerated = 0;
-  // origine des temps : décalage médian (temps de réception × accélération − temps simulé), insensible à une sonde
-  // reçue en retard
   std::vector<double> offs;
   for (size_t i = 0; i < sa.size(); ++i) offs.push_back(double(sa[i].t_us) * 1e-6 * speed - ex.s[i].t);
   std::nth_element(offs.begin(), offs.begin() + static_cast<std::ptrdiff_t>(offs.size() / 2), offs.end());
   const double off = offs[offs.size() / 2];
-  // Le rythme du rejeu dépend de la machine (fil d'envoi réveillé en retard sur une machine de CI chargée : vu
-  // jusqu'à ~85 ms réelles sur macOS) : temps et position sont contrôlés finement pour au moins 98 % des sondes, et
-  // dans des bornes larges pour toutes ; z, simulé et flux exactement pour toutes.
-  int loose = 0;
   for (size_t i = 0; i < sa.size(); ++i) {
     const auto& s = sa[i];
     const Expected& e = ex.s[i];
     const double tSim = double(s.t_us) * 1e-6 * speed - off;
-    CHECK(std::fabs(double(s.z) - e.z) <= 1e-4 && s.simulated() && s.stream == 1);
-    // position : 3e-6 ° (≈ 0,3 m), plus l'effet de 150 ms simulées d'écart de réception (≈ 38 ms réelles à ×4)
-    const double tolPos = 3e-6 + 0.15 * e.v;
-    const double dt = std::fabs(tSim - e.t), dp = std::max(std::fabs(s.lat - e.lat), std::fabs(s.lon - e.lon));
-    if (dt > 0.25 || dp > tolPos) {
-      std::printf("sonde %zu : t %.3f / %.3f  lat %.7f / %.7f  lon %.7f / %.7f (hors tolérance fine)\n", i, tSim, e.t,
-                  s.lat, e.lat, s.lon, e.lon);
-      if (dt > 2.0 || dp > 5e-5 + 2.0 * e.v) return 1;  // bornes larges : 2 s simulées, ≈ 4 m
-      ++loose;
+    const double dp = std::max(std::fabs(s.lat - e.lat), std::fabs(s.lon - e.lon));
+    if (std::fabs(tSim - e.t) > 2.0 || dp > 5e-5 + 2.0 * e.v || std::fabs(double(s.z) - e.z) > 1e-4 ||
+        !s.simulated() || s.stream != 1 || s.deadReckoning() != (s.fix == 6)) {
+      std::printf("sonde %zu : t %.3f / %.3f  z %.3f / %.3f  lat %.7f / %.7f  lon %.7f / %.7f\n", i, tSim, e.t,
+                  double(s.z), e.z, s.lat, e.lat, s.lon, e.lon);
+      return 1;
     }
-    if (s.state() != e.q || s.fix != e.fix) {
-      // ordre de réception gnss / sonde (9 ms simulées d'écart) près d'un changement de fix : toléré
-      bool closeToChange = false;
-      for (double tr : ex.transitions) closeToChange = closeToChange || std::fabs(e.t - tr) < 0.6;
-      if (!closeToChange) {
-        std::printf("sonde %zu (t %.3f) : état %d / %d, fix %d / %d\n", i, e.t, s.state(), e.q, s.fix, e.fix);
-        return 1;
-      }
-      ++tolerated;
-    }
-    CHECK(s.deadReckoning() == (s.fix == 6));
   }
-  CHECK(tolerated <= 3);
-  CHECK(loose * 50 <= static_cast<int>(sa.size()));  // au plus 2 %
+  if (!cross.empty()) CHECK(WriteCross(cross, dir, svc.session(), speed, sa) == 0);
   // B (arrivé en cours, coupé, repris) et le fetch complet : exactement les mêmes sondes que A
   CHECK(SameTimes(sa, sb));
   CHECK(nAll == sa.size() && fetched.size() == sa.size());
@@ -712,8 +770,7 @@ int TestService(const fs::path& base, const std::vector<Line>& capture, const Ex
     CHECK(hs[i].t_us == sa[i].t_us && hs[i].z == sa[i].z && hs[i].fix == sa[i].fix && hs[i].simulated);
     CHECK(fetched[i].t_us == sa[i].t_us && fetched[i].replay);
   }
-  std::printf("service du direct : OK (%d écarts d'état tolérés près d'un changement de fix, %d sondes hors "
-              "tolérance fine de temps ou de position)\n", tolerated, loose);
+  std::printf("service du direct : OK\n");
   return 0;
 }
 
@@ -814,12 +871,15 @@ int Run(const std::vector<std::string>& args) {
     }
   fs::path dir = fs::current_path() / "hb_test_ws";
   std::string capturePath, expectedPath;
+  fs::path cross;
   for (size_t i = 1; i < args.size(); ++i) {
     if (args[i] == "--dir" && i + 1 < args.size()) dir = fs::u8path(args[++i]);
+    else if (args[i] == "--cross" && i + 1 < args.size()) cross = fs::u8path(args[++i]);
     else if (args[i] == "--capture" && i + 1 < args.size()) capturePath = args[++i];
     else if (args[i] == "--expected" && i + 1 < args.size()) expectedPath = args[++i];
     else {
-      std::printf("usage : test_ws --capture <capture.tsv> --expected <attendu.tsv> [--dir <dossier>]\n");
+      std::printf("usage : test_ws --capture <capture.tsv> --expected <attendu.tsv> [--dir <dossier>] "
+                  "[--cross <dossier>]\n");
       return 2;
     }
   }
@@ -843,7 +903,7 @@ int Run(const std::vector<std::string>& args) {
   CHECK(!ec);
   int fail = TestDecode();
   if (!fail) fail = TestRecipe();
-  if (!fail) fail = TestService(dir, capture, ex, isLight ? 2.0 : 4.0);  // ×4 : 60 s ; moins sensible aux retards
+  if (!fail) fail = TestService(dir, capture, ex, isLight ? 2.0 : 4.0, cross);  // ×4 : 60 s
   if (fail) {
     std::printf("ÉCHEC : fichiers gardés dans %s\n", dir.u8string().c_str());
     return 1;
