@@ -685,4 +685,4 @@ contient la trace du bateau mais reste un fichier local de l'utilisateur ; `info
 d'installation (Q8), jamais un chemin de la machine pris dans le brut (il n'y en a pas).
 
 - **Recommandation** : a et b comme proposés ; c comme proposé ; d option 1 ; e option 1.
-- **Réponse** :
+- **Réponse** (2026-12-01) : **comme recommandé** (a, b, c comme proposés ; d option 1 : `…_SIMULATION.csv` imposé ; e option 1 : `rejeu --servir` dans T06).
