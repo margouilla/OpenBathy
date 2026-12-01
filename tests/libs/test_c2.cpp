@@ -517,6 +517,10 @@ int TestClient() {
   CHECK(WaitFor([&] { return cl.view().state == LinkState::Incompatible; }));
   CHECK(cl.view().incompatible == "3.0");
   CHECK(WaitFor([&] { return cl.view().connects >= 3; }));
+  // hello de la nouvelle connexion reçu : le faux service la connaît (connects compte dès la connexion TCP ;
+  // un status envoyé avant partait vers l'ancienne, vu sur armhf émulé)
+  CHECK(hb.wait(5, msg));
+  CHECK(ParseEnvelope(msg, j, type, major, err) && type == "hello");
   hb.send(StatusText(S2));
   CHECK(WaitFor([&] { return cl.view().state == LinkState::Connected; }));
 
