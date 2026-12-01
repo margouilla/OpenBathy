@@ -632,3 +632,57 @@ l'affichage du direct dans BathyView (les sondes restent dans le `.hbj`).
      maintenant (petite tâche BathyView à part).
 - **Recommandation** : option 1.
 - **Réponse** (2026-11-30) : **option 1** (textes comme dans `LangEn.inc` ; effacement dans BathyView accepté, plusieurs sessions avec la source « Direct »).
+
+## Q28 — 2026-12-01 — T06 : commandes, CSV exporté et données simulées (§ 6.2, points 1, 4 et 5)
+
+Consigne : `docs/hydrobridge/taches/T06-ligne-de-commande.md`. Ce que l'utilisateur tape et lit :
+
+**a) Forme des commandes** — dans l'exécutable `hydrobridge` existant (sans commande : le service, comme
+aujourd'hui) :
+
+```
+hydrobridge info    <brut .hbr.mcap | .hbj | dossier de session>   [--json]
+hydrobridge rejeu   <dossier de session> [--sortie <dossier>] [--remplacer]
+hydrobridge export  <.hbj | dossier de session> [--sortie <fichier.csv>] [--rejetees]
+hydrobridge --aide | <commande> --aide          (--langue fr|en partout)
+```
+
+Noms en français comme `--nouveau-code` (Q21) ; les mêmes en anglais acceptés (`replay`, `--output`,
+`--replace`, `--include-rejected`, `--help`, `--language`), l'aide anglaise les montre.
+
+**b) `rejeu`** : recalcule les sondes d'une session à partir du brut, avec la recette « direct » et l'immersion
+des sondeurs enregistrée dans le brut ; nouveau `.hbj` marqué « rejeu », dans `<session>\rejeu\` par défaut ;
+le brut n'est jamais touché ; un fichier existant n'est jamais remplacé sans `--remplacer`.
+
+**c) Colonnes du CSV** — séparateur virgule, point décimal, une ligne d'entête (noms en anglais, comme le contrat
+C2), champ vide = inconnu, sondes triées par temps :
+
+```
+time_utc,lat,lon,z_m,zref,quality,simulated,dead_reckoning,fix,tvu_m,stream,chan,f_khz,bi_db,e1,e2
+2026-11-30T18:28:31.250000Z,47.6123456,-3.1234567,12.34,surface,valid,1,0,1,,0,0,200,,,
+```
+
+Lecture dans BathyView : *Format personnalisé*, 1 ligne d'entête, virgule, X = colonne 3, Y = 2, Z = 4,
+date = 1 (gabarit automatique). Les sondes **rejetées** ne sont pas exportées sauf `--rejetees` ; les douteuses
+le sont (colonne `quality`).
+
+**d) Données simulées** (§ 5 : marquées jusqu'au bout) — une fois dans BathyView, un CSV ne porte plus la marque :
+  1. **Nom du fichier** `…_SIMULATION.csv` imposé pour une session simulée (même avec `--sortie`), colonne
+     `simulated` = 1 ; le message de fin le rappelle ; l'utilisateur voit « SIMULATION » dans le nom de la source
+     de BathyView.
+  2. Export d'une session simulée refusé sauf `--simulation` (en plus du point 1).
+  3. Seulement la colonne `simulated` (le nom du fichier est libre).
+
+**e) Revoir une sortie dans OpenCPN sans bateau** (facultatif dans T06) : `hydrobridge rejeu <session> --servir
+[--vitesse 4]` sert la session rejouée à BathyView comme le direct (bandeau « rejeu » ? non : l'état `replay` du
+contrat, déjà prévu ; BathyView affiche les sondes comme le direct) et renvoie la navigation vers OpenCPN (bateau
+qui bouge sur la carte). Reprend le banc d'essai `test_ws --serve` déjà écrit.
+  1. **Dans T06** (coût faible : le banc existe).
+  2. Plus tard.
+
+Rien d'autre de visible : aucun matériel, aucun réseau sauf e (réseau du bord, comme le service : Q5) ; le CSV
+contient la trace du bateau mais reste un fichier local de l'utilisateur ; `info` montre l'identifiant anonyme
+d'installation (Q8), jamais un chemin de la machine pris dans le brut (il n'y en a pas).
+
+- **Recommandation** : a et b comme proposés ; c comme proposé ; d option 1 ; e option 1.
+- **Réponse** :
