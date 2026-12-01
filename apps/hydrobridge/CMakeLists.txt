@@ -116,9 +116,22 @@ endif()
 set_target_properties(hb_app PROPERTIES POSITION_INDEPENDENT_CODE ON
   CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 
-# ---- hydrobridge : exécutable du service (A-VALIDER Q21)
+# ---- hb_cli : ligne de commande (T06, A-VALIDER Q28) — info, rejeu (hors ligne et servi), export CSV
+add_library(hb_cli STATIC
+  src/cli/RawSession.h
+  src/cli/RawSession.cpp
+  src/cli/Journal.h
+  src/cli/Journal.cpp
+  src/cli/Cli.h
+  src/cli/Cli.cpp)
+target_include_directories(hb_cli PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(hb_cli PUBLIC hb_app)
+set_target_properties(hb_cli PROPERTIES POSITION_INDEPENDENT_CODE ON
+  CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+
+# ---- hydrobridge : exécutable du service et de la ligne de commande (A-VALIDER Q21, Q28)
 add_executable(hydrobridge src/app/main.cpp)
-target_link_libraries(hydrobridge PRIVATE hb_app)
+target_link_libraries(hydrobridge PRIVATE hb_cli)
 target_compile_definitions(hydrobridge PRIVATE HB_VERSION="${PROJECT_VERSION}")
 set_target_properties(hydrobridge PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 
@@ -188,6 +201,17 @@ if(HB_BUILD_TESTS)
     --exe $<TARGET_FILE:hydrobridge>)
   set_tests_properties(hydrobridge_app PROPERTIES TIMEOUT 300)
 
+  # ligne de commande (T06) : export d'un journal fabriqué (CSV attendu, relu aussi par l'essai de BathyView) ; session
+  # enregistrée par le service (capture HydroSim, données simulées, ×10) puis rejeu hors ligne (= direct), info, brut
+  # coupé / abîmé, export, rejeu servi (×20) ; CSV et journal copiés pour tools/check_csv.py
+  add_executable(test_cli ${OPENBATHY_ROOT}/tests/hydrobridge/test_cli.cpp)
+  target_link_libraries(test_cli PRIVATE hb_cli)
+  set(_hb_cli_fixture ${CMAKE_CURRENT_BINARY_DIR}/cli_csv)
+  add_test(NAME hydrobridge_cli COMMAND test_cli --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_cli
+    --capture ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_nmea0183.tsv
+    --expected-csv ${OPENBATHY_ROOT}/tests/hydrobridge/data/export_attendu.csv --fixture ${_hb_cli_fixture})
+  set_tests_properties(hydrobridge_cli PROPERTIES TIMEOUT 300 FIXTURES_SETUP hb_cli_csv)
+
   # page web : syntaxe du JavaScript (Node.js, s'il est là ; présent sur les machines de la CI)
   find_program(HB_NODE NAMES node nodejs DOC "Node.js, facultatif (essai hydrobridge_page_js)")
   if(HB_NODE)
@@ -207,5 +231,15 @@ if(HB_BUILD_TESTS)
       COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/c2_expected.py
               --capture ${_hb_cross}/recu.tsv --compare ${_hb_cross}/sondes.tsv)
     set_tests_properties(hydrobridge_ws_croise PROPERTIES FIXTURES_REQUIRED hb_ws_croise)
+    # essai croisé de l'export CSV (T06) : CSV relu et comparé au .hbj lu par tools/hbj.py (calcul indépendant) ;
+    # CSV attendu de l'essai du journal fabriqué contrôlé de même
+    add_test(NAME hydrobridge_cli_csv
+      COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/check_csv.py
+              --hbj ${_hb_cli_fixture}/direct.hbj --csv ${_hb_cli_fixture}/direct_SIMULATION.csv)
+    set_tests_properties(hydrobridge_cli_csv PROPERTIES FIXTURES_REQUIRED hb_cli_csv)
+    add_test(NAME hydrobridge_cli_csv_fixe
+      COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/check_csv.py
+              --hbj ${_hb_cli_fixture}/fixe.hbj --csv ${OPENBATHY_ROOT}/tests/hydrobridge/data/export_attendu.csv)
+    set_tests_properties(hydrobridge_cli_csv_fixe PROPERTIES FIXTURES_REQUIRED hb_cli_csv)
   endif()
 endif()

@@ -22,7 +22,10 @@
 #include "bathycore/util/JsonWriter.h"
 #include "bathycore/util/Sha256.h"
 #include "bathycore/util/Text.h"
+#include "bathycore/util/Uuid.h"
 
+#include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <deque>
@@ -97,6 +100,7 @@ struct Service::Impl {
   // Un enregistrement (une session) ; gardé après sa fin pour servir ses sondes (fetch, resume) jusqu'au suivant
   struct Rec {
     ServiceOptions o;
+    std::vector<process::RecipeSource> sources;
     io::Acquisition acq;
     std::unique_ptr<process::DirectRecipe> recipe;
     SoundingStore store;
@@ -104,6 +108,60 @@ struct Service::Impl {
     bool active = false;
     int64_t startUs = 0;
     std::vector<io::RawFileInfo> files;  // après la fin
+    // rejeu servi (o.replay non nul) : fil de lecture du brut au rythme demandé, renvoi vers OpenCPN
+    io::NavForwarder fwd;
+    std::thread feeder;
+    std::mutex feedM;
+    std::condition_variable feedCv;
+    bool feedStop = false;  // feedM
+    std::string feedErr;    // feedM
+    std::atomic<bool> feedDone{false};
+    std::atomic<int64_t> progress{0};  // heure de réception (ns UTC) jusqu'où les phrases ont été données
+
+    ~Rec() { stopFeeder(); }
+    // Heure de la recette et des lots : monotone en direct, heure de réception rejouée en rejeu
+    int64_t clock() const { return o.replay ? progress.load() : MonoNs(); }
+    void stopFeeder() {
+      {
+        std::lock_guard<std::mutex> lk(feedM);
+        feedStop = true;
+      }
+      feedCv.notify_all();
+      if (feeder.joinable()) feeder.join();
+    }
+    // Fil de lecture : chaque phrase donnée à son heure (début + écart d'origine / vitesse) ; entre deux phrases,
+    // l'heure rejouée avance par pas de 20 ms au plus (attentes de position de la recette, lots)
+    void feed() {
+      const ReplayFeed& f = *o.replay;
+      const double speed = f.speed > 0 ? f.speed : 1.0;
+      const int64_t realStart = MonoNs();
+      std::string e;
+      const bool ok = f.forEach(
+          [&](int conn, int64_t utc, std::string_view sentence) {
+            for (;;) {
+              const int64_t v = f.startUtcNs + static_cast<int64_t>(double(MonoNs() - realStart) * speed);
+              if (v >= utc) break;
+              if (v > progress.load()) progress.store(v);
+              const int64_t waitNs = std::min<int64_t>(20000000, static_cast<int64_t>(double(utc - v) / speed) + 1);
+              std::unique_lock<std::mutex> lk(feedM);
+              if (feedCv.wait_for(lk, std::chrono::nanoseconds(waitNs), [&] { return feedStop; })) return false;
+            }
+            {
+              std::lock_guard<std::mutex> lk(feedM);
+              if (feedStop) return false;
+            }
+            if (o.forward.enabled) fwd.offer(conn, sentence);
+            recipe->onSentence(conn, utc, sentence);
+            if (utc > progress.load()) progress.store(utc);
+            return true;
+          },
+          e);
+      if (!ok) {
+        std::lock_guard<std::mutex> lk(feedM);
+        feedErr = e;
+      }
+      feedDone = true;
+    }
   };
 
   ServiceOptions o;
@@ -249,10 +307,9 @@ struct Service::Impl {
     }
     if (!r.active) return c2::Encode(s);
     s.simulated = r.recipe->simulated();
-    s.state = r.o.raw.simulated ? "simulation" : "live";
-    for (size_t i = 0; i < r.o.connections.size(); ++i)
-      s.sources.push_back({static_cast<int>(i) + 1,
-                           r.o.connections[i].name + " (" + io::TransportText(r.o.connections[i]) + ")",
+    s.state = r.o.replay ? "replay" : r.o.raw.simulated ? "simulation" : "live";
+    for (size_t i = 0; i < r.sources.size(); ++i)
+      s.sources.push_back({static_cast<int>(i) + 1, r.sources[i].name + " (" + r.sources[i].transport + ")",
                            r.recipe->sourceSimulated(static_cast<int>(i))});
     const process::RecipeGnss g = r.recipe->gnss();
     if (g.known) {
@@ -351,12 +408,14 @@ struct Service::Impl {
 
   // recM tenu ; `final` : dernières sondes de l'enregistrement (connexions déjà arrêtées)
   void step(bool final) {
-    const int64_t now = MonoNs();
+    const int64_t now = rec && rec->active ? rec->clock() : MonoNs();
     std::vector<std::string> batches;
     if (rec && rec->active) {
       Rec& r = *rec;
       std::vector<Sounding> s;
       r.recipe->poll(final ? now + (int64_t(1) << 50) : now, s);
+      if (r.o.replay)
+        for (auto& x : s) x.replay = true;
       r.store.add(s, r.recipe->streams(), now);
       std::string e;
       if (!r.store.tick(now, final, batches, e)) {
@@ -440,21 +499,32 @@ struct Service::Impl {
     r->o = ro;
     r->o.recipe.sessionSimulated = ro.raw.simulated;
     r->recipeId = DirectRecipeId(r->o.recipe);
-    std::vector<process::RecipeSource> srcs;
-    for (const auto& c : ro.connections) srcs.push_back({c.name, io::TransportText(c)});
-    io::Acquisition& acq = r->acq;
-    r->recipe = std::make_unique<process::DirectRecipe>(
-        r->o.recipe, srcs, [&acq](int64_t mono) { return acq.recorder().utcNs(mono); });
+    if (ro.replay) {
+      r->sources = ro.replay->sources;
+      r->recipe = std::make_unique<process::DirectRecipe>(r->o.recipe, r->sources, [](int64_t t) { return t; });
+    } else {
+      for (const auto& c : ro.connections) r->sources.push_back({c.name, io::TransportText(c)});
+      io::Acquisition& acq = r->acq;
+      r->recipe = std::make_unique<process::DirectRecipe>(
+          r->o.recipe, r->sources, [&acq](int64_t mono) { return acq.recorder().utcNs(mono); });
+    }
     process::DirectRecipe* rp = r->recipe.get();
     std::string e;
-    if (!r->acq.start(ro.raw, ro.connections,
-                      [rp](int conn, int64_t mono, std::string_view s) { rp->onSentence(conn, mono, s); },
-                      &r->o.forward)) {
+    std::string sid = ro.raw.sessionId;
+    if (ro.replay) {
+      if (sid.empty()) sid = bathycore::util::Uuid::Random().str();
+      if (ro.journalDir.empty()) e = Tr("journal : ouverture impossible");
+    } else if (!r->acq.start(ro.raw, ro.connections,
+                             [rp](int conn, int64_t mono, std::string_view s) { rp->onSentence(conn, mono, s); },
+                             &r->o.forward)) {
       e = r->acq.error();
     } else {
+      sid = r->acq.recorder().sessionId();
+    }
+    if (e.empty()) {
       StoreOptions so;
       so.dir = ro.journalDir.empty() ? ro.raw.dir : ro.journalDir;
-      so.session = r->acq.recorder().sessionId();
+      so.session = sid;
       so.hbVersion = ro.raw.hbVersion;
       so.hydrosimSession = ro.raw.hydrosimSession;
       so.recipe = r->recipeId;
@@ -467,15 +537,28 @@ struct Service::Impl {
         r->acq.stop();
       }
     }
+    if (e.empty() && ro.replay) {
+      std::vector<io::ConnectionConfig> names;  // filtres du renvoi : connexions du brut
+      for (const auto& src : r->sources) {
+        io::ConnectionConfig c;
+        c.name = src.name;
+        names.push_back(c);
+      }
+      if (ro.forward.enabled) r->fwd.start(ro.forward, names);
+      r->progress = ro.replay->startUtcNs;
+      Rec* rr = r.get();
+      r->feeder = std::thread([rr] { rr->feed(); });
+    }
     if (!e.empty()) {
       std::lock_guard<std::mutex> lk(m);
       err = e;
       return false;
     }
     r->active = true;
-    r->startUs = r->acq.recorder().utcNs(MonoNs()) / 1000;
+    r->startUs = ro.replay ? ro.replay->startUtcNs / 1000 : r->acq.recorder().utcNs(MonoNs()) / 1000;
     rec = std::move(r);
     lastJournalMsg = 0;
+    lastStatus = 0;
     lastRefused = 0;
     std::lock_guard<std::mutex> lk(m);
     err.clear();
@@ -487,8 +570,11 @@ struct Service::Impl {
   bool closeRecording() {
     if (!rec || !rec->active) return true;
     Rec& r = *rec;
-    // connexions arrêtées d'abord (plus de phrase), puis dernières sondes, lots, rejeux en cours, session_end
-    const bool acqOk = r.acq.stop(&r.files);
+    // connexions (ou lecture du rejeu) arrêtées d'abord (plus de phrase), puis dernières sondes, lots, rejeux en
+    // cours, session_end
+    r.stopFeeder();
+    r.fwd.stop();
+    const bool acqOk = r.o.replay ? true : r.acq.stop(&r.files);
     step(true);
     r.active = false;
     for (int i = 0; i < 100 && serveJobs(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -583,6 +669,18 @@ bool Service::recording() const {
   return d_->rec && d_->rec->active;
 }
 
+bool Service::replayFinished() const {
+  std::lock_guard<std::mutex> lk(d_->recM);
+  return d_->rec && d_->rec->o.replay && d_->rec->feedDone.load();
+}
+
+std::string Service::replayError() const {
+  std::lock_guard<std::mutex> lk(d_->recM);
+  if (!d_->rec) return std::string();
+  std::lock_guard<std::mutex> lk2(d_->rec->feedM);
+  return d_->rec->feedErr;
+}
+
 bool Service::stop() {
   if (!d_ || !d_->running) return d_ ? error().empty() : true;
   Impl& d = *d_;
@@ -650,7 +748,8 @@ std::vector<io::ConnectionStatus> Service::connections() const {
 
 io::ForwardStatus Service::forwardStatus() const {
   std::lock_guard<std::mutex> lk(d_->recM);
-  return d_->rec ? d_->rec->acq.forwardStatus() : io::ForwardStatus();
+  if (!d_->rec) return io::ForwardStatus();
+  return d_->rec->o.replay ? d_->rec->fwd.status() : d_->rec->acq.forwardStatus();
 }
 
 std::vector<io::RawFileInfo> Service::rawFiles() const {
@@ -672,6 +771,65 @@ bool Service::simulated() const {
 ServiceStats Service::stats() const {
   std::lock_guard<std::mutex> lk(d_->m);
   return d_->st;
+}
+
+bool ReplayToJournal(const ReplayFeed& feed, const process::RecipeOptions& recipe, const StoreOptions& store,
+                     ReplayJournalResult& result, std::string& err) {
+  result = ReplayJournalResult();
+  err.clear();
+  process::RecipeOptions ro = recipe;
+  ro.sessionSimulated = store.simulated;
+  process::DirectRecipe r(ro, feed.sources, [](int64_t t) { return t; });
+  StoreOptions so = store;
+  so.recipe = DirectRecipeId(ro);
+  so.recipeJson = DirectRecipeJson(ro);
+  SoundingStore st;
+  if (!st.open(so, err)) return false;
+  std::vector<Sounding> s;
+  std::vector<std::string> msgs;
+  int64_t last = feed.startUtcNs;
+  // sondes prêtes à l'heure `now` (recette), puis lots dus à l'heure `at` : comme le fil du service, mais après
+  // chaque phrase (le service : toutes les 50 ms)
+  const auto drain = [&](int64_t now, int64_t at, bool all) {
+    s.clear();
+    r.poll(now, s);
+    for (auto& x : s) x.replay = true;
+    st.add(s, r.streams(), at);
+    msgs.clear();
+    return st.tick(at, all, msgs, err);
+  };
+  bool ok = true;
+  std::string e;
+  const bool read = feed.forEach(
+      [&](int conn, int64_t utc, std::string_view sentence) {
+        ++result.sentences;
+        r.onSentence(conn, utc, sentence);
+        last = std::max(last, utc);
+        if (!drain(last, last, false)) {
+          ok = false;
+          return false;
+        }
+        return true;
+      },
+      e);
+  if (ok && read) ok = drain(last + (int64_t(1) << 50), last, true);
+  std::string ce;
+  const bool closed = st.close(ce);
+  result.files = st.journalFiles();
+  result.records = st.records();
+  result.counters = r.counters();
+  result.streams = r.streams();
+  result.simulated = store.simulated || r.simulated();
+  if (!read) {
+    err = e;
+    return false;
+  }
+  if (!ok) return false;
+  if (!closed) {
+    err = ce;
+    return false;
+  }
+  return true;
 }
 
 }  // namespace hb::service

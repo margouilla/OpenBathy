@@ -1,0 +1,702 @@
+// OpenBathy - HydroBridge : ligne de commande (info, rejeu, export)
+// Copyright (C) 2026 Marcaurelio Franzetti <marcaurelio.franzetti@gmail.com>
+//
+// This program is free software; you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation; either version 2 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "cli/Cli.h"
+
+#include "app/App.h"
+#include "app/Config.h"
+#include "app/Lang.h"
+#include "cli/Journal.h"
+#include "cli/RawSession.h"
+#include "io/NavForwarder.h"
+#include "service/Service.h"
+
+#include "bathycore/util/FileOpen.h"
+#include "bathycore/util/JsonWriter.h"
+#include "bathycore/util/Number.h"
+#include "bathycore/util/Text.h"
+#include "bathycore/util/Uuid.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <map>
+#include <memory>
+#include <system_error>
+#include <thread>
+
+namespace hb::cli {
+
+namespace fs = std::filesystem;
+namespace model = bathycore::model;
+using bathycore::util::Format;
+using bathycore::util::JsonWriter;
+using bathycore::util::Tr;
+
+namespace {
+
+constexpr int kOk = 0, kFail = 1, kUsage = 2;
+
+// Options : nom canonique → noms acceptés (français, anglais)
+struct OptSpec {
+  const char* name;
+  bool value;
+  std::vector<const char*> aliases;
+};
+const std::vector<OptSpec>& Options() {
+  static const std::vector<OptSpec> v = {
+      {"aide", false, {"--aide", "--help", "-h"}},
+      {"langue", true, {"--langue", "--language"}},
+      {"json", false, {"--json"}},
+      {"sortie", true, {"--sortie", "--output"}},
+      {"remplacer", false, {"--remplacer", "--replace"}},
+      {"rejetees", false, {"--rejetees", "--rejetées", "--include-rejected"}},
+      {"servir", false, {"--servir", "--serve"}},
+      {"vitesse", true, {"--vitesse", "--speed"}},
+      {"config", true, {"--config"}},
+  };
+  return v;
+}
+
+std::string Command(const std::string& a) {
+  if (a == "info") return "info";
+  if (a == "rejeu" || a == "replay") return "rejeu";
+  if (a == "export") return "export";
+  return std::string();
+}
+
+struct Parsed {
+  std::string command;
+  std::vector<std::string> positional;
+  std::map<std::string, std::string> opts;
+  std::string bad;  // option inconnue ou sans valeur
+  bool has(const char* k) const { return opts.count(k) > 0; }
+  std::string get(const char* k) const {
+    auto it = opts.find(k);
+    return it == opts.end() ? std::string() : it->second;
+  }
+};
+
+Parsed Parse(const std::vector<std::string>& args) {
+  Parsed p;
+  size_t i = 1;
+  if (i < args.size() && !Command(args[i]).empty()) p.command = Command(args[i++]);
+  for (; i < args.size(); ++i) {
+    const std::string& a = args[i];
+    if (a.size() > 1 && a[0] == '-') {
+      const OptSpec* spec = nullptr;
+      for (const auto& o : Options())
+        for (const char* al : o.aliases)
+          if (a == al) spec = &o;
+      if (!spec || (spec->value && i + 1 >= args.size())) {
+        if (p.bad.empty()) p.bad = a;
+        continue;
+      }
+      p.opts[spec->name] = spec->value ? args[++i] : std::string("1");
+    } else {
+      p.positional.push_back(a);
+    }
+  }
+  return p;
+}
+
+void SetCliLanguage(const Parsed& p) {
+  app::Language l = app::SystemLanguage();
+  std::string text;
+  const std::string cfg = app::ResolveConfigPath(p.get("config"));
+  if (!cfg.empty() && bathycore::util::ReadWholeFile(cfg, text)) {
+    app::AppConfig c;
+    std::vector<std::string> errors;
+    if (app::ParseConfig(text, c, errors)) app::ParseLanguage(c.language, l);
+  }
+  if (p.has("langue")) app::ParseLanguage(p.get("langue"), l);
+  app::SetLanguage(l);
+}
+
+void HelpGeneral(const CliContext& c) {
+  c.out(Tr("usage : hydrobridge [--config <fichier>] [--version] [--nouveau-code]   (service)"));
+  c.out(Tr("        hydrobridge <commande> [options]   (hydrobridge <commande> --aide : détail)"));
+  c.out(Tr("commandes :"));
+  c.out(Tr("  info     décrit un brut (.hbr.mcap), un journal de sondes (.hbj) ou un dossier de session"));
+  c.out(Tr("  rejeu    recalcule les sondes d'une session à partir du brut ; --servir : la sert à BathyView"));
+  c.out(Tr("  export   écrit les sondes d'un journal en CSV (lisible par BathyView)"));
+  c.out(Tr("option de toutes les commandes : --langue fr|en"));
+}
+
+void HelpInfo(const CliContext& c) {
+  c.out(Tr("usage : hydrobridge info <brut .hbr.mcap | journal .hbj | dossier de session> [--json]"));
+  c.out(Tr("  décrit la session : fichiers, connexions, événements ; sondes par flux et par état"));
+  c.out(Tr("  --json   sortie JSON (clés anglaises) pour les outils"));
+}
+
+void HelpReplay(const CliContext& c) {
+  c.out(Tr("usage : hydrobridge rejeu <dossier de session | brut .hbr.mcap> [--sortie <dossier>] [--remplacer]"));
+  c.out(Tr("        hydrobridge rejeu <dossier de session | brut .hbr.mcap> --servir [--vitesse <x>] [--config <fichier>]"));
+  c.out(Tr("  recalcule les sondes avec la recette « direct » et l'immersion des sondeurs enregistrée dans le brut ;"));
+  c.out(Tr("  nouveau journal marqué « rejeu » ; le brut n'est jamais modifié"));
+  c.out(Tr("  --sortie <dossier>   dossier du nouveau journal (par défaut : <session>/rejeu)"));
+  c.out(Tr("  --remplacer          remplace le journal de la même session déjà dans ce dossier"));
+  c.out(Tr("  --servir             sert la session rejouée à BathyView comme le direct et renvoie la navigation"));
+  c.out(Tr("                       vers OpenCPN (réseau et renvoi de la configuration) ; Ctrl+C pour arrêter"));
+  c.out(Tr("  --vitesse <x>        rythme du rejeu servi : 1 = celui d'origine (0,1 à 100)"));
+}
+
+void HelpExport(const CliContext& c) {
+  c.out(Tr("usage : hydrobridge export <journal .hbj | dossier de session> [--sortie <fichier.csv>] [--rejetees] [--remplacer]"));
+  c.out(Tr("  --sortie <fichier.csv>   par défaut : à côté du journal, même nom en .csv"));
+  c.out(Tr("  --rejetees               garde les sondes rejetées (colonne quality)"));
+  c.out(Tr("  --remplacer              remplace un fichier existant"));
+  c.out(Tr("  session simulée : nom du fichier toujours en …_SIMULATION.csv"));
+  c.out(Tr("  BathyView : Format personnalisé, 1 ligne d'entête, virgule, X = colonne 3, Y = 2, Z = 4, date = 1"));
+}
+
+std::string Bytes(int64_t n) {
+  char b[32];
+  if (n >= 1000000000) std::snprintf(b, sizeof b, "%.1f %s", double(n) / 1e9, Tr("Go"));
+  else if (n >= 1000000) std::snprintf(b, sizeof b, "%.1f %s", double(n) / 1e6, Tr("Mo"));
+  else std::snprintf(b, sizeof b, "%.1f %s", double(n) / 1e3, Tr("ko"));
+  return b;
+}
+
+std::string Duration(int64_t ns) {
+  const int64_t s = std::max<int64_t>(0, ns / 1000000000);
+  char b[32];
+  std::snprintf(b, sizeof b, "%lld:%02lld:%02lld", static_cast<long long>(s / 3600),
+                static_cast<long long>(s / 60 % 60), static_cast<long long>(s % 60));
+  return b;
+}
+
+std::string FileName(const std::string& p) { return bathycore::util::U8Path(p).filename().u8string(); }
+
+std::string EventText(const RawEventScan& e) {
+  if (e.type == "session_start") return Tr("début de session");
+  if (e.type == "session_end") return Tr("fin de session");
+  if (e.type == "line_start") return Format(Tr("début de ligne {0}"), {std::to_string(e.line)});
+  if (e.type == "line_end") return Format(Tr("fin de ligne {0}"), {std::to_string(e.line)});
+  if (e.type == "source_lost")
+    return Format(Tr("source « {0} » perdue : {1}"),
+                  {e.connection, e.reason.empty() ? std::string("?") : std::string(app::Translate(e.reason.c_str()))});
+  if (e.type == "source_back") return Format(Tr("source « {0} » active"), {e.connection});
+  if (e.type == "config_changed") return Tr("réglages changés");
+  if (e.type == "note") return Format(Tr("note : {0}"), {e.text});
+  return e.type;
+}
+
+// ---------------------------------------------------------------- info
+struct JournalStats {
+  JournalFile head;  // premier journal
+  std::vector<std::string> files;
+  uint64_t total = 0, byState[4] = {0, 0, 0, 0}, deadReckoning = 0, replay = 0, simulated = 0;
+  struct Stream {
+    uint64_t n = 0;
+    int64_t t0 = 0, t1 = 0;
+  };
+  std::map<int, Stream> streams;
+  std::map<int, std::string> sensors;
+  double latMin = 0, latMax = 0, lonMin = 0, lonMax = 0, zMin = 0, zMax = 0;
+};
+
+bool StatJournals(const std::vector<std::string>& files, JournalStats& st, std::string& err) {
+  std::vector<model::Sounding> all;
+  std::vector<JournalFile> heads;
+  if (!ReadSoundings(files, all, heads, err)) return false;
+  st.head = heads.front();
+  st.files = files;
+  for (const auto& h : heads)
+    for (const auto& kv : h.streams) st.sensors[kv.first] = kv.second;
+  bool first = true;
+  for (const auto& s : all) {
+    ++st.total;
+    ++st.byState[static_cast<int>(s.state) & 3];
+    if (s.deadReckoning) ++st.deadReckoning;
+    if (s.replay) ++st.replay;
+    if (s.simulated) ++st.simulated;
+    auto& x = st.streams[s.stream];
+    if (!x.n) x.t0 = s.t_us;
+    x.t1 = s.t_us;
+    ++x.n;
+    if (first) {
+      st.latMin = st.latMax = s.lat;
+      st.lonMin = st.lonMax = s.lon;
+      st.zMin = st.zMax = s.z;
+      first = false;
+    }
+    st.latMin = std::min(st.latMin, s.lat);
+    st.latMax = std::max(st.latMax, s.lat);
+    st.lonMin = std::min(st.lonMin, s.lon);
+    st.lonMax = std::max(st.lonMax, s.lon);
+    st.zMin = std::min(st.zMin, double(s.z));
+    st.zMax = std::max(st.zMax, double(s.z));
+  }
+  return true;
+}
+
+void PrintJournal(const CliContext& c, const JournalStats& st) {
+  const JournalFile& h = st.head;
+  c.out(Format(Tr("journal de sondes : {0}"), {h.path}));
+  for (size_t i = 1; i < st.files.size(); ++i) c.out(Format(Tr("  suite : {0}"), {FileName(st.files[i])}));
+  c.out(Format(Tr("  session {0} ; format {1} ; enregistrements de {2} octets"),
+               {h.session, std::to_string(h.header.version), std::to_string(h.header.recordSize)}));
+  if (h.header.simulated || st.simulated) c.out(Tr("  SIMULATION : données simulées (HydroSim)"));
+  c.out(Format(Tr("  profondeurs : {0}"),
+               {h.header.zrefDatum ? Format(Tr("réduites au zéro {0}"), {h.datum}) : Tr("sous la surface")}));
+  if (!h.recipe.empty()) c.out(Format(Tr("  recette : {0}"), {h.recipe}));
+  c.out(Format(Tr("  sondes : {0} (valides {1}, douteuses {2}, rejetées {3}, interpolées {4})"),
+               {std::to_string(st.total), std::to_string(st.byState[0]), std::to_string(st.byState[1]),
+                std::to_string(st.byState[2]), std::to_string(st.byState[3])}));
+  if (st.deadReckoning) c.out(Format(Tr("  position à l'estime : {0} sondes"), {std::to_string(st.deadReckoning)}));
+  if (st.replay) c.out(Format(Tr("  rejeu : {0} sondes"), {std::to_string(st.replay)}));
+  for (const auto& kv : st.streams) {
+    auto s = st.sensors.find(kv.first);
+    c.out(Format(Tr("  flux {0} « {1} » : {2} sondes, {3} → {4}"),
+                 {std::to_string(kv.first), s == st.sensors.end() ? std::string("?") : s->second,
+                  std::to_string(kv.second.n), TextUtcNs(kv.second.t0 * 1000), TextUtcNs(kv.second.t1 * 1000)}));
+  }
+  if (st.total) {
+    char b[160];
+    std::snprintf(b, sizeof b, "%.6f … %.6f", st.latMin, st.latMax);
+    const std::string lat = b;
+    std::snprintf(b, sizeof b, "%.6f … %.6f", st.lonMin, st.lonMax);
+    const std::string lon = b;
+    std::snprintf(b, sizeof b, "%.2f … %.2f", st.zMin, st.zMax);
+    c.out(Format(Tr("  emprise : latitude {0}, longitude {1} ; profondeur {2} m"), {lat, lon, std::string(b)}));
+  }
+}
+
+void JsonJournal(JsonWriter& w, const JournalStats& st) {
+  const JournalFile& h = st.head;
+  w.beginObject().key("kind").value("journal").key("files").beginArray();
+  for (const auto& f : st.files) w.value(f);
+  w.endArray();
+  w.key("session").value(h.session).key("format").value(static_cast<int>(h.header.version));
+  w.key("record_size").value(static_cast<int>(h.header.recordSize));
+  w.key("simulated").value(h.header.simulated || st.simulated > 0);
+  w.key("zref").value(h.header.zrefDatum ? "datum" : "surface").key("datum");
+  if (h.header.zrefDatum) w.value(h.datum); else w.null();
+  w.key("recipe").value(h.recipe).key("soundings").value(st.total);
+  w.key("valid").value(st.byState[0]).key("doubtful").value(st.byState[1]).key("rejected").value(st.byState[2]);
+  w.key("interpolated").value(st.byState[3]).key("dead_reckoning").value(st.deadReckoning);
+  w.key("replay").value(st.replay).key("streams").beginArray();
+  for (const auto& kv : st.streams) {
+    auto s = st.sensors.find(kv.first);
+    w.beginObject().key("id").value(kv.first).key("sensor").value(s == st.sensors.end() ? std::string() : s->second);
+    w.key("soundings").value(kv.second.n).key("first_us").value(kv.second.t0).key("last_us").value(kv.second.t1);
+    w.endObject();
+  }
+  w.endArray();
+  if (st.total) {
+    w.key("bbox").beginObject().key("lat_min").value(st.latMin).key("lat_max").value(st.latMax);
+    w.key("lon_min").value(st.lonMin).key("lon_max").value(st.lonMax).endObject();
+    w.key("z_min_m").value(st.zMin).key("z_max_m").value(st.zMax);
+  }
+  w.endObject();
+}
+
+void PrintRaw(const CliContext& c, const RawSessionInfo& s, const RawScan& sc) {
+  c.out(Format(Tr("brut : session {0}"), {s.sessionId}));
+  if (s.simulated) c.out(Tr("  SIMULATION : données simulées (HydroSim)"));
+  c.out(Format(Tr("  HydroBridge {0} ; installation {1}"),
+               {s.hbVersion, s.hostId.empty() ? std::string("—") : s.hostId}));
+  if (!s.hydrosimSession.empty()) c.out(Format(Tr("  session HydroSim : {0}"), {s.hydrosimSession}));
+  if (sc.firstNs >= 0)
+    c.out(Format(Tr("  du {0} au {1} (durée {2})"),
+                 {TextUtcNs(sc.firstNs), TextUtcNs(sc.lastNs), Duration(sc.lastNs - sc.firstNs)}));
+  c.out(Format(Tr("  fichiers : {0}"), {std::to_string(sc.files.size())}));
+  for (const auto& f : sc.files) {
+    std::string l = "    " + FileName(f.path) + "  " + Bytes(f.size) + "  ";
+    l += f.complete ? Tr("complet") : Tr("coupé (arrêt brutal)");
+    if (f.problems) l += Format(Tr(" ; {0} anomalies tolérées en fin de fichier"), {std::to_string(f.problems)});
+    c.out(l);
+  }
+  c.out(Format(Tr("  connexions : {0}"), {std::to_string(sc.channels.size())}));
+  for (const auto& ch : sc.channels) {
+    std::string l = "    " + ch.topic.substr(5) + " (" + ch.transport + ") : " +
+                    Format(Tr("{0} messages"), {std::to_string(ch.messages)});
+    if (ch.firstNs >= 0) l += ", " + TextUtcNs(ch.firstNs) + " → " + TextUtcNs(ch.lastNs);
+    c.out(l);
+  }
+  for (const auto& kv : s.transducerDepth) {
+    char b[32];
+    std::snprintf(b, sizeof b, "%.2f", kv.second);
+    c.out(Format(Tr("  immersion du sondeur {0} : {1} m"), {kv.first, std::string(b)}));
+  }
+  c.out(Format(Tr("  repères d'horloge : {0}"), {std::to_string(sc.clockMarks)}));
+  c.out(Format(Tr("  événements : {0}"), {std::to_string(sc.events.size())}));
+  constexpr size_t kMaxEvents = 30;
+  size_t shown = 0;
+  for (const auto& e : sc.events) {
+    if (e.type == "next_file" || e.type == "previous_file") continue;
+    if (shown++ == kMaxEvents) {
+      c.out(Tr("    … (--json : tous les événements)"));
+      break;
+    }
+    c.out("    " + TextUtcNs(e.tNs) + "  " + EventText(e));
+  }
+}
+
+void JsonRaw(JsonWriter& w, const RawSessionInfo& s, const RawScan& sc) {
+  w.beginObject().key("kind").value("raw").key("session").value(s.sessionId).key("simulated").value(s.simulated);
+  w.key("hb_version").value(s.hbVersion).key("host_id").value(s.hostId);
+  w.key("hydrosim_session");
+  if (s.hydrosimSession.empty()) w.null(); else w.value(s.hydrosimSession);
+  w.key("first_ns").value(sc.firstNs).key("last_ns").value(sc.lastNs).key("files").beginArray();
+  for (const auto& f : sc.files)
+    w.beginObject().key("path").value(f.path).key("index").value(static_cast<int64_t>(f.index)).key("size").value(f.size)
+        .key("complete").value(f.complete).key("problems").value(f.problems).endObject();
+  w.endArray().key("connections").beginArray();
+  for (const auto& ch : sc.channels)
+    w.beginObject().key("name").value(ch.topic.substr(5)).key("transport").value(ch.transport).key("messages")
+        .value(ch.messages).key("first_ns").value(ch.firstNs).key("last_ns").value(ch.lastNs).endObject();
+  w.endArray().key("transducer_depth_m").beginObject();
+  for (const auto& kv : s.transducerDepth) w.key(kv.first).value(kv.second);
+  w.endObject().key("clock_marks").value(sc.clockMarks).key("events").beginArray();
+  for (const auto& e : sc.events) {
+    w.beginObject().key("t_ns").value(e.tNs).key("type").value(e.type);
+    if (!e.connection.empty()) w.key("connection").value(e.connection);
+    if (!e.reason.empty()) w.key("reason").value(e.reason);
+    if (!e.text.empty()) w.key("text").value(e.text);
+    if (e.line >= 0) w.key("line").value(e.line);
+    w.endObject();
+  }
+  w.endArray().endObject();
+}
+
+bool EndsWith(const std::string& s, const std::string& e) {
+  return s.size() >= e.size() && s.compare(s.size() - e.size(), e.size(), e) == 0;
+}
+
+bool HasFiles(const std::string& dir, const std::string& ext) {
+  std::error_code ec;
+  for (fs::directory_iterator it(bathycore::util::U8Path(dir), ec), end; !ec && it != end; it.increment(ec))
+    if (it->is_regular_file(ec) && EndsWith(it->path().filename().u8string(), ext)) return true;
+  return false;
+}
+
+int CmdInfo(const Parsed& p, const CliContext& c) {
+  if (p.positional.size() != 1) {
+    HelpInfo(c);
+    return kUsage;
+  }
+  const std::string path = p.positional[0];
+  const bool json = p.has("json");
+  std::error_code ec;
+  const bool isDir = fs::is_directory(bathycore::util::U8Path(path), ec);
+  bool any = false;
+  JsonWriter w;
+  w.beginArray();
+  std::string err;
+  // brut : fichier .hbr.mcap, ou ceux du dossier
+  if (EndsWith(path, ".hbr.mcap") || isDir) {
+    std::vector<std::string> files;
+    if (isDir && !HasFiles(path, ".hbr.mcap")) {
+      // pas de brut dans ce dossier : journaux seulement
+    } else if (!FindSessionFiles(path, files, err)) {
+      c.err(err);
+      return kFail;
+    } else {
+      RawSessionInfo s;
+      RawScan sc;
+      if (!OpenRawSession(files, s, err) || !ScanRawSession(files, sc, err)) {
+        c.err(err);
+        return kFail;
+      }
+      if (json) JsonRaw(w, s, sc); else PrintRaw(c, s, sc);
+      any = true;
+    }
+  }
+  // journaux : fichier .hbj, ou ceux du dossier et de son sous-dossier rejeu/
+  if (EndsWith(path, ".hbj") || isDir) {
+    std::vector<std::string> dirs{path};
+    if (isDir) {
+      const std::string r = (bathycore::util::U8Path(path) / "rejeu").u8string();
+      if (fs::is_directory(bathycore::util::U8Path(r), ec)) dirs.push_back(r);
+    }
+    for (const auto& d : dirs) {
+      std::vector<std::string> files;
+      if (isDir && !HasFiles(d, ".hbj")) continue;
+      if (!FindJournals(d, files, err)) {
+        c.err(err);
+        return kFail;
+      }
+      JournalStats st;
+      if (!StatJournals(files, st, err)) {
+        c.err(err);
+        return kFail;
+      }
+      if (json) JsonJournal(w, st); else PrintJournal(c, st);
+      any = true;
+    }
+  }
+  if (!any) {
+    c.err(isDir ? Format(Tr("ni brut ni journal de sondes dans {0}"), {path})
+                : Format(Tr("ni brut (.hbr.mcap) ni journal de sondes (.hbj) : {0}"), {path}));
+    return kFail;
+  }
+  w.endArray();
+  if (json) c.out(w.str());
+  return kOk;
+}
+
+// ---------------------------------------------------------------- export
+int CmdExport(const Parsed& p, const CliContext& c) {
+  if (p.positional.size() != 1) {
+    HelpExport(c);
+    return kUsage;
+  }
+  std::vector<std::string> files;
+  std::string err;
+  if (!FindJournals(p.positional[0], files, err)) {
+    c.err(err);
+    return kFail;
+  }
+  CsvResult r;
+  if (!ExportCsv(files, p.get("sortie"), p.has("rejetees"), p.has("remplacer"), r, err)) {
+    c.err(err);
+    return kFail;
+  }
+  c.out(Format(Tr("{0} sondes écrites dans {1}"), {std::to_string(r.written), r.path}));
+  if (r.rejectedLeft)
+    c.out(Format(Tr("{0} sondes rejetées laissées de côté (--rejetees pour les garder)"),
+                 {std::to_string(r.rejectedLeft)}));
+  if (r.simulated) c.out(Tr("SIMULATION : données simulées (HydroSim), nom du fichier en _SIMULATION"));
+  return kOk;
+}
+
+// ---------------------------------------------------------------- rejeu
+std::string SessionDirOf(const std::vector<std::string>& files) {
+  std::string d = bathycore::util::U8Path(files.front()).parent_path().u8string();
+  return d.empty() ? std::string(".") : d;
+}
+
+int CmdReplayOffline(const Parsed& p, const CliContext& c, const RawSessionInfo& s) {
+  const std::string out =
+      p.has("sortie") ? p.get("sortie") : (bathycore::util::U8Path(SessionDirOf(s.files)) / "rejeu").u8string();
+  std::error_code ec;
+  const fs::path od = bathycore::util::U8Path(out);
+  fs::create_directories(od, ec);
+  if (!fs::is_directory(od, ec)) {
+    c.err(Format(Tr("dossier impossible à créer : {0}"), {out}));
+    return kFail;
+  }
+  // journaux déjà là pour cette session : refusés sauf --remplacer (alors effacés, ceux-là seulement)
+  const std::string key = "_" + s.sessionId.substr(0, 8);
+  std::vector<std::string> old;
+  for (fs::directory_iterator it(od, ec), end; !ec && it != end; it.increment(ec)) {
+    const std::string n = it->path().filename().u8string();
+    if (it->is_regular_file(ec) && EndsWith(n, ".hbj") && n.find(key) != std::string::npos)
+      old.push_back(it->path().u8string());
+  }
+  if (!old.empty()) {
+    if (!p.has("remplacer")) {
+      c.err(Format(Tr("un journal de cette session existe déjà : {0} (--remplacer pour le remplacer)"), {old.front()}));
+      return kFail;
+    }
+    for (const auto& f : old) bathycore::util::RemoveFile(f);
+  }
+  service::StoreOptions so;
+  so.dir = out;
+  so.session = s.sessionId;
+  so.hbVersion = c.hbVersion;
+  so.hydrosimSession = s.hydrosimSession;
+  so.simulated = s.simulated;
+  so.nameUs = s.firstNs / 1000;
+  process::RecipeOptions ro;
+  ro.transducerDepth = s.transducerDepth;
+  service::ReplayJournalResult r;
+  std::string err;
+  c.out(Format(Tr("rejeu de la session {0} ({1} fichiers bruts)…"), {s.sessionId, std::to_string(s.files.size())}));
+  if (!service::ReplayToJournal(MakeReplayFeed(s, c.stop), ro, so, r, err)) {
+    for (const auto& f : r.files) bathycore::util::RemoveFile(f);  // journal incomplet : pas laissé
+    c.err(Format(Tr("rejeu impossible : {0}"), {err}));
+    return kFail;
+  }
+  c.out(Format(Tr("{0} phrases relues, {1} sondes écrites"), {std::to_string(r.sentences), std::to_string(r.records)}));
+  for (const auto& st : r.streams)
+    c.out(Format(Tr("  flux {0} « {1} » : {2} sondes{3}"),
+                 {std::to_string(st.id), st.sensor, std::to_string(st.soundings),
+                  st.active ? std::string() : Tr(" (chemin remplacé)")}));
+  if (r.counters.noPosition)
+    c.out(Format(Tr("  {0} sondes écartées faute de position"), {std::to_string(r.counters.noPosition)}));
+  for (const auto& f : r.files) c.out(Format(Tr("journal : {0}"), {f}));
+  if (r.simulated) c.out(Tr("SIMULATION : données simulées (HydroSim)"));
+  return kOk;
+}
+
+int CmdReplayServe(const Parsed& p, const CliContext& c, const RawSessionInfo& s) {
+  double speed = 1;
+  if (p.has("vitesse")) {
+    std::string v = p.get("vitesse");
+    std::replace(v.begin(), v.end(), ',', '.');
+    if (!bathycore::util::ParseNumber(v, '.', speed) || speed < 0.1 || speed > 100) {
+      c.err(Format(Tr("vitesse invalide : {0} (0,1 à 100)"), {p.get("vitesse")}));
+      return kUsage;
+    }
+  }
+  // réseau et renvoi : ceux de la configuration (sans elle : valeurs du premier lancement) ; tout le rejeu est
+  // renvoyé (les filtres de la configuration nomment ses connexions, pas celles du brut)
+  app::AppConfig cfg = app::DefaultConfig(std::string(), "fr");
+  const std::string cfgPath = app::ResolveConfigPath(p.get("config"));
+  std::string text;
+  if (!cfgPath.empty() && bathycore::util::ReadWholeFile(cfgPath, text)) {
+    std::vector<std::string> errors;
+    if (!app::ParseConfig(text, cfg, errors)) {
+      c.err(Format(Tr("configuration refusée : {0}"), {cfgPath}));
+      for (const auto& e : errors) c.err("  " + e);
+      return kFail;
+    }
+  } else if (p.has("config")) {
+    c.err(Format(Tr("introuvable : {0}"), {cfgPath}));
+    return kFail;
+  }
+  io::ForwardConfig fwd = cfg.forward;
+  fwd.filters.clear();
+  std::string err;
+  if (fwd.enabled && !io::CheckForwardConfig(fwd, cfg.connections, err)) {
+    c.err(Format(Tr("renvoi vers OpenCPN : {0}"), {err}));
+    return kFail;
+  }
+  const std::string tmp =
+      (fs::temp_directory_path() / bathycore::util::U8Path("hydrobridge-rejeu-" +
+                                                            bathycore::util::Uuid::Random().str().substr(0, 8)))
+          .u8string();
+  std::error_code ec;
+  fs::create_directories(bathycore::util::U8Path(tmp), ec);
+  if (ec) {
+    c.err(Format(Tr("dossier impossible à créer : {0}"), {tmp}));
+    return kFail;
+  }
+  auto feed = std::make_shared<service::ReplayFeed>(MakeReplayFeed(s, nullptr));
+  feed->speed = speed;
+  service::ServiceOptions so;
+  so.replay = feed;
+  so.raw.hbVersion = c.hbVersion;
+  so.raw.simulated = s.simulated;
+  so.raw.hydrosimSession = s.hydrosimSession;
+  so.journalDir = tmp;
+  so.recipe.transducerDepth = s.transducerDepth;
+  so.batchNs = static_cast<int64_t>(cfg.batchS * 1e9);
+  so.forward = fwd;
+  so.wsAddress = cfg.netAddress;
+  so.wsPort = c.servePort >= 0 ? c.servePort : cfg.netPort;
+  service::Service svc;
+  const auto cleanup = [&] {
+    std::error_code e2;
+    fs::remove_all(bathycore::util::U8Path(tmp), e2);
+  };
+  if (!svc.start(so)) {
+    c.err(Format(Tr("rejeu servi impossible : {0}"), {svc.error()}));
+    cleanup();
+    return kFail;
+  }
+  char sp[32];
+  std::snprintf(sp, sizeof sp, "%g", speed);
+  c.out(Format(Tr("rejeu servi de la session {0} (×{1}) : session servie {2}"),
+               {s.sessionId, std::string(sp), svc.session()}));
+  c.out(Format(Tr("BathyView : HydroBridge sur cette machine, port {0}"), {std::to_string(svc.wsPort())}));
+  const io::ForwardStatus fs0 = svc.forwardStatus();
+  if (fwd.enabled) c.out(Format(Tr("navigation renvoyée vers OpenCPN : UDP {0}"), {fs0.destination}));
+  else c.out(Tr("navigation non renvoyée vers OpenCPN (renvoi désactivé dans la configuration)"));
+  if (s.simulated) c.out(Tr("SIMULATION : données simulées (HydroSim)"));
+  c.out(Tr("Ctrl+C pour arrêter"));
+  if (c.onServing) c.onServing(svc.wsPort());
+  bool interrupted = false;
+  for (;;) {
+    if (c.stop && c.stop->load()) {
+      interrupted = true;
+      break;
+    }
+    if (svc.replayFinished()) break;
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  }
+  const std::string rerr = svc.replayError();
+  svc.stopRecording();
+  const auto rc = svc.recipeCounters();
+  const auto fw = svc.forwardStatus();
+  svc.stop();
+  cleanup();
+  if (!rerr.empty() && !interrupted) {
+    c.err(Format(Tr("rejeu impossible : {0}"), {rerr}));
+    return kFail;
+  }
+  c.out(Format(interrupted ? Tr("rejeu servi arrêté : {0} sondes, {1} phrases renvoyées vers OpenCPN")
+                           : Tr("rejeu servi terminé : {0} sondes, {1} phrases renvoyées vers OpenCPN"),
+               {std::to_string(rc.produced), std::to_string(fw.sent)}));
+  return kOk;
+}
+
+int CmdReplay(const Parsed& p, const CliContext& c) {
+  if (p.positional.size() != 1) {
+    HelpReplay(c);
+    return kUsage;
+  }
+  if (p.has("servir") && (p.has("sortie") || p.has("remplacer"))) {
+    c.err(Tr("--servir ne s'emploie pas avec --sortie ni --remplacer"));
+    return kUsage;
+  }
+  if (!p.has("servir") && p.has("vitesse")) {
+    c.err(Tr("--vitesse ne s'emploie qu'avec --servir"));
+    return kUsage;
+  }
+  std::vector<std::string> files;
+  std::string err;
+  RawSessionInfo s;
+  if (!FindSessionFiles(p.positional[0], files, err) || !OpenRawSession(files, s, err)) {
+    c.err(err);
+    return kFail;
+  }
+  if (s.firstNs < 0) {
+    c.err(Format(Tr("aucune phrase dans le brut de la session {0}"), {s.sessionId}));
+    return kFail;
+  }
+  return p.has("servir") ? CmdReplayServe(p, c, s) : CmdReplayOffline(p, c, s);
+}
+
+}  // namespace
+
+bool IsCliCommand(const std::vector<std::string>& args) {
+  if (args.size() < 2) return false;
+  if (!Command(args[1]).empty()) return true;
+  return args[1] == "--aide" || args[1] == "--help" || args[1] == "-h";
+}
+
+int RunCli(const std::vector<std::string>& args, const CliContext& c) {
+  const Parsed p = Parse(args);
+  SetCliLanguage(p);
+  if (!p.bad.empty()) {
+    c.err(Format(Tr("option inconnue : {0}"), {p.bad}));
+    if (p.command == "info") HelpInfo(c);
+    else if (p.command == "rejeu") HelpReplay(c);
+    else if (p.command == "export") HelpExport(c);
+    else HelpGeneral(c);
+    return kUsage;
+  }
+  if (p.command.empty()) {
+    HelpGeneral(c);
+    return p.has("aide") ? kOk : kUsage;
+  }
+  if (p.has("aide")) {
+    if (p.command == "info") HelpInfo(c);
+    else if (p.command == "rejeu") HelpReplay(c);
+    else HelpExport(c);
+    return kOk;
+  }
+  if (p.command == "info") return CmdInfo(p, c);
+  if (p.command == "export") return CmdExport(p, c);
+  return CmdReplay(p, c);
+}
+
+}  // namespace hb::cli

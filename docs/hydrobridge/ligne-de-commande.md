@@ -1,0 +1,97 @@
+# HydroBridge — ligne de commande
+
+*English: [`command-line.md`](command-line.md).*
+
+Version du 2026-12-01 (consigne T06, A-VALIDER Q28). Les commandes sont dans le même programme que le service :
+`hydrobridge` sans commande lance le service ; `hydrobridge <commande>` fait un travail puis s'arrête. Les noms
+français et anglais sont acceptés (`rejeu` / `replay`, `--sortie` / `--output`…). Codes de sortie : **0** réussi,
+**1** échec (message sur la sortie d'erreur), **2** commande ou option mal écrite.
+
+```powershell
+hydrobridge --aide                 # liste des commandes
+hydrobridge rejeu --aide           # détail d'une commande
+hydrobridge info <…> --langue en   # langue : --langue, sinon celle de la configuration, sinon celle du système
+```
+
+Une **session** est un dossier de `Documents\HydroBridge\` (`~/HydroBridge/` sous Linux) : un ou plusieurs
+fichiers bruts `.hbr.mcap` et le journal de sondes `.hbj` (avec `_2.hbj`, `_3.hbj`… si un sondeur est apparu en
+cours de route). Le brut n'est **jamais modifié** par ces commandes.
+
+## `info` — décrire une session
+
+```powershell
+hydrobridge info "$env:USERPROFILE\Documents\HydroBridge\2026-11-30_1828_213f4876"
+hydrobridge info …\20261130_182825_213f4876_001.hbr.mcap      # un brut (et les autres fichiers de sa session)
+hydrobridge info …\2026-11-30_1828_213f4876.hbj --json         # un journal, sortie JSON (clés anglaises)
+```
+
+- **Brut** : session, version de HydroBridge, identifiant anonyme de l'installation, **SIMULATION** le cas échéant,
+  début, fin et durée, fichiers (taille, *complet* ou *coupé (arrêt brutal)*), connexions (transport, nombre de
+  messages, première et dernière heure), immersion des sondeurs enregistrée, repères d'horloge, événements (début
+  et fin de session, pertes et retours de source, réglages changés, notes).
+- **Journal** : format, référence des profondeurs, recette, nombre de sondes par état (valides, douteuses,
+  rejetées, interpolées), à l'estime, rejouées, sondes par flux (sondeur) avec leur période, emprise et
+  profondeurs extrêmes.
+- Un dossier de session montre le brut, le journal du direct et, s'il existe, celui de `rejeu\`.
+- Un brut abîmé (somme de contrôle fausse) est **refusé** ; un brut coupé par un arrêt brutal est lu.
+
+## `rejeu` — recalculer les sondes à partir du brut
+
+```powershell
+hydrobridge rejeu <dossier de session>                          # nouveau journal dans <session>\rejeu\
+hydrobridge rejeu <dossier de session> --sortie D:\essais\r1    # ailleurs
+hydrobridge rejeu <dossier de session> --remplacer              # remplace le journal déjà rejoué
+```
+
+Les phrases du brut passent, à leur **heure de réception enregistrée**, dans la recette « direct » (celle du
+service) avec l'**immersion des sondeurs enregistrée dans le brut**. Le résultat est un nouveau journal `.hbj`,
+de même nom que celui du direct, dont les sondes portent la marque **« rejeu »** (données simulées : toujours
+marquées). Sur une session complète, ce sont les mêmes sondes que celles du direct ; c'est la base du
+post-traitement (autres recettes plus tard). Un journal de la même session déjà présent dans le dossier de sortie
+n'est remplacé qu'avec `--remplacer`.
+
+### Revoir une sortie dans OpenCPN sans bateau : `--servir`
+
+```powershell
+hydrobridge rejeu <dossier de session> --servir                 # au rythme d'origine
+hydrobridge rejeu <dossier de session> --servir --vitesse 4     # 4 fois plus vite (0,1 à 100)
+```
+
+HydroBridge sert la session rejouée **comme le direct** : BathyView (onglet *Direct*, réglé sur cette machine)
+reçoit les sondes, et la navigation est renvoyée vers OpenCPN (le bateau suit sa route sur la carte). Réseau
+(adresse, port 10120) et renvoi (adresse, port 10111) sont ceux du fichier de configuration (`--config` pour en
+donner un autre) ; toutes les phrases du brut sont renvoyées. Le service ne doit pas tourner en même temps (même
+port). Arrêt à la fin de la session, ou par **Ctrl+C**. Rien n'est écrit dans le dossier de la session (journal
+temporaire, effacé à la fin) ; la session servie a son propre identifiant et l'état `replay`.
+
+## `export` — sondes en CSV
+
+```powershell
+hydrobridge export <dossier de session>                         # <journal>.csv à côté du journal
+hydrobridge export …\rejeu\2026-11-30_1828_213f4876.hbj --sortie D:\levés\sortie1.csv
+hydrobridge export <dossier de session> --rejetees              # garde aussi les sondes rejetées
+```
+
+- Virgule, point décimal, une ligne d'entête, une sonde par ligne, **triées par heure** ; champ vide = inconnu ;
+  les sondes rejetées sont laissées de côté sauf `--rejetees` (les douteuses restent : colonne `quality`).
+- **Session simulée** : le nom du fichier finit toujours par `_SIMULATION` (`sortie1_SIMULATION.csv`), colonne
+  `simulated` = 1 : la marque reste visible une fois le fichier importé.
+- Un fichier existant n'est remplacé qu'avec `--remplacer`.
+
+| Colonne | Contenu |
+|---|---|
+| `time_utc` | heure de la sonde, ISO 8601 UTC à la µs (`2026-11-30T18:28:31.250000Z`) |
+| `lat`, `lon` | position de la sonde, degrés WGS84 |
+| `z_m` | profondeur (m, positive vers le bas) |
+| `zref` | référence : `surface` (sous la surface, sans marée) ou nom du zéro |
+| `quality` | `valid`, `doubtful`, `rejected`, `interpolated` |
+| `simulated`, `dead_reckoning` | 1 / 0 : donnée simulée, position à l'estime |
+| `fix` | qualité de la position (contrat C2 § 2 bis) |
+| `tvu_m` | incertitude verticale (m) |
+| `stream` | flux (un par sondeur et par phrase) |
+| `chan`, `f_khz`, `bi_db`, `e1`, `e2` | voie, fréquence, attributs de fond (sondeurs qui les donnent) |
+
+**Import dans BathyView** : *Importer* → *Colonnes* : **Format personnalisé** → *Format…* : 1 ligne d'entête,
+séparateur virgule, point décimal, **X = colonne 3**, **Y = colonne 2**, **Z = colonne 4**, **date = colonne 1** ;
+*Valeurs Z* : profondeurs positives vers le bas ; *Référence verticale* : surface (sans marée) tant que les sondes ne
+sont pas réduites.

@@ -68,7 +68,7 @@ bool SoundingStore::newFile(std::string& err) {
   // nom : AAAA-MM-JJ_hhmm_<session8>.hbj (heure UTC de la création), puis _2, _3… pour les fichiers suivants
   if (files_.empty()) {
     char base[64];
-    const std::time_t t = static_cast<std::time_t>(SystemUs() / 1000000);
+    const std::time_t t = static_cast<std::time_t>((o_.nameUs > 0 ? o_.nameUs : SystemUs()) / 1000000);
     std::tm tm{};
 #if defined(_WIN32)
     gmtime_s(&tm, &t);

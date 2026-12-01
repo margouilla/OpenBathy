@@ -12,8 +12,8 @@ réseau local et la navigation à OpenCPN (UDP). Voir [`../../docs/architecture.
 **État : développement (V0).** Le dossier contient le brut d'acquisition (MCAP), les connexions NMEA 0183
 directes (série, UDP, TCP), le service du direct (sondes `DPT` / `DBT` positionnées par le GNSS, envoyées à
 BathyView par WebSocket, port 10120, contrat C2), le renvoi de la navigation vers OpenCPN et l'exécutable du
-service autonome (`hydrobridge` : configuration par fichier, page web locale, appairage, commandes), avec
-leurs essais (`tests/hydrobridge/`). Repris de `HydroBridge_pi` (historique conservé).
+service autonome (`hydrobridge` : configuration par fichier, page web locale, appairage, commandes) et sa ligne
+de commande (`info`, `rejeu`, `export` CSV), avec leurs essais (`tests/hydrobridge/`). Repris de `HydroBridge_pi` (historique conservé).
 
 ### Lancer le service
 
@@ -52,6 +52,18 @@ d'enregistrement, appareils) demandent le code, saisi une fois par appareil ; de
 code. Protocole : [`../../docs/hydrobridge/interface-commande.md`](../../docs/hydrobridge/interface-commande.md).
 Le banc d'essai `test_ws --serve` (rejeu d'une capture HydroSim) reste disponible pour les essais à la main.
 
+### Ligne de commande
+
+```powershell
+hydrobridge info   <dossier de session>             # brut et journal : fichiers, sources, événements, sondes
+hydrobridge rejeu  <dossier de session>             # sondes recalculées à partir du brut (<session>ejeu\)
+hydrobridge rejeu  <dossier de session> --servir    # session revue dans BathyView et OpenCPN, sans bateau
+hydrobridge export <dossier de session>             # sondes en CSV (session simulée : …_SIMULATION.csv)
+```
+
+Détail, colonnes du CSV et réglages d'import dans BathyView :
+[`../../docs/hydrobridge/ligne-de-commande.md`](../../docs/hydrobridge/ligne-de-commande.md).
+
 ### Matériel pour les connexions NMEA 0183
 
 - **UDP / TCP** : rien à acheter si un multiplexeur Wi-Fi ou une passerelle est déjà à bord.
@@ -83,7 +95,8 @@ default: in OpenCPN, add a network UDP connection on that port, **input only**),
 executable `hydrobridge` (settings file `hydrobridge.json` in `%APPDATA%\OpenBathy\HydroBridge\` or
 `~/.config/hydrobridge/`, data in `Documents\HydroBridge\` or `~/HydroBridge/`, one folder per session; commands
 need the 6-digit pairing code shown at launch, except from the machine itself; stop with Ctrl+C) and its local web page (`http://<machine>:10120/`: status, settings, start / stop, paired
-devices; works offline), with tests. For a serial link, an **opto-isolated USB – NMEA 0183 / RS-422
+devices; works offline), and its command line (`info`, `replay` [`--serve`], CSV `export`:
+[`../../docs/hydrobridge/command-line.md`](../../docs/hydrobridge/command-line.md)), with tests. For a serial link, an **opto-isolated USB – NMEA 0183 / RS-422
 adapter** is recommended (no brand required); never wire a Raspberry Pi's 3.3 V UART pins directly. Design
 documents are in French.
 

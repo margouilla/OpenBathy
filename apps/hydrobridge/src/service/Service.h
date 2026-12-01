@@ -29,10 +29,15 @@
 // de l'installation, A-VALIDER Q16 a).
 // Un fil de service (toutes les 50 ms) : recette, lots, envois ; les messages reçus sont traités dans les fils de
 // CivetWeb, qui ne font que noter les demandes.
+// Rejeu (T06, `hydrobridge rejeu`) : la session est lue dans un brut au lieu des connexions (ReplayFeed) ; le temps de
+// la recette et des lots est alors l'heure de réception enregistrée (rien n'est écrit dans un brut). Servi
+// (`ServiceOptions::replay`) : au rythme demandé, `status.state` = `replay` ; hors ligne (ReplayToJournal) : aussi vite
+// que possible, dans un `.hbj` seulement. Sondes marquées « rejeu » (contrat C2 § 6.4, bit 4).
 #pragma once
 
 #include "io/Acquisition.h"
 #include "process/DirectRecipe.h"
+#include "service/SoundingStore.h"
 
 #include "bathycore/net/WebSocket.h"
 #include "bathycore/util/Json.h"
@@ -41,9 +46,22 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace hb::service {
+
+// Phrases d'une session lue dans un brut : connexion (indice dans `sources`), heure de réception (ns UTC), phrase ;
+// `f` rend false pour arrêter
+using ReplaySink = std::function<bool(int conn, int64_t utcNs, std::string_view sentence)>;
+
+struct ReplayFeed {
+  std::vector<process::RecipeSource> sources;  // connexions du brut, dans l'ordre de leurs canaux
+  int64_t startUtcNs = 0;                       // heure de réception du premier message
+  double speed = 1;                             // servi : ×1 = rythme d'origine
+  // Parcourt les phrases dans l'ordre de réception ; false et `err` si le brut est illisible
+  std::function<bool(const ReplaySink& f, std::string& err)> forEach;
+};
 
 // Message reçu qui n'est ni hello ni fetch (fil de CivetWeb de ce client) : `type` et message lu
 using CommandHandler = std::function<void(uint64_t client, const bathycore::net::WsPeer& peer, const std::string& type,
@@ -67,6 +85,10 @@ struct ServiceOptions {
   bathycore::net::HttpHandler http;               // pages HTTP sur le port du WebSocket (facultatif)
   CommandHandler commands;                        // autres messages (facultatif ; sinon `error` `refused`)
   std::function<void(uint64_t client)> onClientClosed;  // facultatif
+  // Rejeu servi : non nul ⇒ phrases lues par `replay` (connexions et brut inutilisés ; `raw.sessionId` : session
+  // servie, tirée au hasard si vide ; journal dans `journalDir`, obligatoire) ; renvoi vers OpenCPN par `forward`
+  // (connexions nommées comme `replay->sources`)
+  std::shared_ptr<const ReplayFeed> replay;
 };
 
 struct ServiceStats {
@@ -100,6 +122,9 @@ class Service {
   // Fin de l'enregistrement en cours : connexions arrêtées, dernières sondes, session_end, fichiers fermés
   bool stopRecording();
   bool recording() const;
+  // Rejeu servi : toutes les phrases ont été lues (ou erreur : replayError()) ; l'appelant ferme par stopRecording
+  bool replayFinished() const;
+  std::string replayError() const;
 
   // Envoi à un client (commandes) ; false s'il n'existe plus
   bool sendTo(uint64_t client, const std::string& text);
@@ -127,5 +152,19 @@ class Service {
 // Identifiant de la recette « direct » (empreinte de sa description) et sa description JSON
 std::string DirectRecipeJson(const process::RecipeOptions& o);
 std::string DirectRecipeId(const process::RecipeOptions& o);
+
+// Rejeu hors ligne : phrases de `feed` → recette « direct » (`recipe`, sessionSimulated pris de `store.simulated`) →
+// journal `.hbj` (`store` : dossier, session, version… ; recette remplie ici). Même chemin que le direct, temps =
+// heure de réception enregistrée. false et `err` si le brut est illisible ou le journal impossible à écrire.
+struct ReplayJournalResult {
+  std::vector<std::string> files;  // journaux écrits (chemins complets)
+  uint64_t records = 0;
+  uint64_t sentences = 0;
+  process::RecipeCounters counters;
+  std::vector<process::RecipeStream> streams;
+  bool simulated = false;  // session ou source simulée
+};
+bool ReplayToJournal(const ReplayFeed& feed, const process::RecipeOptions& recipe, const StoreOptions& store,
+                     ReplayJournalResult& result, std::string& err);
 
 }  // namespace hb::service

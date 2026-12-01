@@ -47,6 +47,7 @@ struct StoreOptions {
   bool simulated = false;       // session simulée
   int64_t batchNs = 1000000000LL;
   int64_t memoryNs = 600LL * 1000000000LL;  // 10 min
+  int64_t nameUs = 0;  // heure du nom du fichier (µs UTC) ; 0 : heure de création (rejeu : début de la session)
 };
 
 class SoundingStore {

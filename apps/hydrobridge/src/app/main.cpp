@@ -14,12 +14,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 // hydrobridge [--config <fichier>] [--version] [--nouveau-code]   (A-VALIDER Q21)
+// hydrobridge info | rejeu | export …, hydrobridge --aide : ligne de commande (consigne T06, A-VALIDER Q28)
 // Tourne jusqu'à Ctrl+C, Ctrl+Break, la fermeture de la console (Windows), SIGINT ou SIGTERM : l'enregistrement est
 // alors fermé proprement (session_end, fichiers fermés, empreintes). Codes de sortie : 0 arrêt normal, 1 démarrage
 // impossible (message par erreur), 2 option inconnue.
 
 #include "app/App.h"
 #include "app/Lang.h"
+#include "cli/Cli.h"
 
 #include "bathycore/util/Text.h"
 
@@ -62,6 +64,12 @@ void Print(const std::string& s) {
   std::fputc('\n', stdout);
   std::fflush(stdout);
 }
+void PrintErr(const std::string& s) {
+  std::lock_guard<std::mutex> lk(g_printM);
+  std::fwrite(s.data(), 1, s.size(), stderr);
+  std::fputc('\n', stderr);
+  std::fflush(stderr);
+}
 
 #if defined(_WIN32)
 BOOL WINAPI OnConsole(DWORD ev) {
@@ -77,9 +85,37 @@ BOOL WINAPI OnConsole(DWORD ev) {
 void OnSignal(int) { g_stop = true; }
 #endif
 
+void InstallStopHandlers() {
+#if defined(_WIN32)
+  SetConsoleCtrlHandler(OnConsole, TRUE);
+#else
+  struct sigaction sa {};
+  sa.sa_handler = OnSignal;
+  sigemptyset(&sa.sa_mask);
+  sigaction(SIGINT, &sa, nullptr);
+  sigaction(SIGTERM, &sa, nullptr);
+  signal(SIGPIPE, SIG_IGN);
+#endif
+}
+
 int Run(const std::vector<std::string>& args) {
   hb::app::SetLanguage(hb::app::SystemLanguage());
   bathycore::util::SetTranslator(&hb::app::Translate);
+  if (hb::cli::IsCliCommand(args)) {
+    InstallStopHandlers();  // Ctrl+C : rejeu interrompu proprement
+    hb::cli::CliContext c;
+    c.out = Print;
+    c.err = PrintErr;
+    c.stop = &g_stop;
+    c.hbVersion = HB_VERSION;
+    const int rc = hb::cli::RunCli(args, c);
+    {
+      std::lock_guard<std::mutex> lk(g_doneM);
+      g_done = true;
+    }
+    g_doneCv.notify_all();
+    return rc;
+  }
   std::string config;
   bool newCode = false;
   for (size_t i = 1; i < args.size(); ++i) {
@@ -94,6 +130,7 @@ int Run(const std::vector<std::string>& args) {
     } else {
       Print(Format(Tr("option inconnue : {0}"), {args[i]}));
       Print(Tr("usage : hydrobridge [--config <fichier>] [--version] [--nouveau-code]"));
+      Print(Tr("        hydrobridge --aide : commandes info, rejeu, export"));
       return 2;
     }
   }
@@ -106,16 +143,7 @@ int Run(const std::vector<std::string>& args) {
     Print(Format(Tr("nouveau code d'appairage : {0}"), {code}));
     return 0;
   }
-#if defined(_WIN32)
-  SetConsoleCtrlHandler(OnConsole, TRUE);
-#else
-  struct sigaction sa {};
-  sa.sa_handler = OnSignal;
-  sigemptyset(&sa.sa_mask);
-  sigaction(SIGINT, &sa, nullptr);
-  sigaction(SIGTERM, &sa, nullptr);
-  signal(SIGPIPE, SIG_IGN);
-#endif
+  InstallStopHandlers();
   hb::app::AppOptions o;
   o.configPath = config;
   o.hbVersion = HB_VERSION;

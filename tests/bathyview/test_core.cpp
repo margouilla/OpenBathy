@@ -1716,6 +1716,29 @@ int main(int argc, char** argv) {
           f.colZ == 3 && f.colDate == 4);
     lo.text = f;
     CHECK(LoadXYZ(path, lo, pc, e) && pc.size() == 2 && std::fabs(pc.z[1] - 12.7f) < 1e-4f);
+    // export CSV de HydroBridge (consigne T06, A-VALIDER Q28 c) : fichier écrit par l'essai hydrobridge_cli, lu avec
+    // les réglages que donne l'aide de `hydrobridge export` (1 ligne d'entête, virgule, X = 3, Y = 2, Z = 4, date = 1)
+    {
+      const std::string csv = std::string(PD_TEST_DATA) + "/../../hydrobridge/data/export_attendu.csv";
+      TextFormat hf;
+      hf.custom = true;
+      hf.skipLines = 1;
+      hf.sep = ',';
+      hf.decimal = '.';
+      hf.colX = 3;
+      hf.colY = 2;
+      hf.colZ = 4;
+      hf.colDate = 1;
+      LoadOptions hl;
+      hl.text = hf;
+      hl.zsign = LoadOptions::ZSign::DepthPositive;
+      PointCloud hp;
+      CHECK(LoadXYZ(csv, hl, hp, e) && hp.size() == 5);
+      CHECK(std::fabs(hp.lat(0) - 48.380119) < 2e-7 && std::fabs(hp.lon(0) + 4.4922955) < 2e-7);
+      CHECK(std::fabs(hp.z[0] - 15.99f) < 1e-3f && std::fabs(hp.z[4] - 123.456f) < 1e-3f);
+      CHECK(std::fabs(hp.lat(4) + 33.8) < 2e-7 && std::fabs(hp.lon(4) - 151.2) < 2e-7);
+      CHECK(hp.tMin == 1795687200LL && hp.tMax == 1795687201LL);  // 2026-11-26 10:00:00 et 10:00:01 UTC
+    }
     // NONNA-10 (ian5142) : tabulations, DMS, date AAAAMMJJ avant 1970
     {
       std::ofstream o(path);

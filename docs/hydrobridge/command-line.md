@@ -1,0 +1,78 @@
+# HydroBridge — command line
+
+*Français : [`ligne-de-commande.md`](ligne-de-commande.md).*
+
+Version of 2026-12-01. The commands live in the same program as the service: `hydrobridge` without a command
+starts the service; `hydrobridge <command>` does one job and exits. French and English names are accepted
+(`replay` / `rejeu`, `--output` / `--sortie`…). Exit codes: **0** success, **1** failure (message on standard
+error), **2** wrong command or option.
+
+```powershell
+hydrobridge --help                  # list of commands
+hydrobridge replay --help           # details of one command
+hydrobridge info <…> --language en  # language: --language, else the configuration's, else the system's
+```
+
+A **session** is a folder of `Documents\HydroBridge\` (`~/HydroBridge/` on Linux): one or more raw files
+`.hbr.mcap` and the sounding journal `.hbj` (plus `_2.hbj`, `_3.hbj`… when a sounder appeared during the
+session). These commands **never modify** the raw files.
+
+## `info` — describe a session
+
+```powershell
+hydrobridge info "$env:USERPROFILE\Documents\HydroBridge\2026-11-30_1828_213f4876"
+hydrobridge info …\20261130_182825_213f4876_001.hbr.mcap      # a raw file (and the other files of its session)
+hydrobridge info …\2026-11-30_1828_213f4876.hbj --json         # a journal, JSON output
+```
+
+Raw files: session, HydroBridge version, anonymous installation id, **SIMULATION** if so, start, end and
+duration, files (size, *complete* or *cut (abrupt stop)*), connections (transport, messages, first and last time),
+recorded transducer depths, clock marks, events. Journals: format, depth reference, recipe, soundings by state,
+dead-reckoned, replayed, soundings per stream, extent. A damaged raw file (wrong checksum) is **refused**; a raw
+file cut by an abrupt stop is read.
+
+## `replay` — recompute soundings from the raw files
+
+```powershell
+hydrobridge replay <session folder>                           # new journal in <session>\rejeu\
+hydrobridge replay <session folder> --output D:\tests\r1
+hydrobridge replay <session folder> --replace                 # replaces the journal already replayed
+```
+
+Raw sentences go, at their **recorded reception time**, through the service's 'direct' recipe with the
+**transducer depths recorded in the raw files**. The result is a new `.hbj` journal, same name as the live one,
+whose soundings carry the **'replay'** flag (simulated data stay flagged). On a complete session these are the
+same soundings as the live ones.
+
+### Review a trip in OpenCPN without the boat: `--serve`
+
+```powershell
+hydrobridge replay <session folder> --serve
+hydrobridge replay <session folder> --serve --speed 4         # 4 times faster (0.1 to 100)
+```
+
+HydroBridge serves the replayed session **like live data**: BathyView (*Live* tab, set to this machine) receives
+the soundings and navigation is forwarded to OpenCPN. Network (port 10120) and forwarding (port 10111) come from
+the configuration file (`--config` for another one); all raw sentences are forwarded. The service must not run at
+the same time (same port). Stops at the end of the session or with **Ctrl+C**. Nothing is written in the session
+folder; the served session has its own id and the `replay` state.
+
+## `export` — soundings as CSV
+
+```powershell
+hydrobridge export <session folder>                           # <journal>.csv next to the journal
+hydrobridge export …\rejeu\2026-11-30_1828_213f4876.hbj --output D:\surveys\trip1.csv
+hydrobridge export <session folder> --include-rejected
+```
+
+Comma, decimal point, one header line, one sounding per line, **sorted by time**; empty field = unknown; rejected
+soundings are left out unless `--include-rejected`. **Simulated session**: the file name always ends in
+`_SIMULATION` and column `simulated` = 1. An existing file is only replaced with `--replace`.
+
+Columns: `time_utc` (ISO 8601 UTC, µs), `lat`, `lon` (WGS84 degrees), `z_m` (m, positive down), `zref`
+(`surface` or datum name), `quality` (`valid`, `doubtful`, `rejected`, `interpolated`), `simulated`,
+`dead_reckoning` (1 / 0), `fix`, `tvu_m`, `stream`, `chan`, `f_khz`, `bi_db`, `e1`, `e2`.
+
+**Import into BathyView**: *Import* → *Columns*: **Custom format** → *Format…*: 1 header line, comma, decimal
+point, **X = column 3**, **Y = column 2**, **Z = column 4**, **date = column 1**; *Z values*: depths positive down;
+*Vertical reference*: surface (no tide) until soundings are reduced.

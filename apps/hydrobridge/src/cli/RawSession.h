@@ -1,0 +1,78 @@
+// OpenBathy - HydroBridge : session du brut vue par la ligne de commande (inspection, rejeu)
+// Copyright (C) 2026 Marcaurelio Franzetti <marcaurelio.franzetti@gmail.com>
+//
+// This program is free software; you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation; either version 2 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// Consigne T06 : une session = les fichiers `.hbr.mcap` d'un dossier de session (ou ceux de la session d'un fichier
+// donné), lus par RawSessionReader (sommes de contrôle vérifiées). Connexions = canaux `/raw/<connexion>` dans
+// l'ordre de leurs numéros (ordre des connexions de l'enregistrement, donc des sources de la recette) ; immersion
+// des sondeurs lue dans la dernière pièce jointe `registry.json` (clé `sounders` de la configuration, T05a). Le brut
+// n'est jamais modifié.
+#pragma once
+
+#include "process/DirectRecipe.h"
+#include "service/Service.h"
+
+#include <atomic>
+#include <cstdint>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace hb::cli {
+
+struct RawSessionInfo {
+  std::vector<std::string> files;  // dans l'ordre de leurs numéros
+  std::string sessionId, hbVersion, hostId, hydrosimSession;
+  bool simulated = false;
+  std::vector<process::RecipeSource> sources;  // canaux /raw/ (nom de connexion, transport)
+  std::map<std::string, double> transducerDepth;  // immersion par sondeur (registre)
+  std::string registry;                           // dernière pièce jointe registry.json (texte)
+  int64_t firstNs = -1;                           // premier message d'une connexion (ns UTC) ; -1 : aucun
+};
+
+// Fichiers du brut d'une session : `path` = fichier `.hbr.mcap` (tous les fichiers de sa session, dans son dossier)
+// ou dossier d'une seule session. false et `err` (message traduit) sinon.
+bool FindSessionFiles(const std::string& path, std::vector<std::string>& files, std::string& err);
+bool OpenRawSession(const std::vector<std::string>& files, RawSessionInfo& out, std::string& err);
+// Phrases des connexions dans l'ordre de réception ; `stop` (facultatif) arrête la lecture (err « interrompu »)
+service::ReplayFeed MakeReplayFeed(const RawSessionInfo& s, const std::atomic<bool>* stop);
+
+// Inspection (hydrobridge info)
+struct RawChannelScan {
+  std::string topic, transport;
+  uint64_t messages = 0;
+  int64_t firstNs = -1, lastNs = -1;
+};
+struct RawEventScan {
+  int64_t tNs = 0;
+  std::string type, connection, reason, text;
+  int64_t line = -1;
+};
+struct RawFileScan {
+  std::string path;
+  uint32_t index = 0;
+  int64_t size = 0;
+  bool complete = false;
+  uint64_t problems = 0;  // anomalies tolérées en fin de fichier coupé
+};
+struct RawScan {
+  std::vector<RawFileScan> files;
+  std::vector<RawChannelScan> channels;  // /raw/ seulement
+  std::vector<RawEventScan> events;
+  uint64_t clockMarks = 0;  // repères /hb/clock
+  int64_t firstNs = -1, lastNs = -1;
+};
+bool ScanRawSession(const std::vector<std::string>& files, RawScan& out, std::string& err);
+
+}  // namespace hb::cli

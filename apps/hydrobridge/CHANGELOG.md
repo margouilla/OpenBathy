@@ -2,6 +2,25 @@
 
 ## Non publié
 
+### 2026-12-01 — T06 : ligne de commande
+
+- **Commandes** de l'exécutable `hydrobridge` (A-VALIDER Q28 ; `docs/hydrobridge/ligne-de-commande.md`, version
+  anglaise `command-line.md`) ; noms français et anglais ; `--aide` / `--help` ; `--langue` ; codes de sortie 0 / 1 / 2 :
+  - `info` : brut (`.hbr.mcap`), journal (`.hbj`) ou dossier de session — fichiers (complet / coupé), connexions,
+    immersion des sondeurs, repères d'horloge, événements ; sondes par état et par flux, emprise ; `--json` ;
+  - `rejeu` : sondes recalculées à partir du brut (recette « direct », immersion enregistrée), nouveau journal
+    marqué « rejeu » dans `<session>/rejeu/` (`--sortie`, `--remplacer`) ; `--servir [--vitesse x]` : session
+    rejouée servie à BathyView comme le direct (état `replay`) et navigation renvoyée vers OpenCPN ;
+  - `export` : sondes en CSV (virgule, point décimal, entête anglaise, triées par heure ; rejetées écartées sauf
+    `--rejetees` ; session simulée : nom en `…_SIMULATION.csv`), lisible par l'import « Format personnalisé » de
+    BathyView.
+- `hb_service` : rejeu dans le service (`ServiceOptions::replay`, `replayFinished`) et hors ligne
+  (`ReplayToJournal`) ; `StoreOptions::nameUs`.
+- `hb_cli` (`src/cli/`) : lecture d'une session du brut, journaux et CSV, commandes ; 99 textes ajoutés à
+  `LangEn.inc`.
+- Essais : `hydrobridge_cli`, `hydrobridge_cli_csv`, `hydrobridge_cli_csv_fixe` (`tools/check_csv.py`) ; lecture du
+  CSV par BathyView dans `bathyview_core`.
+
 ### 2026-11-30 — T05b : page web locale
 
 - **Page web** (`web/index.html`, `style.css`, `app.js` ; HTML, CSS et JavaScript sans bibliothèque ni ressource
