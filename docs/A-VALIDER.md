@@ -686,3 +686,68 @@ d'installation (Q8), jamais un chemin de la machine pris dans le brut (il n'y en
 
 - **Recommandation** : a et b comme proposés ; c comme proposé ; d option 1 ; e option 1.
 - **Réponse** (2026-12-01) : **comme recommandé** (a, b, c comme proposés ; d option 1 : `…_SIMULATION.csv` imposé ; e option 1 : `rejeu --servir` dans T06).
+
+## Q29 — 2026-12-01 — T07a : source « Direct » dans BathyView (§ 6.2, points 1, 4 et 5)
+
+Consigne : `docs/bathyview/taches/T07-source-direct.md`. Aujourd'hui le direct n'est qu'en mémoire, sous la surface
+et sans marée, et une nouvelle session efface la précédente (Q15, Q27).
+
+**a) Où vont les sondes** :
+  1. **Une source par session dans la base courante**, gardée après la fermeture d'OpenCPN : nom
+     « Direct AAAA-MM-JJ hh:mm » (heure UTC du début), classe « Direct », visible dans *Gestion des données* comme
+     les autres (masquer, supprimer, priorités). Les sessions précédentes restent sur la carte.
+  2. Source temporaire en mémoire seulement (perdue à la fermeture d'OpenCPN).
+
+**b) Marée** (les profondeurs reçues sont sous la surface) :
+  1. **Chaque sonde réduite au zéro des cartes par la marée de l'onglet *Marée*, à l'heure de la sonde** (stations
+     OpenCPN, FES2022 ou marégraphe, selon le réglage). Si aucune marée n'est disponible (stations d'OpenCPN
+     éteintes, pas d'atlas, pas de mesure) : source rangée **« non rattachée, sans marée »** (comme un lac), le nom
+     finit par « (sans marée) », et l'onglet *Direct* l'écrit en orange.
+  2. Pas de réduction : toutes les sources « Direct » restent sous la surface (écart de la hauteur d'eau avec les
+     cartes, plusieurs mètres en Bretagne).
+  3. Réduction seulement par un marégraphe (mesure réelle) ; sinon « sans marée ».
+
+**c) Mise en grille** :
+  - **toutes les 30 s** et à la fin de la session ; **pas de 5 m** (sondeur à 1–2 Hz à 5 nœuds : une sonde tous les
+    1,5–3 m le long de la route) ; moyenne des sondes de chaque case ; **aucune interpolation** pendant le direct
+    (cases mesurées seulement ; l'interpolation entre les routes vient à la conversion, Q30) ;
+  - sondes **valides** seulement ; case « **Inclure les sondes douteuses** » dans l'onglet *Direct* (décochée) ;
+    les rejetées jamais ;
+  - réglage « Pas de la grille du direct » : 2, 5 ou 10 m (5 par défaut).
+
+**d) Affichage** : sessions précédentes par leur surface (palette, ombrage, isobathes comme les autres sources) ;
+session en cours : ses points par-dessus sa surface, comme aujourd'hui (case « Afficher les sondes du direct ») ;
+plus d'effacement à la nouvelle session. Onglet *Direct* : ligne « Source : Direct 2026-12-01 09:12 — 12 345 sondes,
+grille il y a 12 s, marée : FES2022 ».
+
+**e) Session simulée** : source rangée aussi (essais avec HydroSim), nom « Direct … SIMULATION », bandeau
+« SIMULATION » sur la carte **tant qu'une source simulée est affichée** ; jamais convertie en source normale sans
+confirmation (Q30).
+
+**f) Textes** : anglais et russe proposés sur le modèle des textes existants (« Direct » → *Live* / *Прямой приём* ;
+« Inclure les sondes douteuses » → *Include doubtful soundings* / *Включать сомнительные промеры* ; « sans marée »
+→ *no tide* / *без прилива*…), liste complète relue avec vous avant le commit.
+
+- **Recommandation** : a 1 ; b 1 ; c, d, e, f comme proposés.
+- **Réponse** :
+
+## Q30 — 2026-12-01 — T07b : fin de session et import d'un journal `.hbj` (§ 6.2, points 1, 4 et 6)
+
+**a) Fin de session** (HydroBridge annonce `session_end`) :
+  1. **Pas de fenêtre qui s'ouvre** (en mer, rien ne doit gêner) : la source reste « Direct » ; dans l'onglet
+     *Direct* et dans *Gestion des données*, bouton **« Convertir en source normale… »** : ouvre les réglages d'un
+     import (interpolation, analyse du levé, résolution, classe, date) et recalcule la source à partir de **toutes**
+     les sondes de la session, redemandées à HydroBridge, ou, s'il n'est plus joignable, lues dans un `.hbj` choisi
+     (rejeu de T06 compris) ; la source devient une source comme les autres (classe choisie).
+  2. Une fenêtre « Session terminée : convertir maintenant ? » à chaque fin de session.
+- **Session simulée** : la conversion demande une confirmation (« Données simulées : la source restera marquée
+  SIMULATION. Convertir quand même ? »).
+- **Supprimer** une source « Direct » : comme toute source (*Gestion des données*, avec confirmation) ; rien
+  d'automatique.
+
+**b) Import d'un journal `.hbj`** (session d'une autre machine, rejeu de `hydrobridge rejeu`) : nouveau format dans
+*Importer* (« Journal HydroBridge (.hbj) »), mêmes réglages que les autres nuages ; marée à l'heure de chaque sonde
+comme Q29 b ; sondes rejetées écartées, douteuses selon la case ; session simulée marquée et confirmée comme en a.
+
+- **Recommandation** : a 1 ; b comme proposé.
+- **Réponse** :
