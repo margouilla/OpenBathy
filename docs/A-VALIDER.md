@@ -729,7 +729,7 @@ confirmation (Q30).
 → *no tide* / *без прилива*…), liste complète relue avec vous avant le commit.
 
 - **Recommandation** : a 1 ; b 1 ; c, d, e, f comme proposés.
-- **Réponse** :
+- **Réponse** (2026-12-01) : **comme recommandé** (a 1 : source par session dans la base ; b 1 : marée de l'onglet *Marée* à l'heure de chaque sonde, sinon « sans marée » ; c, d, e, f comme proposés).
 
 ## Q30 — 2026-12-01 — T07b : fin de session et import d'un journal `.hbj` (§ 6.2, points 1, 4 et 6)
 
@@ -750,4 +750,4 @@ confirmation (Q30).
 comme Q29 b ; sondes rejetées écartées, douteuses selon la case ; session simulée marquée et confirmée comme en a.
 
 - **Recommandation** : a 1 ; b comme proposé.
-- **Réponse** :
+- **Réponse** (2026-12-01) : **comme recommandé** (a 1 : bouton « Convertir en source normale… », sans fenêtre en fin de session ; b : import `.hbj`).
