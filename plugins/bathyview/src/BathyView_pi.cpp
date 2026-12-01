@@ -3868,10 +3868,10 @@ void BathyView_pi::LiveStoreTick() {
       m.level = L.grid->level();
       m.res = m_set.liveStep;
       m.crs = "WGS84";
-      m.vref = L.tide == 1 ? L.tideLabel : std::string(pd::tr("sans marée"));
+      m.vref = DatumName((Datum)m.datum);  // comme un import ; la marée employée est dans l'information
       m.params = "live=1\nsession=" + L.session + "\nsimulated=" + (L.simulated ? "1" : "0") +
                  "\nstep=" + std::to_string(m_set.liveStep) + "\ndoubtful=" + (m_set.liveDoubtful ? "1" : "0") +
-                 "\ntide=" + L.tideLabel + "\n";
+                 "\ntide=" + L.tideLabel + "\nzFeet=0\n";  // sondes de HydroBridge : mètres (SI)
       char b[512];
       std::snprintf(b, sizeof b,
                     pd::tr("Direct de HydroBridge, session %s ; grille au pas de %d m, sans interpolation ; "

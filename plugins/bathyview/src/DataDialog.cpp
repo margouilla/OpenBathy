@@ -610,6 +610,7 @@ void DataDialog::RefreshDb() {
       wxString u = "?";
       const size_t k = d.params.find("zFeet=");
       if (k != std::string::npos) u = d.params.compare(k + 6, 1, "1") == 0 ? "ft" : "m";
+      if (pd::IsLiveSource(d)) u = "m";  // direct de HydroBridge : toujours en mètres
       m_tree->SetItemText(it, 9, u);
     }
     m_tree->SetItemText(it, 10, W8(d.imported.c_str()));
