@@ -132,6 +132,7 @@ The panel is divided into three tabs:
 |---|---|
 | **Data** | At the top: database folder (bathymetry `.pdb` and imagery `.pdi`), *Stop* and status line of the running operation. On the left: list of `.pdb` files (tick to show or hide), **Data management (import)…**, *All* / *None*, *Centre*, then *Coastline* (§ 5). On the right: imported images, *Import…* and imagery import settings (§ 9), then *Vertical reference surfaces* (§ 5) |
 | **Tide** | Tide source and moment, information line, **Tide curve…** (§ 8) |
+| **Live** | Live data from HydroBridge, live soundings, "Live" source of the session (§ 9a) |
 | **Display** | Every appearance setting, without scrolling: at the top, layers shown and vertical reference of the depths (§ 5); on the left, palette and thresholds (§ 6), contours and soundings (§ 7); on the right, relief and smoothing, imagery (§ 9), banner and cursor (§ 7). |
 
 The *Cursor: …* line (depth under the cursor) stays visible below the tabs,
@@ -840,6 +841,54 @@ file.
 > 🧪 **Testers — check:** import a reflectivity mosaic; its white or black
 > background disappears; the cursor shows dB or grey levels; the order and
 > opacity of the two layers change the overlay at once.
+
+## 9a. Live data from HydroBridge
+
+[HydroBridge](../../../apps/hydrobridge/README.md) acquires soundings on board; BathyView receives them live over
+the boat network (**Live** tab) and stores them in its database.
+
+**Live tab**
+
+| Setting | Role |
+|---|---|
+| *Receive live data from HydroBridge* | ticked by default; nothing changes when HydroBridge cannot be reached |
+| *HydroBridge address*, *Port* | `localhost` and `10120` by default (HydroBridge on the same computer) |
+| *Show live soundings* | points of the current session, coloured by the palette (doubtful ringed, rejected grey), depths **below the surface**, no tide |
+| *Include doubtful soundings* | unticked by default: only valid soundings go into the database; rejected ones never |
+| *Live grid step* | 2, 5 or 10 m (5 m by default); applies to the next sessions |
+| *Clear live soundings* | removes the points from the chart (the database source stays) |
+
+The *Source* line sums up the current session, for example:
+"Source: Live 2026-12-01 09:12 — 12,345 soundings, gridded 12 s ago, tide: FES2022".
+It is written in **orange** when the source has no tide or a gridding failed.
+
+**One source per session.** Each HydroBridge session becomes a source of the current database, named
+"Live YYYY-MM-DD hh:mm" (UTC start time), class "Live". It is managed in *Data management* like any source
+(hide, delete, priorities) and stays after OpenCPN is closed. A database must be open (*Data* tab); otherwise
+the *Source* line says so and the soundings are only drawn.
+
+**Tide.** HydroBridge sends depths below the surface. Each sounding is reduced to chart datum by the tide of the
+*Tide* tab (§ 8: OpenCPN stations, FES2022 or tide gauge), **at the time of the sounding** (height computed
+every minute and interpolated), even when the tide is not applied to the display. When no tide is available at
+the start of the session (OpenCPN tide data off, no FES2022 atlas, no tide gauge), the source is stored **not
+tied, no tide** (like a lake): its name ends with "(no tide)". With a tide gauge, soundings newer than the last
+published measurement wait for the next one ("soundings waiting for the tide").
+
+**Gridding.** Every 30 s and at the end of the session, the new soundings are added to the source: mean of the
+soundings of each cell, **no interpolation** (measured cells only). The chart shows previous sessions as
+surfaces (palette, hillshade, contours) and the current session as its points over its surface. A new session
+clears nothing.
+
+**Simulation.** A HydroSim session is stored too, named "Live … SIMULATION"; the **SIMULATION** banner stays
+on the chart as long as a simulated source is displayed.
+
+**OpenCPN restarted during a session**: BathyView asks HydroBridge for the whole session again and rebuilds the
+source identically.
+
+> 🧪 **Testers — please check:** a session (HydroSim) creates its source in *Data management*; the *Source*
+> line moves on every 30 s; with the FES2022 tide or a station, depths of the source are at chart datum (compare
+> with a sounding of the chart); tide off: "(no tide)" source in orange; a second session leaves the first on
+> the chart.
 
 ## 10. Units and language
 

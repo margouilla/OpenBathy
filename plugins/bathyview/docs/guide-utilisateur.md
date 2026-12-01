@@ -140,6 +140,7 @@ Le panneau est découpé en trois onglets :
 |---|---|
 | **Données** | En haut : dossier de la base (bathymétrie `.pdb` et imagerie `.pdi`), *Arrêter* et ligne d'état de l'opération en cours. À gauche : liste des fichiers `.pdb` (case : afficher / masquer), **Gestion des données (import)…**, *Tout* / *Aucun*, *Centrer*, puis *Trait de côte* (§ 5). À droite : images importées, *Importer…* et réglages d'import de l'imagerie (§ 9), puis *Surfaces de référence verticale* (§ 5) |
 | **Marée** | Source et moment de la marée, ligne d'information, **Courbe de marée…** (§ 8) |
+| **Direct** | Réception du direct de HydroBridge, sondes du direct, source « Direct » de la session (§ 9 bis) |
 | **Affichage** | Tous les réglages d'aspect, sans défilement : en haut, couches affichées et référence verticale des profondeurs (§ 5) ; à gauche, palette et seuils (§ 6), isobathes et sondes (§ 7) ; à droite, relief et lissage, imagerie (§ 9), bandeau et curseur (§ 7). |
 
 La ligne *Curseur : …* (profondeur sous le curseur) reste affichée sous les
@@ -874,6 +875,55 @@ d'origine.
 > 🧪 **Testeurs — à vérifier :** importer une mosaïque de réflectivité ; son
 > fond blanc ou noir disparaît ; le curseur indique des dB ou des niveaux ;
 > l'ordre et l'opacité des deux couches modifient aussitôt la superposition.
+
+## 9 bis. Direct de HydroBridge
+
+[HydroBridge](../../../apps/hydrobridge/README.md) acquiert les sondes à bord ; BathyView les reçoit en direct
+par le réseau du bord (onglet **Direct**) et les range dans sa base.
+
+**Onglet Direct**
+
+| Réglage | Rôle |
+|---|---|
+| *Recevoir le direct de HydroBridge* | coché par défaut ; sans HydroBridge joignable, rien ne change |
+| *Adresse de HydroBridge*, *Port* | `localhost` et `10120` par défaut (HydroBridge sur le même ordinateur) |
+| *Afficher les sondes du direct* | points de la session en cours, colorés par la palette (douteuses cerclées, rejetées grises), profondeurs **sous la surface**, sans marée |
+| *Inclure les sondes douteuses* | décoché par défaut : seules les sondes valides vont dans la base ; les rejetées jamais |
+| *Pas de la grille du direct* | 2, 5 ou 10 m (5 m par défaut) ; vaut pour les sessions suivantes |
+| *Effacer les sondes du direct* | retire les points de la carte (la source de la base reste) |
+
+La ligne *Source* résume la session en cours, par exemple :
+« Source : Direct 2026-12-01 09:12 — 12 345 sondes, grille il y a 12 s, marée : FES2022 ».
+Elle est écrite en **orange** quand la source est « sans marée » ou qu'une mise en grille a échoué.
+
+**Une source par session.** Chaque session de HydroBridge devient une source de la base courante, nommée
+« Direct AAAA-MM-JJ hh:mm » (heure UTC du début), de classe « Direct ». Elle se gère dans *Gestion des
+données* comme toute source (masquer, supprimer, priorités) et reste après la fermeture d'OpenCPN. Une base
+doit être ouverte (onglet *Données*) ; sinon la ligne *Source* le signale et les sondes ne sont que dessinées.
+
+**Marée.** HydroBridge envoie des profondeurs sous la surface. Chaque sonde est ramenée au zéro des cartes par la
+marée de l'onglet *Marée* (§ 8 : stations OpenCPN, FES2022 ou marégraphe), **à l'heure de la sonde** (hauteur
+calculée à chaque minute et interpolée), même si la marée n'est pas appliquée à l'affichage. Si aucune marée
+n'est disponible au début de la session (stations d'OpenCPN éteintes, pas d'atlas FES2022, pas de marégraphe),
+la source est rangée **non rattachée, sans marée** (comme un lac) : son nom finit par « (sans marée) ». Avec un
+marégraphe, les sondes plus récentes que la dernière mesure diffusée attendent la suivante (« sondes en attente
+de marée »).
+
+**Mise en grille.** Toutes les 30 s et à la fin de la session, les nouvelles sondes sont ajoutées à la source :
+moyenne des sondes de chaque case, **sans interpolation** (seules les cases mesurées). La carte montre les
+sessions précédentes par leur surface (palette, ombrage, isobathes) et la session en cours par ses points
+par-dessus sa surface. Une nouvelle session n'efface rien.
+
+**Simulation.** Une session de HydroSim est rangée aussi, nommée « Direct … SIMULATION » ; le bandeau
+**SIMULATION** reste sur la carte tant qu'une source simulée est affichée.
+
+**OpenCPN relancé pendant une session** : BathyView redemande toute la session à HydroBridge et refait la source à
+l'identique.
+
+> 🧪 **Testeurs — à vérifier :** une session (HydroSim) crée sa source dans *Gestion des données* ; la ligne
+> *Source* avance toutes les 30 s ; avec la marée FES2022 ou une station, les profondeurs de la source sont au
+> zéro des cartes (comparer avec une sonde de la carte) ; marée coupée : source « (sans marée) » en orange ;
+> une deuxième session laisse la première sur la carte.
 
 ## 10. Unités et langue
 

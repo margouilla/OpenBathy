@@ -5154,3 +5154,59 @@ msgstr "Очистить глубины реального времени"
 msgid "Depths below the surface, no tide"
 msgstr "Глубины от поверхности, без прилива"
 
+#. fr: Inclure les sondes douteuses
+msgid "Include doubtful soundings"
+msgstr "Включать сомнительные промеры"
+
+#. fr: Pas de la grille du direct
+msgid "Live grid step"
+msgstr "Шаг сетки прямого приёма"
+
+#. fr: Source : aucune base (dossier à choisir dans Gestion des données)
+msgid "Source: no database (choose its folder in Data management)"
+msgstr "Источник: нет базы (выберите её папку в «Управлении данными»)"
+
+#. fr: grille il y a %d s
+msgid "gridded %d s ago"
+msgstr "сетка обновлена %d с назад"
+
+#. fr: grille en attente
+msgid "grid pending"
+msgstr "сетка ожидается"
+
+#. fr: en attente
+msgid "pending"
+msgstr "ожидание"
+
+#. fr: sans marée
+msgid "no tide"
+msgstr "без прилива"
+
+#. fr: Source : %s — %s sondes, %s, marée : %s
+msgid "Source: %s — %s soundings, %s, tide: %s"
+msgstr "Источник: %s — промеров: %s, %s, прилив: %s"
+
+#. fr:  — %s sondes en attente de marée
+msgid " — %s soundings waiting for the tide"
+msgstr " — промеров в ожидании прилива: %s"
+
+#. fr: Mise en grille : 
+msgid "Gridding: "
+msgstr "Построение сетки: "
+
+#. fr: marégraphe
+msgid "tide gauge"
+msgstr "мареограф"
+
+#. fr: station
+msgid "station"
+msgstr "станция"
+
+#. fr: Direct de HydroBridge, session %s ; grille au pas de %d m, sans interpolation ; marée : %s
+msgid "HydroBridge live data, session %s; %d m grid, no interpolation; tide: %s"
+msgstr "Прямой приём HydroBridge, сессия %s; сетка с шагом %d м, без интерполяции; прилив: %s"
+
+#. fr: Direct : mise en grille
+msgid "Live: gridding"
+msgstr "Прямой приём: построение сетки"
+

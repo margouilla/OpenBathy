@@ -247,6 +247,9 @@ struct Client::Impl {
       h.hasResume = true;
       h.resumeSession = v.session;
       for (const auto& kv : tracks) h.resumeSoundings[kv.first] = kv.second.maxSeq;
+    } else if (!opt.resumeSession.empty()) {  // reprise d'une session connue avant le lancement : tout depuis le seq 1
+      h.hasResume = true;
+      h.resumeSession = opt.resumeSession;
     }
     return Encode(h);
   }
@@ -384,6 +387,20 @@ uint64_t Client::copy(uint64_t generation, size_t from, std::vector<LiveSounding
   if (from < d_->data.size())
     out.assign(d_->data.begin() + static_cast<std::ptrdiff_t>(from), d_->data.end());
   return d_->v.generation;
+}
+
+uint64_t Client::copyReceived(uint64_t from, std::vector<LiveSounding>& out, std::string* session,
+                              uint64_t* missed) const {
+  std::lock_guard<std::mutex> lk(d_->m);
+  out.clear();
+  const uint64_t total = d_->v.received;
+  const uint64_t first = total - std::min<uint64_t>(total, d_->data.size());  // numéro de data[0]
+  if (missed) *missed = from < first ? first - from : 0;
+  if (from < first) from = first;
+  if (from < total)
+    out.assign(d_->data.begin() + static_cast<std::ptrdiff_t>(from - first), d_->data.end());
+  if (session) *session = d_->v.session;
+  return total;
 }
 
 void Client::clear() {

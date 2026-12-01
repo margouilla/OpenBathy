@@ -20,6 +20,7 @@
 #include <wx/timer.h>
 
 #include <atomic>
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -34,6 +35,7 @@
 #include "core/BathyDb.h"
 #include "core/BathyLayer.h"
 #include "core/ColorRamp.h"
+#include "core/LiveGrid.h"
 #include "core/TideFES.h"
 #include "core/TideField.h"
 
@@ -103,6 +105,10 @@ struct DisplaySettings {
   int livePort = 10120;
   bool liveShow = true;               // sondes du direct affichées
   std::string liveClientId;           // identifiant anonyme de l'installation (UUID), tiré une fois
+  // source « Direct » rangée dans la base (T07a, A-VALIDER Q29)
+  bool liveDoubtful = false;          // sondes « douteuses » mises en grille (les rejetées jamais)
+  int liveStep = 5;                   // pas de la grille du direct (m) : 2, 5 ou 10, pour les nouvelles sessions
+  std::string liveSession;            // dernière session reçue (reprise complète après un redémarrage)
   bool bannerVertical = false;  // rampe verticale (sinon horizontale)
   unsigned version = 1;       // incrémenté à chaque changement de couleurs
   // Isobathes (calculées à la volée depuis la grille, mises en cache)
@@ -284,10 +290,12 @@ class BathyView_pi : public opencpn_plugin_118 {
   size_t LiveCount() const { return m_livePts.size(); }
   int64_t LiveFirstTime() const { return m_livePts.empty() ? 0 : m_liveFirstUs; }
   void ClearLive();
+  // ligne « Source » de l'onglet Direct ; `warn` : source sans marée ou erreur (écrite en orange)
+  wxString LiveSourceText(bool& warn) const;
   std::vector<pd::LayerPtr>& Layers() { return m_layers; }
   // Base de bathymétrie
   const std::vector<pd::DbSource>& DbSources() const { return m_dbSources; }
-  bool DbBusy() const { return m_dbBusy; }
+  bool DbBusy() const { return m_dbBusy && !m_dbJobQuiet; }  // mise en grille du direct : pas d'attente
   wxString DbStatus();
   void DbOpen();                                         // (re)lit la liste des sources
   const std::vector<pd::DbCellInfo>& DbCells() const { return m_dbCells; }
@@ -391,7 +399,9 @@ class BathyView_pi : public opencpn_plugin_118 {
   void OnDialogClose();
   void OnTick();                   // suivi des chargements
   void UpdateLive();               // direct : nouvelles sondes, état de la connexion
+  void LiveStoreTick();            // direct : réduction par la marée et mise en grille périodique (T07a)
   bool LiveVisible() const;        // quelque chose du direct à dessiner (sondes, bandeaux)
+  bool SimSourceShown() const;     // source simulée de la base affichée à l'écran (bandeau SIMULATION)
   void RenderLive(wxDC* dc, PlugIn_ViewPort* vp);  // dc nul : OpenGL
   void SaveConfig();
   void TideChanged();              // réglage de marée modifié dans le panneau
@@ -423,6 +433,10 @@ class BathyView_pi : public opencpn_plugin_118 {
                   std::function<bool(pd::BathyDb&, std::string&, const pd::DbProgress&)> job,
                   pd::DbKind kind = pd::DbKind::Depth);
   pd::DbKind m_dbJobKind = pd::DbKind::Depth;
+  std::atomic<bool> m_dbJobQuiet{false};  // opération en cours : mise en grille du direct (silencieuse, courte)
+  void FinishDbJob();                     // fin d'une opération : sources, vue, messages
+  void WaitLiveJob();                     // attend la fin d'une mise en grille du direct (avant une opération)
+  void FesTick();                         // marée maillée : fin de préparation de zone, marée de la minute
   std::vector<pd::LayerPtr> ImgLayers() const;           // vue de l'imagerie (vide si masquée)
   const DisplaySettings& ImgSettings();                  // réglages du rendu de l'imagerie
   DisplaySettings m_imgSet;
@@ -461,6 +475,44 @@ class BathyView_pi : public opencpn_plugin_118 {
   int64_t m_liveFirstUs = 0;
   bathycore::c2::ClientView m_liveView;
   bool m_liveLost = false;  // connexion perdue après avoir été établie (bandeau « déconnecté »)
+  // Source « Direct » de chaque session (T07a) : la dernière est la session en cours ; les précédentes restent
+  // jusqu'à leur dernière mise en grille
+  struct LiveSessionState {
+    std::string session;
+    bool simulated = false;
+    int64_t startUs = 0;                              // première sonde (µs UTC)
+    uint64_t taken = 0;                               // sondes du client déjà vues (copyReceived)
+    uint64_t received = 0, gridded = 0, missed = 0;   // sondes retenues, mises en grille, perdues
+    std::vector<bathycore::c2::LiveSounding> pending; // à réduire par la marée puis mettre en grille
+    int tide = -1;                                    // -1 pas encore décidé, 0 sans marée, 1 zéro des cartes
+    std::string tideLabel;                            // « FES2022 », « station Brest »…
+    pd::LiveTideSteps tideSteps;                      // hauteurs par minute
+    int station = -1;                                 // station OpenCPN de la session
+    double stationK = 1;
+    pd::DbSource meta;                                // source (id 0 : pas encore créée)
+    std::shared_ptr<pd::LiveGrid> grid;
+    bool dirty = false;                               // cases à réécrire (passage précédent en échec)
+    bool ended = false;
+    wxLongLong firstMs = 0, lastPassMs = 0, lastTryMs = 0;
+    std::string error;
+    double box[4] = {1e9, -1e9, 1e9, -1e9};           // emprise des sondes (lon0 lon1 lat0 lat1)
+    size_t waitingTide = 0;                           // sondes restées sans marée au dernier passage
+  };
+  std::deque<LiveSessionState> m_liveSessions;
+  struct LiveJobResult {
+    std::string session;
+    bool done = false, ok = false;
+    pd::DbSource meta;
+    uint64_t gridded = 0;
+    long long skipped = 0;
+    std::string err;
+  };
+  std::shared_ptr<LiveJobResult> m_liveJob;
+  void LiveIntake(const bathycore::c2::ClientView& v);
+  LiveSessionState* LiveSessionOf(const std::string& session);
+  // hauteurs de marée des minutes utiles aux sondes en attente : 1 prête, 0 en préparation, -1 indisponible
+  int LiveTide(LiveSessionState& L);
+  bool LiveWantsTide() const;      // une session du direct attend la marée (zone et préparation de la marée)
   std::vector<pd::LayerPtr> m_layers;
   std::vector<int> m_lastState;
   DisplaySettings m_set;

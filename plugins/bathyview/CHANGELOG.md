@@ -37,6 +37,20 @@
   The automatic palette also takes the live soundings into account; connection changes are written to
   `opencpn.log`.
 - The package now includes `third-party-licenses.txt` (MIT notices of miniz, CivetWeb and delaunator-cpp).
+- **Live data stored in the database** (task T07a): each HydroBridge session becomes a **"Live" source** of the
+  current database ("Live YYYY-MM-DD hh:mm", UTC start time; class "Live"), kept after OpenCPN is closed and
+  listed in *Data management* like the others (hide, delete, priorities). Each sounding is reduced to chart
+  datum by the tide of the *Tide* tab (OpenCPN stations, FES2022 or tide gauge) at its own time (heights every
+  minute, interpolated); without any tide available the source is "not tied, no tide" (name ending with "(no
+  tide)", written in orange in the *Live* tab). Gridding every 30 s and at the end of the session, mean of the
+  soundings of each cell, no interpolation; valid soundings only (new box "Include doubtful soundings"), never
+  the rejected ones; new setting "Live grid step" 2, 5 or 10 m (5 m by default; the cell is the tile pixel
+  closest to the step), for the next sessions. Previous sessions stay on the chart as surfaces; the current
+  session shows its points over its surface; a new session no longer clears anything from the chart. A
+  simulated session is stored too ("Live … SIMULATION") and the SIMULATION banner is shown as long as a
+  simulated source is displayed. *Live* tab: line "Source: Live 2026-12-01 09:12 — 12,345 soundings, gridded
+  12 s ago, tide: FES2022". OpenCPN restarted during a session: the whole session is asked again from
+  HydroBridge and the source is rebuilt identically. Texts in English and Russian (A-VALIDER Q29).
 
 ### 0.1.0-beta.16 (unreleased)
 
@@ -593,6 +607,22 @@ crash of OpenCPN when opening the plugin panel.
   La palette automatique tient compte aussi des sondes du direct ; les changements de connexion sont écrits
   dans `opencpn.log`.
 - Le paquet contient désormais `third-party-licenses.txt` (avis MIT de miniz, CivetWeb et delaunator-cpp).
+- **Direct rangé dans la base** (tâche T07a) : chaque session de HydroBridge devient une **source « Direct »** de
+  la base courante (« Direct AAAA-MM-JJ hh:mm », heure UTC du début ; classe « Direct »), gardée après la
+  fermeture d'OpenCPN et visible dans *Gestion des données* comme les autres (masquer, supprimer, priorités).
+  Chaque sonde est réduite au zéro des cartes par la marée de l'onglet *Marée* (stations OpenCPN, FES2022 ou
+  marégraphe) à son heure (hauteurs à chaque minute, interpolées) ; sans aucune marée disponible, la source est
+  « non rattachée, sans marée » (nom finissant par « (sans marée) », écrit en orange dans l'onglet *Direct*).
+  Mise en grille toutes les 30 s et à la fin de la session, moyenne des sondes de chaque case, sans
+  interpolation ; sondes valides seulement (nouvelle case « Inclure les sondes douteuses »), jamais les
+  rejetées ; nouveau réglage « Pas de la grille du direct » 2, 5 ou 10 m (5 m par défaut ; la case est le pixel
+  de tuile le plus proche du pas), pour les sessions suivantes. Les sessions précédentes restent sur la carte
+  par leur surface ; la session en cours montre ses points par-dessus sa surface ; une nouvelle session n'efface
+  plus rien de la carte. Une session simulée est rangée aussi (« Direct … SIMULATION ») et le bandeau
+  SIMULATION reste affiché tant qu'une source simulée est à l'écran. Onglet *Direct* : ligne « Source : Direct
+  2026-12-01 09:12 — 12 345 sondes, grille il y a 12 s, marée : FES2022 ». OpenCPN relancé pendant une
+  session : toute la session est redemandée à HydroBridge et la source refaite à l'identique. Textes en anglais
+  et en russe (A-VALIDER Q29).
 
 ### 0.1.0-beta.16 (non publiée)
 

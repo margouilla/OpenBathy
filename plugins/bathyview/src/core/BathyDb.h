@@ -101,6 +101,7 @@ struct DbSource {
 using DbProgress = std::function<void(float, const std::string&)>;
 
 class DbCell;  // un fichier SQLite
+struct LivePixel;  // LiveGrid.h
 
 // Quadrilatère convexe en (lon, y Mercator en degrés), sommets dans l'ordre
 struct ViewQuad {
@@ -153,6 +154,12 @@ class BathyDb {
   bool importCloudStream(const CloudFeed& feed, double midLat, DbSource meta, bool gridded,
                          DbPriority prio, std::string& err, const DbProgress& progress = nullptr,
                          const std::atomic<bool>* cancel = nullptr, int64_t* newId = nullptr);
+  // Source « Direct » d'une session de HydroBridge (LiveGrid.h) : au premier appel (meta.id == 0) la source est
+  // créée (meta.level = niveau de la grille, meta.datum = Cd ou Free) ; les cases `px` (profondeur moyenne à la
+  // référence d'origine, m) remplacent ensuite les pixels de ses tuiles natives ; pyramide, statistiques et fusion
+  // des seules tuiles touchées. `meta` reçoit la source à jour ; `skipped` : cases hors de la surface de référence.
+  bool updateLiveSource(DbSource& meta, const std::vector<LivePixel>& px, DbPriority prio, std::string& err,
+                        const std::atomic<bool>* cancel = nullptr, long long* skipped = nullptr);
   bool removeSource(int64_t id, DbPriority prio, std::string& err,
                     const DbProgress& progress = nullptr) {
     return removeSources({id}, prio, err, progress);
@@ -273,6 +280,8 @@ class BathyDb {
   std::string flushErr_;
   bool flushWrites(std::string& err);
   bool writeMerged(int z, int x, int y, DepthTile&& t, std::string& err);
+  bool updateLiveImpl(DbSource& meta, const std::vector<LivePixel>& px, DbPriority prio, std::string& err,
+                      const std::atomic<bool>* cancel, long long* skipped);
   bool importCloudImpl(const PointCloud* whole, const CloudFeed* feed, double midLat, DbSource meta,
                        bool gridded, DbPriority prio, std::string& err, const DbProgress& progress,
                        const std::atomic<bool>* cancel, int64_t* newId);

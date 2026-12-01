@@ -2021,11 +2021,25 @@ wxSizer* BathyDialog::BuildLiveBox(wxWindow* p) {
   auto* clear = new wxButton(sb, wxID_ANY, U8("Effacer les sondes du direct"), wxDefaultPosition, wxDefaultSize,
                              wxBU_EXACTFIT);
   auto* note = new wxStaticText(sb, wxID_ANY, U8("Profondeurs sous la surface, sans marée"));
+  // source « Direct » rangée dans la base (T07a, A-VALIDER Q29)
+  m_liveSource = new wxStaticText(sb, wxID_ANY, "");
+  m_liveDoubtful = new wxCheckBox(sb, wxID_ANY, U8("Inclure les sondes douteuses"));
+  m_liveDoubtful->SetValue(s.liveDoubtful);
+  m_liveStep = new wxChoice(sb, wxID_ANY);
+  for (int st : {2, 5, 10}) m_liveStep->Append(wxString::Format("%d m", st));
+  m_liveStep->SetSelection(s.liveStep == 2 ? 0 : s.liveStep == 10 ? 2 : 1);
+  auto* stepRow = new wxBoxSizer(wxHORIZONTAL);
+  stepRow->Add(new wxStaticText(sb, wxID_ANY, U8("Pas de la grille du direct")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT,
+               6);
+  stepRow->Add(m_liveStep, 0);
   box->Add(m_liveOn, 0, wxALL, 4);
   box->Add(g, 0, wxEXPAND | wxLEFT | wxRIGHT, 4);
   box->Add(m_liveState, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 8);
   box->Add(m_liveSession, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 4);
   box->Add(m_liveSim, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 4);
+  box->Add(m_liveSource, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 4);
+  box->Add(m_liveDoubtful, 0, wxLEFT | wxRIGHT | wxTOP, 8);
+  box->Add(stepRow, 0, wxLEFT | wxRIGHT | wxTOP, 4);
   box->Add(m_liveShow, 0, wxLEFT | wxRIGHT | wxTOP, 8);
   box->Add(note, 0, wxLEFT | wxRIGHT | wxTOP, 4);
   box->Add(clear, 0, wxALL, 8);
@@ -2042,6 +2056,16 @@ wxSizer* BathyDialog::BuildLiveBox(wxWindow* p) {
     RequestRefresh(GetOCPNCanvasWindow());
   });
   clear->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { m_pi->ClearLive(); });
+  m_liveDoubtful->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) {
+    m_pi->Settings().liveDoubtful = m_liveDoubtful->GetValue();  // sondes reçues ensuite
+    m_pi->SaveConfig();
+  });
+  m_liveStep->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) {
+    static const int kStep[3] = {2, 5, 10};
+    const int k = m_liveStep->GetSelection();
+    m_pi->Settings().liveStep = k >= 0 && k < 3 ? kStep[k] : 5;  // sessions suivantes
+    m_pi->SaveConfig();
+  });
   RefreshLive();
   return box;
 }
@@ -2089,6 +2113,14 @@ void BathyDialog::RefreshLive() {
   if (m_liveSession->GetLabel() != session) m_liveSession->SetLabel(session);
   const wxString sim = (s.liveOn && v.hasStatus && v.status.simulated) ? U8("SIMULATION") : wxString();
   if (m_liveSim->GetLabel() != sim) m_liveSim->SetLabel(sim);
+  bool warn = false;
+  const wxString src = m_pi->LiveSourceText(warn);
+  const wxColour col = warn ? wxColour(215, 110, 0) : m_liveState->GetForegroundColour();  // orange (Q29 b)
+  if (m_liveSource->GetLabel() != src || m_liveSource->GetForegroundColour() != col) {
+    m_liveSource->SetForegroundColour(col);
+    m_liveSource->SetLabel(src);
+    m_liveSource->GetParent()->Layout();
+  }
   m_liveHost->Enable(s.liveOn);
   m_livePort->Enable(s.liveOn);
 }

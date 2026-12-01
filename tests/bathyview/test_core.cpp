@@ -51,6 +51,7 @@
 #include "../src/core/Imagery.h"
 #include "../src/core/GeoGrid.h"
 #include "../src/core/LandMask.h"
+#include "../src/core/LiveGrid.h"
 #include "../src/core/Tracks.h"
 #include "../src/core/SideScan.h"
 #include "../src/core/Shoreline.h"
@@ -2990,6 +2991,161 @@ int main(int argc, char** argv) {
       std::filesystem::remove_all(dir);
     }
     std::printf("Données externes (JSON, SHA-256, .7z / .zip, catalogue, REFMAR, NOAA, vérification) : OK\n");
+  }
+  {  // source « Direct » du direct de HydroBridge (T07a, A-VALIDER Q29)
+    std::string err;
+    // route en allers-retours (sondes tous les ~2 m), profondeur sous la surface 8 à 12 m, sur 40 min
+    const double dla = 1.0 / 110540.0, dlo = 1.0 / (111320.0 * std::cos(48.3 * M_PI / 180));
+    const int64_t t0 = 1764576000LL * 1000000;  // 2025-12-01 08:00 UTC
+    struct S {
+      int64_t t;
+      double lon, lat, z;
+    };
+    std::vector<S> pts;
+    for (int k = 0; k < 6000; ++k) {
+      const int leg = k / 600, i = k % 600;
+      const double x = (leg % 2 ? 600 - i : i) * 2.0, y = leg * 12.0 + 0.3 * std::sin(k * 0.05);
+      pts.push_back({t0 + (int64_t)k * 400000, -4.50 + x * dlo, 48.30 + y * dla, 8.0 + 0.003 * x + 0.05 * leg});
+    }
+    // marée connue : hauteurs à chaque minute ronde, interpolées linéairement
+    auto tideOf = [](int64_t tUs) { return 2.0 + 1.5 * std::sin((double)tUs / 1e6 / 3600.0); };
+    LiveTideSteps steps;
+    for (int64_t m = LiveTideSteps::MinuteOf(t0) - 1; m <= LiveTideSteps::MinuteOf(t0) + 60; ++m)
+      steps.set(m, tideOf(m * 60000000));
+    double h = 0;
+    CHECK(steps.at(t0 + 30000000, h) &&
+          std::fabs(h - 0.5 * (tideOf(t0) + tideOf(t0 + 60000000))) < 1e-9);  // milieu de la minute
+    CHECK(steps.at(t0, h) && std::fabs(h - tideOf(t0)) < 1e-12);
+    CHECK(!steps.at(t0 + 3 * 3600LL * 1000000, h));  // minute inconnue : sonde en attente
+    double maxErr = 0;  // interpolation à la minute : écart à la marée exacte (pente faible)
+    for (const S& p : pts) {
+      CHECK(steps.at(p.t, h));
+      maxErr = std::max(maxErr, std::fabs(h - tideOf(p.t)));
+    }
+    CHECK(maxErr < 1e-4);
+    steps.forgetBefore(LiveTideSteps::MinuteOf(t0) + 10);
+    CHECK(!steps.has(LiveTideSteps::MinuteOf(t0)) && steps.has(LiveTideSteps::MinuteOf(t0) + 10));
+    CHECK(LiveTideSteps::MinuteOf(-1) == -1 && LiveTideSteps::MinuteOf(59999999) == 0);
+
+    // niveau de la grille : pixel le plus proche du pas
+    for (double step : {2.0, 5.0, 10.0}) {
+      const int z = LiveGridLevel(step, 48.3);
+      const double px = 2 * M_PI * 6378137.0 / 256 * std::cos(48.3 * M_PI / 180) / std::ldexp(1.0, z);
+      CHECK(px > step / std::sqrt(2.0) - 1e-9 && px < step * std::sqrt(2.0) + 1e-9);
+    }
+    const int lev = LiveGridLevel(5, 48.3);
+    // mise en grille par lots (passages de 30 s) = mise en grille en une fois, case pour case
+    LiveGrid once(lev), inc(lev);
+    std::map<std::pair<int64_t, int64_t>, std::pair<float, uint32_t>> incMap;
+    for (size_t k = 0; k < pts.size(); ++k) {
+      const double z = pts[k].z - tideOf(pts[k].t);
+      once.add(pts[k].lon, pts[k].lat, z);
+      inc.add(pts[k].lon, pts[k].lat, z);
+      if (k % 75 == 74 || k + 1 == pts.size())
+        for (const LivePixel& p : inc.take()) incMap[{p.x, p.y}] = {p.z, p.n};
+    }
+    const std::vector<LivePixel> all = once.all();
+    CHECK(all.size() == incMap.size() && all.size() == inc.cells() && once.soundings() == pts.size());
+    for (const LivePixel& p : all) {
+      auto it = incMap.find({p.x, p.y});
+      CHECK(it != incMap.end() && it->second.first == p.z && it->second.second == p.n);
+    }
+    CHECK(inc.take().empty());
+    const std::vector<LivePixel> two = {all[0], all[1]};
+    inc.restore(two);  // échec d'écriture : cases rendues
+    CHECK(inc.take().size() == 2);
+
+    // base : trois passages = un seul passage (mêmes tuiles, même vue) ; une source par session
+    auto feed = [&](const std::string& folder, int passes, int64_t& id, DbSource& meta) -> bool {
+      std::filesystem::remove_all(folder);
+      BathyDb db;
+      if (!db.open(folder, err)) return false;
+      LiveGrid g(lev);
+      meta = DbSource();
+      meta.name = LiveSourceName(t0, true, true);
+      meta.path = std::string(kLivePathPrefix) + "3f2a-essai";
+      meta.date = LiveSourceDate(t0);
+      meta.group = kLiveGroup;
+      meta.datum = (int)Datum::Free;
+      meta.level = lev;
+      meta.res = 5;
+      meta.params = "live=1\nsimulated=1\n";
+      const size_t n = pts.size();
+      for (int q = 0; q < passes; ++q) {
+        for (size_t k = n * q / passes; k < n * (q + 1) / passes; ++k)
+          g.add(pts[k].lon, pts[k].lat, pts[k].z - tideOf(pts[k].t));
+        if (!db.updateLiveSource(meta, g.take(), DbPriority::ResolutionDate, err)) return false;
+      }
+      id = meta.id;
+      return db.sources().size() == 1 && db.source(id) != nullptr;
+    };
+    int64_t id1 = 0, id3 = 0;
+    DbSource m1, m3;
+    CHECK(feed(Tmp("pd_testlive_1"), 1, id1, m1));
+    CHECK(feed(Tmp("pd_testlive_3"), 3, id3, m3));
+    CHECK(m1.count == (long long)all.size() && m3.count == m1.count);
+    CHECK(m1.zmin == m3.zmin && m1.zmax == m3.zmax && m1.level == lev && m3.level == lev);
+    CHECK(std::fabs(m1.lonMin - m3.lonMin) < 1e-12 && std::fabs(m1.latMax - m3.latMax) < 1e-12);
+    CHECK(IsLiveSource(m3) && IsSimulatedSource(m3) && m3.name.find("SIMULATION") != std::string::npos);
+    std::string ses;
+    CHECK(IsLiveSource(m3, &ses) && ses == "3f2a-essai" && m3.date == "2025-12-01");
+    CHECK(m3.name == std::string("Direct 2025-12-01 08:00 SIMULATION (sans marée)"));
+    auto view = [&](const std::string& folder, int z, PointCloud& v) -> bool {
+      BathyDb db;
+      double dl, dt;
+      int used;
+      return db.open(folder, err) &&
+             db.buildView(m1.lonMin, m1.lonMax, m1.latMin, m1.latMax, z, 20000000, v, dl, dt, used, err);
+    };
+    for (int z : {lev - 3, lev, lev + 2}) {
+      PointCloud a, b;
+      CHECK(view(Tmp("pd_testlive_1"), z, a) && view(Tmp("pd_testlive_3"), z, b));
+      CHECK(a.size() > 0 && a.size() == b.size());
+      for (size_t k = 0; k < a.size(); ++k) CHECK(a.z[k] == b.z[k]);
+    }
+    {  // valeur d'une case : moyenne des sondes réduites, au millimètre
+      PointCloud a;
+      CHECK(view(Tmp("pd_testlive_1"), lev, a) && a.size() == all.size());
+      double sa = 0, sb = 0;
+      for (size_t k = 0; k < a.size(); ++k) sa += a.z[k];
+      for (const LivePixel& p : all) sb += std::round(p.z * 1000.0) / 1000.0;
+      CHECK(std::fabs(sa - sb) < 1e-3 * a.size());
+    }
+    {  // reprise après fermeture de la base (OpenCPN relancé) : session renvoyée en entier, même résultat ;
+       // deuxième session -> deuxième source
+      BathyDb db;
+      CHECK(db.open(Tmp("pd_testlive_3"), err) && db.sources().size() == 1);
+      DbSource m = db.sources()[0];
+      LiveGrid g(m.level);
+      for (const S& p : pts) g.add(p.lon, p.lat, p.z - tideOf(p.t));
+      CHECK(db.updateLiveSource(m, g.take(), DbPriority::ResolutionDate, err));
+      CHECK(m.id == id3 && m.count == m3.count && m.zmin == m3.zmin && m.zmax == m3.zmax);
+      DbSource m2;
+      m2.name = LiveSourceName(t0 + 7200LL * 1000000, false, false);
+      m2.path = std::string(kLivePathPrefix) + "9b1c-essai";
+      m2.group = kLiveGroup;
+      m2.datum = (int)Datum::Free;
+      m2.level = lev;
+      LiveGrid g2(lev);
+      for (const S& p : pts) g2.add(p.lon, p.lat + 200 * dla, p.z);
+      CHECK(db.updateLiveSource(m2, g2.take(), DbPriority::ResolutionDate, err));
+      CHECK(db.sources().size() == 2 && m2.id != m.id && !IsSimulatedSource(m2) && IsLiveSource(m2));
+      CHECK(m2.name == std::string("Direct 2025-12-01 10:00"));
+      CHECK(db.updateLiveSource(m2, {}, DbPriority::ResolutionDate, err));  // rien de neuf : rien à faire
+    }
+    {  // deux routes, deux sources
+      BathyDb db;
+      PointCloud b;
+      double dl, dt;
+      int used;
+      CHECK(db.open(Tmp("pd_testlive_3"), err) && db.sources().size() == 2);
+      CHECK(db.buildView(m1.lonMin, m1.lonMax, m1.latMin, m1.latMax + 300 * dla, lev, 20000000, b, dl, dt, used,
+                         err));
+      CHECK(b.size() >= 2 * all.size() - 4);
+    }
+    std::filesystem::remove_all(Tmp("pd_testlive_1"));
+    std::filesystem::remove_all(Tmp("pd_testlive_3"));
+    std::printf("Direct : marée par minute, grille par lots = grille en une fois, source par session, reprise : OK\n");
   }
   std::printf("\nTOUS LES TESTS PASSENT\n");
   return 0;

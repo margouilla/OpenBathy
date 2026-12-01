@@ -24,6 +24,7 @@
 #include <wx/file.h>
 #include <wx/fileconf.h>
 #include <wx/filename.h>
+#include <wx/numformatter.h>
 #include <wx/time.h>
 #include <wx/tokenzr.h>
 
@@ -389,6 +390,7 @@ void BathyView_pi::PerfLogTick() {
 void BathyView_pi::OnTick() {
   PerfLogTick();
   UpdateLive();
+  LiveStoreTick();
   // sondes et valeurs décalées pendant le déplacement : nouvelle sélection à l'arrêt
   if (m_renderer && m_renderer->LabelsShifted() && (wxGetLocalTimeMillis() - m_vpMoveTime).ToDouble() > 300) {
     m_renderer->RefreshLabels();
@@ -439,7 +441,20 @@ void BathyView_pi::OnTick() {
   if (m_dlg && m_dlg->IsShown() && (changed || loading)) m_dlg->RefreshLayers();
   // base : fin d'une opération, puis mise à jour de la vue
   if (m_dbThread.joinable() && !m_dbBusy) {
-    m_dbThread.join();
+    FinishDbJob();
+  } else if (m_dbBusy && m_dlg && !m_dbJobQuiet) {
+    m_dlg->SetDbStatus(DbStatus());
+  }
+  UpdateDbView();
+  UpdateAutoPalette(false);
+  UpdateImgAuto(false);
+  FesTick();
+}
+
+void BathyView_pi::FinishDbJob() {
+  if (!m_dbThread.joinable()) return;
+  m_dbThread.join();
+  {
     if (m_dbJobKind == DbKind::Imagery) {
       m_imgSources = m_imgSourcesNew;
       ++m_imgEpoch;
@@ -451,9 +466,35 @@ void BathyView_pi::OnTick() {
     }
     {
       std::lock_guard<std::mutex> lk(m_dbMx);
-      m_dbLast = m_dbErr.empty() ? m_dbTitle + U8(" : terminé").ToStdString(wxConvUTF8)
-                                 : m_dbTitle + " : " + m_dbErr;
+      // mise en grille du direct : message seulement en cas d'erreur (état dans l'onglet Direct)
+      if (!m_dbJobQuiet || !m_dbErr.empty())
+        m_dbLast = m_dbErr.empty() ? m_dbTitle + U8(" : terminé").ToStdString(wxConvUTF8)
+                                   : m_dbTitle + " : " + m_dbErr;
     }
+    if (m_liveJob && m_liveJob->done) {  // résultat de la mise en grille du direct
+      const LiveJobResult r = *m_liveJob;
+      m_liveJob.reset();
+      if (LiveSessionState* L = LiveSessionOf(r.session)) {
+        if (r.ok) {
+          if (r.meta.id) L->meta = r.meta;
+          L->gridded = r.gridded;  // sondes de la session dans la grille
+          L->error.clear();
+          L->lastPassMs = wxGetLocalTimeMillis();
+          if (r.skipped) {
+            wxLogMessage("BathyView : direct, %lld cases hors de la surface de référence", r.skipped);
+            if (!L->meta.id)  // rien de rangé : levé hors de la couverture du zéro des cartes
+              L->error = pd::tr("Aucune sonde importée : levé hors de la couverture de la référence verticale");
+          }
+        } else {
+          L->dirty = true;  // cases rendues à l'accumulateur : réécrites au passage suivant
+          L->error = r.err;
+          L->lastPassMs = wxGetLocalTimeMillis();
+          wxLogMessage("BathyView : direct, mise en grille : %s", wxString::FromUTF8(r.err.c_str()));
+        }
+      }
+      if (m_dlg) m_dlg->RefreshLive();
+    }
+    m_dbJobQuiet = false;
     bool estAny = false;
     {  // décalage sonde / antenne estimé : affiché dans les réglages
       std::lock_guard<std::mutex> lk(m_dbMx);
@@ -476,13 +517,16 @@ void BathyView_pi::OnTick() {
     if (estAny) SaveConfig();
     if (m_dlg) m_dlg->RefreshDb();
     if (m_dlg) m_dlg->RefreshImageryDisplay();
-    if (m_set.tideMode) UpdateTide(false);
-  } else if (m_dbBusy && m_dlg) {
-    m_dlg->SetDbStatus(DbStatus());
+    if (m_set.tideMode || LiveWantsTide()) UpdateTide(false);
   }
-  UpdateDbView();
-  UpdateAutoPalette(false);
-  UpdateImgAuto(false);
+}
+
+// Opération demandée pendant une mise en grille du direct : on attend sa fin (passage court) plutôt que de refuser
+void BathyView_pi::WaitLiveJob() {
+  if (m_dbJobQuiet && m_dbThread.joinable()) FinishDbJob();
+}
+
+void BathyView_pi::FesTick() {
   // marée maillée : fin de préparation de zone
   if (m_fesThread.joinable() && !m_fesBusy) {
     m_fesThread.join();
@@ -700,6 +744,16 @@ bool BathyView_pi::TideZone(double box[4], std::string* sig) const {
       add(d.lonMin, d.lonMax, d.latMin, d.latMax);
       s += std::to_string(d.id) + ",";
     }
+  // sondes du direct en attente de marée : la zone (station, FES2022, marégraphe) les couvre
+  if (LiveWantsTide())
+    for (const auto& L : m_liveSessions)
+      if (L.tide != 0 && L.received > 0 && (!L.ended || !L.pending.empty()) && L.box[0] <= L.box[1]) {
+        add(L.box[0], L.box[1], L.box[2], L.box[3]);
+        char b[96];
+        std::snprintf(b, sizeof b, "D%.2f %.2f %.2f %.2f,", std::floor(L.box[0] * 50) / 50,
+                      std::ceil(L.box[1] * 50) / 50, std::floor(L.box[2] * 50) / 50, std::ceil(L.box[3] * 50) / 50);
+        s += b;
+      }
   if (la0 > la1 && m_vpValid && (!m_dbSources.empty() || !m_layers.empty())) {
     lo0 = std::floor(v[0] * 20) / 20; lo1 = std::ceil(v[1] * 20) / 20;
     la0 = std::floor(v[2] * 20) / 20; la1 = std::ceil(v[3] * 20) / 20;
@@ -731,7 +785,8 @@ void BathyView_pi::UpdateTide(bool findStation) {
     s.tide = f;
   };
   auto compute = [&]() -> wxString {
-    if (s.tideMode == 0)
+    // sans marée affichée, la zone et la source de marée sont quand même préparées pour le direct (T07a)
+    if (s.tideMode == 0 && !LiveWantsTide())
       return U8("Profondeurs : ") + W8(DatumName(DisplayDatumOf(s.dispDatum)).c_str()) + U8(" (sans marée)");
     double zb[4];
     if (!TideZone(zb, nullptr)) { m_tideBoxOk = false; return U8("En attente d'une couche chargée"); }
@@ -934,6 +989,13 @@ void BathyView_pi::UpdateTide(bool findStation) {
     return info;
   };
   s.tideInfo = compute();
+  if (s.tideMode == 0) {  // préparée pour le direct seulement : rien d'appliqué à l'affichage
+    s.tideInfo = U8("Profondeurs : ") + W8(DatumName(DisplayDatumOf(s.dispDatum)).c_str()) + U8(" (sans marée)");
+    s.tideOk = false;
+    s.tideH = 0.f;
+    s.tideLegend.clear();
+    s.tideWhen.clear();
+  }
   if (m_chart && m_chart->IsShown()) m_chart->TideUpdated();  // marqueur, points
   if (!s.tideOk) s.tide.reset();
   if (m_dlg) m_dlg->SetTideInfo(s.tideInfo);
@@ -1195,6 +1257,9 @@ void BathyView_pi::SaveConfig() {
   c->Write("LivePort", m_set.livePort);
   c->Write("LiveShow", m_set.liveShow);
   c->Write("LiveClientId", W8(m_set.liveClientId.c_str()));
+  c->Write("LiveDoubtful", m_set.liveDoubtful);
+  c->Write("LiveStep", m_set.liveStep);
+  c->Write("LiveSession", W8(m_set.liveSession.c_str()));
   c->Write("BannerVertical", m_set.bannerVertical);
   c->Write("BathyShow", m_set.bathyShow);
   c->Write("ImgShow", m_set.imgShow);
@@ -1342,7 +1407,11 @@ void BathyView_pi::LoadConfig() {
     wxString h;
     if (c->Read("LiveHost", &h) && !h.empty()) m_set.liveHost = h.ToUTF8().data();
     if (c->Read("LiveClientId", &h)) m_set.liveClientId = h.ToUTF8().data();
+    if (c->Read("LiveSession", &h)) m_set.liveSession = h.ToUTF8().data();
   }
+  c->Read("LiveDoubtful", &m_set.liveDoubtful, m_set.liveDoubtful);
+  c->Read("LiveStep", &m_set.liveStep, m_set.liveStep);
+  if (m_set.liveStep != 2 && m_set.liveStep != 10) m_set.liveStep = 5;
   c->Read("LivePort", &m_set.livePort, m_set.livePort);
   if (m_set.livePort <= 0 || m_set.livePort > 65535) m_set.livePort = 10120;
   c->Read("LiveShow", &m_set.liveShow, m_set.liveShow);
@@ -1501,6 +1570,7 @@ wxString BathyView_pi::DbStatus() {
 }
 
 void BathyView_pi::DbOpen() {
+  WaitLiveJob();
   m_dbSources.clear();
   m_dbCells.clear();
   m_imgSources.clear();
@@ -1549,7 +1619,11 @@ void BathyView_pi::DbOpen() {
 void BathyView_pi::StartDbJob(
     const std::string& title,
     std::function<bool(BathyDb&, std::string&, const DbProgress&)> job, DbKind kind) {
-  if (m_dbBusy || m_dbThread.joinable() || m_set.dbFolder.empty()) return;
+  if (!m_dbJobQuiet) WaitLiveJob();  // pas pour la mise en grille elle-même (m_dbJobQuiet posé avant l'appel)
+  if (m_dbBusy || m_dbThread.joinable() || m_set.dbFolder.empty()) {
+    m_dbJobQuiet = false;
+    return;
+  }
   {
     std::lock_guard<std::mutex> lk(m_dbMx);
     m_dbTitle = title;
@@ -1612,7 +1686,7 @@ void BathyView_pi::StartDbJob(
     }
     m_dbBusy = false;
   });
-  if (m_dlg) m_dlg->SetDbStatus(DbStatus());
+  if (m_dlg && !m_dbJobQuiet) m_dlg->SetDbStatus(DbStatus());
 }
 
 // Import par blocs au-delà de 200 Mo de texte (~7 millions de sondes) : la
@@ -2019,6 +2093,7 @@ void BathyView_pi::DatumChanged() {
 }
 
 void BathyView_pi::DbMigrate(bool ask) {
+  WaitLiveJob();
   if (!DbNeedsMigration() || m_dbBusy) return;
   wxFileName bak(W8(m_set.dbFolder.c_str()), "");
   bak.AppendDir("backup_before_MSL");
@@ -2089,6 +2164,7 @@ void BathyView_pi::OpenLand(const LandCfg& c, LandMask& m, std::string& errors) 
 }
 
 void BathyView_pi::DbApplyLandMask() {
+  WaitLiveJob();
   if (m_dbBusy || DbNeedsMigration() || m_dbSources.empty()) return;
   const LandCfg landCfg = LandConfig();
   if (!landCfg.any()) return;
@@ -2112,6 +2188,7 @@ void BathyView_pi::DbApplyLandMask() {
 }
 
 void BathyView_pi::DbUpdateDatum() {
+  WaitLiveJob();
   if (m_dbBusy || DbNeedsMigration()) return;
   const DbPriority prio = (DbPriority)m_set.dbPriority;
   const std::atomic<bool>* cancel = &m_dbCancel;
@@ -3465,6 +3542,7 @@ void BathyView_pi::ApplyLiveSettings() {
   o.version = std::to_string(PLUGIN_VERSION_MAJOR) + "." + std::to_string(PLUGIN_VERSION_MINOR) + "." +
               std::to_string(PLUGIN_VERSION_PATCH);
   o.clientId = m_set.liveClientId;
+  o.resumeSession = m_set.liveSession;  // OpenCPN relancé pendant la session : toute la session est renvoyée
   m_live->start(o);  // les sondes déjà reçues sont gardées (même session : resume)
   m_liveLost = false;
   m_liveChanges = ~0ull;
@@ -3497,6 +3575,7 @@ void BathyView_pi::UpdateLive() {
   }
   for (const auto& s : add)
     if (m_liveFirstUs == 0 || s.t_us < m_liveFirstUs) m_liveFirstUs = s.t_us;
+  LiveIntake(v);  // sondes à ranger dans la source « Direct » de la session
   if (v.state != m_liveView.state) {  // journal d'OpenCPN (opencpn.log) : diagnostic du direct
     static const char* const kState[] = {"arrêté", "connexion", "connecté", "déconnecté", "version incompatible"};
     wxLogMessage("BathyView : HydroBridge %s:%d %s%s", wxString::FromUTF8(m_set.liveHost.c_str()), m_set.livePort,
@@ -3524,6 +3603,7 @@ bool LiveDeadReckoning(const bathycore::c2::ClientView& v) {
 }  // namespace
 
 bool BathyView_pi::LiveVisible() const {
+  if (SimSourceShown()) return true;  // bandeau SIMULATION (A-VALIDER Q29 e)
   if (!m_live || !m_set.liveOn) return false;
   const bool pts = m_set.liveShow && !m_livePts.empty();
   return pts || m_liveLost || LiveDeadReckoning(m_liveView) ||
@@ -3532,9 +3612,10 @@ bool BathyView_pi::LiveVisible() const {
 
 void BathyView_pi::RenderLive(wxDC* dc, PlugIn_ViewPort* vp) {
   static const std::vector<bathycore::c2::LiveSounding> kNone;
-  const auto& pts = m_set.liveShow ? m_livePts : kNone;
+  const auto& pts = m_set.liveOn && m_set.liveShow ? m_livePts : kNone;
   std::vector<BathyRenderer::LiveNote> notes;
-  if (LiveSimulated(m_liveView) && (!pts.empty() || m_liveView.state == bathycore::c2::LinkState::Connected))
+  if ((LiveSimulated(m_liveView) && (!pts.empty() || m_liveView.state == bathycore::c2::LinkState::Connected)) ||
+      SimSourceShown())
     notes.push_back({U8("SIMULATION"), pd::RGBA(200, 30, 30), true});
   if (LiveDeadReckoning(m_liveView)) notes.push_back({U8("GNSS À L'ESTIME"), pd::RGBA(215, 110, 0), true});
   if (m_liveLost) notes.push_back({U8("HydroBridge : déconnecté"), pd::RGBA(90, 90, 90), true});  // en haut (A-VALIDER Q19)
@@ -3542,4 +3623,330 @@ void BathyView_pi::RenderLive(wxDC* dc, PlugIn_ViewPort* vp) {
     m_renderer->RenderLiveDC(*dc, vp, pts, m_set.ramp, notes, m_set.fontSize);
   else
     m_renderer->RenderLiveGL(vp, pts, m_set.ramp, notes, m_set.fontSize);
+}
+
+// ------------------------------------------------- source « Direct » dans la base (T07a, A-VALIDER Q29)
+namespace {
+constexpr long kLivePassMs = 30000;       // mise en grille toutes les 30 s et à la fin de la session (Q29 c)
+constexpr long kLiveRetryMs = 5000;       // nouvel essai (marée en préparation, base occupée)
+constexpr long kLiveTideWaitMs = 600000;  // marée toujours en préparation après 10 min : session « sans marée »
+constexpr size_t kLivePendingMax = 2000000;
+
+// valeur d'un réglage « clé=valeur » (une ligne chacun)
+std::string ParamValue(const std::string& params, const std::string& key) {
+  size_t k = 0;
+  while (k < params.size()) {
+    size_t e = params.find('\n', k);
+    if (e == std::string::npos) e = params.size();
+    if (params.compare(k, key.size() + 1, key + "=") == 0)
+      return params.substr(k + key.size() + 1, e - k - key.size() - 1);
+    k = e + 1;
+  }
+  return std::string();
+}
+
+wxString Thousands(unsigned long long n) {
+  return wxNumberFormatter::ToString(static_cast<wxLongLong_t>(n), wxNumberFormatter::Style_WithThousandsSep);
+}
+}  // namespace
+
+BathyView_pi::LiveSessionState* BathyView_pi::LiveSessionOf(const std::string& session) {
+  for (auto& L : m_liveSessions)
+    if (L.session == session) return &L;
+  return nullptr;
+}
+
+// Nouvelles sondes du client : retenues pour la source de leur session (valides, et douteuses si demandé)
+void BathyView_pi::LiveIntake(const bathycore::c2::ClientView& v) {
+  if (!m_live || v.session.empty()) return;
+  LiveSessionState* L = m_liveSessions.empty() ? nullptr : &m_liveSessions.back();
+  if (!L || L->session != v.session) {
+    if (L) L->ended = true;  // session précédente : sa dernière mise en grille se fait tout de suite
+    m_liveSessions.emplace_back();
+    L = &m_liveSessions.back();
+    L->session = v.session;
+    L->firstMs = L->lastPassMs = wxGetLocalTimeMillis();
+    // source déjà rangée (OpenCPN relancé pendant la session) : reprise ; HydroBridge renvoie toute la session
+    // (resume), les cases sont recalculées à l'identique
+    for (const auto& d : m_dbSources) {
+      std::string ses;
+      if (!IsLiveSource(d, &ses) || ses != v.session) continue;
+      L->meta = d;
+      L->tide = d.datum == (int)Datum::Free ? 0 : 1;
+      L->tideLabel = ParamValue(d.params, "tide");
+      L->simulated = IsSimulatedSource(d);
+      L->grid = std::make_shared<LiveGrid>(d.level);
+    }
+    if (m_set.liveSession != v.session) {
+      m_set.liveSession = v.session;
+      SaveConfig();
+    }
+  }
+  std::vector<bathycore::c2::LiveSounding> add;
+  std::string ses;
+  uint64_t missed = 0;
+  const uint64_t total = m_live->copyReceived(L->taken, add, &ses, &missed);
+  if (ses != L->session) return;  // session changée entre-temps : vue au prochain tour
+  L->taken = total;
+  L->missed += missed;
+  if (v.hasStatus && v.status.session == L->session && v.status.simulated) L->simulated = true;
+  for (const auto& p : add) {
+    if (p.simulated()) L->simulated = true;
+    const int st = p.state();
+    if (st != 0 && !(st == 1 && m_set.liveDoubtful)) continue;  // rejetées jamais (Q29 c)
+    L->pending.push_back(p);
+    ++L->received;
+    if (L->startUs == 0 || p.t_us < L->startUs) L->startUs = p.t_us;
+    L->box[0] = std::min(L->box[0], p.lon);
+    L->box[1] = std::max(L->box[1], p.lon);
+    L->box[2] = std::min(L->box[2], p.lat);
+    L->box[3] = std::max(L->box[3], p.lat);
+  }
+  if (L->pending.size() > kLivePendingMax) {  // pas de base pendant longtemps : les plus anciennes oubliées
+    const size_t cut = L->pending.size() - kLivePendingMax;
+    L->pending.erase(L->pending.begin(), L->pending.begin() + (std::ptrdiff_t)cut);
+    L->missed += cut;
+  }
+  if (v.sessionEnded) L->ended = true;
+}
+
+bool BathyView_pi::LiveWantsTide() const {
+  if (m_set.dbFolder.empty()) return false;
+  for (const auto& L : m_liveSessions)
+    if (L.tide != 0 && L.received > 0 && (!L.ended || !L.pending.empty())) return true;
+  return false;
+}
+
+// Hauteurs d'eau (m au-dessus du zéro des cartes) des minutes rondes qui encadrent les sondes en attente, par la
+// source de l'onglet Marée : stations OpenCPN, FES2022 ou marégraphe (A-VALIDER Q29 b)
+int BathyView_pi::LiveTide(LiveSessionState& L) {
+  std::map<int64_t, std::pair<double, double>> need;  // minute -> position (lon, lat) d'une sonde de la minute
+  for (const auto& p : L.pending) {
+    const int64_t m = LiveTideSteps::MinuteOf(p.t_us);
+    for (int64_t k = m; k <= m + 1; ++k)
+      if (!L.tideSteps.has(k)) need.emplace(k, std::make_pair(p.lon, p.lat));
+  }
+  if (need.empty()) return 1;
+  int got = 0;
+  if (m_set.tideSource == 1) {  // FES2022 maillé : zone préparée sur l'emprise des données et du direct
+    if (m_set.tideAtlas.empty() || !wxFileExists(W8(m_set.tideAtlas.c_str()))) return -1;
+    L.tideLabel = "FES2022";
+    if (!m_fes) {
+      if (!m_fesBusy && !m_fesThread.joinable() && !m_fesErr.empty()) return -1;
+      UpdateTide(false);  // préparation de la zone
+      return 0;
+    }
+    for (const auto& kv : need) {
+      const double lon = kv.second.first, lat = kv.second.second;
+      const double z0 = m_fes->z0At(lon, lat), h = m_fes->heightNM(lon, lat, (double)kv.first * 60.0);
+      if (std::isfinite(z0) && std::isfinite(h)) {
+        L.tideSteps.set(kv.first, h + z0);
+        ++got;
+      }
+    }
+    if (!got) UpdateTide(false);  // sondes hors de la zone préparée : zone étendue
+    return got ? 1 : 0;
+  }
+  if (m_set.tideSource == 2) {  // marégraphe (mesures) : choisi sur la zone des données et du direct
+    if (m_gauge.id.empty()) UpdateTide(false);
+    if (m_gauge.id.empty()) return Gauges().Busy() ? 0 : -1;
+    const GaugeProvider* prov = FindGaugeProvider(m_gauge.provider);
+    if (!prov) return -1;
+    L.tideLabel = std::string(pd::tr("marégraphe")) + " " + m_gauge.label();
+    const long long t0 = need.begin()->first * 60, t1 = need.rbegin()->first * 60;
+    Gauges().Ensure(*prov, m_gauge, t0 - 3600, t1 + 3600, 300);
+    GaugeSeries gs;
+    gs.load(*prov, Gauges().StationDir(*prov, m_gauge).ToStdString(wxConvUTF8), t0 - 3600, t1 + 3600);
+    for (const auto& kv : need) {
+      double h = 0;
+      // interpolation entre mesures à moins de 30 min ; dernière mesure gardée 30 min (comme l'onglet Marée)
+      if (gs.at(kv.first * 60, 1800, 1800, h) && std::isfinite(h)) {
+        L.tideSteps.set(kv.first, h);
+        ++got;
+      }
+    }
+    return got ? 1 : 0;  // mesures à venir (téléchargement, retard de diffusion)
+  }
+  // stations de marée d'OpenCPN : la plus proche du début de la session
+  std::unique_ptr<HostApi> api;
+  try { api = GetHostApi(); } catch (...) {}
+  HostApi121* a = dynamic_cast<HostApi121*>(api.get());
+  if (!a) return -1;
+  if (L.station < 0) {
+    PlugIn_TideStation st;
+    const auto& p0 = need.begin()->second;
+    if (!a->GetNearestTideStation(p0.second, p0.first, &st)) return -1;
+    wxString n = wxString(st.name, wxConvUTF8);
+    if (n.empty()) n = wxString(st.name, wxConvISO8859_1);
+    n = n.Trim().Trim(false);
+    L.station = st.index;
+    L.stationK = TideStationToMetres(n, st.lat, st.lon);
+    L.tideLabel = std::string(pd::tr("station")) + " " + std::string(n.ToUTF8().data());
+  }
+  for (const auto& kv : need) {
+    float h = 0;
+    if (a->GetTideHeight(L.station, (time_t)(kv.first * 60), &h) && std::isfinite(h)) {
+      L.tideSteps.set(kv.first, h * L.stationK);
+      ++got;
+    }
+  }
+  return got ? 1 : -1;
+}
+
+void BathyView_pi::LiveStoreTick() {
+  const wxLongLong now = wxGetLocalTimeMillis();
+  // sessions finies dont tout est rangé : oubliées (la dernière reste pour l'onglet Direct) ; sondes toujours sans
+  // marée une heure après le dernier passage : abandonnées (journal d'OpenCPN)
+  while (m_liveSessions.size() > 1) {
+    LiveSessionState& F = m_liveSessions.front();
+    const bool inJob = m_liveJob && m_liveJob->session == F.session;
+    if (!inJob && !F.pending.empty() && (now - F.lastPassMs).ToLong() > 3600000L) {
+      wxLogMessage("BathyView : direct, session %s : %llu sondes sans marée abandonnées",
+                   wxString::FromUTF8(F.session.c_str()), (unsigned long long)F.pending.size());
+      F.pending.clear();
+    }
+    if (inJob || !F.pending.empty() || F.dirty) break;
+    m_liveSessions.pop_front();
+  }
+  if (m_liveJob || m_dbBusy || m_dbThread.joinable() || m_set.dbFolder.empty() || DbNeedsMigration()) return;
+  for (auto& L : m_liveSessions) {
+    if (L.pending.empty() && !L.dirty) continue;
+    const bool current = &L == &m_liveSessions.back() && !L.ended;
+    if (current && (now - L.lastPassMs).ToLong() < kLivePassMs) continue;
+    if ((now - L.lastTryMs).ToLong() < kLiveRetryMs) continue;
+    L.lastTryMs = now;
+    // source supprimée par l'utilisateur ou autre base ouverte : recréée avec toutes les cases de la session
+    if (L.meta.id) {
+      bool found = false;
+      for (const auto& d : m_dbSources) found = found || d.id == L.meta.id;
+      if (!found) {
+        L.meta = DbSource();
+        if (L.grid) {
+          L.grid->restore(L.grid->all());
+          L.dirty = L.grid->cells() > 0;
+        }
+      }
+    }
+    // marée : décidée au premier passage (Q29 b) ; sans marée disponible, source non rattachée
+    if (!L.pending.empty() && L.tide != 0) {
+      const int t = LiveTide(L);
+      if (L.tide < 0) {
+        if (t > 0)
+          L.tide = 1;
+        else if (t < 0 || (now - L.firstMs).ToLong() > kLiveTideWaitMs)
+          L.tide = 0;
+        else
+          continue;  // marée en préparation
+        if (L.tide == 0) L.tideLabel.clear();
+      }
+    }
+    std::vector<double> batch;  // lon, lat, profondeur réduite
+    std::vector<bathycore::c2::LiveSounding> rest;
+    for (const auto& p : L.pending) {
+      double h = 0;
+      if (L.tide == 1 && !L.tideSteps.at(p.t_us, h)) {
+        rest.push_back(p);
+        continue;
+      }
+      batch.push_back(p.lon);
+      batch.push_back(p.lat);
+      batch.push_back((double)p.z - (L.tide == 1 ? h : 0.0));  // sous la surface -> sous le zéro des cartes
+    }
+    L.waitingTide = rest.size();
+    if (batch.empty() && !L.dirty) continue;
+    if (!L.grid) {
+      const double lat0 = batch.size() >= 3 ? batch[1] : L.box[2];
+      L.grid = std::make_shared<LiveGrid>(LiveGridLevel(m_set.liveStep, lat0));
+    }
+    if (!L.meta.id) {  // première mise en grille : description de la source (Q29 a, e)
+      DbSource& m = L.meta;
+      m.name = LiveSourceName(L.startUs, L.simulated, L.tide == 0);
+      m.path = std::string(kLivePathPrefix) + L.session;
+      m.date = LiveSourceDate(L.startUs);
+      m.group = pd::tr(kLiveGroup);
+      m.datum = L.tide == 1 ? (int)Datum::Cd : (int)Datum::Free;
+      m.level = L.grid->level();
+      m.res = m_set.liveStep;
+      m.crs = "WGS84";
+      m.vref = L.tide == 1 ? L.tideLabel : std::string(pd::tr("sans marée"));
+      m.params = "live=1\nsession=" + L.session + "\nsimulated=" + (L.simulated ? "1" : "0") +
+                 "\nstep=" + std::to_string(m_set.liveStep) + "\ndoubtful=" + (m_set.liveDoubtful ? "1" : "0") +
+                 "\ntide=" + L.tideLabel + "\n";
+      char b[512];
+      std::snprintf(b, sizeof b,
+                    pd::tr("Direct de HydroBridge, session %s ; grille au pas de %d m, sans interpolation ; "
+                           "marée : %s"),
+                    L.session.c_str(), m_set.liveStep, L.tide == 1 ? L.tideLabel.c_str() : pd::tr("sans marée"));
+      m.info = b;
+    }
+    auto res = std::make_shared<LiveJobResult>();
+    res->session = L.session;
+    auto grid = L.grid;
+    const DbSource meta = L.meta;
+    const DbPriority prio = (DbPriority)m_set.dbPriority;
+    m_liveJob = res;
+    m_dbJobQuiet = true;
+    StartDbJob(pd::tr("Direct : mise en grille"),
+               [grid, batch, meta, prio, res](BathyDb& db, std::string& err, const DbProgress&) {
+                 for (size_t k = 0; k + 2 < batch.size(); k += 3) grid->add(batch[k], batch[k + 1], batch[k + 2]);
+                 const std::vector<LivePixel> px = grid->take();
+                 DbSource m = meta;
+                 long long skipped = 0;
+                 const bool ok = db.updateLiveSource(m, px, prio, err, nullptr, &skipped);
+                 if (!ok) grid->restore(px);  // réécrites au passage suivant
+                 res->ok = ok;
+                 res->err = err;
+                 res->meta = m;
+                 res->gridded = grid->soundings();
+                 res->skipped = skipped;
+                 res->done = true;
+                 return ok;
+               });
+    if (!m_dbThread.joinable()) {  // refusée (ne devrait pas arriver : base libre)
+      m_liveJob.reset();
+      return;
+    }
+    L.pending.swap(rest);
+    L.dirty = false;
+    if (!L.pending.empty()) L.tideSteps.forgetBefore(LiveTideSteps::MinuteOf(L.pending.front().t_us) - 1);
+    return;  // un passage à la fois
+  }
+}
+
+bool BathyView_pi::SimSourceShown() const {
+  if (!BathyNeeded()) return false;
+  for (const auto& d : m_dbSources) {
+    if (!d.visible || !IsSimulatedSource(d)) continue;
+    if (!m_vpValid || (d.lonMax >= m_vpBox[0] && d.lonMin <= m_vpBox[1] && d.latMax >= m_vpBox[2] &&
+                       d.latMin <= m_vpBox[3]))
+      return true;
+  }
+  return false;
+}
+
+wxString BathyView_pi::LiveSourceText(bool& warn) const {
+  warn = false;
+  if (!m_set.liveOn || m_liveSessions.empty()) return wxString();
+  const LiveSessionState& L = m_liveSessions.back();
+  if (m_set.dbFolder.empty()) {
+    warn = true;
+    return U8("Source : aucune base (dossier à choisir dans Gestion des données)");
+  }
+  if (L.received == 0 && !L.meta.id) return wxString();
+  const wxString name =
+      L.meta.id ? W8(L.meta.name.c_str()) : W8(LiveSourceName(L.startUs, L.simulated, L.tide == 0).c_str());
+  const wxString grid =
+      L.meta.id ? wxString::Format(U8("grille il y a %d s"),
+                                   (int)((wxGetLocalTimeMillis() - L.lastPassMs).ToLong() / 1000))
+                : U8("grille en attente");
+  const wxString tide = L.tide < 0 ? U8("en attente") : L.tide == 0 ? U8("sans marée") : W8(L.tideLabel.c_str());
+  wxString t = wxString::Format(U8("Source : %s — %s sondes, %s, marée : %s"), name, Thousands(L.gridded), grid,
+                                tide);
+  if (L.waitingTide) t += wxString::Format(U8(" — %s sondes en attente de marée"), Thousands(L.waitingTide));
+  if (!L.error.empty()) {
+    t += "\n" + U8("Mise en grille : ") + W8(L.error.c_str());
+    warn = true;
+  }
+  if (L.tide == 0) warn = true;
+  return t;
 }

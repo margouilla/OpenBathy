@@ -751,3 +751,51 @@ comme Q29 b ; sondes rejetées écartées, douteuses selon la case ; session sim
 
 - **Recommandation** : a 1 ; b comme proposé.
 - **Réponse** (2026-12-01) : **comme recommandé** (a 1 : bouton « Convertir en source normale… », sans fenêtre en fin de session ; b : import `.hbj`).
+
+## Q31 — 2026-12-01 — T07a : textes et deux compromis visibles (§ 6.2, points 1 et 4)
+
+T07a est écrit et essayé (Windows x86, GCC, Clang : 0 avertissement, tous les essais réussis), **pas encore
+commité** : Q29 f demande la relecture des textes avant le commit.
+
+**a) Textes** (FR → EN → RU ; tables `plugins/bathyview/src/core/LangTable.inc`, `LangTableRu.inc`, et `.po` russe) :
+
+| Français | English | Русский |
+|---|---|---|
+| Inclure les sondes douteuses | Include doubtful soundings | Включать сомнительные промеры |
+| Pas de la grille du direct | Live grid step | Шаг сетки прямого приёма |
+| Source : %s — %s sondes, %s, marée : %s | Source: %s — %s soundings, %s, tide: %s | Источник: %s — промеров: %s, %s, прилив: %s |
+| grille il y a %d s | gridded %d s ago | сетка обновлена %d с назад |
+| grille en attente | grid pending | сетка ожидается |
+| en attente (marée) | pending | ожидание |
+| sans marée | no tide | без прилива |
+| ␣— %s sondes en attente de marée | ␣— %s soundings waiting for the tide | ␣— промеров в ожидании прилива: %s |
+| Source : aucune base (dossier à choisir dans Gestion des données) | Source: no database (choose its folder in Data management) | Источник: нет базы (выберите её папку в «Управлении данными») |
+| Mise en grille :␣ | Gridding:␣ | Построение сетки:␣ |
+| station (… Brest) | station | станция |
+| marégraphe (… Brest) | tide gauge | мареограф |
+| Direct : mise en grille (journal) | Live: gridding | Прямой приём: построение сетки |
+| Direct de HydroBridge, session %s ; grille au pas de %d m, sans interpolation ; marée : %s (information de la source) | HydroBridge live data, session %s; %d m grid, no interpolation; tide: %s | Прямой приём HydroBridge, сессия %s; сетка с шагом %d м, без интерполяции; прилив: %s |
+
+Noms de source : « Direct 2026-12-01 09:12 », « … SIMULATION », « … (sans marée) » ; classe « Direct ». Nom et
+classe sont écrits **dans la langue d'OpenCPN au moment de la création** (« Live 2026-12-01 09:12 », classe
+« Live » en anglais ; « Прямой приём … » en russe) et ne changent plus ensuite. Exemple de ligne :
+« Source : Direct 2026-12-01 09:12 — 12 345 sondes, grille il y a 12 s, marée : FES2022 » ; avec une station :
+« marée : station Brest » ; avec un marégraphe : « marée : marégraphe » suivi du nom du marégraphe.
+
+**b) Taille réelle de la case.** Les tuiles de la base vont par puissances de 2 : la case est le pixel le plus
+proche du pas choisi. À 48° N : **2 m → 1,6 m ; 5 m → 6,4 m ; 10 m → 12,8 m** (à 40° N : 1,8 / 3,7 / 7,3 m : la taille réelle varie avec la latitude).
+  1. **Pixel le plus proche du pas** (fait) : à 5 m, 2 à 4 sondes moyennées par case le long de la route.
+  2. Pixel jamais plus grand que le pas (5 m → 3,2 m à 48° N) : plus fin, souvent une seule sonde par case.
+  3. Afficher le pas réel dans la liste (« 5 m (6,4 m ici) »).
+
+**c) Marée qui tarde.** La référence d'une source est fixée au premier passage. Si la source de marée choisie
+existe mais n'a encore rien donné (préparation de FES2022, liste ou mesures du marégraphe en téléchargement), les
+sondes attendent ; **au bout de 10 min** sans aucune hauteur, la session est rangée « sans marée ». Les sondes
+plus récentes que la dernière mesure d'un marégraphe attendent la suivante ; encore sans marée **1 h après la
+fin** de la session, elles sont abandonnées (écrit dans `opencpn.log`).
+  1. **10 min et 1 h** (fait).
+  2. Autres durées.
+
+- **Recommandation** : a comme écrit ; b 1 ; c 1. Ensuite : commit, CI, puis votre essai dans OpenCPN avec
+  HydroSim (une session, marée FES2022 ou station, puis une seconde session).
+- **Réponse** (2026-12-01) : **comme recommandé** (a : textes acceptés ; b 1 : pixel le plus proche du pas ; c 1 : 10 min et 1 h).

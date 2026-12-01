@@ -50,6 +50,9 @@ struct ClientOptions {
   int retryMs = 5000;          // nouvel essai (§ 4.2 : 5 s)
   int connectTimeoutMs = 1500;
   size_t maxSoundings = 1000000;  // A-VALIDER Q15
+  // Session à reprendre au premier hello (BathyView relancé pendant une session) : `resume` sans flux, le service
+  // renvoie alors toute la session depuis le seq 1 (§ 4.2) ; ignoré s'il en est à une autre session
+  std::string resumeSession;
 };
 
 // Sonde gardée par le client (32 octets)
@@ -102,6 +105,11 @@ class Client {
   // Copie les sondes gardées à partir de l'indice `from` si `generation` est la génération courante (sinon à
   // partir de 0) ; rend la génération des sondes copiées
   uint64_t copy(uint64_t generation, size_t from, std::vector<LiveSounding>& out) const;
+  // Copie les sondes de la session numérotées de `from` à la dernière reçue (numéros d'arrivée dans la session à
+  // partir de 0, doublons exclus ; `clear` ne les change pas) ; rend le nombre reçu dans la session. Les sondes
+  // déjà retirées de la mémoire (au-delà de maxSoundings, ou `clear`) sont comptées dans `missed`.
+  uint64_t copyReceived(uint64_t from, std::vector<LiveSounding>& out, std::string* session = nullptr,
+                        uint64_t* missed = nullptr) const;
   // Oublie les sondes gardées (la session continue : les lots déjà reçus ne sont pas redemandés)
   void clear();
 

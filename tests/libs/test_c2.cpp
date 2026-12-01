@@ -474,6 +474,12 @@ int TestClient() {
   CHECK(got[1].state() == 1 && got[2].state() == 2);
   std::vector<LiveSounding> more;
   CHECK(cl.copy(gen, 20, more) == gen && more.size() == 5);
+  // numéros d'arrivée dans la session (source « Direct » de BathyView, T07a)
+  std::string ses;
+  uint64_t missed = 9;
+  CHECK(cl.copyReceived(0, more, &ses, &missed) == 25 && more.size() == 25 && ses == S1 && missed == 0);
+  CHECK(cl.copyReceived(20, more) == 25 && more.size() == 5 && more[0].t_us == got[20].t_us);
+  CHECK(cl.copyReceived(25, more) == 25 && more.empty());
 
   // connexion coupée par le service : reconnexion avec resume
   {
@@ -493,6 +499,7 @@ int TestClient() {
   CHECK(WaitFor([&] { return cl.view().received == 195; }));
   ClientView v = cl.view();
   CHECK(v.count <= 100 && v.dropped == 195 - v.count && v.generation != gen);
+  CHECK(cl.copyReceived(30, more, &ses, &missed) == 195 && more.size() == v.count && missed == 165 - v.count);
 
   // nouvelle session : sondes de la précédente oubliées
   hb.send(StatusText(S2));
@@ -501,6 +508,7 @@ int TestClient() {
   hb.send(Encode(MakeBatch(S1, 1, 41, 5)));  // ancienne session : ignoré
   hb.send(Encode(MakeBatch(S2, 3, 1, 4)));
   CHECK(WaitFor([&] { return cl.view().count == 4; }));
+  CHECK(cl.copyReceived(0, more, &ses) == 4 && more.size() == 4 && ses == S2);
   hb.send(Encode(SessionEnd{S2, "", 4}));
   CHECK(WaitFor([&] { return cl.view().sessionEnded; }));
 
@@ -520,6 +528,21 @@ int TestClient() {
   std::printf("client du direct : OK (%llu connexions, %llu fetch)\n",
               static_cast<unsigned long long>(cl.view().connects),
               static_cast<unsigned long long>(cl.view().fetches));
+
+  // BathyView relancé pendant une session : premier hello avec resume de la session connue, sans flux (toute la
+  // session renvoyée depuis le seq 1, § 4.2)
+  FakeHb hb2;
+  CHECK(hb2.start(err));
+  Client cl2;
+  o.port = hb2.srv.port();
+  o.resumeSession = S1;
+  cl2.start(o);
+  CHECK(hb2.wait(1, msg));
+  CHECK(ParseEnvelope(msg, j, type, major, err) && type == "hello");
+  CHECK(Decode(j, h, err) && h.hasResume && h.resumeSession == S1 && h.resumeSoundings.empty());
+  cl2.stop();
+  hb2.srv.stop();
+  std::printf("client du direct : reprise d'une session connue : OK\n");
   return 0;
 }
 

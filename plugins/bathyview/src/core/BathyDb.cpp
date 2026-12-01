@@ -36,6 +36,7 @@
 
 #include "sqlite3.h"
 #include "WebMerc.h"
+#include "LiveGrid.h"
 
 namespace pd {
 namespace fs = std::filesystem;
@@ -1314,6 +1315,146 @@ bool BathyDb::importCloudImpl(const PointCloud* whole, const CloudFeed* feed, do
   if (newId) *newId = meta.id;
   if (progress) progress(1.f, pd::tr("Import terminé"));
   return true;
+}
+
+// ------------------------------------------------------------- source « Direct » (T07a)
+bool BathyDb::updateLiveSource(DbSource& meta, const std::vector<LivePixel>& px, DbPriority prio,
+                               std::string& err, const std::atomic<bool>* cancel, long long* skipped) {
+  // échec : rien de ce passage n'est gardé (la source reste celle du passage précédent)
+  if (updateLiveImpl(meta, px, prio, err, cancel, skipped)) return true;
+  rollbackAll();
+  return false;
+}
+
+bool BathyDb::updateLiveImpl(DbSource& meta, const std::vector<LivePixel>& px, DbPriority prio,
+                             std::string& err, const std::atomic<bool>* cancel, long long* skipped) {
+  if (skipped) *skipped = 0;
+  if (kind_ != DbKind::Depth) { err = "base d'imagerie"; return false; }
+  if (needsMigration()) {
+    err = pd::tr("Base d'une version antérieure : la migrer vers le niveau moyen avant d'importer "
+                 "(Gestion des données)");
+    return false;
+  }
+  if (px.empty()) return true;
+  const DbSource* old = meta.id ? source(meta.id) : nullptr;
+  if (old) {
+    meta = *old;  // valeurs rangées dans la base (rang, visibilité, classe changés par l'utilisateur)
+  } else {
+    if (meta.level <= 0) { err = "niveau de la grille du direct"; return false; }
+    std::mt19937_64 rng((uint64_t)std::chrono::high_resolution_clock::now().time_since_epoch().count() ^
+                        (uint64_t)std::random_device{}());
+    meta.id = (int64_t)(rng() >> 2) + 1;
+    int maxRank = -1;
+    for (const auto& s : sources_) maxRank = std::max(maxRank, s.rank);
+    meta.rank = maxRank + 1;
+    if (meta.imported.empty()) meta.imported = Today();
+    if (meta.date.empty()) meta.date = meta.imported;
+    meta.count = 0;
+    meta.lonMin = meta.latMin = 1e9;
+    meta.lonMax = meta.latMax = -1e9;
+  }
+  const int zs = meta.level;
+  // emprise des cases de ce passage (bords des pixels)
+  double lo0 = 1e9, lo1 = -1e9, la0 = 1e9, la1 = -1e9;
+  for (const LivePixel& p : px) {
+    double w, n, e, s;
+    PixelToLonLat(zs, (double)p.x, (double)p.y, w, n);
+    PixelToLonLat(zs, (double)p.x + 1, (double)p.y + 1, e, s);
+    lo0 = std::min(lo0, w); lo1 = std::max(lo1, e);
+    la0 = std::min(la0, s); la1 = std::max(la1, n);
+  }
+  // valeur rangée : profondeur + S de la référence d'origine au centre de la case (comme un import)
+  const bool convert = DatumHasSurface((Datum)meta.datum);
+  if (convert && !ensureDatum((Datum)meta.datum, lo0 - 0.01, lo1 + 0.01, la0 - 0.01, la1 + 0.01, err, cancel))
+    return false;
+  DatumSampler vS(datum_, (Datum)meta.datum);
+  using TK = std::pair<int, int>;
+  std::map<TK, std::vector<size_t>> byTile;
+  for (size_t k = 0; k < px.size(); ++k) byTile[TK((int)(px[k].x >> 8), (int)(px[k].y >> 8))].push_back(k);
+  std::map<TK, DepthTile> level;
+  std::set<TK> child;
+  std::set<Key> touched;
+  long long skip = 0;
+  for (const auto& kv : byTile) {
+    if (cancel && *cancel) { err = "Annulé"; return false; }
+    DepthTile t;
+    if (!old || !readSrc(meta.id, zs, kv.first.first, kv.first.second, t)) t.reset();
+    bool any = false;
+    for (size_t k : kv.second) {
+      const LivePixel& p = px[k];
+      double z = p.z;
+      if (convert) {
+        double lon, lat;
+        PixelToLonLat(zs, (double)p.x + 0.5, (double)p.y + 0.5, lon, lat);
+        const double S = vS.at(lon, lat);
+        if (std::isnan(S)) { ++skip; continue; }
+        z += S;
+      }
+      const double mm = std::round(z * 1000.0);
+      if (!DepthTile::plausible(mm)) { ++skip; continue; }
+      const int q = (int)((p.y & 255) * 256 + (p.x & 255));
+      t.v[(size_t)q] = (int32_t)mm;
+      t.setFlags(q, 0);  // case mesurée
+      any = true;
+    }
+    if (!any) continue;
+    if (!writeSrc(meta.id, zs, kv.first.first, kv.first.second, t, err)) return false;
+    touched.insert(Key(zs, kv.first.first, kv.first.second));
+    child.insert(kv.first);
+    level.emplace(kv.first, std::move(t));
+  }
+  if (skipped) *skipped = skip;
+  if (child.empty()) {
+    if (!old) {  // rien de rangeable : la source n'est pas créée
+      meta.id = 0;
+      return true;
+    }
+    return commitAll(err);
+  }
+  // statistiques : toutes les tuiles natives de la source (une moyenne peut remonter le minimum)
+  long long count = 0;
+  int32_t lo = INT32_MAX, hi = INT32_MIN;
+  std::set<TK> native;
+  if (!flushWrites(err)) return false;  // tuiles en attente écrites : fichiers des nouvelles cellules créés
+  for (DbCell* c : allCells(err)) {
+    sqlite3_stmt* q = nullptr;
+    sqlite3_prepare_v2(c->db, "SELECT x,y FROM src_tiles WHERE src=? AND z=?", -1, &q, nullptr);
+    sqlite3_bind_int64(q, 1, meta.id);
+    sqlite3_bind_int(q, 2, zs);
+    while (sqlite3_step(q) == SQLITE_ROW) native.insert(TK(sqlite3_column_int(q, 0), sqlite3_column_int(q, 1)));
+    sqlite3_finalize(q);
+  }
+  for (const TK& key : native) {
+    DepthTile tmp;
+    const DepthTile* t = nullptr;
+    auto it = level.find(key);
+    if (it != level.end()) t = &it->second;
+    else if (readSrc(meta.id, zs, key.first, key.second, tmp)) t = &tmp;
+    if (!t) continue;
+    for (int q = 0; q < DepthTile::kN; ++q) {
+      const int32_t v = t->v[q];
+      if (v != DepthTile::kEmpty && !t->isInterp(q)) { ++count; lo = std::min(lo, v); hi = std::max(hi, v); }
+    }
+  }
+  meta.count = count;
+  if (count) {
+    meta.zmin = lo / 1000.f;
+    meta.zmax = hi / 1000.f;
+  }
+  meta.lonMin = std::min(meta.lonMin, lo0); meta.lonMax = std::max(meta.lonMax, lo1);
+  meta.latMin = std::min(meta.latMin, la0); meta.latMax = std::max(meta.latMax, la1);
+  if (!buildPyramid(meta.id, zs, child, level, true, touched, err, nullptr, cancel)) return false;
+  if (!upsertSource(meta, err)) return false;
+  bool found = false;
+  for (auto& s : sources_)
+    if (s.id == meta.id) { s = meta; found = true; }
+  if (!found) sources_.push_back(meta);
+  // tuiles fusionnées plus fines que la source sur l'emprise de ce passage
+  DbSource box = meta;
+  box.lonMin = lo0; box.lonMax = lo1; box.latMin = la0; box.latMax = la1;
+  affectedByBox(box, touched);
+  if (!remergeSet(touched, prio, err, nullptr, cancel)) return false;
+  return commitAll(err);
 }
 
 // ------------------------------------------------------------- découpage

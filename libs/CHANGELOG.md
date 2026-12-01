@@ -2,6 +2,14 @@
 
 ## Non publié
 
+### 2026-12-01 — `c2` : sondes numérotées et reprise d'une session connue (T07a)
+
+- `Client::copyReceived` : sondes de la session à partir d'un numéro d'arrivée (doublons exclus ; stable quand les
+  plus anciennes sont retirées de la mémoire ou effacées), avec la session et le nombre de sondes manquées.
+- `ClientOptions::resumeSession` : premier `hello` avec `resume` de cette session, sans flux (le service renvoie
+  toute la session depuis le `seq` 1, contrat § 4.2) ; ignoré par le service s'il en est à une autre session.
+- Essai `c2` : numérotation, sondes retirées comptées, nouvelle session, `hello` de reprise.
+
 ### 2026-11-30 — `util` et `net` pour le service autonome de HydroBridge (T05a)
 
 - `util` : `ReadWholeFile`, `WriteFileReplace` (fichier temporaire écrit sur le support puis remplacement d'un
