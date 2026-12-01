@@ -83,30 +83,6 @@ std::string Num(double v, const char* fmt) {
   return b;
 }
 
-// Suivants d'un journal : « x.hbj » → « x_2.hbj », « x_3.hbj »… tant qu'ils existent
-std::vector<std::string> WithFollowers(const std::string& first) {
-  std::vector<std::string> v{first};
-  const std::string base = first.substr(0, first.size() - kHbj.size());
-  std::error_code ec;
-  for (int n = 2;; ++n) {
-    const std::string p = base + "_" + std::to_string(n) + kHbj;
-    if (!fs::is_regular_file(bathycore::util::U8Path(p), ec)) break;
-    v.push_back(p);
-  }
-  return v;
-}
-
-// « …_<chiffres>.hbj » : journal suivant d'une session
-bool IsFollower(const std::string& name) {
-  if (!EndsWith(name, kHbj)) return false;
-  const std::string b = name.substr(0, name.size() - kHbj.size());
-  const size_t u = b.rfind('_');
-  if (u == std::string::npos || u + 1 >= b.size()) return false;
-  for (size_t i = u + 1; i < b.size(); ++i)
-    if (!std::isdigit(static_cast<unsigned char>(b[i]))) return false;
-  return true;
-}
-
 }  // namespace
 
 std::string IsoUtcUs(int64_t us) {
@@ -138,7 +114,7 @@ bool FindJournals(const std::string& path, std::vector<std::string>& files, std:
       err = Format(Tr("pas un journal de sondes (.hbj) : {0}"), {path});
       return false;
     }
-    files = WithFollowers(path);
+    files = model::HbjWithFollowers(path);
     return true;
   }
   if (!fs::is_directory(p, ec)) {
@@ -149,7 +125,7 @@ bool FindJournals(const std::string& path, std::vector<std::string>& files, std:
   for (fs::directory_iterator it(p, ec), end; !ec && it != end; it.increment(ec)) {
     if (!it->is_regular_file(ec)) continue;
     const std::string n = it->path().filename().u8string();
-    if (EndsWith(n, kHbj) && !IsFollower(n)) firsts.push_back(it->path().u8string());
+    if (EndsWith(n, kHbj) && !model::IsHbjFollower(n)) firsts.push_back(it->path().u8string());
   }
   std::sort(firsts.begin(), firsts.end());
   if (firsts.empty()) {
@@ -160,7 +136,7 @@ bool FindJournals(const std::string& path, std::vector<std::string>& files, std:
     err = Format(Tr("plusieurs journaux de sondes dans {0} : donnez le fichier .hbj voulu"), {path});
     return false;
   }
-  files = WithFollowers(firsts.front());
+  files = model::HbjWithFollowers(firsts.front());
   return true;
 }
 

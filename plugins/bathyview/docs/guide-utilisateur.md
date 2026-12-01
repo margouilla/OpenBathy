@@ -920,6 +920,27 @@ par-dessus sa surface. Une nouvelle session n'efface rien.
 **OpenCPN relancé pendant une session** : BathyView redemande toute la session à HydroBridge et refait la source à
 l'identique.
 
+**Convertir en source normale.** Une session terminée se convertit, quand on le décide, en source ordinaire de la
+base : bouton **Convertir en source normale…** de l'onglet *Direct* (dernière session) ou de *Gestion des données*
+(une source « Direct » sélectionnée). Il est grisé pendant la session en cours ; rien ne s'ouvre tout seul en fin de
+session. La fenêtre d'import s'ouvre, réduite aux réglages utiles : type de données (sondeur monofaisceau par
+défaut), interpolation, méthode, distance max, résolution, bornes, classe (« HydroBridge » par défaut), date (jour
+UTC du début de la session). Toutes les sondes de la session sont alors redemandées à HydroBridge s'il la sert
+encore (c'est sa dernière session) ; sinon BathyView demande son journal `.hbj` (dossier de la session, ou sortie
+de `hydrobridge rejeu`). Les sondes reçues sont gardées dans `<dossier de la base>/HydroBridge/` : la source se
+modifie ensuite comme tout import (*Modifier…*). La marée est celle de l'onglet *Marée* à l'heure de chaque sonde,
+comme pendant la session ; si elle se prépare encore, la conversion l'attend ; s'il n'y en a aucune, BathyView
+propose d'importer sans marée ; les sondes sans hauteur (après la dernière mesure d'un marégraphe) sont écartées et
+leur nombre s'affiche à la fin. La nouvelle source « HydroBridge AAAA-MM-JJ hh:mm » prend la place de la source
+« Direct » dans les priorités, et la source « Direct » est retirée — seulement si la conversion a réussi. Une
+session simulée demande une confirmation et reste marquée SIMULATION.
+
+**Importer un journal `.hbj`** (session d'une autre machine, `hydrobridge rejeu`) : *Gestion des données ›
+Importer…*, type « Journal HydroBridge (*.hbj) » ; mêmes réglages que la conversion. Les journaux suivants d'une
+session (`…_2.hbj`, `…_3.hbj`) sont lus avec le premier. Les `.hbj` s'importent seuls (pas mêlés à d'autres
+fichiers). Le journal d'une session qui a déjà sa source « Direct » dans la base la remplace, comme une conversion.
+Sondes rejetées toujours écartées, douteuses selon la case *Inclure les sondes douteuses*.
+
 > 🧪 **Testeurs — à vérifier :** une session (HydroSim) crée sa source dans *Gestion des données* ; la ligne
 > *Source* avance toutes les 30 s ; avec la marée FES2022 ou une station, les profondeurs de la source sont au
 > zéro des cartes (comparer avec une sonde de la carte) ; marée coupée : source « (sans marée) » en orange ;

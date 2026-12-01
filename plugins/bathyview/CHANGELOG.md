@@ -51,6 +51,23 @@
   simulated source is displayed. *Live* tab: line "Source: Live 2026-12-01 09:12 — 12,345 soundings, gridded
   12 s ago, tide: FES2022". OpenCPN restarted during a session: the whole session is asked again from
   HydroBridge and the source is rebuilt identically. Texts in English and Russian (A-VALIDER Q29).
+- **Convert to a normal source, import of `.hbj` logs** (task T07b): new **Convert to a normal source…** button
+  in the *Live* tab (last session) and in *Data management* (one "Live" source selected), greyed out during the
+  current session (tooltip "Available once the session has ended"); nothing opens by itself at the end of a
+  session. It opens the import window reduced to the useful settings (data type — single-beam sounder by
+  default —, interpolation, method, max distance, resolution, bounds, class — "HydroBridge" by default —, date —
+  UTC day of the start of the session). All the soundings of the session are asked again from HydroBridge when
+  it still serves that session, otherwise BathyView asks for its `.hbj` log; received soundings are kept in
+  `<database folder>/HydroBridge/` (36 bytes per sounding), so the source can be edited like any import. Tide of
+  the *Tide* tab at the time of each sounding (same computation as the live data); the conversion waits for a
+  tide being prepared, asks before importing without tide, and leaves out soundings without a height (count
+  shown at the end). The new source "HydroBridge YYYY-MM-DD hh:mm" (class "HydroBridge") takes the place of the
+  "Live" source in the priorities, and the "Live" source is removed only after success. Simulated session:
+  confirmation, source stays marked SIMULATION. New import format **"HydroBridge log (*.hbj)"** (with its
+  following logs `_2`, `_3`…), same settings; `.hbj` logs are imported on their own; the log of a session that
+  has a "Live" source in the database replaces it. Rejected soundings always left out, doubtful ones according to
+  the *Live* tab box. A converted session is no longer stored as "Live" when HydroBridge sends it again. Texts in
+  English and Russian (A-VALIDER Q30, Q32).
 
 ### 0.1.0-beta.16 (unreleased)
 
@@ -623,6 +640,23 @@ crash of OpenCPN when opening the plugin panel.
   2026-12-01 09:12 — 12 345 sondes, grille il y a 12 s, marée : FES2022 ». OpenCPN relancé pendant une
   session : toute la session est redemandée à HydroBridge et la source refaite à l'identique. Textes en anglais
   et en russe (A-VALIDER Q29).
+- **Conversion en source normale, import des journaux `.hbj`** (tâche T07b) : nouveau bouton **Convertir en
+  source normale…** dans l'onglet *Direct* (dernière session) et dans *Gestion des données* (une source « Direct »
+  sélectionnée), grisé pendant la session en cours (bulle « Possible après la fin de la session ») ; rien ne
+  s'ouvre tout seul en fin de session. Il ouvre la fenêtre d'import réduite aux réglages utiles (type de données
+  — sondeur monofaisceau par défaut —, interpolation, méthode, distance max, résolution, bornes, classe —
+  « HydroBridge » par défaut —, date — jour UTC du début de la session). Toutes les sondes de la session sont
+  redemandées à HydroBridge s'il sert encore cette session, sinon BathyView demande son journal `.hbj` ; les
+  sondes reçues sont gardées dans `<dossier de la base>/HydroBridge/` (36 octets par sonde), la source se modifie
+  donc comme tout import. Marée de l'onglet *Marée* à l'heure de chaque sonde (même calcul que le direct) ; la
+  conversion attend une marée en préparation, demande avant d'importer sans marée et écarte les sondes sans
+  hauteur (nombre affiché à la fin). La nouvelle source « HydroBridge AAAA-MM-JJ hh:mm » (classe « HydroBridge »)
+  prend la place de la source « Direct » dans les priorités, et la source « Direct » n'est retirée qu'après
+  réussite. Session simulée : confirmation, source toujours marquée SIMULATION. Nouveau format d'import
+  **« Journal HydroBridge (*.hbj) »** (avec ses journaux suivants `_2`, `_3`…), mêmes réglages ; les `.hbj`
+  s'importent seuls ; le journal d'une session qui a sa source « Direct » dans la base la remplace. Sondes
+  rejetées toujours écartées, douteuses selon la case de l'onglet *Direct*. Une session convertie n'est plus
+  rangée en « Direct » quand HydroBridge la renvoie. Textes en anglais et en russe (A-VALIDER Q30, Q32).
 
 ### 0.1.0-beta.16 (non publiée)
 

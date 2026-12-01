@@ -51,7 +51,10 @@
 #include "../src/core/Imagery.h"
 #include "../src/core/GeoGrid.h"
 #include "../src/core/LandMask.h"
+#include "../src/core/HbjCloud.h"
 #include "../src/core/LiveGrid.h"
+#include "bathycore/model/Hbj.h"
+#include "bathycore/util/Uuid.h"
 #include "../src/core/Tracks.h"
 #include "../src/core/SideScan.h"
 #include "../src/core/Shoreline.h"
@@ -3146,6 +3149,139 @@ int main(int argc, char** argv) {
     std::filesystem::remove_all(Tmp("pd_testlive_1"));
     std::filesystem::remove_all(Tmp("pd_testlive_3"));
     std::printf("Direct : marée par minute, grille par lots = grille en une fois, source par session, reprise : OK\n");
+  }
+  {  // journaux de HydroBridge (.hbj, T07b) : suivants, états retenus, marée par minute, nom de la source
+    using bathycore::model::HbjHeader;
+    using bathycore::model::HbjWriter;
+    using bathycore::model::Sounding;
+    using bathycore::model::SoundingState;
+    const int64_t t0 = 1764576000LL * 1000000;  // 2025-12-01 08:00 UTC
+    const std::string ses = "3f2a0000-0000-4000-8000-00000000c0de";
+    auto header = [&](const std::string& session, bool sim, bool datum) -> HbjHeader {
+      HbjHeader h;
+      h.fieldMask = bathycore::model::mask::kFix;
+      h.simulated = sim;
+      h.zrefDatum = datum;
+      bathycore::util::Uuid u;
+      bathycore::util::Uuid::Parse(session, u);
+      h.session = u.bytes;
+      h.json = "{}";
+      return h;
+    };
+    // 4000 sondes (une toutes les 2 s), puis 1000 dans le journal suivant ; états : rejetée, douteuse, interpolée
+    auto make = [&](int k) {
+      Sounding x;
+      x.t_us = t0 + (int64_t)k * 2000000;
+      x.lon = -4.5 + k * 1e-5;
+      x.lat = 48.3 + (k % 100) * 1e-5;
+      x.z = 10.0f + 0.001f * (float)k;
+      x.stream = 1;
+      x.fix = 4;
+      x.state = k % 10 == 3   ? SoundingState::Rejected
+                : k % 7 == 2  ? SoundingState::Doubtful
+                : k % 13 == 5 ? SoundingState::Interpolated
+                              : SoundingState::Valid;
+      return x;
+    };
+    const std::string dir = Tmp("pd_testhbj");
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    const std::string f1 = dir + "/session.hbj", f2 = dir + "/session_2.hbj", f3 = dir + "/session_3.hbj";
+    std::string e;
+    {
+      HbjWriter w;
+      CHECK(w.create(f1, header(ses, true, false), e));
+      std::vector<Sounding> v;
+      for (int k = 0; k < 4000; ++k) v.push_back(make(k));
+      CHECK(w.append(v, e) && w.close(e));
+      HbjWriter w2;
+      CHECK(w2.create(f2, header(ses, false, false), e));
+      v.clear();
+      for (int k = 4000; k < 5000; ++k) v.push_back(make(k));
+      CHECK(w2.append(v, e) && w2.close(e));
+      HbjWriter w3;  // autre session sous un nom de suivant : ignorée
+      CHECK(w3.create(f3, header("9b1c0000-0000-4000-8000-00000000c0de", false, false), e));
+      CHECK(w3.append(v, e) && w3.close(e));
+    }
+    CHECK(bathycore::model::IsHbjFollower("session_2.hbj") && !bathycore::model::IsHbjFollower("session.hbj"));
+    CHECK(bathycore::model::HbjWithFollowers(f1).size() == 3);
+    size_t valid = 0, doubtful = 0;
+    for (int k = 0; k < 5000; ++k) {
+      const SoundingState st = make(k).state;
+      valid += st == SoundingState::Valid;
+      doubtful += st == SoundingState::Doubtful;
+    }
+    HbjInfo info;
+    CHECK(ScanHbj(f1, false, info, e));
+    CHECK(info.files.size() == 2 && info.session == ses && info.simulated && !info.zrefDatum);
+    CHECK(info.records == 5000 && info.kept == valid && info.tMinUs == t0 && info.tMaxUs == t0 + 4999LL * 2000000);
+    CHECK(info.minutes.count(LiveTideSteps::MinuteOf(t0)) &&
+          info.minutes.count(LiveTideSteps::MinuteOf(info.tMaxUs) + 1));
+    CHECK(std::fabs(info.box[0] + 4.5) < 1e-9 && info.box[3] < 48.3 + 100e-5);
+    HbjInfo info2;
+    CHECK(ScanHbj(f1, true, info2, e) && info2.kept == valid + doubtful);
+    // marée connue par minute
+    auto tideOf = [](int64_t tUs) { return 1.0 + 0.8 * std::sin((double)tUs / 1e6 / 7200.0); };
+    LiveTideSteps steps;
+    const int64_t mLast = LiveTideSteps::MinuteOf(t0 + 4999LL * 2000000) + 1;
+    for (int64_t m = LiveTideSteps::MinuteOf(t0); m <= mLast; ++m) steps.set(m, tideOf(m * 60000000));
+    PointCloud pc;
+    CHECK(LoadHbj(f1, false, &steps, pc, e) && pc.size() == valid && pc.waterMiss == 0 && pc.waterApplied);
+    CHECK(pc.tMin == t0 / 1000000);
+    {
+      size_t i = 0;
+      double maxErr = 0;
+      for (int k = 0; k < 5000; ++k) {
+        const Sounding x = make(k);
+        if (x.state != SoundingState::Valid) continue;
+        double h = 0;
+        CHECK(steps.at(x.t_us, h));
+        maxErr = std::max(maxErr, std::fabs((double)pc.z[i] - ((double)x.z - h)));
+        CHECK(std::fabs(pc.lon(i) - x.lon) < 1e-7 && std::fabs(pc.lat(i) - x.lat) < 1e-7);
+        ++i;
+      }
+      CHECK(maxErr < 1e-5);
+    }
+    // marée connue sur 2 h seulement : sondes suivantes écartées et comptées (Q32 h)
+    LiveTideSteps part;
+    const int64_t mCut = LiveTideSteps::MinuteOf(t0) + 120;
+    for (int64_t m = LiveTideSteps::MinuteOf(t0); m <= mCut; ++m) part.set(m, tideOf(m * 60000000));
+    size_t missExp = 0;
+    for (int k = 0; k < 5000; ++k) {
+      const Sounding x = make(k);
+      double h;
+      if (x.state == SoundingState::Valid && !part.at(x.t_us, h)) ++missExp;
+    }
+    CHECK(missExp > 0 && LoadHbj(f1, false, &part, pc, e) && pc.size() == valid - missExp &&
+          pc.waterMiss == (long long)missExp);
+    CHECK(LoadHbj(f1, true, nullptr, pc, e) && pc.size() == valid + doubtful && !pc.waterApplied);
+    CHECK(std::fabs(pc.zMin - 10.0f) < 1e-4f);  // sans marée : sous la surface
+    LiveTideSteps none;
+    CHECK(!LoadHbj(f1, false, &none, pc, e) && !e.empty());  // aucune hauteur : rien
+    {  // journal déjà réduit (zref = datum) : gardé tel quel
+      const std::string fd = dir + "/reduit.hbj";
+      HbjWriter w;
+      CHECK(w.create(fd, header(ses, false, true), e));
+      std::vector<Sounding> v = {make(0), make(1)};
+      CHECK(w.append(v, e) && w.close(e));
+      CHECK(LoadHbj(fd, false, &steps, pc, e) && pc.size() == 2 && pc.z[0] == 10.0f && !pc.waterApplied);
+    }
+    {  // lecture par la couche (import en base)
+      LayerParams lp;
+      lp.path = f1;
+      lp.cloudOnly = true;
+      lp.load.hbjTide = std::make_shared<LiveTideSteps>(steps);
+      CHECK(!BathyLayer::IsStreamable(lp));
+      BathyLayer L(lp);
+      L.loadSync();
+      CHECK(L.state() == BathyLayer::Ready && L.cloud.size() == valid && L.crsUsed().empty());
+    }
+    CHECK(SessionSourceName(kHbjGroup, t0, true, false) == "HydroBridge 2025-12-01 08:00 SIMULATION");
+    CHECK(SessionSourceName(kHbjGroup, t0, false, true) == "HydroBridge 2025-12-01 08:00 (sans marée)");
+    CHECK(KeepHbjState(0, false) && !KeepHbjState(1, false) && KeepHbjState(1, true) && !KeepHbjState(2, true) &&
+          !KeepHbjState(3, true));
+    std::filesystem::remove_all(dir);
+    std::printf("Journaux de HydroBridge (.hbj) : suivants, états, marée par minute, nom : OK\n");
   }
   std::printf("\nTOUS LES TESTS PASSENT\n");
   return 0;

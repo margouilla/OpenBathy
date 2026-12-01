@@ -39,6 +39,9 @@ class ImportDialog : public wxDialog {
   // change), sinon import de nouveaux fichiers
   ImportDialog(wxWindow* parent, BathyView_pi* pi,
                const std::vector<pd::DbSource>* edit = nullptr);
+  // Conversion d'une source « Direct » en source normale (T07b, A-VALIDER Q32 d) : pas de fichiers ; Params() rend
+  // une entrée sans chemin (les sondes sont lues ensuite)
+  ImportDialog(wxWindow* parent, BathyView_pi* pi, const pd::DbSource& convert);
   // Valides après ShowModal() == wxID_OK
   const std::vector<pd::LayerParams>& Params() const { return m_out; }
   const std::string& Group() const { return m_group; }
@@ -51,7 +54,12 @@ class ImportDialog : public wxDialog {
   wxSizer* BuildMain(wxWindow* p);
   wxSizer* BuildWater(wxWindow* p);
   wxSizer* BuildAdvanced(wxWindow* p);
+  void Build(const std::vector<pd::DbSource>* edit);
   void UpdatePaneLabels();  // titres des sections repliables (résumé du réglage)
+  // journaux de HydroBridge (.hbj) seuls, ou conversion : réglages sans objet cachés (WGS84, mètres, marée de
+  // l'onglet Marée)
+  bool HbjMode() const;
+  void UpdateHbjMode();
   void FitToContent();      // taille de la fenêtre selon les sections ouvertes
   wxSizer* BuildCrs(wxWindow* p);
   wxSizer* BuildVref(wxWindow* p);
@@ -70,6 +78,11 @@ class ImportDialog : public wxDialog {
   // réglages de départ : ceux du dernier import, ou ceux de la source modifiée
   DisplaySettings m_init;
   bool m_edit = false, m_reread = false, m_prefsKnown = true;
+  bool m_convert = false;             // conversion d'une source « Direct »
+  pd::DbSource m_convSrc;
+  int m_hbjShown = -1;                // mode .hbj appliqué (-1 : pas encore)
+  std::vector<wxWindow*> m_textOnly;  // réglages sans objet pour un .hbj
+  std::vector<wxSizer*> m_textOnlyRows;
   std::vector<pd::DbSource> m_srcs;
   std::string m_initPrefs;
   wxCheckBox* m_dateOn = nullptr;

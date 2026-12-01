@@ -14,6 +14,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "BathyLayer.h"
+#include "HbjCloud.h"
 #include "WaterLevel.h"
 #include "Lang.h"
 #include "bathycore/util/FileOpen.h"
@@ -86,7 +87,8 @@ bool BathyLayer::IsStreamable(const LayerParams& p) {
   if (p.custom) return false;
   const std::string ext = lowerExt(p.path);
   return !(ext == ".asc" || ext == ".xml" || ext == ".landxml" || ext == ".tif" || ext == ".tiff" ||
-           ext == ".bag" || ext == ".nc" || ext == ".grd" || ext == ".pdpc" || IsTrackFile(p.path));
+           ext == ".bag" || ext == ".nc" || ext == ".grd" || ext == ".pdpc" || ext == ".hbj" ||
+           IsTrackFile(p.path));
 }
 
 bool BathyLayer::streamXYZ(size_t blockN, const std::function<bool(PointCloud&)>& sink,
@@ -178,6 +180,10 @@ void BathyLayer::run() {
       }
     } else if (ext == ".xml" || ext == ".landxml") {
       ok = LoadLandXMLTin(params.path, lo, cloud, tris, err);
+    } else if (ext == ".hbj") {  // journal de HydroBridge : WGS84, mètres, marée par minute
+      ok = LoadHbj(params.path, lo.hbjDoubtful, lo.hbjTide.get(), cloud, err,
+                   [this](float f) { progress_ = 0.6f * f; }, stopFlag());
+      crsUsed_.clear();
     } else if (IsTrackFile(params.path)) {  // traces : toujours en WGS84
       TrackInfo ti;
       ok = LoadTrack(params.path, lo, cloud, err, [this](float f) { progress_ = 0.6f * f; }, stopFlag(), &ti);

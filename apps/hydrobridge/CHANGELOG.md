@@ -2,6 +2,15 @@
 
 ## Non publié
 
+### 2026-12-01 — T07b : session entière servie à BathyView
+
+- Aucun changement de comportement. Le service sert déjà une session terminée en entier (`resume` sans flux, puis
+  `fetch`) jusqu'à la suivante : c'est ce que BathyView redemande pour convertir une source « Direct »
+  (`FetchSessionToHbj` de `libs/c2`). La règle des journaux suivants (`_2`, `_3`…) de la ligne de commande passe
+  dans `libs/model` (`HbjWithFollowers`, `IsHbjFollower`), partagée avec BathyView.
+- Essai `hydrobridge_ws` : fin d'enregistrement par `stopRecording` (session terminée encore servie), session
+  redemandée en entier comparée au journal du service, autre session refusée.
+
 ### 2026-12-01 — T06 : ligne de commande
 
 - **Commandes** de l'exécutable `hydrobridge` (A-VALIDER Q28 ; `docs/hydrobridge/ligne-de-commande.md`, version

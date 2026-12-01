@@ -2023,6 +2023,11 @@ wxSizer* BathyDialog::BuildLiveBox(wxWindow* p) {
   auto* note = new wxStaticText(sb, wxID_ANY, U8("Profondeurs sous la surface, sans marée"));
   // source « Direct » rangée dans la base (T07a, A-VALIDER Q29)
   m_liveSource = new wxStaticText(sb, wxID_ANY, "");
+  m_liveConvert = new wxButton(sb, wxID_ANY, U8("Convertir en source normale…"), wxDefaultPosition, wxDefaultSize,
+                               wxBU_EXACTFIT);
+  m_liveConvert->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
+    if (const int64_t id = m_pi->LastLiveSourceId()) m_pi->ConvertLiveSource(id, this);
+  });
   m_liveDoubtful = new wxCheckBox(sb, wxID_ANY, U8("Inclure les sondes douteuses"));
   m_liveDoubtful->SetValue(s.liveDoubtful);
   m_liveStep = new wxChoice(sb, wxID_ANY);
@@ -2038,6 +2043,7 @@ wxSizer* BathyDialog::BuildLiveBox(wxWindow* p) {
   box->Add(m_liveSession, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 4);
   box->Add(m_liveSim, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 4);
   box->Add(m_liveSource, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 4);
+  box->Add(m_liveConvert, 0, wxLEFT | wxRIGHT | wxTOP, 4);
   box->Add(m_liveDoubtful, 0, wxLEFT | wxRIGHT | wxTOP, 8);
   box->Add(stepRow, 0, wxLEFT | wxRIGHT | wxTOP, 4);
   box->Add(m_liveShow, 0, wxLEFT | wxRIGHT | wxTOP, 8);
@@ -2120,6 +2126,16 @@ void BathyDialog::RefreshLive() {
     m_liveSource->SetForegroundColour(col);
     m_liveSource->SetLabel(src);
     m_liveSource->GetParent()->Layout();
+  }
+  {  // conversion de la source de la dernière session (Q32 a)
+    wxString why;
+    const pd::DbSource* d = nullptr;
+    if (const int64_t id = m_pi->LastLiveSourceId())
+      for (const auto& x : m_pi->DbSources())
+        if (x.id == id) d = &x;
+    const bool ok = d && m_pi->LiveConvertible(*d, &why);
+    m_liveConvert->Enable(ok);
+    if (m_liveConvert->GetToolTipText() != why) m_liveConvert->SetToolTip(why);
   }
   m_liveHost->Enable(s.liveOn);
   m_livePort->Enable(s.liveOn);

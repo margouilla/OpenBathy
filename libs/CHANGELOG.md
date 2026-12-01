@@ -2,6 +2,19 @@
 
 ## Non publié
 
+### 2026-12-01 — `c2` : session entière redemandée ; `model` : journaux suivants (T07b)
+
+- `c2` : `FetchSessionToHbj` (`SessionFetch.h`) — toutes les sondes d'une session redemandées sur une connexion à
+  part (le client du direct continue) et écrites au fil de l'eau dans un `.hbj` : `hello` avec `resume` de la
+  session sans flux, puis un `fetch` sans sondes dont le `fetch_end` marque la fin du rattrapage ; contrôles : `seq`
+  sans trou par flux, nombre reçu au moins égal à `journal.records` ; résultat `Ok`, `NotServed` (autre session,
+  service injoignable), `Incomplete`, `Failed`, `Cancelled` ; journal effacé sauf réussite. Positions au 1e-8 °,
+  profondeurs au mm (précision des messages C2) ; champs tvu et fix gardés (36 octets par sonde).
+- `model` : `HbjWithFollowers` et `IsHbjFollower` (« x.hbj », « x_2.hbj »…) repris de la ligne de commande de
+  HydroBridge (T06), qui s'en sert désormais : la règle sert aussi à BathyView.
+- Essai `hydrobridge_ws` : session terminée redemandée en entier (mêmes sondes que le journal du service, aux
+  arrondis des messages près), autre session refusée sans fichier laissé.
+
 ### 2026-12-01 — `c2` : sondes numérotées et reprise d'une session connue (T07a)
 
 - `Client::copyReceived` : sondes de la session à partir d'un numéro d'arrivée (doublons exclus ; stable quand les

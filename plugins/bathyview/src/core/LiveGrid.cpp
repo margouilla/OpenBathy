@@ -139,10 +139,14 @@ std::string LiveSourceDate(int64_t startUs) {
 }
 
 std::string LiveSourceName(int64_t startUs, bool simulated, bool noTide) {
+  return SessionSourceName(tr("Direct"), startUs, simulated, noTide);
+}
+
+std::string SessionSourceName(const std::string& prefix, int64_t startUs, bool simulated, bool noTide) {
   const std::tm u = UtcOf(startUs);
   char b[32];
   std::snprintf(b, sizeof b, "%02d:%02d", u.tm_hour, u.tm_min);
-  std::string n = std::string(tr("Direct")) + " " + LiveSourceDate(startUs) + " " + b;
+  std::string n = prefix + " " + LiveSourceDate(startUs) + " " + b;
   if (simulated) n += " SIMULATION";
   if (noTide) n += std::string(" (") + tr("sans marée") + ")";
   return n;

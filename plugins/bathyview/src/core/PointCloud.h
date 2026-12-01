@@ -85,6 +85,8 @@ std::string TimeZoneLabel(int minutes);
 
 class WaterLevelSeries;
 
+class LiveTideSteps;  // LiveGrid.h
+
 struct LoadOptions {
   enum class Order { LonLatZ, LatLonZ };
   enum class ZSign { Auto, DepthPositive, Elevation };
@@ -117,6 +119,10 @@ struct LoadOptions {
   // latéral du journal), les valeurs données à défaut
   double antFwd = 0, antStbd = 0;
   bool antAuto = false;
+  // Journaux de HydroBridge (.hbj, HbjCloud.h) : hauteurs de marée par minute (nul : sans marée), sondes douteuses
+  // retenues
+  std::shared_ptr<const LiveTideSteps> hbjTide;
+  bool hbjDoubtful = false;
 };
 
 // Pas régulier d'une suite de coordonnées entières (en unités), 0 sinon.

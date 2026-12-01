@@ -95,7 +95,8 @@ add_library(pd_core STATIC
   src/core/WaterLevel.cpp src/core/SurveyShape.cpp src/core/Tracks.cpp src/core/Shoreline.cpp
   src/core/GeoTiff.cpp src/core/Imagery.cpp src/core/SideScan.cpp
   src/core/Refmar.cpp src/core/TideGauge.cpp src/core/NoaaCoops.cpp src/core/Catalog.cpp
-  src/core/NetCdf.cpp src/core/NcConvert.cpp src/core/TideUnits.cpp src/core/LiveGrid.cpp)
+  src/core/NetCdf.cpp src/core/NcConvert.cpp src/core/TideUnits.cpp src/core/LiveGrid.cpp
+  src/core/HbjCloud.cpp)
 target_include_directories(pd_core PUBLIC src)
 # catalogue des données externes intégré (data/catalog.json -> tableau d'octets)
 file(READ ${CMAKE_CURRENT_SOURCE_DIR}/data/catalog.json PD_CATALOG_HEX HEX)
@@ -112,7 +113,7 @@ endif()
 set_target_properties(pd_core PROPERTIES POSITION_INDEPENDENT_CODE ON
   CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 find_package(Threads REQUIRED)
-target_link_libraries(pd_core PUBLIC Threads::Threads pd_thirdparty bathycore::util)
+target_link_libraries(pd_core PUBLIC Threads::Threads pd_thirdparty bathycore::util bathycore::model)
 
 if(PD_WITH_GDAL)
   find_package(GDAL QUIET)

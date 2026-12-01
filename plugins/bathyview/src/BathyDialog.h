@@ -67,6 +67,7 @@ class BathyDialog : public wxDialog {
   wxStaticText* m_liveSession = nullptr;
   wxStaticText* m_liveSim = nullptr;
   wxStaticText* m_liveSource = nullptr;  // source « Direct » de la session (T07a)
+  wxButton* m_liveConvert = nullptr;     // « Convertir en source normale… » (T07b)
   wxCheckBox* m_liveDoubtful = nullptr;
   wxChoice* m_liveStep = nullptr;
   void SetWrapped(wxStaticText* w, const wxString& t);  // texte coupé + page réorganisée

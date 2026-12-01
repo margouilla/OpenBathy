@@ -37,6 +37,7 @@
 #include "service/Service.h"
 
 #include "bathycore/c2/Client.h"
+#include "bathycore/c2/SessionFetch.h"
 #include "bathycore/c2/Messages.h"
 #include "bathycore/model/Hbj.h"
 #include "bathycore/net/WebSocket.h"
@@ -686,7 +687,8 @@ int TestService(const fs::path& base, const std::vector<Line>& capture, const Ex
   const service::ServiceStats stats = svc.stats();
   const auto streams = svc.streams();
   const auto rc = svc.recipeCounters();
-  CHECK(svc.stop());
+  const c2::ClientView vaLive = A.view();  // status de la session en cours
+  CHECK(svc.stopRecording());  // session terminée, encore servie (fetch, resume) jusqu'à la suivante
   CHECK(WaitFor([&] { return A.view().sessionEnded && B.view().sessionEnded; }));
   const c2::ClientView va = A.view(), vb = B.view();
   std::vector<c2::LiveSounding> sa, sb;
@@ -694,6 +696,18 @@ int TestService(const fs::path& base, const std::vector<Line>& capture, const Ex
   B.copy(0, 0, sb);
   A.stop();
   B.stop();
+
+  // session terminée redemandée en entier (conversion de BathyView, T07b) ; autre session : non servie
+  const std::string fetchedHbj = (dir / "session_entiere.hbj").u8string();
+  const c2::SessionFetchResult fr = c2::FetchSessionToHbj(ClientOpts(wsPort), session, fetchedHbj);
+  CHECK(fr.status == c2::SessionFetchStatus::Ok);
+  CHECK(fr.received == sa.size() && fr.expected == fr.received && fr.simulated);
+  const std::string otherHbj = (dir / "autre_session.hbj").u8string();
+  const c2::SessionFetchResult fo =
+      c2::FetchSessionToHbj(ClientOpts(wsPort), "99999999-0000-4000-8000-000000000000", otherHbj);
+  CHECK(fo.status == c2::SessionFetchStatus::NotServed && !fs::exists(fs::u8path(otherHbj)));
+  const auto files = svc.journalFiles();
+  CHECK(svc.stop());
 
   std::printf("service : %zu sondes reçues par A (attendu %zu), B %zu, fetch complet %zu ; %llu lots, %llu "
               "renvoyés, %llu hello, %llu fetch\n",
@@ -708,12 +722,12 @@ int TestService(const fs::path& base, const std::vector<Line>& capture, const Ex
   CHECK(vb.lastHello.find("\"resume\":{\"session\":\"" + session + "\"") != std::string::npos);
 
   // status vu par A
-  CHECK(va.hasStatus && va.status.session == session && va.status.host == so.raw.hostId);
-  CHECK(va.status.state == "simulation" && va.status.simulated && va.status.streams.size() == 1);
-  CHECK(va.status.streams[0].sensor == "Sondeur SD (DPT, UDP:127.0.0.1:0)");
-  CHECK(va.status.sources.size() == 2 && va.status.sources[0].simulated);
-  CHECK(va.status.gnss.size() == 1 && va.status.gnss[0].fix == 4 && va.status.gnss[0].drSince == -1);
-  CHECK(va.status.hasJournal && va.status.journalRecords > 0 && va.status.journalRecords <= sa.size());
+  CHECK(vaLive.hasStatus && vaLive.status.session == session && vaLive.status.host == so.raw.hostId);
+  CHECK(vaLive.status.state == "simulation" && vaLive.status.simulated && vaLive.status.streams.size() == 1);
+  CHECK(vaLive.status.streams[0].sensor == "Sondeur SD (DPT, UDP:127.0.0.1:0)");
+  CHECK(vaLive.status.sources.size() == 2 && vaLive.status.sources[0].simulated);
+  CHECK(vaLive.status.gnss.size() == 1 && vaLive.status.gnss[0].fix == 4 && vaLive.status.gnss[0].drSince == -1);
+  CHECK(vaLive.status.hasJournal && vaLive.status.journalRecords > 0 && vaLive.status.journalRecords <= sa.size());
   // estime annoncée par status pendant la coupure du RTK, puis levée
   {
     int dr = -1, back = -1;
@@ -758,7 +772,6 @@ int TestService(const fs::path& base, const std::vector<Line>& capture, const Ex
   CHECK(stats.replayed > 0);
 
   // journal .hbj relu
-  const auto files = svc.journalFiles();
   CHECK(files.size() == 1);
   bathycore::model::HbjReader rd;
   CHECK(rd.open(files[0], err));
@@ -772,6 +785,21 @@ int TestService(const fs::path& base, const std::vector<Line>& capture, const Ex
   for (size_t i = 0; i < hs.size(); ++i) {
     CHECK(hs[i].t_us == sa[i].t_us && hs[i].z == sa[i].z && hs[i].fix == sa[i].fix && hs[i].simulated);
     CHECK(fetched[i].t_us == sa[i].t_us && fetched[i].replay);
+  }
+  // session redemandée : mêmes sondes que le journal du service
+  {
+    bathycore::model::HbjReader fd;
+    CHECK(fd.open(fetchedHbj, err));
+    CHECK(fd.count() == rd.count() && fd.header().simulated && !fd.header().zrefDatum);
+    CHECK(fd.header().session == rd.header().session);
+    std::vector<Sounding> fsd;
+    CHECK(fd.read(0, static_cast<size_t>(fd.count()), fsd, err));
+    std::sort(fsd.begin(), fsd.end(), [](const auto& x, const auto& y) { return x.t_us < y.t_us; });
+    // messages C2 : positions au 1e-8 °, profondeur au mm (§ 4.3)
+    for (size_t i = 0; i < fsd.size(); ++i)
+      CHECK(fsd[i].t_us == hs[i].t_us && std::fabs(fsd[i].z - hs[i].z) <= 5.01e-4f &&
+            std::fabs(fsd[i].lat - hs[i].lat) <= 5.01e-9 && std::fabs(fsd[i].lon - hs[i].lon) <= 5.01e-9 &&
+            fsd[i].state == hs[i].state && fsd[i].fix == hs[i].fix && fsd[i].simulated);
   }
   std::printf("service du direct : OK\n");
   return 0;

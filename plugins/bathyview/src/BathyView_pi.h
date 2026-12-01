@@ -35,6 +35,7 @@
 #include "core/BathyDb.h"
 #include "core/BathyLayer.h"
 #include "core/ColorRamp.h"
+#include "core/HbjCloud.h"
 #include "core/LiveGrid.h"
 #include "core/TideFES.h"
 #include "core/TideField.h"
@@ -303,6 +304,12 @@ class BathyView_pi : public opencpn_plugin_118 {
   // `replace[i]` : sources remplacées par le fichier i (réimport), vide sinon
   void DbImport(const std::vector<pd::LayerParams>& files, const std::string& group,
                 const std::vector<std::vector<int64_t>>& replace = {});
+  // Source « Direct » convertible en source normale (T07b, A-VALIDER Q32 a) : session terminée, aucune conversion
+  // ou import de journal en cours ; `why` : raison sinon
+  bool LiveConvertible(const pd::DbSource& d, wxString* why = nullptr) const;
+  void ConvertLiveSource(int64_t id, wxWindow* parent);
+  int64_t LastLiveSourceId() const;  // source « Direct » de la dernière session (0 : aucune)
+  bool HbjBusy() const { return !m_hbjTasks.empty(); }
   float DbProgressValue() const { return m_dbBusy ? m_dbProgress.load() : -1.f; }
   // Base d'imagerie (fichiers PD_*.pdi du même dossier)
   const std::vector<pd::DbSource>& ImgSources() const { return m_imgSources; }
@@ -508,6 +515,45 @@ class BathyView_pi : public opencpn_plugin_118 {
     std::string err;
   };
   std::shared_ptr<LiveJobResult> m_liveJob;
+  // Journaux de HydroBridge (T07b) : une tâche à la fois — lecture (et réception de la session) dans le fil de la
+  // base, marée sur le fil principal, puis import
+  struct HbjRead {
+    bool done = false;
+    int fetch = -1;               // -1 pas de réception ; sinon bathycore::c2::SessionFetchStatus
+    uint64_t got = 0, expected = 0;
+    std::string fetchErr, err, path;
+    pd::HbjInfo info;
+  };
+  struct HbjTask {
+    pd::LayerParams p;            // chemin vide : session à redemander à HydroBridge
+    std::string group;
+    std::vector<int64_t> replace; // sources remplacées (Q32 f, g)
+    int64_t liveId = 0;           // source « Direct » convertie
+    std::string session;          // session attendue (conversion)
+    bool confirmed = false;       // session simulée : conversion confirmée
+    bool noFetch = false;         // HydroBridge déjà essayé
+    int stage = 0;                // 0 lecture à lancer, 1 lecture, 2 marée, 3 import à lancer, 4 import
+    std::shared_ptr<HbjRead> rd;
+    int tide = -1;                // 0 sans marée, 1 zéro des cartes
+    std::string tideLabel;
+    int station = -1;
+    double stationK = 1;
+    std::shared_ptr<pd::LiveTideSteps> steps;
+    wxLongLong tideSince = 0;
+    std::shared_ptr<std::atomic<long long>> miss;
+  };
+  std::deque<std::shared_ptr<HbjTask>> m_hbjTasks;
+  bool m_hbjInTick = false;
+  void HbjTick();
+  bool HbjChooseFile(HbjTask& t, const wxString& why);  // journal choisi par l'utilisateur
+  wxWindow* HbjParent();
+  bathycore::c2::ClientOptions LiveClientOptions() const;  // hôte, port et identifiants du client du direct
+  bool SessionConverted(const std::string& session) const;  // session déjà convertie (source « HydroBridge »)
+  void DbImportFiles(const std::vector<pd::LayerParams>& files, const std::string& group,
+                     const std::vector<std::vector<int64_t>>& replace);
+  // hauteurs de marée des minutes demandées (minute -> position) : 1 prête, 0 en préparation, -1 indisponible
+  int TideForMinutes(const std::map<int64_t, std::pair<double, double>>& need, pd::LiveTideSteps& steps,
+                     int& station, double& stationK, std::string& label);
   void LiveIntake(const bathycore::c2::ClientView& v);
   LiveSessionState* LiveSessionOf(const std::string& session);
   // hauteurs de marée des minutes utiles aux sondes en attente : 1 prête, 0 en préparation, -1 indisponible

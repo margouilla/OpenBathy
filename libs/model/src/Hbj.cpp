@@ -15,8 +15,10 @@
 
 #include "bathycore/model/Hbj.h"
 
+#include <cctype>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
 #include <utility>
 
 #include "bathycore/util/FileOpen.h"
@@ -351,6 +353,31 @@ bool HbjReader::read(uint64_t first, size_t n, std::vector<Sounding>& out, std::
   }
   out.resize(n);
   for (size_t i = 0; i < n; ++i) DecodeRecord(&buf_[i * rs], header_.fieldMask, header_.recordSize, out[i]);
+  return true;
+}
+
+std::vector<std::string> HbjWithFollowers(const std::string& first) {
+  static const std::string kExt = ".hbj";
+  std::vector<std::string> v{first};
+  if (first.size() < kExt.size() || first.compare(first.size() - kExt.size(), kExt.size(), kExt) != 0) return v;
+  const std::string base = first.substr(0, first.size() - kExt.size());
+  std::error_code ec;
+  for (int n = 2;; ++n) {
+    const std::string p = base + "_" + std::to_string(n) + kExt;
+    if (!std::filesystem::is_regular_file(util::U8Path(p), ec)) break;
+    v.push_back(p);
+  }
+  return v;
+}
+
+bool IsHbjFollower(const std::string& name) {
+  static const std::string kExt = ".hbj";
+  if (name.size() < kExt.size() || name.compare(name.size() - kExt.size(), kExt.size(), kExt) != 0) return false;
+  const std::string b = name.substr(0, name.size() - kExt.size());
+  const size_t u = b.rfind('_');
+  if (u == std::string::npos || u + 1 >= b.size()) return false;
+  for (size_t i = u + 1; i < b.size(); ++i)
+    if (!std::isdigit(static_cast<unsigned char>(b[i]))) return false;
   return true;
 }
 

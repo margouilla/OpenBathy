@@ -64,6 +64,11 @@ struct LayerParams {
   bool interpolate = true;
   double interpD = 0;      // distance maximale d'interpolation imposée (m), 0 = automatique
   int interpMethod = 0;    // 0 auto (voisin naturel si levé en lignes, sinon TIN), 1 TIN, 2 voisin naturel, 3 IDW
+  // Import d'un journal de HydroBridge (T07b) : nom, information et réglages ajoutés de la source ; la source
+  // prend le rang de celle qu'elle remplace ; sondes écartées faute de marée (comptées)
+  std::string sourceName, sourceInfo, sourceParams;
+  bool keepRank = false;
+  std::shared_ptr<std::atomic<long long>> tideMiss;
 };
 
 class BathyLayer {

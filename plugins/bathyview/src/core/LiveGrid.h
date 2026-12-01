@@ -94,5 +94,7 @@ bool IsSimulatedSource(const DbSource& d);
 // Nom de la source : « Direct AAAA-MM-JJ hh:mm » (heure UTC du début), « … SIMULATION », « … (sans marée) »
 std::string LiveSourceName(int64_t startUs, bool simulated, bool noTide);
 std::string LiveSourceDate(int64_t startUs);  // jour UTC du début : AAAA-MM-JJ
+// Même nom avec un autre préfixe (« HydroBridge … » : source tirée d'une session, Q32 e)
+std::string SessionSourceName(const std::string& prefix, int64_t startUs, bool simulated, bool noTide);
 
 }  // namespace pd

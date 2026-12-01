@@ -885,6 +885,27 @@ on the chart as long as a simulated source is displayed.
 **OpenCPN restarted during a session**: BathyView asks HydroBridge for the whole session again and rebuilds the
 source identically.
 
+**Convert to a normal source.** A finished session becomes, when you decide it, an ordinary source of the
+database: **Convert to a normal source…** button of the *Live* tab (last session) or of *Data management* (one
+"Live" source selected). It is greyed out during the current session; nothing opens by itself at the end of a
+session. The import window opens, reduced to the useful settings: data type (single-beam sounder by default),
+interpolation, method, max distance, resolution, bounds, class ("HydroBridge" by default), date (UTC day of the
+start of the session). All the soundings of the session are then asked again from HydroBridge if it still serves
+it (it is its last session); otherwise BathyView asks for its `.hbj` log (session folder, or output of
+`hydrobridge replay`). The received soundings are kept in `<database folder>/HydroBridge/`: the source can later
+be changed like any import (*Edit…*). The tide is the one of the *Tide* tab at the time of each sounding, as
+during the session; if it is still being prepared, the conversion waits for it; if there is none, BathyView
+offers to import without tide; soundings without a height (after the last measurement of a tide gauge) are left
+out and their number is shown at the end. The new source "HydroBridge YYYY-MM-DD hh:mm" takes the place of the
+"Live" source in the priorities, and the "Live" source is removed — only if the conversion succeeded. A
+simulated session asks for a confirmation and stays marked SIMULATION.
+
+**Importing a `.hbj` log** (session from another computer, `hydrobridge replay`): *Data management › Import…*,
+type "HydroBridge log (*.hbj)"; same settings as the conversion. The following logs of a session (`…_2.hbj`,
+`…_3.hbj`) are read with the first one. `.hbj` logs are imported on their own (not mixed with other files). The
+log of a session that already has its "Live" source in the database replaces it, like a conversion. Rejected
+soundings are always left out, doubtful ones according to the *Include doubtful soundings* box.
+
 > 🧪 **Testers — please check:** a session (HydroSim) creates its source in *Data management*; the *Source*
 > line moves on every 30 s; with the FES2022 tide or a station, depths of the source are at chart datum (compare
 > with a sounding of the chart); tide off: "(no tide)" source in orange; a second session leaves the first on

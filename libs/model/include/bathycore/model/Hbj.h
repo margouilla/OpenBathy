@@ -158,6 +158,12 @@ class HbjReader {
   std::vector<uint8_t> buf_;
 };
 
+// Journaux d'une même session (HydroBridge ouvre un fichier suivant quand un sondeur apparaît) : « x.hbj » puis
+// « x_2.hbj », « x_3.hbj »… tant qu'ils existent (chemins UTF-8).
+std::vector<std::string> HbjWithFollowers(const std::string& first);
+// Nom « …_<chiffres>.hbj » : journal suivant d'une session
+bool IsHbjFollower(const std::string& name);
+
 // Codage d'un enregistrement (exposé pour les essais) : `rec` a `recordSize` octets.
 void EncodeRecord(const Sounding& s, uint32_t fieldMask, uint16_t recordSize, uint8_t* rec);
 void DecodeRecord(const uint8_t* rec, uint32_t fieldMask, uint16_t recordSize, Sounding& s);

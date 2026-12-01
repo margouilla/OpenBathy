@@ -109,7 +109,9 @@ add_library(bathycore_c2 STATIC
   c2/include/bathycore/c2/Messages.h
   c2/include/bathycore/c2/Client.h
   c2/src/Messages.cpp
-  c2/src/Client.cpp)
+  c2/include/bathycore/c2/SessionFetch.h
+  c2/src/Client.cpp
+  c2/src/SessionFetch.cpp)
 target_include_directories(bathycore_c2 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/c2/include)
 target_link_libraries(bathycore_c2 PUBLIC bathycore::util bathycore::model bathycore::net)
 set_target_properties(bathycore_c2 PROPERTIES POSITION_INDEPENDENT_CODE ON

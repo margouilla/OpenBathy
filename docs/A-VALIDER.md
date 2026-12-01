@@ -884,4 +884,4 @@ rattachée) ? » ; sondes sans hauteur (après la dernière mesure d'un marégra
 (dernière ligne : information de la source, comme « Direct de HydroBridge… » aujourd'hui.)
 
 - **Recommandation** : a 1 ; b 1 ; c 1 ; d 1 ; e 1 ; f 1 ; g 1 ; h 1 ; textes comme écrits.
-- **Réponse** : _en attente_.
+- **Réponse** (2026-12-01) : **comme recommandé** (a 1 à h 1, textes acceptés).

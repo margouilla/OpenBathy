@@ -152,10 +152,12 @@ DataDialog::DataDialog(wxWindow* parent, BathyView_pi* pi)
                         "source : idem)"));
   m_zoom = new wxButton(this, wxID_ANY, U8("Centrer"));
   m_zoom->SetToolTip(U8("Centrer la carte sur les sources sélectionnées"));
+  m_convert = new wxButton(this, wxID_ANY, U8("Convertir en source normale…"));
   r3->Add(m_import, 0, wxRIGHT, 8);
   r3->Add(m_up, 0);
   r3->Add(m_down, 0, wxRIGHT, 8);
   r3->Add(m_edit, 0, wxRIGHT, 4);
+  r3->Add(m_convert, 0, wxRIGHT, 4);
   r3->Add(m_del, 0, wxRIGHT, 4);
   r3->Add(m_clean, 0, wxRIGHT, 4);
   r3->Add(m_zoom, 0);
@@ -201,6 +203,11 @@ DataDialog::DataDialog(wxWindow* parent, BathyView_pi* pi)
   m_import->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { OnImport(); });
   m_clean->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { OnClean(); });
   m_edit->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { OnEdit(); });
+  m_convert->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
+    const auto ids = SelectedSources();
+    if (ids.size() == 1) m_pi->ConvertLiveSource(ids.front(), this);
+    UpdateButtons();
+  });
   m_tree->Bind(wxEVT_TREELIST_ITEM_ACTIVATED, [this](wxTreeListEvent&) {
     if (!m_pi->DbBusy() && !SelectedSources().empty()) OnEdit();
   });
@@ -484,6 +491,16 @@ void DataDialog::UpdateButtons() {
   m_prio->Enable(has && !busy);
   m_splitBtn->Enable(has && !busy && !m_pi->DbCells().empty());
   m_stop->Enable(busy);
+  {  // une source « Direct » d'une session terminée (Q32 a)
+    const auto ids = SelectedSources();
+    wxString why;
+    bool conv = false;
+    if (ids.size() == 1)
+      for (const auto& d : m_pi->DbSources())
+        if (d.id == ids.front()) conv = m_pi->LiveConvertible(d, &why);
+    m_convert->Enable(conv && !busy);
+    if (m_convert->GetToolTipText() != why) m_convert->SetToolTip(why);
+  }
 }
 
 void DataDialog::UpdateSplitInfo() {

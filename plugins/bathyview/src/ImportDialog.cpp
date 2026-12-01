@@ -40,6 +40,7 @@
 
 #include "BathyView_pi.h"
 #include "core/Projection.h"
+#include "core/HbjCloud.h"
 #include "core/Tracks.h"
 
 #define U8(s) wxString::FromUTF8(pd::tr(s))
@@ -51,6 +52,7 @@ static const char* kBathyFilter =
     "Bathymétrie (*.xyz;*.txt;*.csv;*.dat;*.asc;*.xml;*.tif;*.tiff;*.bag;*.gpx;*.sl2;*.sl3)|"
     "*.xyz;*.XYZ;*.txt;*.csv;*.dat;*.asc;*.xml;*.landxml;*.tif;*.tiff;*.bag;*.gpx;*.GPX;*.sl2;*.SL2;*.sl3;*.SL3|"
     "Traces de sondeur (*.gpx;*.sl2;*.sl3)|*.gpx;*.GPX;*.sl2;*.SL2;*.sl3;*.SL3|"
+    "Journal HydroBridge (*.hbj)|*.hbj;*.HBJ|"
     "Tous les fichiers|*";
 static const char* kBathyExt[] = {"xyz", "txt", "csv", "dat", "asc", "xml", "landxml", "tif", "tiff", "bag",
                                   "gpx", "sl2", "sl3"};
@@ -68,6 +70,19 @@ ImportDialog::ImportDialog(wxWindow* parent, BathyView_pi* pi,
                edit ? U8("Modifier les sources") : U8("Importer dans la base de bathymétrie"),
                wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
       m_pi(pi) {
+  Build(edit);
+}
+
+ImportDialog::ImportDialog(wxWindow* parent, BathyView_pi* pi, const DbSource& convert)
+    : wxDialog(parent, wxID_ANY, U8("Convertir en source normale"), wxDefaultPosition, wxDefaultSize,
+               wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
+      m_pi(pi) {
+  m_convert = true;
+  m_convSrc = convert;
+  Build(nullptr);
+}
+
+void ImportDialog::Build(const std::vector<DbSource>* edit) {
   m_init = m_pi->Settings();
   if (edit && !edit->empty()) {
     m_edit = true;
@@ -111,9 +126,9 @@ ImportDialog::ImportDialog(wxWindow* parent, BathyView_pi* pi,
   m_dateOn->SetToolTip(U8("Sinon : première date de la colonne date (format personnalisé), "
                          "ou date AAAAMMJJ trouvée dans le nom du fichier, à défaut date du "
                          "fichier. La date sert à la règle de priorité « plus récent »."));
-  if (m_edit) {
+  if (m_edit || m_convert) {  // conversion : jour UTC du début de la session (Q32 d)
     wxDateTime d;
-    if (d.ParseISODate(W8(m_srcs[0].date.c_str()))) m_datePick->SetValue(d);
+    if (d.ParseISODate(W8((m_convert ? m_convSrc.date : m_srcs[0].date).c_str()))) m_datePick->SetValue(d);
     m_dateOn->SetValue(true);
     m_dateOn->SetLabel(U8("Date du levé"));
   }
@@ -130,6 +145,7 @@ ImportDialog::ImportDialog(wxWindow* parent, BathyView_pi* pi,
     if (seen.insert(d.group).second) m_class->Append(W8(d.group.c_str()));
   m_class->SetHint(m_edit ? U8("vide : classe actuelle de chaque source")
                           : U8("vide : déduite du nom de chaque fichier (LITTO3D, PFE…)"));
+  if (m_convert) m_class->SetValue(W8(kHbjGroup));  // classe « HydroBridge » (Q32 e)
   dr->Add(new wxStaticText(sc, wxID_ANY, U8("Classe")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
   dr->Add(m_class, 1, wxALIGN_CENTER_VERTICAL);
   col->Add(dr, 0, wxEXPAND | wxALL, 10);
@@ -138,7 +154,7 @@ ImportDialog::ImportDialog(wxWindow* parent, BathyView_pi* pi,
   auto* top = new wxBoxSizer(wxVERTICAL);
   top->Add(sc, 1, wxEXPAND);
   auto* btns = new wxStdDialogButtonSizer();
-  auto* ok = new wxButton(this, wxID_OK, m_edit ? U8("Appliquer") : U8("Importer"));
+  auto* ok = new wxButton(this, wxID_OK, m_edit ? U8("Appliquer") : m_convert ? U8("Convertir") : U8("Importer"));
   btns->AddButton(ok);
   btns->AddButton(new wxButton(this, wxID_CANCEL, U8("Annuler")));
   btns->Realize();
@@ -153,9 +169,36 @@ ImportDialog::ImportDialog(wxWindow* parent, BathyView_pi* pi,
   // titres des sections tenus à jour (réglages changés dans les sections ou
   // dans les fenêtres « Format… »)
   Bind(wxEVT_IDLE, [this](wxIdleEvent& e) { UpdatePaneLabels(); e.Skip(); });
+  UpdateHbjMode();
   FitToContent();
   UpdateSummary();
   CentreOnParent();
+}
+
+static bool IsHbjPath(const wxString& f) { return f.AfterLast('.').Lower() == "hbj"; }
+
+bool ImportDialog::HbjMode() const {
+  if (m_convert) return true;
+  if (!m_files || m_files->GetCount() == 0) return false;
+  for (unsigned k = 0; k < m_files->GetCount(); ++k)
+    if (!IsHbjPath(m_files->GetString(k))) return false;
+  return true;
+}
+
+void ImportDialog::UpdateHbjMode() {
+  if (!m_paneAdv) return;  // fenêtre en construction
+  const bool hbj = HbjMode();
+  if ((int)hbj == m_hbjShown) return;
+  // premier passage en mode .hbj d'un import : sondeur monofaisceau par défaut (Q32 d) ; les réglages du dernier
+  // import ne sont pas changés (OnOk)
+  if (hbj && m_hbjShown != 1 && !m_edit) m_dtype->SetSelection(2);
+  m_hbjShown = hbj;
+  for (wxWindow* w : m_textOnly) w->Show(!hbj);
+  for (wxSizer* r : m_textOnlyRows) r->ShowItems(!hbj);
+  m_paneCrs->Show(!hbj);
+  m_paneVref->Show(!hbj);
+  m_paneWater->Show(!hbj);
+  FitToContent();
 }
 
 // Taille : tout le contenu si l'écran le permet (sections ouvertes comprises),
@@ -241,6 +284,15 @@ void ImportDialog::UpdatePaneLabels() {
 
 // ---------------------------------------------------------------- fichiers
 wxSizer* ImportDialog::BuildFiles(wxWindow* p) {
+  if (m_convert) {  // source « Direct » à convertir : son nom seulement
+    auto* col = new wxBoxSizer(wxVERTICAL);
+    m_files = new wxListBox(p, wxID_ANY);
+    m_files->Hide();
+    auto* t = new wxStaticText(p, wxID_ANY, W8(m_convSrc.name.c_str()));
+    t->SetFont(t->GetFont().Bold());
+    col->Add(t, 0, wxALL, 4);
+    return col;
+  }
   auto* box = new wxStaticBoxSizer(
       wxVERTICAL, p, m_edit ? U8("Sources à modifier (fichiers d'origine)") : U8("Fichiers à importer"));
   wxWindow* sb = box->GetStaticBox();
@@ -330,7 +382,8 @@ void ImportDialog::AddPaths(const wxArrayString& paths) {
 }
 
 void ImportDialog::UpdateSummary() {
-  if (m_edit) return;
+  UpdateHbjMode();
+  if (m_edit || m_convert) return;
   const unsigned n = m_files->GetCount();
   m_count->SetLabel(n == 0 ? U8("aucun fichier") : wxString::Format(U8("%u fichier%s"), n, n > 1 ? "s" : ""));
   if (wxWindow* ok = FindWindow(wxID_OK)) ok->Enable(n > 0);
@@ -452,13 +505,19 @@ wxSizer* ImportDialog::BuildMain(wxWindow* p) {
     auto* ocol = new wxBoxSizer(wxVERTICAL);
     ocol->Add(orow, 0, wxEXPAND);
     ocol->Add(m_fmtInfo, 0, wxTOP, 2);
-    g->Add(L("Colonnes"), 0, wxALIGN_CENTER_VERTICAL); g->Add(ocol, 0, wxEXPAND);
+    wxStaticText* lc = L("Colonnes");
+    m_textOnly.push_back(lc);
+    m_textOnlyRows.push_back(ocol);
+    g->Add(lc, 0, wxALIGN_CENTER_VERTICAL); g->Add(ocol, 0, wxEXPAND);
   }
   {
     auto* zr = new wxBoxSizer(wxHORIZONTAL);
     zr->Add(m_sign, 1, wxRIGHT, 6);
     zr->Add(m_zUnit, 0);
-    g->Add(L("Valeurs Z"), 0, wxALIGN_CENTER_VERTICAL); g->Add(zr, 0, wxEXPAND);
+    wxStaticText* lz = L("Valeurs Z");
+    m_textOnly.push_back(lz);
+    m_textOnlyRows.push_back(zr);
+    g->Add(lz, 0, wxALIGN_CENTER_VERTICAL); g->Add(zr, 0, wxEXPAND);
   }
   g->Add(L("Type de données"), 0, wxALIGN_CENTER_VERTICAL); g->Add(m_dtype, 0, wxEXPAND);
   {
@@ -723,6 +782,8 @@ wxSizer* ImportDialog::BuildAdvanced(wxWindow* p) {
     if (!m_antAuto->GetValue()) m_antManS = m_antStbd->GetValue();
     e.Skip();
   });
+  m_textOnly.insert(m_textOnly.end(), {m_offsetL, m_offset, m_nodataOn, m_nodata, m_cache});
+  m_textOnlyRows.push_back(ar);
   auto* col = new wxBoxSizer(wxVERTICAL);
   col->Add(g, 0, wxEXPAND);
   col->Add(ar, 0, wxTOP, 6);
@@ -1059,14 +1120,23 @@ void ImportDialog::OnZUnit() {
 }
 
 void ImportDialog::OnOk(wxCommandEvent&) {
-  if (m_files->GetCount() == 0) return;
+  if (m_files->GetCount() == 0 && !m_convert) return;
+  const bool hbj = HbjMode();
+  if (!hbj && !m_edit) {  // journaux de HydroBridge mêlés à d'autres fichiers (Q32 d)
+    for (unsigned k = 0; k < m_files->GetCount(); ++k)
+      if (IsHbjPath(m_files->GetString(k))) {
+        wxMessageBox(U8("Importez les journaux HydroBridge (.hbj) à part."), "BathyView",
+                     wxOK | wxICON_INFORMATION, this);
+        return;
+      }
+  }
   std::string crsDef, crsName;
-  if (!CurrentCrs(crsDef, crsName)) return;
   VerticalRefParams vref;
-  if (!CurrentVref(vref)) return;
+  if (!hbj && (!CurrentCrs(crsDef, crsName) || !CurrentVref(vref))) return;
 
   // réglages mémorisés pour le prochain import (modification : copie locale)
-  DisplaySettings& s = m_edit ? m_init : m_pi->Settings();
+  // journaux .hbj : copie locale aussi (réglages du dernier import de fichiers inchangés)
+  DisplaySettings& s = (m_edit || hbj) ? m_init : m_pi->Settings();
   const auto& cat = CrsCatalog();
   const int sel = m_crs->GetSelection();
   s.crsCode = sel == (int)cat.size() ? "CUSTOM" : (sel >= 0 ? cat[sel].code : "EPSG:4326");
@@ -1089,7 +1159,7 @@ void ImportDialog::OnOk(wxCommandEvent&) {
     return std::fabs(ui - std::round(stored / m_unitF * p) / p) < 0.5 / p ? stored
                                                                        : (float)(ui * m_unitF);
   };
-  s.importZFeet = m_zUnit->GetSelection() == 1;
+  s.importZFeet = m_zUnit->GetSelection() == 1 && !hbj;  // .hbj : mètres
   s.importOffset = toM(m_offset->GetValue(), s.importOffset, 100.0);
   s.importCache = m_cache->GetValue();
   s.importAntAuto = m_antAuto->GetValue();
@@ -1102,7 +1172,7 @@ void ImportDialog::OnOk(wxCommandEvent&) {
   s.importInterpMethod = m_imethod->GetSelection();
   // hauteurs d'eau observées : série lue une fois, partagée par tous les fichiers
   std::shared_ptr<const WaterLevelSeries> water;
-  if (m_waterOn->GetValue()) {
+  if (m_waterOn->GetValue() && !hbj) {  // .hbj : marée de l'onglet Marée
     // sondes sans date : niveau du jour du levé (date imposée, sinon date
     // AAAAMMJJ du nom du fichier), pris à midi heure locale des hauteurs d'eau
     if (m_order->GetSelection() != 2 || m_fmt.colDate <= 0) {
@@ -1142,7 +1212,7 @@ void ImportDialog::OnOk(wxCommandEvent&) {
   s.importWaterFeet = m_waterFeet;
   // NODATA : liste de nombres
   std::vector<double> nodata;
-  if (m_nodataOn->GetValue()) {
+  if (m_nodataOn->GetValue() && !hbj) {
     std::string txt = m_nodata->GetValue().ToUTF8().data();
     for (char& ch : txt)
       if (ch == ';' || ch == ',' || ch == '\t') ch = ' ';
@@ -1174,7 +1244,7 @@ void ImportDialog::OnOk(wxCommandEvent&) {
   s.importBoundsOn = m_boundsOn->GetValue();
   s.boundMin = toM(m_boundMin->GetValue(), s.boundMin, 10.0);
   s.boundMax = toM(m_boundMax->GetValue(), s.boundMax, 10.0);
-  if (!m_edit) m_pi->SaveConfig();
+  if (!m_edit && !hbj) m_pi->SaveConfig();
   const std::string prefs = SerializeImportPrefs(s);
   m_prefs = prefs;
   m_date = m_dateOn->GetValue() ? std::string(m_datePick->GetValue().FormatISODate().ToUTF8().data())
@@ -1197,9 +1267,10 @@ void ImportDialog::OnOk(wxCommandEvent&) {
   }
 
   m_out.clear();
-  for (unsigned k = 0; k < m_files->GetCount(); ++k) {
+  const unsigned nOut = m_convert ? 1u : m_files->GetCount();
+  for (unsigned k = 0; k < nOut; ++k) {
     LayerParams p;
-    p.path = m_files->GetString(k).ToUTF8().data();
+    if (!m_convert) p.path = m_files->GetString(k).ToUTF8().data();
     p.crsDef = crsDef;
     p.crsName = crsName;
     p.readPrj = s.readPrj || s.crsCode == "AUTO";  // automatique : .prj toujours lu
@@ -1212,7 +1283,7 @@ void ImportDialog::OnOk(wxCommandEvent&) {
     p.load.antAuto = s.importAntAuto;
     p.load.antFwd = s.importAntFwd;
     p.load.antStbd = s.importAntStbd;
-    p.load.zToMeters = s.importZFeet ? 0.3048 : 1.0;
+    p.load.zToMeters = s.importZFeet && !hbj ? 0.3048 : 1.0;
     p.load.nodata = nodata;
     p.load.water = water;
     p.load.waterSubtract = s.importWaterSign == 0;
@@ -1237,6 +1308,14 @@ void ImportDialog::OnOk(wxCommandEvent&) {
       long long t0;
       if (!day.empty() && ParseDateTime(day, "12:00", 0, t0))
         p.load.waterTime = t0 - (long long)m_waterFmt.tzMinutes * 60;
+    }
+    if (hbj) {  // journal de HydroBridge : WGS84, mètres, profondeurs positives ; marée par la chaîne T07b
+      p.crsDef.clear();
+      p.crsName.clear();
+      p.readPrj = false;
+      p.vref = VerticalRefParams();
+      p.load = LoadOptions();
+      p.useCache = false;
     }
     m_out.push_back(p);
   }

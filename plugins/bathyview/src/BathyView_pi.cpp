@@ -17,6 +17,7 @@
 #include "core/WaterLevel.h"
 #include "GaugeManager.h"
 #include "bathycore/util/FileOpen.h"
+#include "bathycore/c2/SessionFetch.h"
 #include "bathycore/util/Uuid.h"
 #include "BathyView_pi.h"
 
@@ -40,6 +41,7 @@
 #include <ctime>
 
 #include "BathyDialog.h"
+#include "ImportDialog.h"
 #include "TideChart.h"
 #include "BathyRenderer.h"
 #include "core/WebMerc.h"
@@ -445,6 +447,7 @@ void BathyView_pi::OnTick() {
   } else if (m_dbBusy && m_dlg && !m_dbJobQuiet) {
     m_dlg->SetDbStatus(DbStatus());
   }
+  HbjTick();
   UpdateDbView();
   UpdateAutoPalette(false);
   UpdateImgAuto(false);
@@ -754,6 +757,17 @@ bool BathyView_pi::TideZone(double box[4], std::string* sig) const {
                       std::ceil(L.box[1] * 50) / 50, std::floor(L.box[2] * 50) / 50, std::ceil(L.box[3] * 50) / 50);
         s += b;
       }
+  // journal de HydroBridge en attente de marée (T07b)
+  if (!m_hbjTasks.empty() && m_hbjTasks.front()->stage == 2 && m_hbjTasks.front()->rd) {
+    const double* b = m_hbjTasks.front()->rd->info.box;
+    if (b[0] <= b[1]) {
+      add(b[0], b[1], b[2], b[3]);
+      char t[96];
+      std::snprintf(t, sizeof t, "J%.2f %.2f %.2f %.2f,", std::floor(b[0] * 50) / 50, std::ceil(b[1] * 50) / 50,
+                    std::floor(b[2] * 50) / 50, std::ceil(b[3] * 50) / 50);
+      s += t;
+    }
+  }
   if (la0 > la1 && m_vpValid && (!m_dbSources.empty() || !m_layers.empty())) {
     lo0 = std::floor(v[0] * 20) / 20; lo1 = std::ceil(v[1] * 20) / 20;
     la0 = std::floor(v[2] * 20) / 20; la1 = std::ceil(v[3] * 20) / 20;
@@ -1696,6 +1710,27 @@ static constexpr size_t kStreamBlock = 4u << 20;  // sondes par bloc (~50 Mo)
 
 void BathyView_pi::DbImport(const std::vector<LayerParams>& files, const std::string& group,
                                 const std::vector<std::vector<int64_t>>& replace) {
+  // journaux de HydroBridge : lecture, marée de l'onglet Marée à l'heure de chaque sonde, puis import (T07b)
+  std::vector<LayerParams> other;
+  std::vector<std::vector<int64_t>> otherRep;
+  for (size_t i = 0; i < files.size(); ++i) {
+    const std::vector<int64_t> rep = i < replace.size() ? replace[i] : std::vector<int64_t>();
+    if (wxFileName(W8(files[i].path.c_str())).GetExt().Lower() == "hbj") {
+      auto t = std::make_shared<HbjTask>();
+      t->p = files[i];
+      t->group = !files[i].group.empty() ? files[i].group : group;
+      t->replace = rep;
+      m_hbjTasks.push_back(t);
+    } else {
+      other.push_back(files[i]);
+      otherRep.push_back(rep);
+    }
+  }
+  if (!other.empty()) DbImportFiles(other, group, otherRep);
+}
+
+void BathyView_pi::DbImportFiles(const std::vector<LayerParams>& files, const std::string& group,
+                                 const std::vector<std::vector<int64_t>>& replace) {
   const DbPriority prio = (DbPriority)m_set.dbPriority;
   const std::atomic<bool>* cancel = &m_dbCancel;
   const LandCfg landCfg = LandConfig();
@@ -1803,12 +1838,20 @@ void BathyView_pi::DbImport(const std::vector<LayerParams>& files, const std::st
                  m.vref = p.vref.active() ? (p.vref.label.empty() ? "converti" : p.vref.label)
                                           : DatumName((Datum)p.datum);
                  m.group = !p.group.empty() ? p.group : (group.empty() ? GuessSourceGroup(p.path) : group);
+                 if (!p.sourceName.empty()) m.name = p.sourceName;  // journal de HydroBridge (T07b)
+                 if (!p.sourceInfo.empty()) m.info = p.sourceInfo + " ; " + m.info;
+                 if (!p.sourceParams.empty()) {
+                   if (!m.params.empty() && m.params.back() != '\n') m.params += '\n';
+                   m.params += p.sourceParams;
+                 }
+                 if (p.tideMiss) *p.tideMiss += cloud.waterMiss;
                  std::string e;
                  const bool rep = i < replace.size() && !replace[i].empty();
                  auto sub = [&](float f, const std::string& step) {
                    prog(f0 + (f1 - f0) * (rep ? 0.7f * f : f), tag + name + " : " + step);
                  };
                  bool iok;
+                 int64_t newId = 0;
                  if (streamed) {
                    const double midLat = 0.5 * (sample.latMin + sample.latMax);
                    sample = PointCloud();  // libéré avant la lecture complète
@@ -1816,9 +1859,9 @@ void BathyView_pi::DbImport(const std::vector<LayerParams>& files, const std::st
                      BathyLayer L2(p);
                      return L2.streamXYZ(kStreamBlock, [&](PointCloud& b) { return sink(b, L2.progress()); }, fe);
                    };
-                   iok = db.importCloudStream(feed, midLat, m, gridded, prio, e, sub, cancel);
+                   iok = db.importCloudStream(feed, midLat, m, gridded, prio, e, sub, cancel, &newId);
                  } else {
-                   iok = db.importCloud(L.cloud, m, gridded, prio, e, sub, cancel);
+                   iok = db.importCloud(L.cloud, m, gridded, prio, e, sub, cancel, &newId);
                  }
                  if (!iok) {
                    if (*cancel || e == "Annulé") return stopped();
@@ -1826,6 +1869,15 @@ void BathyView_pi::DbImport(const std::vector<LayerParams>& files, const std::st
                    continue;
                  }
                  // réimport : l'ancienne version de ce fichier est retirée de la base
+                 if (rep && p.keepRank && newId) {  // à la place de la source remplacée (Q32 f)
+                   std::vector<int64_t> order;
+                   for (const auto& d : db.sources())  // triées par rang
+                     if (d.id != newId) {
+                       if (d.id == replace[i].front()) order.push_back(newId);
+                       order.push_back(d.id);
+                     }
+                   if (!db.setRanks(order, prio, e)) errors += name + " : " + e + "\n";
+                 }
                  if (rep) {
                    prog(f0 + (f1 - f0) * 0.7f, tag + name + U8(" : retrait de l'ancienne version").ToStdString(wxConvUTF8));
                    if (!db.removeSources(replace[i], prio, e)) errors += name + pd::tr(" (ancienne version) : ") + e + "\n";
@@ -3535,13 +3587,7 @@ void BathyView_pi::ApplyLiveSettings() {
     return;
   }
   if (!m_live) m_live = std::make_unique<bathycore::c2::Client>();
-  bathycore::c2::ClientOptions o;
-  o.host = m_set.liveHost.empty() ? std::string("localhost") : m_set.liveHost;
-  o.port = m_set.livePort;
-  o.from = "BathyView";
-  o.version = std::to_string(PLUGIN_VERSION_MAJOR) + "." + std::to_string(PLUGIN_VERSION_MINOR) + "." +
-              std::to_string(PLUGIN_VERSION_PATCH);
-  o.clientId = m_set.liveClientId;
+  bathycore::c2::ClientOptions o = LiveClientOptions();
   o.resumeSession = m_set.liveSession;  // OpenCPN relancé pendant la session : toute la session est renvoyée
   m_live->start(o);  // les sondes déjà reçues sont gardées (même session : resume)
   m_liveLost = false;
@@ -3712,6 +3758,7 @@ void BathyView_pi::LiveIntake(const bathycore::c2::ClientView& v) {
 
 bool BathyView_pi::LiveWantsTide() const {
   if (m_set.dbFolder.empty()) return false;
+  if (!m_hbjTasks.empty() && m_hbjTasks.front()->stage == 2) return true;  // journal en attente de marée (T07b)
   for (const auto& L : m_liveSessions)
     if (L.tide != 0 && L.received > 0 && (!L.ended || !L.pending.empty())) return true;
   return false;
@@ -3727,10 +3774,18 @@ int BathyView_pi::LiveTide(LiveSessionState& L) {
       if (!L.tideSteps.has(k)) need.emplace(k, std::make_pair(p.lon, p.lat));
   }
   if (need.empty()) return 1;
+  return TideForMinutes(need, L.tideSteps, L.station, L.stationK, L.tideLabel);
+}
+
+// Hauteurs d'eau (m au-dessus du zéro des cartes) des minutes demandées par la source de l'onglet Marée (stations
+// OpenCPN, FES2022, marégraphe) : direct (T07a) et journaux de HydroBridge (T07b) ; fil principal (API d'OpenCPN)
+int BathyView_pi::TideForMinutes(const std::map<int64_t, std::pair<double, double>>& need, LiveTideSteps& steps,
+                                 int& station, double& stationK, std::string& label) {
+  if (need.empty()) return 1;
   int got = 0;
   if (m_set.tideSource == 1) {  // FES2022 maillé : zone préparée sur l'emprise des données et du direct
     if (m_set.tideAtlas.empty() || !wxFileExists(W8(m_set.tideAtlas.c_str()))) return -1;
-    L.tideLabel = "FES2022";
+    label = "FES2022";
     if (!m_fes) {
       if (!m_fesBusy && !m_fesThread.joinable() && !m_fesErr.empty()) return -1;
       UpdateTide(false);  // préparation de la zone
@@ -3740,7 +3795,7 @@ int BathyView_pi::LiveTide(LiveSessionState& L) {
       const double lon = kv.second.first, lat = kv.second.second;
       const double z0 = m_fes->z0At(lon, lat), h = m_fes->heightNM(lon, lat, (double)kv.first * 60.0);
       if (std::isfinite(z0) && std::isfinite(h)) {
-        L.tideSteps.set(kv.first, h + z0);
+        steps.set(kv.first, h + z0);
         ++got;
       }
     }
@@ -3752,7 +3807,7 @@ int BathyView_pi::LiveTide(LiveSessionState& L) {
     if (m_gauge.id.empty()) return Gauges().Busy() ? 0 : -1;
     const GaugeProvider* prov = FindGaugeProvider(m_gauge.provider);
     if (!prov) return -1;
-    L.tideLabel = std::string(pd::tr("marégraphe")) + " " + m_gauge.label();
+    label = std::string(pd::tr("marégraphe")) + " " + m_gauge.label();
     const long long t0 = need.begin()->first * 60, t1 = need.rbegin()->first * 60;
     Gauges().Ensure(*prov, m_gauge, t0 - 3600, t1 + 3600, 300);
     GaugeSeries gs;
@@ -3761,7 +3816,7 @@ int BathyView_pi::LiveTide(LiveSessionState& L) {
       double h = 0;
       // interpolation entre mesures à moins de 30 min ; dernière mesure gardée 30 min (comme l'onglet Marée)
       if (gs.at(kv.first * 60, 1800, 1800, h) && std::isfinite(h)) {
-        L.tideSteps.set(kv.first, h);
+        steps.set(kv.first, h);
         ++got;
       }
     }
@@ -3772,21 +3827,21 @@ int BathyView_pi::LiveTide(LiveSessionState& L) {
   try { api = GetHostApi(); } catch (...) {}
   HostApi121* a = dynamic_cast<HostApi121*>(api.get());
   if (!a) return -1;
-  if (L.station < 0) {
+  if (station < 0) {
     PlugIn_TideStation st;
     const auto& p0 = need.begin()->second;
     if (!a->GetNearestTideStation(p0.second, p0.first, &st)) return -1;
     wxString n = wxString(st.name, wxConvUTF8);
     if (n.empty()) n = wxString(st.name, wxConvISO8859_1);
     n = n.Trim().Trim(false);
-    L.station = st.index;
-    L.stationK = TideStationToMetres(n, st.lat, st.lon);
-    L.tideLabel = std::string(pd::tr("station")) + " " + std::string(n.ToUTF8().data());
+    station = st.index;
+    stationK = TideStationToMetres(n, st.lat, st.lon);
+    label = std::string(pd::tr("station")) + " " + std::string(n.ToUTF8().data());
   }
   for (const auto& kv : need) {
     float h = 0;
-    if (a->GetTideHeight(L.station, (time_t)(kv.first * 60), &h) && std::isfinite(h)) {
-      L.tideSteps.set(kv.first, h * L.stationK);
+    if (a->GetTideHeight(station, (time_t)(kv.first * 60), &h) && std::isfinite(h)) {
+      steps.set(kv.first, h * stationK);
       ++got;
     }
   }
@@ -3857,6 +3912,11 @@ void BathyView_pi::LiveStoreTick() {
     if (!L.grid) {
       const double lat0 = batch.size() >= 3 ? batch[1] : L.box[2];
       L.grid = std::make_shared<LiveGrid>(LiveGridLevel(m_set.liveStep, lat0));
+    }
+    if (!L.meta.id && SessionConverted(L.session)) {  // session déjà convertie (reprise) : plus de source « Direct »
+      L.pending.clear();
+      L.dirty = false;
+      continue;
     }
     if (!L.meta.id) {  // première mise en grille : description de la source (Q29 a, e)
       DbSource& m = L.meta;
@@ -3949,4 +4009,363 @@ wxString BathyView_pi::LiveSourceText(bool& warn) const {
   }
   if (L.tide == 0) warn = true;
   return t;
+}
+
+// ------------------------------------------------- journaux de HydroBridge (T07b, A-VALIDER Q30, Q32)
+
+bathycore::c2::ClientOptions BathyView_pi::LiveClientOptions() const {
+  bathycore::c2::ClientOptions o;
+  o.host = m_set.liveHost.empty() ? std::string("localhost") : m_set.liveHost;
+  o.port = m_set.livePort;
+  o.from = "BathyView";
+  o.version = std::to_string(PLUGIN_VERSION_MAJOR) + "." + std::to_string(PLUGIN_VERSION_MINOR) + "." +
+              std::to_string(PLUGIN_VERSION_PATCH);
+  o.clientId = m_set.liveClientId;
+  return o;
+}
+
+// ligne « clé=valeur » exacte dans les réglages d'une source
+static bool HasParamLine(const std::string& params, const std::string& line) {
+  size_t k = 0;
+  while (k < params.size()) {
+    size_t e = params.find('\n', k);
+    if (e == std::string::npos) e = params.size();
+    if (params.compare(k, e - k, line) == 0) return true;
+    k = e + 1;
+  }
+  return false;
+}
+
+bool BathyView_pi::SessionConverted(const std::string& session) const {
+  for (const auto& d : m_dbSources)
+    if (!IsLiveSource(d) && HasParamLine(d.params, "hbj=1") && HasParamLine(d.params, "session=" + session))
+      return true;
+  return false;
+}
+
+bool BathyView_pi::LiveConvertible(const DbSource& d, wxString* why) const {
+  std::string s;
+  if (!IsLiveSource(d, &s) || !m_hbjTasks.empty()) return false;
+  // session en cours : celle que HydroBridge enregistre, ou la dernière reçue sans fin annoncée (Q32 a)
+  const bool running =
+      (m_liveView.hasStatus && m_liveView.status.session == s && !m_liveView.sessionEnded &&
+       m_liveView.state == bathycore::c2::LinkState::Connected) ||
+      (!m_liveSessions.empty() && m_liveSessions.back().session == s && !m_liveSessions.back().ended);
+  if (running) {
+    if (why) *why = U8("Possible après la fin de la session");
+    return false;
+  }
+  return true;
+}
+
+int64_t BathyView_pi::LastLiveSourceId() const {
+  // session suivie depuis le lancement, sinon dernière session reçue (gardée dans la configuration)
+  const std::string s = !m_liveSessions.empty() ? m_liveSessions.back().session : m_set.liveSession;
+  if (s.empty()) return 0;
+  std::string x;
+  for (const auto& d : m_dbSources)
+    if (IsLiveSource(d, &x) && x == s) return d.id;
+  return 0;
+}
+
+wxWindow* BathyView_pi::HbjParent() {
+  if (m_dlg && m_dlg->IsShown()) return m_dlg;
+  return GetOCPNCanvasWindow();
+}
+
+void BathyView_pi::ConvertLiveSource(int64_t id, wxWindow* parent) {
+  const DbSource* src = nullptr;
+  for (const auto& d : m_dbSources)
+    if (d.id == id) src = &d;
+  if (!src || !LiveConvertible(*src)) return;
+  const DbSource d = *src;
+  std::string session;
+  IsLiveSource(d, &session);
+  if (IsSimulatedSource(d) &&
+      wxMessageBox(U8("Données simulées : la source restera marquée SIMULATION. Convertir quand même ?"),
+                   "BathyView", wxYES_NO | wxICON_WARNING, parent) != wxYES)
+    return;
+  ImportDialog dlg(parent, this, d);
+  if (dlg.ShowModal() != wxID_OK || dlg.Params().empty()) return;
+  auto t = std::make_shared<HbjTask>();
+  t->p = dlg.Params().front();
+  t->group = dlg.Group();
+  t->liveId = d.id;
+  t->replace = {d.id};
+  t->session = session;
+  t->confirmed = true;
+  m_hbjTasks.push_back(t);
+  if (m_dlg) m_dlg->RefreshDb();
+}
+
+bool BathyView_pi::HbjChooseFile(HbjTask& t, const wxString& why) {
+  wxWindow* parent = HbjParent();
+  wxMessageBox(why, "BathyView", wxOK | wxICON_INFORMATION, parent);
+  wxFileDialog fd(parent, U8("Journal HydroBridge (*.hbj)"), "", "", U8("Journal HydroBridge (*.hbj)|*.hbj;*.HBJ"),
+                  wxFD_OPEN | wxFD_FILE_MUST_EXIST);
+  if (fd.ShowModal() != wxID_OK) return false;
+  t.p.path = fd.GetPath().ToStdString(wxConvUTF8);
+  t.noFetch = true;
+  return true;
+}
+
+void BathyView_pi::HbjTick() {
+  if (m_hbjTasks.empty() || m_hbjInTick) return;
+  m_hbjInTick = true;  // fenêtres modales ouvertes d'ici : pas de réentrée par la minuterie
+  struct Reset {
+    bool& b;
+    ~Reset() { b = false; }
+  } reset{m_hbjInTick};
+  std::shared_ptr<HbjTask> T = m_hbjTasks.front();
+  auto drop = [&]() {
+    m_hbjTasks.pop_front();
+    if (m_dlg) {
+      m_dlg->RefreshDb();
+      m_dlg->RefreshLive();
+      m_dlg->SetDbStatus(DbStatus());
+    }
+  };
+  auto warn = [&](const wxString& t) { wxMessageBox(t, "BathyView", wxOK | wxICON_WARNING, HbjParent()); };
+  auto status = [&](const std::string& t) {
+    {
+      std::lock_guard<std::mutex> lk(m_dbMx);
+      m_dbLast = t;
+    }
+    if (m_dlg) m_dlg->SetDbStatus(DbStatus());
+  };
+  const bool dbFree = !m_dbBusy && !m_dbThread.joinable();
+  const wxString notServed = U8("HydroBridge ne sert plus cette session : choisissez son journal (.hbj) — dossier de "
+                                "la session, ou sortie de « hydrobridge rejeu ».");
+  if (m_set.dbFolder.empty() && T->stage != 1 && T->stage != 4) {
+    drop();
+    return;
+  }
+
+  if (T->stage == 0) {  // lecture (et réception de la session) dans le fil de la base
+    if (!dbFree || DbNeedsMigration()) return;
+    bool fetch = false;
+    if (T->p.path.empty()) {
+      fetch = !T->noFetch && m_live && m_liveView.hasStatus &&
+              m_liveView.state == bathycore::c2::LinkState::Connected && m_liveView.status.session == T->session;
+      if (!fetch && !HbjChooseFile(*T, notServed)) {
+        drop();
+        return;
+      }
+    }
+    auto rd = std::make_shared<HbjRead>();
+    const std::string path = T->p.path, session = T->session;
+    const bool doubtful = m_set.liveDoubtful;
+    const bathycore::c2::ClientOptions o = LiveClientOptions();
+    const std::string dir = (bathycore::util::U8Path(m_set.dbFolder) / kHbjGroup).u8string();
+    const std::atomic<bool>* cancel = &m_dbCancel;
+    const std::string title =
+        T->liveId && T->session.size() ? U8("Convertir en source normale").ToStdString(wxConvUTF8)
+                                       : JobLabel("Import (%d fichier(s))", 1);
+    StartDbJob(title, [rd, path, session, doubtful, o, dir, cancel, fetch](BathyDb&, std::string& err,
+                                                                          const DbProgress& prog) {
+      namespace fs = std::filesystem;
+      using bathycore::util::U8Path;
+      std::string first = path, part;
+      auto fail = [&](const std::string& e) {
+        if (!part.empty()) bathycore::util::RemoveFile(part);
+        err = e;
+        rd->err = e;
+        rd->done = true;
+        return false;
+      };
+      if (fetch) {  // session entière redemandée à HydroBridge, gardée dans la base (Q32 b, c)
+        std::error_code ec;
+        fs::create_directories(U8Path(dir), ec);
+        part = (U8Path(dir) / (session + ".part")).u8string();
+        const std::string step = pd::tr("réception de la session");
+        prog(0.f, step);
+        const bathycore::c2::SessionFetchResult r = bathycore::c2::FetchSessionToHbj(
+            o, session, part,
+            [&](uint64_t got, uint64_t exp) {
+              prog(exp ? 0.9f * static_cast<float>(std::min(1.0, double(got) / double(exp))) : 0.f, step);
+            },
+            cancel);
+        rd->fetch = static_cast<int>(r.status);
+        rd->got = r.received;
+        rd->expected = r.expected;
+        rd->fetchErr = r.error;
+        if (r.status == bathycore::c2::SessionFetchStatus::Cancelled) return fail("Annulé");
+        if (r.status != bathycore::c2::SessionFetchStatus::Ok) {  // fichier effacé par FetchSessionToHbj
+          part.clear();
+          rd->done = true;
+          err = r.error;
+          return false;
+        }
+        first = part;
+      }
+      const std::string step = pd::tr("lecture du journal");
+      const float f0 = fetch ? 0.9f : 0.f;
+      prog(f0, step);
+      HbjInfo info;
+      std::string e;
+      if (!ScanHbj(first, doubtful, info, e, [&](float f) { prog(f0 + (1.f - f0) * f, step); }, cancel))
+        return fail(e);
+      if (fetch) {  // « HydroBridge AAAA-MM-JJ hh-mm[ SIMULATION].hbj » (« : » interdit dans un nom Windows)
+        std::string base = SessionSourceName(kHbjGroup, info.tMinUs, info.simulated, false);
+        for (char& c : base)
+          if (c == ':') c = '-';
+        std::error_code ec;
+        std::string fin = (U8Path(dir) / (base + ".hbj")).u8string();
+        for (int n = 2; fs::exists(U8Path(fin), ec); ++n)
+          fin = (U8Path(dir) / (base + " (" + std::to_string(n) + ").hbj")).u8string();
+        fs::rename(U8Path(part), U8Path(fin), ec);
+        if (ec) return fail(ec.message());
+        first = fin;
+        info.files = {fin};
+      }
+      rd->path = first;
+      rd->info = info;
+      rd->done = true;
+      return true;
+    });
+    if (!m_dbThread.joinable()) return;  // refusée : nouvel essai au tour suivant
+    T->rd = rd;
+    T->stage = 1;
+    return;
+  }
+
+  if (T->stage == 1) {  // fin de la lecture
+    if (m_dbBusy || m_dbThread.joinable()) return;  // rd n'est lu qu'après la fin du fil de la base
+    if (!T->rd || !T->rd->done) {  // ne devrait pas arriver
+      drop();
+      return;
+    }
+    const HbjRead& r = *T->rd;
+    using bathycore::c2::SessionFetchStatus;
+    if (r.fetch >= 0 && r.fetch != static_cast<int>(SessionFetchStatus::Ok)) {
+      if (r.fetch == static_cast<int>(SessionFetchStatus::Cancelled)) {
+        drop();
+        return;
+      }
+      wxLogMessage("BathyView : session %s non reçue de HydroBridge (%llu sondes sur %llu) : %s",
+                   wxString::FromUTF8(T->session.c_str()), (unsigned long long)r.got, (unsigned long long)r.expected,
+                   wxString::FromUTF8(r.fetchErr.c_str()));
+      wxString why = notServed;
+      if (r.fetch == static_cast<int>(SessionFetchStatus::Incomplete))
+        why = wxString::Format(U8("Session incomplète reçue de HydroBridge (%s sondes sur %s)."), Thousands(r.got),
+                               Thousands(r.expected));
+      else if (r.fetch == static_cast<int>(SessionFetchStatus::Failed))
+        why = W8(r.fetchErr.c_str());
+      if (!HbjChooseFile(*T, why)) {
+        drop();
+        return;
+      }
+      T->rd.reset();
+      T->stage = 0;
+      return;
+    }
+    if (!r.err.empty()) {
+      if (r.err != "Annulé") warn(W8(r.err.c_str()));
+      drop();
+      return;
+    }
+    const HbjInfo& info = r.info;
+    if (!T->session.empty() && info.session != T->session) {
+      warn(U8("Ce journal est celui d'une autre session."));
+      drop();
+      return;
+    }
+    T->p.path = r.path;
+    if (!T->liveId)  // import d'une session qui a sa source « Direct » : traité comme une conversion (Q32 g)
+      for (const auto& d : m_dbSources) {
+        std::string s;
+        if (IsLiveSource(d, &s) && s == info.session &&
+            std::find(T->replace.begin(), T->replace.end(), d.id) == T->replace.end()) {
+          T->replace.push_back(d.id);
+          T->liveId = d.id;
+        }
+      }
+    if (info.simulated && !T->confirmed &&
+        wxMessageBox(U8("Données simulées : la source sera marquée SIMULATION. Importer quand même ?"), "BathyView",
+                     wxYES_NO | wxICON_WARNING, HbjParent()) != wxYES) {
+      drop();
+      return;
+    }
+    T->confirmed = true;
+    if (info.kept == 0) {
+      warn(U8("Aucune sonde retenue dans le journal (valides, ou douteuses si la case est cochée)"));
+      drop();
+      return;
+    }
+    if (info.zrefDatum) {  // déjà réduit par HydroBridge
+      T->tide = 1;
+      T->stage = 3;
+    } else {
+      T->steps = std::make_shared<LiveTideSteps>();
+      T->tideSince = wxGetLocalTimeMillis();
+      T->stage = 2;
+      UpdateTide(false);  // zone de la marée étendue à l'emprise du journal
+    }
+    return;
+  }
+
+  if (T->stage == 2) {  // marée de l'onglet Marée à l'heure de chaque sonde (Q32 h)
+    status(U8("Conversion : préparation de la marée").ToStdString(wxConvUTF8));
+    std::map<int64_t, std::pair<double, double>> need;
+    for (const auto& kv : T->rd->info.minutes)
+      if (!T->steps->has(kv.first)) need.insert(kv);
+    const int r = need.empty() ? 1 : TideForMinutes(need, *T->steps, T->station, T->stationK, T->tideLabel);
+    const bool gaugeBusy = m_set.tideSource == 2 && Gauges().Busy();  // mesures encore en téléchargement
+    if (r > 0 && !gaugeBusy) {
+      T->tide = 1;
+      T->stage = 3;
+    } else if (r < 0 || (wxGetLocalTimeMillis() - T->tideSince).ToLong() > kLiveTideWaitMs) {
+      if (wxMessageBox(U8("Pas de marée pour cette session : importer sans marée (source non rattachée) ?"),
+                       "BathyView", wxYES_NO | wxICON_QUESTION, HbjParent()) != wxYES) {
+        status(std::string());
+        drop();
+        return;
+      }
+      T->tide = 0;
+      T->tideLabel.clear();
+      T->stage = 3;
+    }
+    return;
+  }
+
+  if (T->stage == 3) {  // import (analyse du levé, interpolation, priorités : comme tout fichier)
+    if (!dbFree) return;
+    const HbjInfo& info = T->rd->info;
+    // la session n'est plus mise en grille dans une source « Direct »
+    for (auto it = m_liveSessions.begin(); it != m_liveSessions.end();)
+      it = it->session == info.session ? m_liveSessions.erase(it) : it + 1;
+    LayerParams p = T->p;
+    const bool noTide = T->tide == 0;
+    p.load.hbjTide = (!noTide && !info.zrefDatum) ? T->steps : nullptr;
+    p.load.hbjDoubtful = m_set.liveDoubtful;
+    p.datum = (int)(noTide ? Datum::Free : Datum::Cd);
+    p.sourceName = SessionSourceName(kHbjGroup, info.tMinUs, info.simulated, noTide);
+    if (p.group.empty()) p.group = T->group.empty() ? std::string(kHbjGroup) : T->group;
+    const std::string tide = noTide ? std::string(pd::tr("sans marée"))
+                                    : info.zrefDatum ? std::string(kHbjGroup) : T->tideLabel;
+    char b[640];
+    std::snprintf(b, sizeof b, pd::tr("Session HydroBridge %s ; %s sondes (%s) ; marée : %s"), info.session.c_str(),
+                  Thousands(info.kept).ToStdString(wxConvUTF8).c_str(),
+                  m_set.liveDoubtful ? pd::tr("douteuses comprises") : pd::tr("valides seulement"), tide.c_str());
+    p.sourceInfo = b;
+    p.sourceParams = "hbj=1\nsession=" + info.session + "\nsimulated=" + (info.simulated ? "1" : "0") +
+                     "\ndoubtful=" + (m_set.liveDoubtful ? "1" : "0") + "\ntide=" + tide + "\n";
+    p.keepRank = !T->replace.empty();
+    T->miss = std::make_shared<std::atomic<long long>>(0);
+    p.tideMiss = T->miss;
+    DbImportFiles({p}, "", {T->replace});
+    if (!m_dbThread.joinable()) return;  // refusée : nouvel essai au tour suivant
+    T->stage = 4;
+    return;
+  }
+
+  if (T->stage == 4) {  // fin de l'import
+    if (m_dbBusy || m_dbThread.joinable()) return;
+    if (T->miss && *T->miss > 0) {
+      std::lock_guard<std::mutex> lk(m_dbMx);
+      m_dbLast += " — " + wxString::Format(U8("%s sondes sans marée écartées"), Thousands((unsigned long long)*T->miss))
+                              .ToStdString(wxConvUTF8);
+    }
+    drop();
+  }
 }
