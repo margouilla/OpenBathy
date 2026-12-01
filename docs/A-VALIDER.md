@@ -799,3 +799,89 @@ fin** de la session, elles sont abandonnées (écrit dans `opencpn.log`).
 - **Recommandation** : a comme écrit ; b 1 ; c 1. Ensuite : commit, CI, puis votre essai dans OpenCPN avec
   HydroSim (une session, marée FES2022 ou station, puis une seconde session).
 - **Réponse** (2026-12-01) : **comme recommandé** (a : textes acceptés ; b 1 : pixel le plus proche du pas ; c 1 : 10 min et 1 h).
+
+## Q32 — 2026-12-01 — T07b : conversion en source normale et import `.hbj`, détails visibles (§ 6.2, points 1, 4 et 6)
+
+Suite de Q30 (bouton « Convertir en source normale… », import `.hbj`). Plan technique : consigne
+`docs/bathyview/taches/T07-source-direct.md`, « T07b — à faire ».
+
+**a) Où est le bouton, quand il marche.** Onglet *Direct* (sous la ligne « Source : … », agit sur la source de la
+dernière session) et *Gestion des données* (une source « Direct » sélectionnée).
+  1. **Grisé pendant la session en cours** (bulle : « Possible après la fin de la session ») ; actif pour une
+     session terminée, ou d'avant un redémarrage d'OpenCPN ; une seule source à la fois.
+  2. Actif aussi pendant la session (conversion de ce qui est déjà reçu).
+
+**b) D'où viennent les sondes.** Automatique : si HydroBridge est connecté et sert encore cette session (c'est sa
+dernière session), toute la session lui est redemandée (`fetch` depuis le début, barre d'état « Conversion :
+réception de la session (40 %) ») ; sinon, une fenêtre de choix de fichier s'ouvre avec le message « HydroBridge ne
+sert plus cette session : choisissez son journal (.hbj) — dossier de la session, ou sortie de « hydrobridge
+rejeu ». » Journal d'une autre session : refusé (« Ce journal est celui d'une autre session. »). Session reçue
+incomplète (lots perdus) : refusée, même fenêtre de choix.
+  1. **Comme écrit.**
+  2. Toujours demander le fichier `.hbj`.
+
+**c) Sondes reçues de HydroBridge : gardées ?**
+  1. **Gardées** dans la base, `<dossier de la base>/HydroBridge/<nom de la source>.hbj` (36 octets par sonde :
+     1 million de sondes ≈ 36 Mo) : la source convertie se modifie ensuite comme tout import (*Modifier…* relit
+     le fichier avec d'autres réglages).
+  2. Fichier temporaire effacé après la conversion : *Modifier…* ne change plus que classe et date.
+
+**d) Réglages.** La fenêtre d'import (« Importer dans la base de bathymétrie », titre « Convertir en source
+normale » pour une conversion) montre seulement : type de données et instrument (défaut **sondeur
+monofaisceau**), surface interpolée, méthode, distance max, résolution, bornes de profondeur, classe, date (défaut :
+**jour UTC du début de la session**). Cachées (sans objet : WGS84, mètres, marée de l'onglet *Marée*) : lecture,
+format, unité, décalage, antenne, coordonnées, référence verticale, hauteurs d'eau. Rejetées toujours écartées ;
+douteuses selon la case « Inclure les sondes douteuses » de l'onglet *Direct*. Les `.hbj` s'importent seuls : une
+liste mêlant `.hbj` et autres fichiers est refusée (« Importez les journaux HydroBridge (.hbj) à part. »).
+  1. **Comme écrit.**
+  2. Toutes les sections visibles (sans effet pour un `.hbj`).
+
+**e) Nom et classe de la source obtenue** (conversion comme import `.hbj`).
+  1. **« HydroBridge 2026-12-01 09:12 »** (heure UTC du début de la session, suffixes « SIMULATION » et « (sans
+     marée) » comme le direct), classe **« HydroBridge »** (nom de produit, non traduit) ; modifiables comme toute
+     source.
+  2. Nom du fichier (comme les autres imports) et classe devinée du nom.
+  3. Nom « Direct … » gardé, classe à choisir.
+
+**f) Après la conversion** (seulement si elle a réussi) : la source « Direct » est **retirée** de la base et la
+nouvelle prend **sa place dans les priorités** ; rien n'est retiré en cas d'échec ou d'arrêt.
+  1. **Comme écrit.**
+  2. Source « Direct » gardée (cachée), à retirer à la main.
+
+**g) Import `.hbj` d'une session qui a déjà sa source « Direct »** dans la base :
+  1. **Traité comme une conversion** (f : la source « Direct » est remplacée).
+  2. Les deux sources gardées.
+
+**h) Marée.** Comme le direct (Q29 b, Q31 c) : hauteur de l'onglet *Marée* à l'heure de chaque sonde. Si la marée
+est en préparation (FES2022, marégraphe) la conversion attend (« Conversion : préparation de la marée ») ; aucune
+source de marée pour cette session : question « Pas de marée pour cette session : importer sans marée (source non
+rattachée) ? » ; sondes sans hauteur (après la dernière mesure d'un marégraphe) : écartées, nombre écrit à la fin
+(« 1 234 sondes sans marée écartées »).
+  1. **Comme écrit.**
+  2. Une seule sonde sans marée ⇒ toute la source « sans marée ».
+
+**Textes** (FR / EN / RU) :
+
+| Français | English | Русский |
+|---|---|---|
+| Convertir en source normale… | Convert to a normal source… | Преобразовать в обычный источник… |
+| Convertir en source normale | Convert to a normal source | Преобразование в обычный источник |
+| Possible après la fin de la session | Available once the session has ended | Доступно после окончания сессии |
+| Journal HydroBridge (*.hbj) | HydroBridge log (*.hbj) | Журнал HydroBridge (*.hbj) |
+| Conversion : réception de la session (%d %%) | Conversion: receiving the session (%d %%) | Преобразование: получение сессии (%d %%) |
+| Conversion : préparation de la marée | Conversion: preparing the tide | Преобразование: подготовка прилива |
+| HydroBridge ne sert plus cette session : choisissez son journal (.hbj) — dossier de la session, ou sortie de « hydrobridge rejeu ». | HydroBridge no longer serves this session: choose its log (.hbj) — session folder, or output of “hydrobridge replay”. | HydroBridge больше не передаёт эту сессию: выберите её журнал (.hbj) — папка сессии или результат «hydrobridge replay». |
+| Ce journal est celui d'une autre session. | This log belongs to another session. | Этот журнал относится к другой сессии. |
+| Session incomplète reçue de HydroBridge (%s sondes sur %s). | Incomplete session received from HydroBridge (%s of %s soundings). | Получена неполная сессия от HydroBridge (%s из %s промеров). |
+| Données simulées : la source restera marquée SIMULATION. Convertir quand même ? | Simulated data: the source will stay marked SIMULATION. Convert anyway? | Смоделированные данные: источник останется с пометкой SIMULATION. Всё равно преобразовать? |
+| Données simulées : la source sera marquée SIMULATION. Importer quand même ? | Simulated data: the source will be marked SIMULATION. Import anyway? | Смоделированные данные: источник будет помечен SIMULATION. Всё равно импортировать? |
+| Importez les journaux HydroBridge (.hbj) à part. | Import HydroBridge logs (.hbj) separately. | Импортируйте журналы HydroBridge (.hbj) отдельно. |
+| Pas de marée pour cette session : importer sans marée (source non rattachée) ? | No tide for this session: import without tide (unreferenced source)? | Нет прилива для этой сессии: импортировать без прилива (источник без привязки)? |
+| %s sondes sans marée écartées | %s soundings without tide left out | Исключено промеров без прилива: %s |
+| Session HydroBridge %s ; %s sondes (%s) ; marée : %s | HydroBridge session %s; %s soundings (%s); tide: %s | Сессия HydroBridge %s; промеров: %s (%s); прилив: %s |
+| valides seulement / douteuses comprises | valid only / doubtful included | только достоверные / включая сомнительные |
+
+(dernière ligne : information de la source, comme « Direct de HydroBridge… » aujourd'hui.)
+
+- **Recommandation** : a 1 ; b 1 ; c 1 ; d 1 ; e 1 ; f 1 ; g 1 ; h 1 ; textes comme écrits.
+- **Réponse** : _en attente_.
