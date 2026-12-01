@@ -674,8 +674,8 @@ le sont (colonne `quality`).
   3. Seulement la colonne `simulated` (le nom du fichier est libre).
 
 **e) Revoir une sortie dans OpenCPN sans bateau** (facultatif dans T06) : `hydrobridge rejeu <session> --servir
-[--vitesse 4]` sert la session rejouée à BathyView comme le direct (bandeau « rejeu » ? non : l'état `replay` du
-contrat, déjà prévu ; BathyView affiche les sondes comme le direct) et renvoie la navigation vers OpenCPN (bateau
+[--vitesse 4]` sert la session rejouée à BathyView comme le direct (état `replay` du
+contrat, déjà prévu ; BathyView l.affiche comme le direct) et renvoie la navigation vers OpenCPN (bateau
 qui bouge sur la carte). Reprend le banc d'essai `test_ws --serve` déjà écrit.
   1. **Dans T06** (coût faible : le banc existe).
   2. Plus tard.
