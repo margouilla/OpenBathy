@@ -52,6 +52,7 @@ class DataDialog : public wxDialog {
   wxButton *m_import = nullptr, *m_up = nullptr, *m_down = nullptr, *m_del = nullptr,
            *m_clean = nullptr, *m_zoom = nullptr, *m_edit = nullptr, *m_setClass = nullptr, *m_stop = nullptr;
   wxButton* m_convert = nullptr;  // « Convertir en source normale… » : source « Direct » (T07b)
+  wxStaticText* m_convertWhy = nullptr;  // raison du bouton grisé (A-VALIDER Q33)
   wxComboBox* m_class = nullptr;
   wxStaticText* m_status = nullptr;
   wxGauge* m_gauge = nullptr;

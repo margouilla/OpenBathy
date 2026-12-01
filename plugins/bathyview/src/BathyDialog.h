@@ -68,6 +68,7 @@ class BathyDialog : public wxDialog {
   wxStaticText* m_liveSim = nullptr;
   wxStaticText* m_liveSource = nullptr;  // source « Direct » de la session (T07a)
   wxButton* m_liveConvert = nullptr;     // « Convertir en source normale… » (T07b)
+  wxStaticText* m_liveConvertWhy = nullptr;  // raison du bouton grisé (une bulle n'apparaît pas sous Windows)
   wxCheckBox* m_liveDoubtful = nullptr;
   wxChoice* m_liveStep = nullptr;
   void SetWrapped(wxStaticText* w, const wxString& t);  // texte coupé + page réorganisée

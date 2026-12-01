@@ -158,6 +158,9 @@ DataDialog::DataDialog(wxWindow* parent, BathyView_pi* pi)
   r3->Add(m_down, 0, wxRIGHT, 8);
   r3->Add(m_edit, 0, wxRIGHT, 4);
   r3->Add(m_convert, 0, wxRIGHT, 4);
+  m_convertWhy = new wxStaticText(this, wxID_ANY, "");
+  m_convertWhy->SetForegroundColour(wxColour(110, 110, 110));
+  r3->Add(m_convertWhy, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);
   r3->Add(m_del, 0, wxRIGHT, 4);
   r3->Add(m_clean, 0, wxRIGHT, 4);
   r3->Add(m_zoom, 0);
@@ -499,7 +502,10 @@ void DataDialog::UpdateButtons() {
       for (const auto& d : m_pi->DbSources())
         if (d.id == ids.front()) conv = m_pi->LiveConvertible(d, &why);
     m_convert->Enable(conv && !busy);
-    if (m_convert->GetToolTipText() != why) m_convert->SetToolTip(why);
+    if (m_convertWhy->GetLabel() != why) {  // raison écrite à côté (A-VALIDER Q33)
+      m_convertWhy->SetLabel(why);
+      Layout();
+    }
   }
 }
 

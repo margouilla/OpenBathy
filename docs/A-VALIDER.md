@@ -885,3 +885,13 @@ rattachée) ? » ; sondes sans hauteur (après la dernière mesure d'un marégra
 
 - **Recommandation** : a 1 ; b 1 ; c 1 ; d 1 ; e 1 ; f 1 ; g 1 ; h 1 ; textes comme écrits.
 - **Réponse** (2026-12-01) : **comme recommandé** (a 1 à h 1, textes acceptés). Après le code : ligne d'état « Convertir en source normale — réception de la session 40 % » et bouton « Convertir » de la fenêtre acceptés aussi.
+
+## Q33 — 2026-12-01 — T07b : raison du bouton « Convertir en source normale… » grisé (§ 6.2, point 1)
+
+Essai de l'auteur : la bulle « Possible après la fin de la session » ne s'affiche pas (Windows ne montre pas la
+bulle d'un bouton désactivé).
+  1. **Texte gris à droite du bouton**, seulement pendant la session (onglet *Direct* et *Gestion des données*).
+  2. Bouton toujours actif ; un clic pendant la session ouvre un message.
+  3. Rien de plus.
+- **Recommandation** : 1.
+- **Réponse** (2026-12-01) : **1** (texte à côté).

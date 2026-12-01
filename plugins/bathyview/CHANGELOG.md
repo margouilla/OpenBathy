@@ -53,7 +53,7 @@
   HydroBridge and the source is rebuilt identically. Texts in English and Russian (A-VALIDER Q29).
 - **Convert to a normal source, import of `.hbj` logs** (task T07b): new **Convert to a normal source…** button
   in the *Live* tab (last session) and in *Data management* (one "Live" source selected), greyed out during the
-  current session (tooltip "Available once the session has ended"); nothing opens by itself at the end of a
+  current session ("Available once the session has ended" written next to it); nothing opens by itself at the end of a
   session. It opens the import window reduced to the useful settings (data type — single-beam sounder by
   default —, interpolation, method, max distance, resolution, bounds, class — "HydroBridge" by default —, date —
   UTC day of the start of the session). All the soundings of the session are asked again from HydroBridge when
@@ -642,7 +642,7 @@ crash of OpenCPN when opening the plugin panel.
   et en russe (A-VALIDER Q29).
 - **Conversion en source normale, import des journaux `.hbj`** (tâche T07b) : nouveau bouton **Convertir en
   source normale…** dans l'onglet *Direct* (dernière session) et dans *Gestion des données* (une source « Direct »
-  sélectionnée), grisé pendant la session en cours (bulle « Possible après la fin de la session ») ; rien ne
+  sélectionnée), grisé pendant la session en cours (« Possible après la fin de la session » écrit à côté) ; rien ne
   s'ouvre tout seul en fin de session. Il ouvre la fenêtre d'import réduite aux réglages utiles (type de données
   — sondeur monofaisceau par défaut —, interpolation, méthode, distance max, résolution, bornes, classe —
   « HydroBridge » par défaut —, date — jour UTC du début de la session). Toutes les sondes de la session sont

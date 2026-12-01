@@ -2043,7 +2043,14 @@ wxSizer* BathyDialog::BuildLiveBox(wxWindow* p) {
   box->Add(m_liveSession, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 4);
   box->Add(m_liveSim, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 4);
   box->Add(m_liveSource, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 4);
-  box->Add(m_liveConvert, 0, wxLEFT | wxRIGHT | wxTOP, 4);
+  {  // bouton grisé pendant la session : raison écrite à côté (A-VALIDER Q33)
+    m_liveConvertWhy = new wxStaticText(sb, wxID_ANY, "");
+    m_liveConvertWhy->SetForegroundColour(wxColour(110, 110, 110));
+    auto* cr = new wxBoxSizer(wxHORIZONTAL);
+    cr->Add(m_liveConvert, 0, wxRIGHT, 8);
+    cr->Add(m_liveConvertWhy, 0, wxALIGN_CENTER_VERTICAL);
+    box->Add(cr, 0, wxLEFT | wxRIGHT | wxTOP, 4);
+  }
   box->Add(m_liveDoubtful, 0, wxLEFT | wxRIGHT | wxTOP, 8);
   box->Add(stepRow, 0, wxLEFT | wxRIGHT | wxTOP, 4);
   box->Add(m_liveShow, 0, wxLEFT | wxRIGHT | wxTOP, 8);
@@ -2135,7 +2142,10 @@ void BathyDialog::RefreshLive() {
         if (x.id == id) d = &x;
     const bool ok = d && m_pi->LiveConvertible(*d, &why);
     m_liveConvert->Enable(ok);
-    if (m_liveConvert->GetToolTipText() != why) m_liveConvert->SetToolTip(why);
+    if (m_liveConvertWhy->GetLabel() != why) {
+      m_liveConvertWhy->SetLabel(why);
+      m_liveConvertWhy->GetParent()->Layout();
+    }
   }
   m_liveHost->Enable(s.liveOn);
   m_livePort->Enable(s.liveOn);
