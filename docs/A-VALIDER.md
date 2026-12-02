@@ -1090,3 +1090,5 @@ modèle, PGN reçus) dans la carte de la connexion.
 - **Recommandation** : a 1 (SocketCAN avec une carte, plus tard) ; b 1 ; c 1 et c1 maintenant (c2 quand un
   utilisateur a les deux chemins) ; d 1 pour YD RAW / Actisense ASCII, 2 seulement si tu utilises un NGT-1 ;
   e comme montré ; T09 en une session avec le repli T09a / T09b.
+- **Réponse** (2026-12-02) : **comme recommandé** — a 1 ; b 1 ; c 1 et c1 ; d 1 (pas de renvoi des connexions
+  N2K) ; e comme montré ; T09 dans une nouvelle session Claude Code.
