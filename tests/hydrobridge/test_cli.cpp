@@ -611,7 +611,15 @@ int TestVesselSession(const fs::path& base, const std::vector<Line>& capture) {
   CHECK(ha[0].recipe.compare(0, 11, "direct-0.2-") == 0);
   Cli c;
   CHECK(c.run({"rejeu", dir.u8string()}) == 0);
-  CHECK(!c.said("sans cap") && !c.said("sans assiette") && !c.said("sans variante"));
+  // En direct, chaque connexion a son fil : au tout début, une sonde peut être reçue avant la première mesure de
+  // cap ou d'assiette (terme non appliqué, voulu) ; quelques-unes au plus. Comparaison exacte au calcul
+  // indépendant : hydrobridge_recette_t08 (sans aléa de temps).
+  const auto count = [&](const std::string& what) {
+    for (const auto& l : c.out)
+      if (l.find(what) != std::string::npos) return std::atoi(l.c_str());
+    return 0;
+  };
+  CHECK(count("sondes sans cap") <= 5 && count("sondes sans assiette") <= 5 && !c.said("sans variante"));
   const auto rj = Glob(dir / "rejeu", ".hbj");
   CHECK(rj.size() == 1);
   CHECK(cli::ReadSoundings(rj, b, hb, e));
