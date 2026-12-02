@@ -1031,3 +1031,62 @@ $PASHR SBG (gnss, 10 Hz) »).
 - **Réponse** (2026-12-02) : **comme recommandé** — a 1 (option `rejeu --pashr <connexion>=<variante>`, dans une
   petite tâche à part, après T08) ; b 1 (ligne gardée dans la carte *Direct* ; carte *Navigation* quand l'état GNSS
   entrera dans la page).
+
+## Q36 — 2026-12-02 — T09 : NMEA 2000 par passerelle (§ 6.2, points 1, 2 et 4)
+
+Consigne : `docs/hydrobridge/taches/T09-nmea2000.md`. HydroBridge **écoute** la dorsale par une passerelle ; il
+n'y émet jamais rien.
+
+**a) Passerelles prises en charge** (matériel, point 2) :
+  1. **Yacht Devices RAW** (YDWG-02 Wi-Fi, YDEN-02 Ethernet, YDNU-02 USB : UDP 1457 ou TCP), **Actisense N2K
+     ASCII** (W2K-1 : TCP 60002), **Actisense NGT-1** binaire (USB, série 115 200 bauds) ; essayées avec HydroSim,
+     qui les produit toutes les trois (et validées dans OpenCPN côté HydroSim).
+  2. Les mêmes plus **SocketCAN** (Raspberry Pi + carte CAN, ex. PiCAN-M) : Linux seulement, et ni HydroSim ni la
+     CI ne savent le produire ; il faudrait une carte pour l'essayer.
+- Aucune passerelle n'est exigée : NMEA 0183 reste suffisant.
+
+**b) Réglage d'une connexion** — clé `format` de `hydrobridge.json`, liste déroulante *Format* dans l'éditeur de
+connexion de la page :
+```
+"connections": [{"name": "n2k", "kind": "udp", "port": 1457, "format": "yd_raw"}]
+ Format   [ NMEA 0183                          v]
+            NMEA 2000 — Yacht Devices RAW
+            NMEA 2000 — Actisense ASCII
+            NMEA 2000 — Actisense NGT-1 (binaire)
+```
+`nmea0183` par défaut (configurations existantes inchangées). Port proposé quand on choisit le format : 1457
+(YD RAW, UDP), 60002 (Actisense ASCII, TCP) ; NGT-1 : série 115 200 bauds. La variante de `$PASHR` reste
+seulement pour NMEA 0183.
+  1. Comme montré.
+  2. Format deviné à la réception (pas de réglage) : risque d'erreur sur les premiers octets, et un port série
+     NGT-1 a de toute façon un débit différent.
+
+**c) Qui est « un sondeur »** — en NMEA 2000, chaque appareil a une **adresse source** (0 à 251) ; elle peut
+changer si un appareil est ajouté (Address Claim), son NAME (60928) ne change pas.
+  1. **Sondeur = connexion × adresse** : clé `n2k/35` pour l'immersion et le décalage, comme `nmea/SD` en 0183 ;
+     l'état et `info` affichent le modèle (126996, ex. « Airmar DST810 ») à côté de l'adresse. Si l'adresse change,
+     la page le signale (« appareil Airmar DST810 passé de 35 à 36 : réglages à reporter »).
+  2. Sondeur = NAME (identifiant de 64 bits) : stable, mais clé illisible dans le fichier ; la page devrait
+     afficher le modèle à la place.
+- Un même transducteur reçu à la fois en 0183 et en N2K (DST810) : **deux sondeurs** (deux flux, comme
+  aujourd'hui deux connexions), sauf si l'utilisateur n'en garde qu'un. La recette prend 128267 avant `DPT` /
+  `DBT` pour un même sondeur (conception § 13 B.9) ; le lien entre une adresse N2K et un émetteur 0183 n'est pas
+  devinable.
+  - c1. Deux sondeurs, chacun son flux (la carte de BathyView montre les deux) ;
+  - c2. Réglage facultatif « même transducteur que » : la recette ne garde que le chemin N2K (5 Hz, latence
+    plus faible) et le 0183 reste dans le brut.
+
+**d) Renvoi vers OpenCPN** — aujourd'hui les phrases 0183 reçues sont renvoyées en UDP vers OpenCPN (10111).
+  1. **Pas de renvoi des connexions N2K** : OpenCPN se connecte lui-même à la passerelle (les YDWG / W2K
+     acceptent plusieurs clients) ; une ligne de la page le rappelle.
+  2. Renvoi des lignes YD RAW / Actisense ASCII telles que reçues vers un **second port** (OpenCPN : connexion
+     réseau NMEA 2000 sur ce port) ; NGT-1 (série, un seul client) : seul moyen pour OpenCPN de le lire en même
+     temps.
+
+**e) État visible** : sources de la recette nommées par leur PGN (« Cap : PGN 127250 (n2k, Simrad HS75, 10 Hz) —
+Assiette : PGN 127257 (n2k, 1 Hz) — Pilonnement : aucun ») ; liste des appareils vus sur la dorsale (adresse,
+modèle, PGN reçus) dans la carte de la connexion.
+
+- **Recommandation** : a 1 (SocketCAN avec une carte, plus tard) ; b 1 ; c 1 et c1 maintenant (c2 quand un
+  utilisateur a les deux chemins) ; d 1 pour YD RAW / Actisense ASCII, 2 seulement si tu utilises un NGT-1 ;
+  e comme montré ; T09 en une session avec le repli T09a / T09b.
