@@ -410,6 +410,43 @@ int TestBricks(const fs::path& dir) {
     CHECK(app::ConfigFromJson(j, d, n, errs));
     CHECK(n.dataDir == d.dataDir && n.connections.size() == 1 && n.sounders.size() == 1);
   }
+  // corrections navire (T08, A-VALIDER Q34 b) : décalage, cap / assiette, variante de $PASHR
+  {
+    const std::string t = head + R"("connections":[{"name":"nmea","port":10110,"pashr":"sbg"}],)"
+                                 R"("sounders":[{"key":"nmea/SD","transducer_depth_m":0.6,"offset_m":[1.0,0.3,3.8]}],)"
+                                 R"("attitude":{"heading":"auto","attitude":"none","heave":"auto"}})";
+    app::AppConfig x;
+    errs.clear();
+    CHECK(app::ParseConfig(t, x, errs));
+    CHECK(x.sounders.size() == 1 && x.sounders[0].offsetM[0] == 1.0 && x.sounders[0].offsetM[2] == 3.8);
+    CHECK(x.useHeading && !x.useAttitude && x.useHeave && x.pashrVariant.at("nmea") == "sbg");
+    const std::string back = app::ConfigToJson(x, true);
+    app::AppConfig y;
+    CHECK(app::ParseConfig(back, y, errs) && app::ConfigToJson(y, true) == back);  // aller-retour
+    CHECK(back.find("\"pashr\": \"sbg\"") != std::string::npos);
+    const process::RecipeOptions ro = app::RecipeFromConfig(x);
+    CHECK(ro.transducerDepth.at("nmea/SD") == 0.6 && ro.offset.at("nmea/SD")[1] == 0.3 && !ro.useAttitude);
+    CHECK(ro.pashrVariant.at("nmea") == "sbg");
+    // décalage nul : pas de correction dans la recette ; valeurs par défaut écrites
+    CHECK(app::RecipeFromConfig(d).offset.empty());
+    CHECK(dj.find("\"attitude\": {") != std::string::npos);
+    // registre du brut : configuration sans dossier ni langue, ou registre d'une autre forme
+    bool isCfg = false;
+    app::AppConfig rc;
+    CHECK(app::RegistryConfig(app::ConfigToJson(x, false, false, false), rc, isCfg, errs) && isCfg);
+    CHECK(rc.pashrVariant.at("nmea") == "sbg" && rc.sounders[0].offsetM[1] == 0.3);
+    CHECK(app::RegistryConfig(R"({"schema":"hydrosim-set/1"})", rc, isCfg, errs) && !isCfg && rc.sounders.empty());
+    errs.clear();
+    CHECK(!app::RegistryConfig(R"({"format":"hydrobridge-config/1","sounders":3})", rc, isCfg, errs) && isCfg);
+  }
+  CHECK(refused(head + R"("connections":[{"name":"a","port":5000,"pashr":"trimble"}]})",
+                "connections[0].pashr : « novatel », « sbg » ou « sbg_wassp » attendu"));
+  CHECK(refused(head + R"("connections":[{"name":"a","port":5000}],"sounders":[{"key":"a","transducer_depth_m":0.5,)"
+                       R"("offset_m":[1,2]}]})", "sounders[0].offset_m : trois nombres attendus"));
+  CHECK(refused(head + R"("connections":[{"name":"a","port":5000}],"sounders":[{"key":"a","transducer_depth_m":0.5,)"
+                       R"("offset_m":[1,2,60]}]})", "sounders[0].offset_m : 60 hors limites"));
+  CHECK(refused(head + R"("attitude":{"heading":"oui"}})", "attitude.heading : « auto » ou « none » attendu"));
+  CHECK(refused(head + R"("attitude":{"roulis":"auto"}})", "clé inconnue : attitude.roulis"));
 
   // appairage
   const fs::path pd = dir / "appairage";

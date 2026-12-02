@@ -319,8 +319,14 @@ bool LoadCapture(const std::string& path, std::vector<Line>& lines) {
   return !lines.empty();
 }
 
-// Enregistre une session (dossier `dir`) : capture rejouée en UDP au rythme ×`speed`
-int RecordSession(const fs::path& dir, const std::vector<Line>& capture, double speed, std::string& session) {
+// registre de T04 : immersion du sondeur « sonde/SD »
+const char* const kRegistryT04 =
+    R"({"format":"hydrobridge-config/1","sounders":[{"key":"sonde/SD","transducer_depth_m":0.4}]})";
+
+// Enregistre une session (dossier `dir`) : capture rejouée en UDP au rythme ×`speed` ; `registry` : configuration
+// enregistrée dans le brut, d'où la recette est tirée comme par le service (RegistryConfig, RecipeFromConfig)
+int RecordSession(const fs::path& dir, const std::vector<Line>& capture, double speed, std::string& session,
+                  const std::string& registry = kRegistryT04) {
   fs::create_directories(dir);
   service::ServiceOptions so;
   so.raw.dir = dir.u8string();
@@ -328,10 +334,12 @@ int RecordSession(const fs::path& dir, const std::vector<Line>& capture, double 
   so.raw.simulated = true;
   so.raw.hydrosimSession = "t04ref00";
   so.raw.hostId = "0d1e2f3a-0000-4000-8000-00000000abcd";
-  // registre comme celui du service (configuration) : immersion du sondeur « sonde/SD »
-  so.raw.registryJson =
-      R"({"format":"hydrobridge-config/1","sounders":[{"key":"sonde/SD","transducer_depth_m":0.4}]})";
-  so.recipe.transducerDepth["sonde/SD"] = 0.4;
+  so.raw.registryJson = registry;
+  app::AppConfig rc;
+  bool isConfig = false;
+  std::vector<std::string> errs;
+  CHECK(app::RegistryConfig(registry, rc, isConfig, errs) && isConfig);
+  so.recipe = app::RecipeFromConfig(rc);
   io::ConnectionConfig g;
   g.name = "gnss";
   g.kind = io::ConnectionKind::Udp;
@@ -582,28 +590,89 @@ int TestSession(const fs::path& base, const std::vector<Line>& capture, const fs
   return 0;
 }
 
+// Corrections navire (T08) : session enregistrée à partir de la capture T08 (SBG Ellipse-D : HDT, $PASHR sbg ;
+// données SIMULÉES), réglages du navire dans le registre ; rejeu = direct au bit « rejeu » près (réglages relus
+// dans registry.json), recette 0.2 ; info montre le navire enregistré.
+int TestVesselSession(const fs::path& base, const std::vector<Line>& capture) {
+  const fs::path dir = base / "session_t08";
+  const std::string registry =
+      R"({"format":"hydrobridge-config/1","connections":[{"name":"gnss","port":10110,"pashr":"sbg"},)"
+      R"({"name":"sonde","port":10112}],)"
+      R"("sounders":[{"key":"sonde/SD","transducer_depth_m":0.6,"offset_m":[1.0,0.3,3.8]}]})";
+  std::string session;
+  if (RecordSession(dir, capture, 10.0, session, registry)) return 1;
+  const auto live = Glob(dir, ".hbj");
+  CHECK(live.size() == 1);
+  std::vector<model::Sounding> a, b;
+  std::vector<cli::JournalFile> ha, hb;
+  std::string e;
+  CHECK(cli::ReadSoundings(live, a, ha, e));
+  CHECK(a.size() > 80);
+  CHECK(ha[0].recipe.compare(0, 11, "direct-0.2-") == 0);
+  Cli c;
+  CHECK(c.run({"rejeu", dir.u8string()}) == 0);
+  CHECK(!c.said("sans cap") && !c.said("sans assiette") && !c.said("sans variante"));
+  const auto rj = Glob(dir / "rejeu", ".hbj");
+  CHECK(rj.size() == 1);
+  CHECK(cli::ReadSoundings(rj, b, hb, e));
+  CHECK(hb[0].recipe == ha[0].recipe);
+  if (a.size() != b.size()) {
+    std::printf("rejeu T08 : %zu sondes, direct : %zu\n", b.size(), a.size());
+    c.dump();
+    return 1;
+  }
+  size_t diff = 0, corrected = 0;
+  for (size_t i = 0; i < a.size(); ++i) {
+    if (!SameSounding(a[i], b[i]) && diff++ < 5)
+      std::printf("sonde %zu : direct z=%.4f lat=%.9f, rejeu z=%.4f lat=%.9f\n", i, a[i].z, a[i].lat, b[i].z,
+                  b[i].lat);
+    // z corrigé : plus seulement la DPT (2 décimales) + 0,6 m
+    const double cm = double(a[i].z) * 100.0;
+    if (std::fabs(cm - std::round(cm)) > 0.05) ++corrected;
+  }
+  CHECK(diff == 0);
+  CHECK(corrected > a.size() / 2);
+  CHECK(c.run({"info", dir.u8string()}) == 0);
+  CHECK(c.said("position du sondeur sonde/SD par rapport au GNSS : avant 1.00 m, tribord 0.30 m, dessous 3.80 m"));
+  CHECK(c.said("cap : automatique ; assiette : automatique ; pilonnement : automatique"));
+  CHECK(c.said("variante de $PASHR de gnss : sbg"));
+  CHECK(c.run({"info", dir.u8string(), "--json"}) == 0);
+  std::printf("corrections navire : rejeu de %zu sondes identique au direct (recette 0.2) : OK\n", a.size());
+  return 0;
+}
+
 int Run(const std::vector<std::string>& args) {
   app::SetLanguage(app::Language::Fr);
   bathycore::util::SetTranslator(&app::Translate);
   fs::path dir = fs::current_path() / "hb_test_cli", fixture;
-  std::string capturePath, expectedCsv;
+  std::string capturePath, captureT08Path, expectedCsv;
   bool regenerate = false;
   for (size_t i = 1; i < args.size(); ++i) {
     if (args[i] == "--dir" && i + 1 < args.size()) dir = fs::u8path(args[++i]);
     else if (args[i] == "--capture" && i + 1 < args.size()) capturePath = args[++i];
+    else if (args[i] == "--capture-t08" && i + 1 < args.size()) captureT08Path = args[++i];
     else if (args[i] == "--expected-csv" && i + 1 < args.size()) expectedCsv = args[++i];
     else if (args[i] == "--fixture" && i + 1 < args.size()) fixture = fs::u8path(args[++i]);
     else if (args[i] == "--regenerate") regenerate = true;
     else {
       std::printf("usage : test_cli --capture <capture.tsv> --expected-csv <export_attendu.csv> [--dir <dossier>] "
-                  "[--fixture <dossier>] [--regenerate]\n");
+                  "[--fixture <dossier>] [--capture-t08 <capture.tsv>] [--regenerate]\n");
       return 2;
     }
   }
-  std::vector<Line> capture;
+  std::vector<Line> capture, captureT08;
   if (capturePath.empty() || !LoadCapture(capturePath, capture)) {
     std::printf("capture HydroSim illisible : %s\n", capturePath.c_str());
     return 1;
+  }
+  if (!captureT08Path.empty()) {
+    if (!LoadCapture(captureT08Path, captureT08)) {
+      std::printf("capture HydroSim illisible : %s\n", captureT08Path.c_str());
+      return 1;
+    }
+    // 60 premières secondes : assez pour le rejeu, session courte (×10)
+    captureT08.erase(std::remove_if(captureT08.begin(), captureT08.end(), [](const Line& l) { return l.t >= 60.0; }),
+                     captureT08.end());
   }
   std::error_code ec;
   fs::remove_all(dir, ec);
@@ -614,6 +683,7 @@ int Run(const std::vector<std::string>& args) {
   }
   int fail = TestFixedExport(dir, expectedCsv, regenerate, fixture);
   if (!fail) fail = TestSession(dir, capture, fixture);
+  if (!fail && !captureT08.empty()) fail = TestVesselSession(dir, captureT08);
   if (fail) {
     std::printf("ÉCHEC : fichiers gardés dans %s\n", dir.u8string().c_str());
     return 1;

@@ -42,3 +42,47 @@ tolérance de position de l'essai. Reproduite à l'identique (essai `hydrobridge
 python tools\c2_expected.py           # écrit
 python tools\c2_expected.py --check   # vérifie
 ```
+
+## `set_t08.json`, `set_t08_xdr.json` : sets HydroSim de T08 (corrections navire)
+
+Celui de T04 (navire, trajectoire, environnement, sondeur, défauts programmés), HydroSim **v0.9.2** ;
+`simulation.truth_nav_rate_hz` = 10. Géométrie : transducteur [1,5 ; 0,3 ; 1,0], point de position GNSS
+[0,5 ; 0 ; −2,8] ⇒ décalage du sondeur par rapport au GNSS [1,0 ; 0,3 ; 3,8] m (avant, tribord, dessous),
+immersion statique 0,6 m (flottaison 0,4 m).
+
+| Set | Appareil de `gnss0183` | Phrases |
+|---|---|---|
+| `set_t08.json` | centrale SBG Ellipse-D (Marine), fiche `sbg_ellipse_d_marine` (cap 0,2°, attitude 0,05°, pilonnement 0,05 m, fix 4, position 0,02 m) | `GPRMC`, `GPGGA`, `GPZDA` à 1 Hz ; `GPHDT`, `$PASHR` (variante `sbg` : pilonnement positif vers le bas) à 10 Hz |
+| `set_t08_xdr.json` | HS75 de T04 (complément HydroSim : le HS75 réel n'a pas de NMEA 0183) | `GPRMC`, `GPGGA`, `GPZDA` à 1 Hz ; `GPTHS`, `YXXDR` (`PTCH`, `ROLL`) à 10 Hz ; pas de pilonnement |
+
+## `hydrosim_nmea0183_t08.tsv`, `hydrosim_nmea0183_t08_xdr.tsv`, `hydrosim_verite_t08.tsv`
+
+Captures de ces sets, même format que celle de T04 (version de HydroSim dans l'entête) : 300 s, 8502 phrases
+(7201 `gnss0183`, 1301 `sonde0183` dont 36 à somme fausse), session figée `T08` ; 120 s, 3282 phrases, session
+`T08X`. `hydrosim_verite_t08.tsv` : vérité terrain de la capture T08 (`truth_depth.csv` de HydroSim réduit, 520
+pings : position et immersion vraies du transducteur, empreinte de l'axe incliné du faisceau, portée mesurée,
+attitude et pilonnement vrais), copiée du dossier d'exécution avant sa suppression.
+
+```powershell
+$py = "..\HydroSim\.venv\Scripts\python.exe"; $d = "tests\hydrobridge\data"
+& $py tools\make_nmea_capture.py --hydrosim ..\HydroSim --set $d\set_t08.json --session T08 --duree 300 `
+  --out $d\hydrosim_nmea0183_t08.tsv --verite $d\hydrosim_verite_t08.tsv          # écrit (--check : vérifie)
+& $py tools\make_nmea_capture.py --hydrosim ..\HydroSim --set $d\set_t08_xdr.json --session T08X --duree 120 `
+  --out $d\hydrosim_nmea0183_t08_xdr.tsv
+```
+
+## `hydrosim_c2_attendu_t08.tsv`, `hydrosim_c2_attendu_t08_xdr.tsv` : sondes attendues de la recette 0.2
+
+499 et 154 sondes calculées par `tools/c2_expected.py --cas t08` / `--cas t08_xdr`, indépendamment du code C++
+(corrections navire : règles en tête du script). Ligne `# reglages` : fragment de `hydrobridge.json` (décalage,
+immersion, variante de `$PASHR`) relu par l'essai C++ `hydrobridge_recette_t08*`, qui fait passer la capture dans
+la recette et compare les sondes. Essais Python : `hydrobridge_c2_attendu_t08*` (reproduits) et
+`hydrobridge_verite_t08` (écarts à la vérité avant / après corrections, seuils et raisons : `THRESHOLDS` du
+script ; mesuré : horizontal 1,24 → 0,15 m, travers 0,34 → 0,02 m, vertical 0,18 → 0,07 m en moyenne
+quadratique ; restent la latence du GNSS, 0,05 s × 3 m/s le long de la route, et l'enfoncement dynamique de
+HydroSim, 0,05 m, non corrigés en V1).
+
+```powershell
+py -3 tools\c2_expected.py --cas t08                                               # écrit (--check : vérifie)
+py -3 tools\c2_expected.py --cas t08 --verite tests\hydrobridge\data\hydrosim_verite_t08.tsv
+```

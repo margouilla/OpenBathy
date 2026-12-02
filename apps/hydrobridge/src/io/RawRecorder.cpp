@@ -125,6 +125,7 @@ struct RawRecorder::Impl {
   RawSessionOptions o;
   std::string session;
   int64_t offsetNs = 0;  // log_time = monotone + offsetNs
+  uint64_t startNs = 0;  // log_time de « session_start »
   uint64_t lastLog = 0;
   std::string registry;
   std::vector<Conn> conns;
@@ -428,9 +429,10 @@ bool RawRecorder::open(const RawSessionOptions& options) {
   d.registry = d.o.registryJson;
   d.offsetNs = SystemNs() - MonoNs();  // fixé pour toute la session
   if (!d.openFile(1)) return false;
-  if (!d.event("session_start", [&](JsonWriter& j) {
-        j.key("session").value(d.session).key("simulated").value(d.o.simulated);
-      }))
+  if (!d.event(
+          "session_start",
+          [&](JsonWriter& j) { j.key("session").value(d.session).key("simulated").value(d.o.simulated); },
+          &d.startNs))
     return false;
   d.service = std::thread([this] { d_->serviceLoop(); });
   return true;
@@ -449,6 +451,11 @@ std::string RawRecorder::sessionId() const {
 int64_t RawRecorder::utcNs(int64_t monoNs) const {
   std::lock_guard<std::mutex> lk(d_->m);
   return monoNs + d_->offsetNs;
+}
+
+int64_t RawRecorder::startUtcNs() const {
+  std::lock_guard<std::mutex> lk(d_->m);
+  return static_cast<int64_t>(d_->startNs);
 }
 
 int RawRecorder::addConnection(const RawConnection& c) {

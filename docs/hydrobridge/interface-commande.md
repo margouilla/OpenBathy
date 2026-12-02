@@ -44,7 +44,8 @@ Toute requête peut porter `req` (entier) ; la réponse (ou l'`error`) le repren
 
 `set_config` : réglages vérifiés en entier (comme au lancement) ; refusés ⇒ `error` `invalid` avec `errors` (liste
 de messages) et rien ne change. Acceptés ⇒ fichier réécrit d'un coup ; langue appliquée tout de suite ; adresse et
-port de la page au prochain lancement ; connexions, sondeurs, renvoi, brut, lots, dossier des données ou session
+port de la page au prochain lancement ; connexions (dont la variante de `$PASHR`), sondeurs (dont leur position
+par rapport au GNSS), cap / assiette / pilonnement, renvoi, brut, lots, dossier des données ou session
 simulée changés pendant un enregistrement ⇒ session fermée et nouvelle session ouverte (Q23). Puis `config`
 (sans `data_dir`) aux abonnés de `config`.
 
@@ -62,7 +63,9 @@ port occupé, disque…) ; `message` dans la langue du service.
   traduit), `detail`, `sentences`, `bytes`, `bad_checksum`, `discarded_bytes`, `cut`, `losses`, `gnss_marks` ;
   `forward` : `enabled`, `destination`, `open`, `sent`, `filtered`, `bad_checksum`, `dropped`, `send_errors`,
   `last_error` ; `live` : `clients`, `soundings`, `batches`, `streams` (`id`, `sensor`, `rate_hz`, `simulated`,
-  `order_refused`), `journal` (fichier en cours).
+  `order_refused`), `journal` (fichier en cours), `nav` (T08, recette 0.2) : `heading`, `attitude`, `heave` —
+  chacun `connection`, `sentence` (`HDT`, `THS`, `HDG`, `PASHR`, `XDR`, `COG`), `variant`, `rate_hz`, ou `null` —
+  et `pashr_variant_missing`.
 - **`log`** (abonnés `state`) : `t` (µs UTC), `level` (`info` | `warning` | `error`), `text`.
 - **`config`** (abonnés `config`, après `set_config`) : `config` sans `data_dir`.
 

@@ -58,7 +58,7 @@ int64_t MonoNs() {
 
 std::string DirectRecipeJson(const process::RecipeOptions& o) {
   bathycore::util::JsonWriter j;
-  j.beginObject().key("name").value("direct").key("version").value("0.1");
+  j.beginObject().key("name").value("direct").key("version").value(kDirectRecipeVersion);
   j.key("paths").beginArray().value("DPT").value("DBT").endArray();
   j.key("path_window_s").value(double(o.pathWindowNs) * 1e-9);
   j.key("position").value("interpolation");
@@ -69,12 +69,35 @@ std::string DirectRecipeJson(const process::RecipeOptions& o) {
   j.key("zref").value("surface");
   j.key("transducer_depth_m").beginObject();
   for (const auto& kv : o.transducerDepth) j.key(kv.first).value(kv.second);
+  j.endObject();
+  // recette 0.2 : corrections navire (consigne T08)
+  j.key("offset_m").beginObject();
+  for (const auto& kv : o.offset) {
+    if (kv.second[0] == 0 && kv.second[1] == 0 && kv.second[2] == 0) continue;
+    j.key(kv.first).beginArray().value(kv.second[0]).value(kv.second[1]).value(kv.second[2]).endArray();
+  }
+  j.endObject();
+  j.key("footprint").value("vertical");
+  j.key("heading").beginArray();
+  if (o.useHeading) j.value("HDT").value("THS").value("PASHR").value("HDG").value("COG");
+  j.endArray();
+  j.key("cog_min_speed_mps").value(o.cogMinSpeedMs).key("heading_hold_s").value(double(o.headingHoldNs) * 1e-9);
+  j.key("attitude").beginArray();
+  if (o.useAttitude) j.value("PASHR").value("XDR");
+  j.endArray();
+  j.key("heave").beginArray();
+  if (o.useHeave) j.value("PASHR");
+  j.endArray();
+  j.key("attitude_max_gap_s").value(double(o.attitudeGapNs) * 1e-9);
+  j.key("pashr").beginObject();
+  for (const auto& kv : o.pashrVariant) j.key(kv.first).value(kv.second);
   j.endObject().endObject();
   return j.str();
 }
 
 std::string DirectRecipeId(const process::RecipeOptions& o) {
-  return "direct-0.1-" + bathycore::util::Sha256::OfString(DirectRecipeJson(o)).substr(0, 16);
+  return std::string("direct-") + kDirectRecipeVersion + "-" +
+         bathycore::util::Sha256::OfString(DirectRecipeJson(o)).substr(0, 16);
 }
 
 struct Service::Impl {
@@ -333,6 +356,19 @@ struct Service::Impl {
       x.orderRefused = rs.orderRefused;
       s.streams.push_back(x);
     }
+    const process::RecipeNav nv = r.recipe->nav();
+    const auto navSrc = [](const process::RecipeNavSource& x, c2::StatusNavSource& o) {
+      if (!x.known) return;
+      o.sensor = x.source + 1;
+      o.sentence = x.sentence;
+      o.variant = x.variant;
+      o.rateHz = x.rateHz;
+    };
+    s.hasNav = true;
+    navSrc(nv.heading, s.nav.heading);
+    navSrc(nv.attitude, s.nav.attitude);
+    navSrc(nv.heave, s.nav.heave);
+    s.nav.pashrVariantMissing = nv.pashrVariantMissing;
     return c2::Encode(s);
   }
 
@@ -530,6 +566,8 @@ struct Service::Impl {
       so.recipe = r->recipeId;
       so.recipeJson = DirectRecipeJson(r->o.recipe);
       so.simulated = ro.raw.simulated;
+      // nom du journal : heure du début de session du brut, comme le rejeu (et non celle de la première sonde)
+      if (!ro.replay) so.nameUs = r->acq.recorder().startUtcNs() / 1000;
       so.batchNs = ro.batchNs;
       so.memoryNs = ro.memoryNs;
       if (!r->store.open(so, e)) {
@@ -741,6 +779,11 @@ process::RecipeCounters Service::recipeCounters() const {
   return d_->rec ? d_->rec->recipe->counters() : process::RecipeCounters();
 }
 
+process::RecipeNav Service::recipeNav() const {
+  std::lock_guard<std::mutex> lk(d_->recM);
+  return d_->rec ? d_->rec->recipe->nav() : process::RecipeNav();
+}
+
 std::vector<io::ConnectionStatus> Service::connections() const {
   std::lock_guard<std::mutex> lk(d_->recM);
   return d_->rec ? d_->rec->acq.status() : std::vector<io::ConnectionStatus>();
@@ -820,6 +863,7 @@ bool ReplayToJournal(const ReplayFeed& feed, const process::RecipeOptions& recip
   result.counters = r.counters();
   result.streams = r.streams();
   result.simulated = store.simulated || r.simulated();
+  result.pashrVariantMissing = r.nav().pashrVariantMissing;
   if (!read) {
     err = e;
     return false;

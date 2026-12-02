@@ -3204,6 +3204,11 @@ int main(int argc, char** argv) {
       CHECK(w3.append(v, e) && w3.close(e));
     }
     CHECK(bathycore::model::IsHbjFollower("session_2.hbj") && !bathycore::model::IsHbjFollower("session.hbj"));
+    // session dont les 8 premiers caractères sont des chiffres : premier journal, pas un suivant
+    CHECK(!bathycore::model::IsHbjFollower("2026-12-02_1515_96710994.hbj"));
+    CHECK(bathycore::model::IsHbjFollower("2026-12-02_1515_96710994_2.hbj"));
+    CHECK(bathycore::model::IsHbjFollower("x_12.hbj") && !bathycore::model::IsHbjFollower("x_1.hbj") &&
+          !bathycore::model::IsHbjFollower("x_02.hbj"));
     CHECK(bathycore::model::HbjWithFollowers(f1).size() == 3);
     size_t valid = 0, doubtful = 0;
     for (int k = 0; k < 5000; ++k) {

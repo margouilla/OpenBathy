@@ -75,6 +75,17 @@ struct StatusStream {
   int fkhz = -1;   // facultatif : -1 absent
   uint64_t orderRefused = 0;
 };
+// Source d'une correction navire (contrat C2 v0.8 § 4.3, ajout compatible) ; `sentence` vide : aucune (null)
+struct StatusNavSource {
+  int sensor = 0;        // connexion (comme sources[].sensor)
+  std::string sentence;  // « HDT », « THS », « HDG », « PASHR », « XDR », « COG » (route fond)
+  std::string variant;   // $PASHR : variante réglée (facultative)
+  double rateHz = 0;
+};
+struct StatusNav {
+  StatusNavSource heading, attitude, heave;
+  bool pashrVariantMissing = false;  // $PASHR reçue sans variante réglée : pilonnement écarté
+};
 struct Status {
   std::string hbVersion;
   std::string host;  // identifiant anonyme de l'installation (jamais le nom de la machine, A-VALIDER Q16 a)
@@ -84,6 +95,8 @@ struct Status {
   std::vector<StatusSource> sources;
   std::vector<StatusGnss> gnss;
   std::vector<StatusStream> streams;
+  bool hasNav = false;  // « nav » absent : inconnu (versions < 0.8, ou pas de session active)
+  StatusNav nav;
   bool hasJournal = false;
   std::string journalName;
   uint64_t journalRecords = 0;

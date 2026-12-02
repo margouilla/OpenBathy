@@ -146,13 +146,16 @@ AppConfig DefaultConfig(const std::string& dataDir, const std::string& language)
   return c;
 }
 
-bool ConfigFromJson(const Json& j, const AppConfig& base, AppConfig& out, std::vector<std::string>& errors) {
+namespace {
+
+// Lecture sans les vérifications d'ensemble (CheckConfig)
+bool ReadConfig(const Json& j, const AppConfig& base, AppConfig& out, std::vector<std::string>& errors) {
   const size_t before = errors.size();
   AppConfig c = base;
   Reader r(j, "", errors);
   if (!r.object()) return false;
   r.only({"format", "language", "data_dir", "record_at_start", "simulation", "network", "connections", "sounders",
-          "forward", "raw", "live"});
+          "attitude", "forward", "raw", "live"});
   if (r.has("format")) {  // obligatoire dans le fichier (ParseConfig), facultatif dans set_config
     std::string format;
     r.str("format", format);
@@ -177,12 +180,19 @@ bool ConfigFromJson(const Json& j, const AppConfig& base, AppConfig& out, std::v
       errors.push_back(Format(Tr("{0} : liste attendue"), {"connections"}));
     } else {
       c.connections.clear();
+      c.pashrVariant.clear();
       for (size_t i = 0; i < a.size(); ++i) {
         Reader x(a[i], "connections[" + std::to_string(i) + "]", errors);
         if (!x.object()) continue;
-        x.only({"name", "kind", "device", "baud", "address", "port", "silence_s", "retry_s"});
+        x.only({"name", "kind", "device", "baud", "address", "port", "silence_s", "retry_s", "pashr"});
         io::ConnectionConfig cc;
         x.str("name", cc.name);
+        if (x.has("pashr")) {
+          std::string v;
+          x.str("pashr", v);
+          if (process::PashrVariant(v)) c.pashrVariant[cc.name] = v;
+          else errors.push_back(Format(Tr("{0} : « novatel », « sbg » ou « sbg_wassp » attendu"), {x.sub("pashr")}));
+        }
         std::string kind = "udp";
         x.str("kind", kind);
         if (kind == "serial") cc.kind = io::ConnectionKind::Serial;
@@ -211,9 +221,25 @@ bool ConfigFromJson(const Json& j, const AppConfig& base, AppConfig& out, std::v
       for (size_t i = 0; i < a.size(); ++i) {
         Reader x(a[i], "sounders[" + std::to_string(i) + "]", errors);
         if (!x.object()) continue;
-        x.only({"key", "transducer_depth_m"});
+        x.only({"key", "transducer_depth_m", "offset_m"});
         SounderSetting s;
         x.str("key", s.key);
+        if (x.has("offset_m")) {
+          const Json& o = x.at("offset_m");
+          bool ok = o.isArray() && o.size() == 3;
+          for (size_t k = 0; ok && k < 3; ++k) ok = o[k].type() == Json::Number && std::isfinite(o[k].num());
+          if (!ok) {
+            errors.push_back(Format(Tr("{0} : trois nombres attendus (avant, tribord, bas)"), {x.sub("offset_m")}));
+          } else {
+            for (size_t k = 0; k < 3; ++k) {
+              const double v = o[k].num();
+              if (v < -50 || v > 50)
+                errors.push_back(Format(Tr("{0} : {1} hors limites ({2} à {3})"),
+                                        {x.sub("offset_m"), Num(v), Num(-50), Num(50)}));
+              else s.offsetM[k] = v;
+            }
+          }
+        }
         s.transducerDepthM = -1;
         x.number("transducer_depth_m", s.transducerDepthM, 0, 50);
         if (s.transducerDepthM < 0) {
@@ -223,6 +249,23 @@ bool ConfigFromJson(const Json& j, const AppConfig& base, AppConfig& out, std::v
         }
         c.sounders.push_back(s);
       }
+    }
+  }
+  if (r.has("attitude")) {
+    Reader x(r.at("attitude"), "attitude", errors);
+    if (x.object()) {
+      x.only({"heading", "attitude", "heave"});
+      const auto mode = [&](const char* k, bool& v) {
+        if (!x.has(k)) return;
+        std::string m;
+        x.str(k, m);
+        if (m == "auto") v = true;
+        else if (m == "none") v = false;
+        else errors.push_back(Format(Tr("{0} : « auto » ou « none » attendu"), {x.sub(k)}));
+      };
+      mode("heading", c.useHeading);
+      mode("attitude", c.useAttitude);
+      mode("heave", c.useHeave);
     }
   }
   if (r.has("forward")) {
@@ -287,9 +330,46 @@ bool ConfigFromJson(const Json& j, const AppConfig& base, AppConfig& out, std::v
     }
   }
   if (errors.size() != before) return false;
+  out = c;
+  return true;
+}
+
+}  // namespace
+
+bool ConfigFromJson(const Json& j, const AppConfig& base, AppConfig& out, std::vector<std::string>& errors) {
+  AppConfig c;
+  if (!ReadConfig(j, base, c, errors)) return false;
   if (!CheckConfig(c, errors)) return false;
   out = c;
   return true;
+}
+
+bool RegistryConfig(const std::string& text, AppConfig& out, bool& isConfig, std::vector<std::string>& errors) {
+  out = AppConfig();
+  isConfig = false;
+  Json j;
+  std::string e;
+  if (!Json::Parse(text, j, e)) {
+    errors.push_back(Format(Tr("JSON illisible : {0}"), {e}));
+    return false;
+  }
+  if (!j.isObject() || j["format"].str() != kConfigFormat) return true;  // registre d'une autre forme
+  isConfig = true;
+  return ReadConfig(j, AppConfig(), out, errors);
+}
+
+process::RecipeOptions RecipeFromConfig(const AppConfig& c) {
+  process::RecipeOptions o;
+  o.sessionSimulated = c.simulation;
+  for (const auto& s : c.sounders) {
+    o.transducerDepth[s.key] = s.transducerDepthM;
+    if (s.offsetM[0] != 0 || s.offsetM[1] != 0 || s.offsetM[2] != 0) o.offset[s.key] = s.offsetM;
+  }
+  o.useHeading = c.useHeading;
+  o.useAttitude = c.useAttitude;
+  o.useHeave = c.useHeave;
+  o.pashrVariant = c.pashrVariant;
+  return o;
 }
 
 bool ParseConfig(const std::string& text, AppConfig& out, std::vector<std::string>& errors) {
@@ -363,13 +443,21 @@ std::string ConfigToJson(const AppConfig& c, bool pretty, bool withDataDir, bool
     if (cc.kind == io::ConnectionKind::Serial) w.key("device").value(cc.device).key("baud").value(cc.baud);
     else w.key("address").value(cc.address).key("port").value(cc.port);
     w.key("silence_s").value(double(cc.silenceNs) * 1e-9).key("retry_s").value(double(cc.retryNs) * 1e-9);
+    auto pv = c.pashrVariant.find(cc.name);
+    if (pv != c.pashrVariant.end()) w.key("pashr").value(pv->second);
     w.endObject();
   }
   w.endArray();
   w.key("sounders").beginArray();
-  for (const auto& s : c.sounders)
-    w.beginObject().key("key").value(s.key).key("transducer_depth_m").value(s.transducerDepthM).endObject();
+  for (const auto& s : c.sounders) {
+    w.beginObject().key("key").value(s.key).key("transducer_depth_m").value(s.transducerDepthM);
+    w.key("offset_m").beginArray().value(s.offsetM[0]).value(s.offsetM[1]).value(s.offsetM[2]).endArray();
+    w.endObject();
+  }
   w.endArray();
+  w.key("attitude").beginObject().key("heading").value(c.useHeading ? "auto" : "none");
+  w.key("attitude").value(c.useAttitude ? "auto" : "none").key("heave").value(c.useHeave ? "auto" : "none");
+  w.endObject();
   const io::ForwardConfig& f = c.forward;
   w.key("forward").beginObject().key("enabled").value(f.enabled).key("address").value(f.address);
   w.key("port").value(f.port).key("bad_checksum").value(f.badChecksum).key("hbsim").value(f.hbsim);

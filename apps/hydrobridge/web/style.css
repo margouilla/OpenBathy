@@ -79,6 +79,7 @@ input.wide { width: min(100%, 40em); }
 .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 0;
        border-bottom: 1px solid var(--line); }
 .row .grow { flex: 1; min-width: 12em; }
+.lead { display: inline-block; min-width: 8em; }
 .sub { padding: 8px 0 4px 12px; border-left: 3px solid var(--accent); margin: 6px 0; }
 .actions { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; margin: 12px 0; }
 .errors { color: var(--err); }

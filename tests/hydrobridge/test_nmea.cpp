@@ -40,6 +40,7 @@
 #include "bathycore/util/Json.h"
 
 #include <atomic>
+#include <cmath>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -75,6 +76,12 @@ namespace fs = std::filesystem;
 using bathycore::util::Json;
 using namespace hb::io;
 using hb::decode::NmeaGnssTime;
+using hb::decode::AttitudeSentence;
+using hb::decode::NmeaAttitude;
+using hb::decode::NmeaAttitudeReading;
+using hb::decode::NmeaCourse;
+using hb::decode::NmeaPosition;
+using hb::decode::NmeaPositionReading;
 
 namespace {
 
@@ -136,6 +143,68 @@ int TestFramer() {
 }
 
 // ================================================================ 2. décodage
+// Cap et attitude (T08) : HDT, THS, HDG, XDR, $PASHR (exemples des documentations NovAtel et SBG, spécification
+// HydroSim v0.9.2 § 6), VTG et route fond de RMC
+int TestAttitudeDecode() {
+  auto frame = [](const std::string& body) {
+    unsigned x = 0;
+    for (const char c : body) x ^= static_cast<unsigned char>(c);
+    char b[8];
+    std::snprintf(b, sizeof b, "*%02X\r\n", x);
+    return "$" + body + b;
+  };
+  auto approx = [](double a, double b) { return std::fabs(a - b) < 1e-9; };
+  NmeaAttitudeReading r;
+  CHECK(NmeaAttitude(frame("GPHDT,123.45,T"), r) && r.kind == AttitudeSentence::Hdt && r.hasHeading &&
+        approx(r.headingDeg, 123.45) && !r.hasRoll && r.address == "GPHDT");
+  CHECK(NmeaAttitude(frame("GPHDT,360.00,T"), r) && approx(r.headingDeg, 0));
+  CHECK(!NmeaAttitude(frame("GPHDT,123.45,M"), r));
+  CHECK(!NmeaAttitude(frame("GPHDT,,T"), r));
+  CHECK(!NmeaAttitude("$GPHDT,123.45,T*00\r\n", r));  // somme fausse
+  CHECK(NmeaAttitude(frame("GPTHS,10.5,A"), r) && r.kind == AttitudeSentence::Ths && approx(r.headingDeg, 10.5));
+  CHECK(NmeaAttitude(frame("GPTHS,10.5,E"), r));
+  CHECK(!NmeaAttitude(frame("GPTHS,10.5,V"), r));  // non valable
+  CHECK(!NmeaAttitude(frame("GPTHS,10.5,S"), r));  // simulateur
+  // HDG : magnétique + déviation + déclinaison (E positif)
+  CHECK(NmeaAttitude(frame("HCHDG,350.0,1.0,E,12.0,E"), r) && r.kind == AttitudeSentence::Hdg &&
+        approx(r.headingDeg, 3.0));
+  CHECK(NmeaAttitude(frame("HCHDG,10.0,,,3.5,W"), r) && approx(r.headingDeg, 6.5));
+  CHECK(!NmeaAttitude(frame("HCHDG,10.0,,,,"), r));  // sans déclinaison : cap vrai inconnu
+  // XDR : groupes type, valeur, unité, nom (format de HydroSim, noms PTCH / PITCH / ROLL)
+  CHECK(NmeaAttitude(frame("YXXDR,A,1.5,D,PTCH,A,-3.0,D,ROLL"), r) && r.kind == AttitudeSentence::Xdr &&
+        r.hasPitch && r.hasRoll && approx(r.pitchDeg, 1.5) && approx(r.rollDeg, -3.0) && !r.hasHeading);
+  CHECK(NmeaAttitude(frame("IIXDR,A,2.0,D,PITCH"), r) && r.hasPitch && !r.hasRoll && approx(r.pitchDeg, 2.0));
+  CHECK(!NmeaAttitude(frame("IIXDR,C,12.5,C,TEMP,P,1.013,B,BARO"), r));  // ni roulis ni tangage
+  CHECK(!NmeaAttitude(frame("IIXDR,A,2.0,R,PTCH"), r));                  // unité autre que le degré
+  // $PASHR NovAtel OEM7 (exemple de la documentation)
+  CHECK(NmeaAttitude("$PASHR,163029.000,158.09,T,-0.30,+0.31,+0.01,0.029,0.029,0.059,1,1*3B\r\n", r) &&
+        r.kind == AttitudeSentence::Pashr && r.address == "PASHR" && r.hasHeading && approx(r.headingDeg, 158.09) &&
+        r.hasRoll && approx(r.rollDeg, -0.30) && r.hasPitch && approx(r.pitchDeg, 0.31) && r.hasHeave &&
+        approx(r.heaveSentenceM, 0.01));
+  // SBG (sbgECom 5.8) : PASHR et sortie WASSP, sommes de la documentation ; pilonnement rendu tel qu'écrit
+  CHECK(NmeaAttitude("$PASHR,123816.80,312.95,T,-000.83,-000.42,-000.01,0.234,0.224,0.298,1,0*09\r\n", r) &&
+        approx(r.headingDeg, 312.95) && approx(r.rollDeg, -0.83) && approx(r.pitchDeg, -0.42) && approx(r.heaveSentenceM, -0.01));
+  CHECK(NmeaAttitude("$PASHR,002258.15,320.99,T,+032.46,-008.15,-012.239,0.454,0.095,1.070,1,0*39\r\n", r) &&
+        approx(r.rollDeg, 32.46) && approx(r.pitchDeg, -8.15) && approx(r.heaveSentenceM, -12.239));
+  CHECK(NmeaAttitude(frame("PASHR,101112.340,10.00,T,+5.00,+3.00,,0.05,0.05,0.2,2,1"), r) && !r.hasHeave &&
+        r.hasRoll);                                                                 // centrale sans pilonnement
+  CHECK(NmeaAttitude(frame("PASHR,101112.340,,,+5.00,+3.00,+0.10,,,,,"), r) && !r.hasHeading && r.hasHeave);
+  CHECK(!NmeaAttitude(frame("PASHR,101112.340,,,,,"), r));
+  CHECK(!NmeaAttitude(frame("PASHR,101112.340,10.00,T"), r));  // trop court
+  CHECK(!NmeaAttitude(frame("SDDPT,12.3,0.5"), r));
+  // VTG et route fond de RMC
+  double cog = 0, sog = 0;
+  CHECK(NmeaCourse(frame("GPVTG,90.1,T,91.3,M,6.0,N,11.1,K,A"), cog, sog) && approx(cog, 90.1) &&
+        approx(sog, 6.0 * 1852.0 / 3600.0));
+  CHECK(NmeaCourse(frame("GPVTG,90.1,T,,M,,N,36.0,K"), cog, sog) && approx(sog, 10.0));
+  CHECK(!NmeaCourse(frame("GPVTG,90.1,T,91.3,M,6.0,N,11.1,K,N"), cog, sog));  // mode N : non valable
+  CHECK(!NmeaCourse(frame("GPVTG,,T,,M,0.0,N,0.0,K,A"), cog, sog));
+  NmeaPositionReading p;
+  CHECK(NmeaPosition("$GPRMC,100000.22,A,4822.80716,N,00429.53773,W,6.01,90.09,261126,1.2,W,R*1D\r\n", p) &&
+        approx(p.cogDeg, 90.09) && approx(p.sogMs, 6.01 * 1852.0 / 3600.0));
+  return 0;
+}
+
 int TestDecode() {
   int64_t t = 0;
   std::string kind;
@@ -819,6 +888,7 @@ int Run(const std::vector<std::string>& args) {
 
   int fail = TestFramer();
   if (!fail) fail = TestDecode();
+  if (!fail) fail = TestAttitudeDecode();
   if (!fail) fail = TestReplay(dir, capture, isLight ? 4.0 : 8.0);
   if (!fail) fail = TestFailures(dir);
   if (!fail) fail = TestTool(tool);

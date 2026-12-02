@@ -252,6 +252,8 @@ bool NmeaPosition(std::string_view data, NmeaPositionReading& out) {
     out.fix = mode >= 0 ? mode : (out.statusValid ? 1 : 0);  // récepteurs NMEA < 2.3 : sans mode
     double sog = 0;
     if (n.fields.size() > 6 && Real(n.fields[6], sog) && sog >= 0) out.sogMs = sog * 1852.0 / 3600.0;
+    double cog = 0;
+    if (n.fields.size() > 7 && Real(n.fields[7], cog) && cog >= 0 && cog <= 360) out.cogDeg = cog >= 360 ? 0 : cog;
   } else {
     // GGA,hhmmss.ss,lat,N,lon,E,qualité,sats,hdop,alt,M,…
     if (n.fields.size() < 6 || !Angle(n.fields[1], n.fields[2], 2, out.lat) ||
@@ -267,6 +269,106 @@ bool NmeaPosition(std::string_view data, NmeaPositionReading& out) {
     if (n.fields.size() > 7 && Real(n.fields[7], h) && h >= 0) out.hdop = h;
   }
   return true;
+}
+
+bool NmeaCourse(std::string_view data, double& cogDeg, double& sogMs) {
+  const std::string_view s = Trim(data);
+  if (!IsType(s, "VTG")) return false;
+  NmeaSentence n;
+  if (!ParseNmea(s, n) || !n.checksumOk || n.address.size() != 5) return false;
+  // VTG,route vraie,T,route magnétique,M,nœuds,N,km/h,K[,mode]
+  if (n.fields.size() > 8 && n.fields[8] == "N") return false;
+  double cog = 0, sog = 0;
+  if (n.fields.size() < 6 || !Real(n.fields[0], cog) || cog < 0 || cog > 360) return false;
+  if (Real(n.fields[4], sog) && sog >= 0) {
+    sogMs = sog * 1852.0 / 3600.0;
+  } else if (n.fields.size() > 6 && Real(n.fields[6], sog) && sog >= 0) {
+    sogMs = sog / 3.6;
+  } else {
+    return false;
+  }
+  cogDeg = cog >= 360 ? 0 : cog;
+  return true;
+}
+
+namespace {
+
+bool HeadingField(std::string_view f, double& deg) {
+  if (!Real(f, deg) || deg < 0 || deg > 360) return false;
+  if (deg >= 360) deg = 0;
+  return true;
+}
+
+// Ramène dans [0, 360)
+double Wrap360(double d) {
+  d = std::fmod(d, 360.0);
+  if (d < 0) d += 360.0;
+  return d >= 360.0 ? 0.0 : d;
+}
+
+}  // namespace
+
+bool NmeaAttitude(std::string_view data, NmeaAttitudeReading& out) {
+  const std::string_view s = Trim(data);
+  const bool pashr = s.size() >= 7 && s.compare(0, 7, "$PASHR,") == 0;
+  const bool hdt = IsType(s, "HDT"), ths = IsType(s, "THS"), hdg = IsType(s, "HDG"), xdr = IsType(s, "XDR");
+  if (!pashr && !hdt && !ths && !hdg && !xdr) return false;
+  NmeaSentence n;
+  if (!ParseNmea(s, n) || !n.checksumOk || n.address.size() != 5) return false;
+  out = NmeaAttitudeReading();
+  out.address.assign(n.address.data(), n.address.size());
+  const auto& f = n.fields;
+  if (hdt || ths) {
+    out.kind = hdt ? AttitudeSentence::Hdt : AttitudeSentence::Ths;
+    if (f.size() < 2 || !HeadingField(f[0], out.headingDeg)) return false;
+    if (hdt && f[1] != "T") return false;
+    if (ths && f[1] != "A" && f[1] != "E") return false;  // M manuel, S simulateur, V non valable
+    out.hasHeading = true;
+    return true;
+  }
+  if (hdg) {
+    // HDG,cap magnétique,déviation,E/W,déclinaison,E/W
+    out.kind = AttitudeSentence::Hdg;
+    double h = 0, dev = 0, var = 0;
+    if (f.size() < 5 || !HeadingField(f[0], h)) return false;
+    if (!Real(f[3], var) || (f[4] != "E" && f[4] != "W")) return false;  // sans déclinaison : cap vrai inconnu
+    if (f[4] == "W") var = -var;
+    if (Real(f[1], dev)) {
+      if (f[2] == "W") dev = -dev;
+      else if (f[2] != "E") return false;
+    } else {
+      dev = 0;
+    }
+    out.headingDeg = Wrap360(h + dev + var);
+    out.hasHeading = true;
+    return true;
+  }
+  if (xdr) {
+    // groupes de 4 champs : type, valeur, unité, nom
+    out.kind = AttitudeSentence::Xdr;
+    for (size_t i = 0; i + 3 < f.size(); i += 4) {
+      if (f[i] != "A" || f[i + 2] != "D") continue;
+      double v = 0;
+      if (!Real(f[i + 1], v)) continue;
+      const std::string_view name = f[i + 3];
+      if ((name == "PTCH" || name == "PITCH") && std::fabs(v) <= 90) {
+        out.pitchDeg = v;
+        out.hasPitch = true;
+      } else if (name == "ROLL" && std::fabs(v) <= 180) {
+        out.rollDeg = v;
+        out.hasRoll = true;
+      }
+    }
+    return out.hasRoll || out.hasPitch;
+  }
+  // $PASHR,hhmmss.ss[s],cap,T,±roulis,±tangage,±pilonnement,précisions…,qualité,statut
+  out.kind = AttitudeSentence::Pashr;
+  if (f.size() < 6) return false;
+  if (f[2] == "T" && HeadingField(f[1], out.headingDeg)) out.hasHeading = true;
+  if (Real(f[3], out.rollDeg) && std::fabs(out.rollDeg) <= 180) out.hasRoll = true;
+  if (Real(f[4], out.pitchDeg) && std::fabs(out.pitchDeg) <= 90) out.hasPitch = true;
+  if (Real(f[5], out.heaveSentenceM) && std::fabs(out.heaveSentenceM) <= 100) out.hasHeave = true;
+  return out.hasHeading || out.hasRoll || out.hasPitch;
 }
 
 }  // namespace hb::decode

@@ -163,6 +163,23 @@ std::string Encode(const Status& m) {
   }
   w.endArray();
   w.key("products").beginArray().endArray();
+  if (m.hasNav) {
+    const auto src = [&w](const char* k, const StatusNavSource& x) {
+      w.key(k);
+      if (x.sentence.empty()) {
+        w.null();
+        return;
+      }
+      w.beginObject().key("sensor").value(x.sensor).key("sentence").value(x.sentence);
+      if (!x.variant.empty()) w.key("variant").value(x.variant);
+      w.key("rate_hz").value(Round(x.rateHz, 100.0)).endObject();
+    };
+    w.key("nav").beginObject();
+    src("heading", m.nav.heading);
+    src("attitude", m.nav.attitude);
+    src("heave", m.nav.heave);
+    w.key("pashr_variant_missing").value(m.nav.pashrVariantMissing).endObject();
+  }
   if (m.hasJournal)
     w.key("journal").beginObject().key("name").value(m.journalName).key("records").value(m.journalRecords)
         .endObject();
@@ -321,6 +338,21 @@ bool Decode(const Json& j, Status& m, std::string& err) {
     x.fkhz = IntOr(s["f_khz"], -1);
     x.orderRefused = static_cast<uint64_t>(Int64(s["order_refused"], 0));
     m.streams.push_back(x);
+  }
+  const Json& jn = j["nav"];
+  if (jn.isObject()) {
+    m.hasNav = true;
+    const auto src = [](const Json& x, StatusNavSource& o) {
+      if (!x.isObject()) return;
+      o.sensor = IntOr(x["sensor"], 0);
+      o.sentence = x["sentence"].str();
+      o.variant = x["variant"].str();
+      o.rateHz = x["rate_hz"].num(0);
+    };
+    src(jn["heading"], m.nav.heading);
+    src(jn["attitude"], m.nav.attitude);
+    src(jn["heave"], m.nav.heave);
+    m.nav.pashrVariantMissing = jn["pashr_variant_missing"].boolean();
   }
   const Json& jr = j["journal"];
   if (jr.isObject()) {

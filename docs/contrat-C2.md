@@ -1,6 +1,6 @@
-# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.7)
+# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.8)
 
-Statut : **v0.7 du 2026-11-30** (T05a : service autonome). Protocole **2.0** inchangé pour BathyView ; les commandes
+Statut : **v0.8 du 2026-12-02** (T08 : corrections navire). Protocole **2.0** inchangé pour BathyView ; les commandes
 de la page web (types ajoutés, `proto` 2.1) sont décrites à part : [`hydrobridge/interface-commande.md`](hydrobridge/interface-commande.md).
 Implémenté :
 `hello`, `status`, `soundings`, `journal`, `session_end`, `fetch` (sondes), `fetch_end`, `error` — messages dans
@@ -8,7 +8,14 @@ Implémenté :
 service dans `apps/hydrobridge/src/service/`, client du direct dans BathyView. `tiles` et `contacts` : pas encore
 (un `fetch` de tuiles ou de contacts reçoit seulement `fetch_end`).
 
-Changements depuis la v0.6 (T05a, aucun changement de format des messages de ce contrat) :
+Changements de la v0.8 depuis la v0.7 (T08, A-VALIDER Q34 ; ajout compatible, champ ignoré par BathyView) :
+- Recette « direct » **0.2** (§ 3 bis) : corrections navire — décalage du transducteur par rapport au point de
+  position GNSS tourné par le cap et l'assiette, empreinte à la verticale du transducteur, variation d'immersion
+  due à l'assiette, pilonnement ; identifiant `direct-0.2-<empreinte>`. Décalages nuls : mêmes sondes qu'en 0.1.
+- `status.nav` (§ 4.3) : sources de cap, d'assiette et de pilonnement retenues par la recette.
+- § 8 points 6 et 8 : précisés (signes appliqués ; hypothèse d'empreinte retenue).
+
+Changements de la v0.7 depuis la v0.6 (T05a, aucun changement de format des messages de ce contrat) :
 - Le service vit plus longtemps qu'un enregistrement : sans enregistrement, `status.state` = **`idle`** et
   `status.session` = **la dernière session** (vide avant le premier enregistrement) ; ses sondes restent servies
   par `fetch` et `resume` jusqu'au suivant. Un nouvel enregistrement (commande de la page, ou réglages changés
@@ -216,6 +223,30 @@ Première production de sondes en direct, à partir des phrases NMEA 0183 des co
   pendant `dr_max_s` = 10 s puis rejetée) ; la sonde prend l'état le plus mauvais des deux positions ;
 - phrases à somme fausse ou absente : jamais utilisées ; ordre G5 garanti par flux.
 
+**Recette « direct » 0.2** (v0.8, consigne T08, A-VALIDER Q34 ; identifiant `direct-0.2-<empreinte>`) : la 0.1
+plus les corrections navire, réglées dans `hydrobridge.json` et enregistrées dans le brut (`registry.json` : le
+rejeu les relit) :
+- **décalage** (avant, tribord, dessous ; m) de chaque transducteur par rapport au point dont le GNSS donne la
+  position (antenne, ou point de montage d'une centrale) ; nul par défaut ⇒ sondes de la 0.1 ;
+- **rotation** R = Rz(cap)·Ry(tangage)·Rx(roulis) (signes du § 1) ; **empreinte à la verticale du transducteur**
+  (hypothèse « portée minimale », § 8 point 8) : position GNSS + composantes nord / est du décalage tourné
+  (rayons de courbure WGS84) ;
+- **z** = profondeur sous le transducteur + immersion statique + (composante verticale du décalage tourné −
+  décalage vertical) − pilonnement du point GNSS (positif vers le haut) ;
+- **sources** : cap `HDT` / `THS` (mode A ou E), puis `$PASHR`, puis `HDG` avec déclinaison, puis route fond (RMC,
+  VTG) au-delà de 0,5 m/s, puis dernier cap connu pendant 30 s ; assiette `$PASHR`, puis `XDR` (`PTCH` / `PITCH`,
+  `ROLL`) ; pilonnement `$PASHR` seulement, selon la **variante réglée sur la connexion** (`novatel`, `sbg_wassp` :
+  positif vers le haut ; `sbg` : positif vers le bas, signe changé). Sans variante, le pilonnement est écarté des
+  sondes mais chaque phrase reste dans le brut, pour un traitement ultérieur (Q34 e) ; chaque grandeur peut être
+  « ne pas corriger » (`attitude` de `hydrobridge.json`) ;
+- grandeurs **interpolées** au temps de la sonde entre deux mesures espacées d'au plus 1 s, jamais extrapolées (la
+  sonde attend la mesure suivante au plus 1 s) ; source choisie comme le GNSS : la première vue, remplacée par
+  une de meilleur rang ou si elle se tait 3 s ;
+- sans cap : décalage horizontal non appliqué ; sans assiette ou sans pilonnement : terme non appliqué ; l'état de
+  la sonde ne change pas (Q34 c, d) ; les sondes concernées sont comptées (`rejeu`) ;
+- non corrigés en 0.2 : latences des appareils (modèles d'horloge), enfoncement dynamique, angles de montage des
+  capteurs (supposés alignés sur le navire).
+
 ## 4. Échanges HydroBridge → BathyView (protocole 2.0)
 
 ### Canaux
@@ -277,8 +308,15 @@ hausse de `order_refused`, au plus une fois toutes les 5 s).
  "products":[{"id":"b81e…uuid","kind":"mosaic","chan":5,"f_khz":455,"unit":"niveau",
               "pixel_m":0.10,"level":19,"simulated":false},
              {"id":"c02d…uuid","kind":"contacts","simulated":false}],
+ "nav":{"heading":{"sensor":1,"sentence":"HDT","variant":"","rate_hz":10.0},   // facultatif (v0.8) ; null : aucune
+        "attitude":{"sensor":1,"sentence":"PASHR","variant":"","rate_hz":10.0},
+        "heave":{"sensor":1,"sentence":"PASHR","variant":"sbg","rate_hz":10.0},
+        "pashr_variant_missing":false},             // $PASHR reçue sans variante réglée : pilonnement écarté
  "journal":{"name":"2026-11-28_0930_3f2a.hbj","records":12345}}   // nom seul : le fichier reste chez HydroBridge
 ```
+- `nav` (v0.8, recette 0.2) : source de chaque correction (connexion, phrase `HDT` / `THS` / `HDG` / `PASHR` /
+  `XDR` / `COG` pour la route fond, variante de `$PASHR`, cadence sur 10 s) ; `null` si la grandeur n'est pas
+  disponible. Ajout compatible : BathyView l'ignore.
 
 **`soundings`** : lot de sondes en colonnes ; mêmes champs et mêmes règles que la v0.4.
 ```json
@@ -502,9 +540,13 @@ bit 5 édité (état forcé par l'utilisateur) · bits 6 à 15 réservés.
 5. ~~Format de l'archive brute~~ → **fermé : MCAP** (architecture D5 clos) ; essai réussi le 2026-11-27 sous Windows
    32 bits (MSVC x86, `msvcp140.dll` d'OpenCPN), Linux x86_64 / i686 / arm64 / armhf (`HydroBridge_pi-essai-mcap.md`) ;
    règles en vigueur : `MCAP_PUBLIC` vide, ouverture par notre propre couche (§ 6.5).
-6. Signe du pilonnement (PGN 127252, XDR) : confirmer avec une capture d'un appareil réel.
+6. Signe du pilonnement (PGN 127252, XDR) : confirmer avec une capture d'un appareil réel. En v0.8 : `$PASHR`
+   selon la variante réglée (SBG : positif vers le bas, documentation sbgECom 5.8 ; NovAtel, WASSP : vers le haut) ;
+   signes de `XDR` et du `$PASHR` NovAtel / Trimble à confirmer avec une gîte connue.
 7. Le fichier de set HydroSim comme format d'échange du registre des capteurs (proposé) ou un format propre à HydroBridge.
-8. Hypothèse d'empreinte du sondeur (axe ou portée minimale du cône) dans la recette par défaut.
+8. Hypothèse d'empreinte du sondeur (axe ou portée minimale du cône) dans la recette par défaut → **portée
+   minimale** retenue pour la recette « direct » 0.2 (A-VALIDER Q34 g) : empreinte à la verticale du transducteur ;
+   l'axe incliné reste possible pour le post-traitement.
 9. Estime : `dr_max_s` = 10 s et `k` = 0,05 par défaut (proposé), ou rejet immédiat de toute sonde à l'estime.
 10. ~~Code `fix` dans `stream`~~ → gardé dans les 4 bits hauts (§ 6.2) ; l'enregistrement s'allonge par
     l'extension annoncée dans l'entête.

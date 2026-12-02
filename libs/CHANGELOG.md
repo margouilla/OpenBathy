@@ -2,6 +2,16 @@
 
 ## Non publié
 
+### 2026-12-02 — `c2` : sources des corrections navire dans `status` (T08)
+
+- `c2` : `Status::nav` (`StatusNav`, `StatusNavSource`) — champ `nav` du message `status` (contrat C2 v0.8 § 4.3) :
+  sources de cap, d'assiette et de pilonnement (connexion, phrase, variante de `$PASHR`, cadence) et
+  `pashr_variant_missing` ; écrit seulement s'il est connu, relu s'il est présent. Ajout compatible (protocole
+  2.0) : BathyView l'ignore.
+- `model` : correction de `IsHbjFollower` — un premier journal dont la session commence par 8 chiffres
+  (« …_96710994.hbj ») était pris pour un journal suivant ; un suivant est désormais « …_<n>.hbj », n de 2 à 999999
+  sans zéro en tête.
+
 ### 2026-12-01 — `c2` : session entière redemandée ; `model` : journaux suivants (T07b)
 
 - `c2` : `FetchSessionToHbj` (`SessionFetch.h`) — toutes les sondes d'une session redemandées sur une connexion à

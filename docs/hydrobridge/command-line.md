@@ -27,7 +27,8 @@ hydrobridge info …\2026-11-30_1828_213f4876.hbj --json         # a journal, JS
 
 Raw files: session, HydroBridge version, anonymous installation id, **SIMULATION** if so, start, end and
 duration, files (size, *complete* or *cut (abrupt stop)*), connections (transport, messages, first and last time),
-recorded transducer depths, clock marks, events. Journals: format, depth reference, recipe, soundings by state,
+recorded vessel settings (depth and position of each sounder relative to the GNSS; heading, attitude and heave
+'automatic' or 'do not correct'; `$PASHR` variant of the connections), clock marks, events. Journals: format, depth reference, recipe, soundings by state,
 dead-reckoned, replayed, soundings per stream, extent. A damaged raw file (wrong checksum) is **refused**; a raw
 file cut by an abrupt stop is read.
 
@@ -40,7 +41,11 @@ hydrobridge replay <session folder> --replace                 # replaces the jou
 ```
 
 Raw sentences go, at their **recorded reception time**, through the service's 'direct' recipe with the
-**transducer depths recorded in the raw files**. The result is a new `.hbj` journal, same name as the live one,
+**vessel settings recorded in the raw files** (sounder depth and position, heading, attitude, heave, `$PASHR`
+variant: vessel corrections, recipe 0.2); raw files recorded before these settings are replayed without offset or
+attitude. The output also counts soundings without heading, attitude or heave, and warns when `$PASHR` arrived
+from a connection with no variant set (heave left out, sentences kept in the raw files). The result is a new
+`.hbj` journal, same name as the live one,
 whose soundings carry the **'replay'** flag (simulated data stay flagged). On a complete session these are the
 same soundings as the live ones.
 

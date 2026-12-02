@@ -1,0 +1,250 @@
+// OpenBathy - HydroBridge : recette « direct » 0.2 sur une capture HydroSim, comparée au calcul indépendant (T08)
+// Copyright (C) 2026 Marcaurelio Franzetti <marcaurelio.franzetti@gmail.com>
+//
+// This program is free software; you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation; either version 2 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// test_recipe_capture --capture <hydrosim_nmea0183_t08*.tsv> --expected <hydrosim_c2_attendu_t08*.tsv>
+//                     --nav <cap>,<assiette>,<pilonnement>
+// Corrections navire (consigne T08) sur une capture HydroSim (données SIMULÉES, jamais DATAtest) : les phrases
+// passent dans la recette « direct » à leur temps simulé (heure monotone = temps de la capture, sonde relevée
+// après chaque phrase : résultat indépendant du rythme de la machine). Réglages : fragment de hydrobridge.json écrit
+// par tools/c2_expected.py dans l'entête du fichier attendu (« # reglages »), lu par ConfigFromJson puis
+// RecipeFromConfig comme dans le service et le rejeu. Sondes comparées à celles du calcul indépendant : même
+// nombre, même temps, z à 0,1 mm, position à 1e-8 ° (≈ 1 mm), même état, même fix ; sources de cap, d'assiette et
+// de pilonnement retenues (--nav, « - » : aucune) ; tout le cap trouvé (aucun décalage horizontal non appliqué).
+
+#include "app/Config.h"
+#include "process/DirectRecipe.h"
+
+#include "bathycore/model/Hbj.h"
+#include "bathycore/util/FileOpen.h"
+#include "bathycore/util/Json.h"
+
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <map>
+#include <string>
+#include <vector>
+
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
+#define CHECK(c)                                                  \
+  do {                                                            \
+    if (!(c)) {                                                   \
+      std::printf("ÉCHEC %s:%d %s\n", __FILE__, __LINE__, #c);    \
+      return 1;                                                   \
+    }                                                             \
+  } while (0)
+
+using bathycore::model::Sounding;
+using bathycore::util::Json;
+using namespace hb;
+
+namespace {
+
+constexpr int64_t kStartUtcNs = 1795687200LL * 1000000000LL;  // 2026-11-26T10:00:00Z (début des captures)
+
+struct Line {
+  int64_t mono = 0;  // ns
+  std::string output;
+  std::string bytes;
+};
+
+struct Expected {
+  int64_t ms = 0;  // temps simulé (ms)
+  double z = 0, lat = 0, lon = 0;
+  int q = 0, fix = 0;
+};
+
+std::vector<std::string> Split(const std::string& row) {
+  std::vector<std::string> c;
+  size_t p = 0;
+  for (;;) {
+    const size_t q = row.find('\t', p);
+    c.push_back(row.substr(p, q == std::string::npos ? std::string::npos : q - p));
+    if (q == std::string::npos) return c;
+    p = q + 1;
+  }
+}
+
+int64_t Ms(const std::string& s) { return std::llround(std::strtod(s.c_str(), nullptr) * 1000.0); }
+
+bool Unescape(const std::string& s, std::string& out) {
+  out.clear();
+  for (size_t i = 0; i < s.size(); ++i) {
+    if (s[i] != '\\') {
+      out.push_back(s[i]);
+      continue;
+    }
+    if (++i >= s.size()) return false;
+    switch (s[i]) {
+      case 'r': out.push_back('\r'); break;
+      case 'n': out.push_back('\n'); break;
+      case 't': out.push_back('\t'); break;
+      case '\\': out.push_back('\\'); break;
+      case 'x':
+        if (i + 2 >= s.size()) return false;
+        out.push_back(static_cast<char>(std::strtol(s.substr(i + 1, 2).c_str(), nullptr, 16)));
+        i += 2;
+        break;
+      default: return false;
+    }
+  }
+  return true;
+}
+
+bool LoadCapture(const std::string& path, std::vector<Line>& lines) {
+  std::ifstream f;
+  bathycore::util::OpenIn(f, path, std::ios::in | std::ios::binary);
+  if (!f) return false;
+  std::string row;
+  while (std::getline(f, row)) {
+    if (row.empty() || row[0] == '#') continue;
+    const auto c = Split(row);
+    if (c.size() < 5) return false;
+    Line l;
+    l.mono = Ms(c[0]) * 1000000LL;
+    l.output = c[1];
+    if (!Unescape(c[4], l.bytes)) return false;
+    lines.push_back(l);
+  }
+  return !lines.empty();
+}
+
+bool LoadExpected(const std::string& path, std::string& settings, std::vector<Expected>& out) {
+  std::ifstream f;
+  bathycore::util::OpenIn(f, path, std::ios::in | std::ios::binary);
+  if (!f) return false;
+  std::string row;
+  const std::string key = "# reglages\t";
+  while (std::getline(f, row)) {
+    if (row.compare(0, key.size(), key) == 0) settings = row.substr(key.size());
+    if (row.empty() || row[0] == '#') continue;
+    const auto c = Split(row);
+    if (c.size() < 6) return false;
+    Expected e;
+    e.ms = Ms(c[0]);
+    e.z = std::strtod(c[1].c_str(), nullptr);
+    e.lat = std::strtod(c[2].c_str(), nullptr);
+    e.lon = std::strtod(c[3].c_str(), nullptr);
+    e.q = std::atoi(c[4].c_str());
+    e.fix = std::atoi(c[5].c_str());
+    out.push_back(e);
+  }
+  return !settings.empty() && !out.empty();
+}
+
+std::string NavText(const process::RecipeNavSource& s) { return s.known ? s.sentence : std::string("-"); }
+
+int Run(const std::vector<std::string>& args) {
+  std::string capturePath, expectedPath, navWanted;
+  for (size_t i = 1; i + 1 < args.size(); i += 2) {
+    if (args[i] == "--capture") capturePath = args[i + 1];
+    else if (args[i] == "--expected") expectedPath = args[i + 1];
+    else if (args[i] == "--nav") navWanted = args[i + 1];
+  }
+  if (capturePath.empty() || expectedPath.empty() || navWanted.empty()) {
+    std::printf("usage : test_recipe_capture --capture <capture.tsv> --expected <attendu.tsv> --nav <c>,<a>,<p>\n");
+    return 2;
+  }
+  std::vector<Line> lines;
+  std::vector<Expected> expected;
+  std::string settings;
+  CHECK(LoadCapture(capturePath, lines));
+  CHECK(LoadExpected(expectedPath, settings, expected));
+
+  // réglages : fragment de hydrobridge.json, lu comme par le service
+  Json j;
+  std::string err;
+  CHECK(Json::Parse(settings, j, err));
+  app::AppConfig cfg;
+  std::vector<std::string> errs;
+  const bool read = app::ConfigFromJson(j, app::DefaultConfig("essai", "fr"), cfg, errs);
+  for (const auto& e : errs) std::printf("réglages : %s\n", e.c_str());
+  CHECK(read);
+  const process::RecipeOptions opts = app::RecipeFromConfig(cfg);
+  CHECK(!opts.offset.empty());
+  std::vector<process::RecipeSource> sources;
+  std::map<std::string, int> index;
+  for (const auto& c : cfg.connections) {
+    index[c.name] = static_cast<int>(sources.size());
+    sources.push_back({c.name, "UDP:127.0.0.1:" + std::to_string(c.port)});
+  }
+
+  process::DirectRecipe r(opts, sources, [](int64_t mono) { return kStartUtcNs + mono; });
+  std::vector<Sounding> got;
+  int64_t last = 0;
+  for (const Line& l : lines) {
+    auto it = index.find(l.output);
+    CHECK(it != index.end());
+    r.onSentence(it->second, l.mono, l.bytes);
+    r.poll(l.mono, got);
+    last = l.mono;
+  }
+  r.poll(last + 3600LL * 1000000000LL, got);
+
+  const process::RecipeCounters n = r.counters();
+  const process::RecipeNav nav = r.nav();
+  const std::string navGot = NavText(nav.heading) + "," + NavText(nav.attitude) + "," + NavText(nav.heave);
+  std::printf("%zu sondes (%zu attendues) ; sources %s (attendues %s) ; sans cap %llu, sans assiette %llu, "
+              "sans pilonnement %llu, sans position %llu\n",
+              got.size(), expected.size(), navGot.c_str(), navWanted.c_str(),
+              static_cast<unsigned long long>(n.noHeading), static_cast<unsigned long long>(n.noAttitude),
+              static_cast<unsigned long long>(n.noHeave), static_cast<unsigned long long>(n.noPosition));
+  CHECK(navGot == navWanted);
+  CHECK(n.noHeading == 0);
+  CHECK(got.size() == expected.size());
+  int bad = 0;
+  for (size_t i = 0; i < got.size(); ++i) {
+    const Sounding& s = got[i];
+    const Expected& e = expected[i];
+    const bool same = s.t_us == kStartUtcNs / 1000 + e.ms * 1000 && std::fabs(double(s.z) - e.z) < 1e-4 &&
+                      std::fabs(s.lat - e.lat) < 1e-8 && std::fabs(s.lon - e.lon) < 1e-8 &&
+                      static_cast<int>(s.state) == e.q && static_cast<int>(s.fix) == e.fix && s.simulated;
+    if (!same && bad++ < 20)
+      std::printf("sonde %zu : t %lld / %lld µs  z %.4f / %.4f  lat %.9f / %.9f  lon %.9f / %.9f  état %d / %d  "
+                  "fix %d / %d  simulée %d\n",
+                  i, static_cast<long long>(s.t_us), static_cast<long long>(kStartUtcNs / 1000 + e.ms * 1000),
+                  double(s.z), e.z, s.lat, e.lat, s.lon, e.lon, static_cast<int>(s.state), e.q,
+                  static_cast<int>(s.fix), e.fix, s.simulated ? 1 : 0);
+  }
+  CHECK(bad == 0);
+  std::printf("recette 0.2 sur la capture : sondes identiques au calcul indépendant\n");
+  return 0;
+}
+
+}  // namespace
+
+#if defined(_WIN32)
+int wmain(int argc, wchar_t** argv) {
+  SetConsoleOutputCP(CP_UTF8);
+  std::vector<std::string> a;
+  for (int i = 0; i < argc; ++i) {
+    const int n = WideCharToMultiByte(CP_UTF8, 0, argv[i], -1, nullptr, 0, nullptr, nullptr);
+    std::string u(n > 0 ? n - 1 : 0, '\0');
+    if (n > 1) WideCharToMultiByte(CP_UTF8, 0, argv[i], -1, &u[0], n, nullptr, nullptr);
+    a.push_back(u);
+  }
+  return Run(a);
+}
+#else
+int main(int argc, char** argv) { return Run(std::vector<std::string>(argv, argv + argc)); }
+#endif

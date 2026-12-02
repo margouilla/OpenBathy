@@ -15,11 +15,13 @@
 
 // Consigne T06 : une session = les fichiers `.hbr.mcap` d'un dossier de session (ou ceux de la session d'un fichier
 // donné), lus par RawSessionReader (sommes de contrôle vérifiées). Connexions = canaux `/raw/<connexion>` dans
-// l'ordre de leurs numéros (ordre des connexions de l'enregistrement, donc des sources de la recette) ; immersion
-// des sondeurs lue dans la dernière pièce jointe `registry.json` (clé `sounders` de la configuration, T05a). Le brut
-// n'est jamais modifié.
+// l'ordre de leurs numéros (ordre des connexions de l'enregistrement, donc des sources de la recette) ; réglages de
+// la recette (immersion et décalage des sondeurs, cap, assiette, variantes de $PASHR : T05a, T08) lus dans la
+// dernière pièce jointe `registry.json` (un changement de réglages pendant l'enregistrement ouvre une nouvelle
+// session, A-VALIDER Q23). Le brut n'est jamais modifié.
 #pragma once
 
+#include "app/Config.h"
 #include "process/DirectRecipe.h"
 #include "service/Service.h"
 
@@ -36,9 +38,12 @@ struct RawSessionInfo {
   std::string sessionId, hbVersion, hostId, hydrosimSession;
   bool simulated = false;
   std::vector<process::RecipeSource> sources;  // canaux /raw/ (nom de connexion, transport)
-  std::map<std::string, double> transducerDepth;  // immersion par sondeur (registre)
-  std::string registry;                           // dernière pièce jointe registry.json (texte)
+  bool configKnown = false;     // registre = configuration de HydroBridge (sinon : aucune correction)
+  app::AppConfig config;        // configuration enregistrée (registre), sans dossier ni langue
+  process::RecipeOptions recipe;  // réglages de la recette tirés de `config` (RecipeFromConfig)
+  std::string registry;         // dernière pièce jointe registry.json (texte)
   int64_t firstNs = -1;                           // premier message d'une connexion (ns UTC) ; -1 : aucun
+  int64_t startNs = -1;  // événement « session_start » (ns UTC) : heure du nom du journal ; -1 : absent
 };
 
 // Fichiers du brut d'une session : `path` = fichier `.hbr.mcap` (tous les fichiers de sa session, dans son dossier)

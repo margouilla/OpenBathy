@@ -30,20 +30,207 @@ namespace {
 constexpr int64_t kKeepFixesNs = 120LL * 1000000000LL;  // positions gardées pour l'interpolation
 constexpr int64_t kRateWindowNs = 10LL * 1000000000LL;
 constexpr int64_t kNoTime = std::numeric_limits<int64_t>::min();
+constexpr double kDeg = 3.14159265358979323846 / 180.0;
+
+// b − a ramené dans [−180, 180)
+double AngleDiff(double b, double a) {
+  double d = std::fmod(b - a, 360.0);
+  if (d >= 180) d -= 360;
+  if (d < -180) d += 360;
+  return d;
+}
+
+double Wrap360(double d) {
+  d = std::fmod(d, 360.0);
+  if (d < 0) d += 360;
+  return d >= 360 ? 0.0 : d;
+}
+
+// Déplace (lat, lon) de `n` m vers le nord et `e` m vers l'est : rayons de courbure de l'ellipsoïde WGS84 au point
+// (erreur relative < 1e-5 pour quelques dizaines de mètres)
+void Shift(double& lat, double& lon, double n, double e) {
+  constexpr double a = 6378137.0, e2 = 6.69437999014e-3;
+  const double phi = lat * kDeg, s = std::sin(phi), w = 1 - e2 * s * s;
+  const double m = a * (1 - e2) / (w * std::sqrt(w)), nn = a / std::sqrt(w);
+  lat += n / m / kDeg;
+  const double c = std::cos(phi);
+  if (c > 1e-9) lon += e / (nn * c) / kDeg;
+  if (lon > 180) lon -= 360;
+  if (lon < -180) lon += 360;
+}
+
+const char* SentenceText(decode::AttitudeSentence k) {
+  switch (k) {
+    case decode::AttitudeSentence::Hdt: return "HDT";
+    case decode::AttitudeSentence::Ths: return "THS";
+    case decode::AttitudeSentence::Hdg: return "HDG";
+    case decode::AttitudeSentence::Xdr: return "XDR";
+    case decode::AttitudeSentence::Pashr: break;
+  }
+  return "PASHR";
+}
+
+void TrimSamples(std::deque<int64_t>& r, int64_t now) {
+  while (!r.empty() && now - r.front() > kRateWindowNs) r.pop_front();
+}
+
+double Rate(const std::deque<int64_t>& r) {
+  return r.size() > 1 ? double(r.size() - 1) * 1e9 / double(std::max<int64_t>(1, r.back() - r.front())) : 0.0;
+}
 }  // namespace
+
+bool PashrVariant(const std::string& v, bool* heaveDown) {
+  if (v == "sbg") {
+    if (heaveDown) *heaveDown = true;  // « Heave, in meters, positive down » (sbgECom 5.8)
+    return true;
+  }
+  if (v == "novatel" || v == "sbg_wassp") {
+    if (heaveDown) *heaveDown = false;
+    return true;
+  }
+  return false;
+}
 
 DirectRecipe::DirectRecipe(const RecipeOptions& o, std::vector<RecipeSource> sources,
                            std::function<int64_t(int64_t)> utcNs)
     : o_(o), src_(std::move(sources)), utc_(std::move(utcNs)), simSource_(src_.size(), false) {}
 
-double DirectRecipe::draft(int source, const std::string& talker, bool& known) const {
+double DirectRecipe::draft(int source, const std::string& talker, bool& known, std::array<double, 3>& offset) const {
   known = false;
+  offset = {{0, 0, 0}};
   if (source < 0 || source >= static_cast<int>(src_.size())) return 0;
-  auto it = o_.transducerDepth.find(src_[source].name + "/" + talker);
-  if (it == o_.transducerDepth.end()) it = o_.transducerDepth.find(src_[source].name);
+  std::string key = src_[source].name + "/" + talker;
+  auto it = o_.transducerDepth.find(key);
+  if (it == o_.transducerDepth.end()) {
+    key = src_[source].name;
+    it = o_.transducerDepth.find(key);
+  }
   if (it == o_.transducerDepth.end()) return 0;
   known = true;
+  auto ot = o_.offset.find(key);
+  if (ot != o_.offset.end()) offset = ot->second;
   return it->second;
+}
+
+void DirectRecipe::addSample(const ProviderKey& key, Quantity q, int rank, int64_t mono) {
+  Provider& p = providers_[key];
+  p.rank[q] = rank;
+  p.last[q] = mono;
+  p.recent[q].push_back(mono);
+  TrimSamples(p.recent[q], mono);
+  ProviderKey& cur = sel_[q];
+  if (cur == key) return;
+  bool take = cur.first < 0;
+  if (!take) {
+    auto it = providers_.find(cur);
+    take = it == providers_.end() || rank < it->second.rank[q] || mono - it->second.last[q] > o_.gnssSilenceNs;
+  }
+  if (take) {
+    cur = key;
+    changed_ = true;
+  }
+}
+
+void DirectRecipe::onAttitude(int source, int64_t mono, std::string_view s) {
+  decode::NmeaAttitudeReading r;
+  if (!decode::NmeaAttitude(s, r)) return;
+  const ProviderKey key(source, r.address);
+  Provider& p = providers_[key];
+  p.source = source;
+  p.sentence = SentenceText(r.kind);
+  const bool pashr = r.kind == decode::AttitudeSentence::Pashr;
+  if (r.hasHeading && o_.useHeading) {
+    const int rank = (r.kind == decode::AttitudeSentence::Hdt || r.kind == decode::AttitudeSentence::Ths) ? 0
+                     : pashr                                                                              ? 1
+                                                                                                           : 2;
+    p.heading.push_back({mono, r.headingDeg});
+    addSample(key, kHeading, rank, mono);
+  }
+  if ((r.hasRoll || r.hasPitch) && o_.useAttitude) {
+    if (r.hasRoll) p.roll.push_back({mono, r.rollDeg});
+    if (r.hasPitch) p.pitch.push_back({mono, r.pitchDeg});
+    addSample(key, kAttitude, pashr ? 0 : 1, mono);
+  }
+  if (pashr && r.hasHeave && o_.useHeave) {
+    auto vt = o_.pashrVariant.find(src_[static_cast<size_t>(source)].name);
+    bool down = false;
+    if (vt == o_.pashrVariant.end() || !PashrVariant(vt->second, &down)) {
+      if (!pashrVariantMissing_) changed_ = true;  // pilonnement écarté : la phrase reste dans le brut (Q34 e)
+      pashrVariantMissing_ = true;
+    } else {
+      p.variant = vt->second;
+      p.heave.push_back({mono, down ? -r.heaveSentenceM : r.heaveSentenceM});
+      heaveSeen_ = true;
+      addSample(key, kHeave, 0, mono);
+    }
+  }
+  for (auto* d : {&p.heading, &p.roll, &p.pitch, &p.heave})
+    while (!d->empty() && mono - d->front().mono > kKeepFixesNs) d->pop_front();
+}
+
+int DirectRecipe::interp(const std::deque<Sample>& s, int64_t t, int64_t now, bool angle, double& v) const {
+  if (s.empty()) return 0;
+  auto it2 = std::lower_bound(s.begin(), s.end(), t, [](const Sample& x, int64_t m) { return x.mono < m; });
+  const Sample* f2 = it2 != s.end() ? &*it2 : nullptr;
+  const Sample* f1 = it2 != s.begin() ? &*std::prev(it2) : nullptr;
+  if (f2 && f2->mono == t) {
+    v = f2->v;
+    return 1;
+  }
+  if (f1 && f2) {
+    if (f2->mono - f1->mono > o_.attitudeGapNs) return 0;  // capteur muet entre les deux mesures
+    const double w = double(t - f1->mono) / double(f2->mono - f1->mono);
+    v = angle ? Wrap360(f1->v + w * AngleDiff(f2->v, f1->v)) : f1->v + w * (f2->v - f1->v);
+    return 1;
+  }
+  if (f1) {
+    if (t - f1->mono > o_.attitudeGapNs) return 0;  // capteur muet
+    return now - t < o_.attitudeGapNs ? -1 : 0;     // mesure suivante attendue, jamais d'extrapolation
+  }
+  return 0;  // sonde antérieure à toute mesure
+}
+
+int DirectRecipe::heading(int64_t t, int64_t now, const Fix* a, const Fix* b, double w, double& deg) const {
+  if (!o_.useHeading) return 0;
+  const Provider* comp = nullptr;
+  if (sel_[kHeading].first >= 0) {
+    auto it = providers_.find(sel_[kHeading]);
+    if (it != providers_.end()) comp = &it->second;
+  }
+  if (comp) {
+    const int r = interp(comp->heading, t, now, true, deg);
+    if (r != 0) return r;
+  }
+  // route fond des positions qui encadrent la sonde, au-delà de la vitesse minimale
+  if (a && b && a->cog >= 0 && b->cog >= 0 && a->sog >= o_.cogMinSpeedMs && b->sog >= o_.cogMinSpeedMs) {
+    deg = Wrap360(a->cog + w * AngleDiff(b->cog, a->cog));
+    return 1;
+  }
+  // dernier cap connu (compas ou route fond)
+  int64_t best = kNoTime;
+  if (comp) {
+    auto it = std::upper_bound(comp->heading.begin(), comp->heading.end(), t,
+                               [](int64_t m, const Sample& x) { return m < x.mono; });
+    if (it != comp->heading.begin()) {
+      best = std::prev(it)->mono;
+      deg = std::prev(it)->v;
+    }
+  }
+  auto git = gnss_.find(primary_);
+  if (git != gnss_.end()) {
+    const auto& fx = git->second.fixes;
+    for (auto it = fx.rbegin(); it != fx.rend(); ++it) {
+      if (it->mono > t) continue;
+      if (it->cog >= 0 && it->sog >= o_.cogMinSpeedMs) {
+        if (it->mono > best) {
+          best = it->mono;
+          deg = it->cog;
+        }
+        break;
+      }
+    }
+  }
+  return best != kNoTime && t - best <= o_.headingHoldNs ? 1 : 0;
 }
 
 void DirectRecipe::addStream(Sounder& s, int path) {
@@ -66,6 +253,7 @@ void DirectRecipe::addStream(Sounder& s, int path) {
 void DirectRecipe::onSentence(int source, int64_t mono, std::string_view s) {
   if (source < 0 || source >= static_cast<int>(src_.size())) return;
   std::lock_guard<std::mutex> lk(m_);
+  lastMono_ = std::max(lastMono_, mono);
   if (s.size() > 8 && s.compare(0, 8, "$PHBSIM,") == 0 && decode::NmeaChecksumOk(s)) {
     if (!simSource_[source]) changed_ = true;
     simSource_[source] = true;
@@ -95,6 +283,10 @@ void DirectRecipe::onSentence(int source, int64_t mono, std::string_view s) {
     } else {
       if (!f->fromGga) f->fix = pos.fix;
       f->rmcV = !pos.statusValid;
+      if (pos.cogDeg >= 0 && pos.sogMs >= 0) {
+        f->cog = pos.cogDeg;
+        f->sog = pos.sogMs;
+      }
     }
     if (f->fix == 6) {
       if (g.drStart < 0) g.drStart = f->mono;
@@ -116,8 +308,23 @@ void DirectRecipe::onSentence(int source, int64_t mono, std::string_view s) {
     }
     return;
   }
+  double cog = 0, sog = 0;
+  if (decode::NmeaCourse(s, cog, sog)) {  // VTG : rattachée à la position de la même seconde (même récepteur)
+    auto it = gnss_.find(std::make_pair(source, std::string(s.substr(1, 2))));
+    if (it != gnss_.end() && !it->second.fixes.empty()) {
+      Fix& f = it->second.fixes.back();
+      if (f.cog < 0 && mono - f.mono < 1000000000LL) {
+        f.cog = cog;
+        f.sog = sog;
+      }
+    }
+    return;
+  }
   decode::NmeaDepthReading d;
-  if (!decode::NmeaDepth(s, d)) return;
+  if (!decode::NmeaDepth(s, d)) {
+    onAttitude(source, mono, s);
+    return;
+  }
   ++cnt_.depthSentences;
   const auto key = std::make_pair(source, d.talker);
   auto it = sounders_.find(key);
@@ -132,7 +339,7 @@ void DirectRecipe::onSentence(int source, int64_t mono, std::string_view s) {
   Pending p;
   p.mono = mono;
   bool known = false;
-  const double dr = draft(source, d.talker, known);
+  const double dr = draft(source, d.talker, known, p.offset);
   if (known) {
     p.z = d.belowTransducer + dr;
   } else if (d.kind == decode::DepthSentence::Dpt && d.hasOffset && d.offset > 0) {
@@ -223,10 +430,57 @@ bool DirectRecipe::resolve(const Pending& p, int64_t now, Sounding& out, bool& w
   int st = std::max(sa, sb);
   const Fix& worst = sb > sa ? *b : *a;
   if (doubtful) st = std::max(st, 1);
+  // corrections navire (recette 0.2) : cap, assiette, pilonnement au temps de la sonde
+  const std::array<double, 3>& off = p.offset;
+  const bool any = off[0] != 0 || off[1] != 0 || off[2] != 0;
+  double hdg = 0, roll = 0, pitch = 0, heave = 0;
+  const int rh = any ? heading(p.mono, now, a, b, w, hdg) : 0;
+  int ra = 0;
+  if (any && o_.useAttitude && sel_[kAttitude].first >= 0) {
+    auto it = providers_.find(sel_[kAttitude]);
+    if (it != providers_.end()) {
+      const int r1 = interp(it->second.roll, p.mono, now, false, roll);
+      const int r2 = interp(it->second.pitch, p.mono, now, false, pitch);
+      if (r1 < 0 || r2 < 0) ra = -1;
+      else if (r1 > 0 || r2 > 0) ra = 1;
+      if (r1 <= 0) roll = 0;
+      if (r2 <= 0) pitch = 0;
+    }
+  }
+  int rv = 0;
+  if (o_.useHeave && sel_[kHeave].first >= 0) {
+    auto it = providers_.find(sel_[kHeave]);
+    if (it != providers_.end()) rv = interp(it->second.heave, p.mono, now, false, heave);
+  }
+  if (rh < 0 || ra < 0 || rv < 0) {
+    wait = true;  // mesure suivante attendue
+    return false;
+  }
+  if (ra <= 0) roll = pitch = 0;
+  // décalage tourné par l'assiette, dans le plan horizontal du navire (avant, tribord) et vers le bas :
+  // Ry(tangage)·Rx(roulis)·décalage ; puis le cap le tourne vers (nord, est) : R = Rz(cap)·Ry(tangage)·Rx(roulis)
+  const double cr = std::cos(roll * kDeg), sr = std::sin(roll * kDeg);
+  const double cp = std::cos(pitch * kDeg), sp = std::sin(pitch * kDeg);
+  const double xl = cp * off[0] + sp * sr * off[1] + sp * cr * off[2];
+  const double yl = cr * off[1] - sr * off[2];
+  const double dl = -sp * off[0] + cp * sr * off[1] + cp * cr * off[2];
+  double z = p.z;
+  if (ra > 0) z += dl - off[2];
+  else if (any) ++cnt_.noAttitude;
+  if (rv > 0) z -= heave;
+  else if (heaveSeen_ && o_.useHeave) ++cnt_.noHeave;
+  if (xl != 0 || yl != 0) {
+    if (rh > 0) {
+      const double ch = std::cos(hdg * kDeg), sh = std::sin(hdg * kDeg);
+      Shift(out.lat, out.lon, ch * xl - sh * yl, sh * xl + ch * yl);
+    } else {
+      ++cnt_.noHeading;
+    }
+  }
   out.state = static_cast<SoundingState>(st);
   out.fix = static_cast<uint8_t>(worst.fix);
   out.deadReckoning = dr;
-  out.z = static_cast<float>(p.z);
+  out.z = static_cast<float>(z);
   out.t_us = utc_(p.mono) / 1000;
   const bool gnssSim = primary_.first >= 0 && simSource_[primary_.first];
   out.simulated = o_.sessionSimulated || gnssSim || a->fix == 8 || b->fix == 8;
@@ -268,9 +522,17 @@ void DirectRecipe::poll(int64_t now, std::vector<Sounding>& out) {
       q.pop_front();
     }
     auto& r = recent_[i];
-    while (!r.empty() && now - r.front() > kRateWindowNs) r.pop_front();
-    rs.rateHz = r.size() > 1 ? double(r.size() - 1) * 1e9 / double(std::max<int64_t>(1, r.back() - r.front())) : 0.0;
+    TrimSamples(r, now);
+    rs.rateHz = Rate(r);
   }
+  // sources de cap / assiette / pilonnement visibles : status à renvoyer
+  std::string sig;
+  for (int q = 0; q < kQuantities; ++q) {
+    const RecipeNavSource ns = navSource(static_cast<Quantity>(q));
+    sig += ns.known ? std::to_string(ns.source) + ns.sentence + ns.variant + ";" : std::string("-;");
+  }
+  if (sig != lastNavSig_) changed_ = true;
+  lastNavSig_ = sig;
   // état GNSS visible (fix, estime) : status à renvoyer
   auto git = gnss_.find(primary_);
   if (git != gnss_.end() && !git->second.fixes.empty()) {
@@ -306,6 +568,43 @@ RecipeGnss DirectRecipe::gnss() const {
   g.drSinceUs = f.drStart >= 0 ? utc_(f.drStart) / 1000 : -1;
   g.simulated = o_.sessionSimulated || simSource_[static_cast<size_t>(primary_.first)] || f.fix == 8;
   return g;
+}
+
+RecipeNavSource DirectRecipe::navSource(Quantity q) const {
+  RecipeNavSource r;
+  auto it = sel_[q].first >= 0 ? providers_.find(sel_[q]) : providers_.end();
+  if (it != providers_.end() && lastMono_ - it->second.last[q] <= o_.gnssSilenceNs) {
+    r.known = true;
+    r.source = it->second.source;
+    r.sentence = it->second.sentence;
+    if (q == kHeave) r.variant = it->second.variant;
+    std::deque<int64_t> rec = it->second.recent[q];
+    TrimSamples(rec, lastMono_);
+    r.rateHz = Rate(rec);
+    return r;
+  }
+  if (q == kHeading && o_.useHeading) {  // route fond
+    auto git = gnss_.find(primary_);
+    if (git != gnss_.end() && !git->second.fixes.empty()) {
+      const Fix& f = git->second.fixes.back();
+      if (f.cog >= 0 && f.sog >= o_.cogMinSpeedMs && lastMono_ - f.mono <= o_.gnssSilenceNs) {
+        r.known = true;
+        r.source = primary_.first;
+        r.sentence = "COG";
+      }
+    }
+  }
+  return r;
+}
+
+RecipeNav DirectRecipe::nav() const {
+  std::lock_guard<std::mutex> lk(m_);
+  RecipeNav n;
+  n.heading = navSource(kHeading);
+  n.attitude = navSource(kAttitude);
+  n.heave = navSource(kHeave);
+  n.pashrVariantMissing = pashrVariantMissing_;
+  return n;
 }
 
 RecipeCounters DirectRecipe::counters() const {

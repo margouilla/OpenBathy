@@ -1,0 +1,245 @@
+{
+ "catalog": "data/marine_equipments.db",
+ "description": "Set de T04 (navire, trajectoire, environnement, DST810) ; HS75 remplacé par une centrale SBG Ellipse-D (Marine) : RMC, GGA, ZDA à 1 Hz, HDT et $PASHR (variante sbg) à 10 Hz.",
+ "devices": [
+  {
+   "accuracy": {
+    "attitude_sigma_deg": 0.05,
+    "fix_quality": 4,
+    "heading_sigma_deg": 0.2,
+    "heave_sigma_m": 0.05,
+    "position_sigma_m": 0.02
+   },
+   "connections": [
+    {
+     "lag_s": 0.05,
+     "messages": [
+      "GPRMC",
+      "GPGGA",
+      "GPZDA",
+      {
+       "code": "GPHDT",
+       "rate_hz": 10
+      },
+      {
+       "code": "PASHR",
+       "rate_hz": 10
+      }
+     ],
+     "output": "gnss0183",
+     "protocol": "nmea0183",
+     "rate_hz": 1.0
+    }
+   ],
+   "equipment_id": "sbg_ellipse_d_marine",
+   "faults": {
+    "gnss_outages": []
+   },
+   "id": "ellipse",
+   "mount": {
+    "angles_deg": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "lever_arm_m": [
+     0.5,
+     0.0,
+     -2.8
+    ]
+   },
+   "name": "Centrale SBG Ellipse-D"
+  },
+  {
+   "accuracy": {
+    "attitude_sigma_deg": 0.5,
+    "depth_sigma_m": 0.03,
+    "depth_sigma_rel": 0.002,
+    "stw_sigma_mps": 0.05,
+    "temp_sigma_c": 0.02
+   },
+   "connections": [
+    {
+     "lag_s": 0.2,
+     "messages": [
+      "SDDPT",
+      "SDDBT"
+     ],
+     "output": "sonde0183",
+     "protocol": "nmea0183",
+     "rate_hz": 2.0
+    }
+   ],
+   "equipment_id": "airmar_dst810",
+   "faults": {
+    "checksum_error_prob": 0.0,
+    "dropout_prob": 0.0,
+    "outlier_prob": 0.01
+   },
+   "id": "dst810",
+   "mount": {
+    "angles_deg": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "lever_arm_m": [
+     1.5,
+     0.3,
+     1.0
+    ]
+   },
+   "name": "Sonde proue DST810",
+   "transducer": {
+    "angles_deg": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "beam_angle_deg": 11.0,
+    "dpt_offset_m": 0.6,
+    "lever_arm_m": [
+     1.5,
+     0.3,
+     1.0
+    ],
+    "max_range_m": 200.0
+   }
+  }
+ ],
+ "environment": {
+  "bathymetry": {
+   "base_depth_m": 12.0,
+   "dunes": {
+    "amplitude_m": 1.5,
+    "crest_direction_deg": 20.0,
+    "modulation_wavelength_m": 250.0,
+    "wavelength_m": 60.0
+   },
+   "shoals": [
+    {
+     "east_m": 260.0,
+     "height_m": 4.0,
+     "north_m": -75.0,
+     "radius_m": 25.0
+    },
+    {
+     "east_m": 200.0,
+     "height_m": 5.0,
+     "north_m": -30.0,
+     "radius_m": 6.0
+    }
+   ],
+   "slope_east": 0.0,
+   "slope_north": 0.008,
+   "type": "analytic"
+  },
+  "geoid_separation_m": 51.0,
+  "magnetic_variation_deg": -1.2,
+  "sound_speed": {
+   "type": "constant",
+   "value_mps": 1500.0
+  },
+  "sound_speed_mps": 1500.0,
+  "tide": {
+   "constituents": [
+    {
+     "amplitude_m": 2.05,
+     "name": "M2",
+     "period_h": 12.4206,
+     "phase_deg": 0.0
+    },
+    {
+     "amplitude_m": 0.75,
+     "name": "S2",
+     "period_h": 12.0,
+     "phase_deg": 40.0
+    }
+   ],
+   "z0_m": 4.3
+  },
+  "water_temperature_c": 14.0
+ },
+ "fault_schedule": [
+  {
+   "duration_s": 240,
+   "kind": "corrupt",
+   "output": "sonde0183",
+   "t": 0,
+   "value": 0.05
+  },
+  {
+   "duration_s": 40,
+   "kind": "output_off",
+   "output": "sonde0183",
+   "t": 60
+  },
+  {
+   "device": "ellipse",
+   "duration_s": 30,
+   "kind": "gnss_dr",
+   "t": 120
+  },
+  {
+   "device": "ellipse",
+   "kind": "clock_shift",
+   "t": 200,
+   "value": 2.0
+  }
+ ],
+ "name": "OpenBathy T08 corrections navire (SBG Ellipse-D)",
+ "outputs": [
+  {
+   "format": "nmea0183",
+   "id": "gnss0183",
+   "name": "GNSS NMEA 0183",
+   "transport": {
+    "type": "memory"
+   }
+  },
+  {
+   "format": "nmea0183",
+   "id": "sonde0183",
+   "name": "Sondeur NMEA 0183",
+   "transport": {
+    "type": "memory"
+   }
+  }
+ ],
+ "schema": "hydrosim-set/1",
+ "seed": 2026,
+ "simulation": {
+  "announce_simulation": true,
+  "start_utc": "2026-11-26T10:00:00Z",
+  "time_scale": 1.0,
+  "truth_nav_rate_hz": 10.0
+ },
+ "trajectory": {
+  "crab_deg": 0.0,
+  "line_heading_deg": 90.0,
+  "line_length_m": 400.0,
+  "line_spacing_m": 30.0,
+  "lines": 4,
+  "origin": {
+   "lat": 48.38012,
+   "lon": -4.49231
+  },
+  "speed_kn": 6.0,
+  "turn_radius_m": 15.0,
+  "type": "lawnmower"
+ },
+ "vessel": {
+  "motion": {
+   "heave_amp_m": 0.25,
+   "heave_period_s": 5.8,
+   "pitch_amp_deg": 1.5,
+   "pitch_period_s": 5.2,
+   "roll_amp_deg": 3.0,
+   "roll_period_s": 6.5,
+   "yaw_amp_deg": 1.0,
+   "yaw_period_s": 12.0
+  },
+  "name": "Vedette virtuelle 9 m",
+  "waterline_z_m": 0.4
+ }
+}

@@ -20,6 +20,8 @@ des sorties en mémoire et sa fonction `monitor` reçoit chaque écriture.
   make_nmea_capture.py --hydrosim D:\\Bathymetry\\Projets\\HydroSim            écrit la capture
   make_nmea_capture.py --hydrosim ... --check                                 vérifie la capture rangée
   make_nmea_capture.py --hydrosim ... --out FICHIER                           écrit ailleurs
+  make_nmea_capture.py --hydrosim ... --set SET --session S --duree D --out F [--verite V]
+                                     autre set (T08), session HydroSim figée, durée (s) ; V : vérité réduite
 
 Lancer avec le Python de HydroSim (son environnement .venv).
 
@@ -31,6 +33,11 @@ Format (UTF-8, une ligne par écriture de HydroSim, champs séparés par une tab
   indépendante du code C++ de HydroBridge : vérification croisée) ;
 - phrase : octets tels qu'émis, « \\r », « \\n », « \\t », « \\\\ » et « \\xHH » échappés.
 Les lignes commençant par « # » sont des commentaires.
+
+Vérité réduite (--verite, T08 : comparaison des corrections navire) : colonnes de truth_depth.csv de HydroSim
+(spécification § 7 : empreinte de l'axe incliné du faisceau, fond sous la surface à cette empreinte, portée
+minimale du cône, attitude et pilonnement vrais au temps de la mesure, pilonnement + vers le haut), une ligne par
+ping, séparées par une tabulation, lignes « # » de commentaires.
 """
 
 from __future__ import annotations
@@ -131,31 +138,71 @@ def gnss_utc_ns(b: bytes):
     return None
 
 
-def capture(hydrosim: str) -> str:
+# Vérité réduite (--verite, T08 : comparaison des corrections navire) : colonnes de truth_depth.csv de HydroSim
+# (spécification § 7 : empreinte de l'axe incliné du faisceau, fond sous la surface à cette empreinte, portée
+# minimale du cône, attitude et pilonnement vrais au temps de la mesure, pilonnement positif vers le haut), une ligne
+# par ping, séparées par une tabulation ; lignes « # » : commentaires.
+TRUTH_COLUMNS = ["t_sim", "transducer_lat", "transducer_lon", "transducer_down_m", "footprint_lat", "footprint_lon",
+                 "range_min_m", "measured_m", "outlier", "seabed_below_surface_m", "roll_deg", "pitch_deg",
+                 "heading_deg", "heave_m"]
+
+
+def spec_version(hydrosim: str) -> str:
+    """Version de la spécification de HydroSim (première ligne « … (v0.9.2) »)."""
+    try:
+        with open(os.path.join(hydrosim, "docs", "HydroSim-specification.md"), encoding="utf-8") as fh:
+            first = fh.readline()
+    except OSError:
+        return "?"
+    return first[first.rfind("(") + 1:first.rfind(")")] if "(" in first else "?"
+
+
+def reduce_truth(run_dir: str, set_rel: str, session: str, version: str) -> str:
+    import csv
+    lines = ["# OpenBathy - vérité terrain de HydroSim réduite (données SIMULÉES), tools/make_nmea_capture.py",
+             "# set {}, session HydroSim {}, HydroSim {} ; truth_depth.csv (spécification § 7)".format(
+                 set_rel, session, version),
+             "# " + "\t".join(TRUTH_COLUMNS)]
+    path = os.path.join(run_dir, "truth_depth.csv")
+    if not os.path.exists(path):
+        return ""
+    with open(path, encoding="utf-8", newline="") as fh:
+        for row in csv.DictReader(fh):
+            lines.append("\t".join(row.get(c, "") or "" for c in TRUTH_COLUMNS))
+    return "\n".join(lines) + "\n"
+
+
+def capture(hydrosim: str, set_path: str = SET, session: str = SESSION, duration: float = DURATION_S):
+    """Capture (texte) et vérité réduite (texte)."""
     sys.path.insert(0, hydrosim)
     from hydrosim.engine import Engine  # noqa: E402
     from hydrosim.setfile import load  # noqa: E402
 
-    data = load(SET)
+    data = load(set_path)
     rows = []
 
     def monitor(t, out_id, b):
         rows.append((t, out_id, bytes(b)))
 
+    set_rel = os.path.relpath(set_path, ROOT).replace(os.sep, "/")
+    version = spec_version(hydrosim)
     with tempfile.TemporaryDirectory() as tmp:
         start = datetime(2026, 11, 26, 10, 0, 0, tzinfo=timezone.utc)
         eng = Engine(data, out_dir=tmp, start_utc=start, monitor=monitor)
-        eng.session = SESSION
-        eng.run(duration_s=DURATION_S, fast=True)
+        eng.session = session
+        eng.run(duration_s=duration, fast=True)
+        truth = reduce_truth(eng.run_dir, set_rel, session, version)  # avant la suppression du dossier
 
     lines = ["# OpenBathy - capture NMEA 0183 de HydroSim (données SIMULÉES), tools/make_nmea_capture.py",
-             "# set tests/hydrobridge/data/set_t04.json, {:.0f} s, session HydroSim {}".format(DURATION_S, SESSION),
-             "# t_sim_s\tsortie\tsomme\tgnss_utc_ns\tphrase"]
+             "# set {}, {:.0f} s, session HydroSim {}".format(set_rel, duration, session)]
+    if os.path.abspath(set_path) != os.path.abspath(SET):  # capture de T04 : entête inchangé (--check)
+        lines.append("# HydroSim {}".format(version))
+    lines.append("# t_sim_s\tsortie\tsomme\tgnss_utc_ns\tphrase")
     for t, out_id, b in rows:
         g = gnss_utc_ns(b)
         lines.append("{:.3f}\t{}\t{}\t{}\t{}".format(t, out_id, 1 if checksum_ok(b) else 0,
                                                       "-" if g is None else g, escape(b)))
-    return "\n".join(lines) + "\n"
+    return "\n".join(lines) + "\n", truth
 
 
 def main() -> int:
@@ -163,15 +210,27 @@ def main() -> int:
     ap.add_argument("--hydrosim", required=True, help="dossier de HydroSim")
     ap.add_argument("--check", action="store_true", help="vérifie que la capture rangée est reproduite")
     ap.add_argument("--out", default=OUT)
+    ap.add_argument("--set", default=SET, help="set HydroSim (défaut : set de T04)")
+    ap.add_argument("--session", default=SESSION, help="session HydroSim figée ($PHBSIM)")
+    ap.add_argument("--duree", type=float, default=DURATION_S, help="durée simulée (s)")
+    ap.add_argument("--verite", default=None, help="vérité réduite (truth_depth.csv) écrite ou vérifiée")
     a = ap.parse_args()
-    text = capture(os.path.abspath(a.hydrosim))
+    text, truth = capture(os.path.abspath(a.hydrosim), os.path.abspath(a.set), a.session, a.duree)
     if a.check:
         with open(a.out, "r", encoding="utf-8", newline="") as fh:
             same = fh.read() == text
         print("capture identique" if same else "capture DIFFÉRENTE : " + a.out)
+        if a.verite:
+            with open(a.verite, "r", encoding="utf-8", newline="") as fh:
+                same_t = fh.read() == truth
+            print("vérité identique" if same_t else "vérité DIFFÉRENTE : " + a.verite)
+            same = same and same_t
         return 0 if same else 1
     with open(a.out, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(text)
+    if a.verite:
+        with open(a.verite, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(truth)
     n = text.count("\n") - 3
     print("{} : {} phrases".format(a.out, n))
     return 0

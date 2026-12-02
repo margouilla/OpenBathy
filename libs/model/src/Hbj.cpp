@@ -375,10 +375,12 @@ bool IsHbjFollower(const std::string& name) {
   if (name.size() < kExt.size() || name.compare(name.size() - kExt.size(), kExt.size(), kExt) != 0) return false;
   const std::string b = name.substr(0, name.size() - kExt.size());
   const size_t u = b.rfind('_');
-  if (u == std::string::npos || u + 1 >= b.size()) return false;
+  // numéro 2, 3… : 1 à 6 chiffres sans zéro en tête ; le morceau de session du nom (8 caractères hexadécimaux,
+  // parfois tous des chiffres) n'en est pas un
+  if (u == std::string::npos || u + 1 >= b.size() || b.size() - u - 1 > 6 || b[u + 1] == '0') return false;
   for (size_t i = u + 1; i < b.size(); ++i)
     if (!std::isdigit(static_cast<unsigned char>(b[i]))) return false;
-  return true;
+  return b.size() - u - 1 > 1 || b[u + 1] >= '2';
 }
 
 }  // namespace bathycore::model

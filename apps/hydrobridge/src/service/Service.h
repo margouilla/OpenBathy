@@ -137,6 +137,7 @@ class Service {
   std::vector<std::string> journalFiles() const;
   std::vector<process::RecipeStream> streams() const;
   process::RecipeCounters recipeCounters() const;
+  process::RecipeNav recipeNav() const;  // sources de cap, d'assiette et de pilonnement (T08)
   std::vector<io::ConnectionStatus> connections() const;
   io::ForwardStatus forwardStatus() const;
   std::vector<io::RawFileInfo> rawFiles() const;  // fichiers du brut fermés
@@ -150,6 +151,7 @@ class Service {
 };
 
 // Identifiant de la recette « direct » (empreinte de sa description) et sa description JSON
+constexpr const char* kDirectRecipeVersion = "0.2";  // 0.2 : corrections navire (T08)
 std::string DirectRecipeJson(const process::RecipeOptions& o);
 std::string DirectRecipeId(const process::RecipeOptions& o);
 
@@ -163,6 +165,7 @@ struct ReplayJournalResult {
   process::RecipeCounters counters;
   std::vector<process::RecipeStream> streams;
   bool simulated = false;  // session ou source simulée
+  bool pashrVariantMissing = false;  // $PASHR sans variante réglée : pilonnement écarté
 };
 bool ReplayToJournal(const ReplayFeed& feed, const process::RecipeOptions& recipe, const StoreOptions& store,
                      ReplayJournalResult& result, std::string& err);

@@ -169,7 +169,7 @@ process::DirectRecipe MakeRecipe(process::RecipeOptions o = process::RecipeOptio
 
 // Position GNSS de la seconde i (RMC puis GGA de la même heure)
 void Fix(process::DirectRecipe& r, int i, int quality, const char* mode = "A", const char* status = "A") {
-  char tod[16], lat[24];
+  char tod[32], lat[32];
   std::snprintf(tod, sizeof tod, "1000%02d.00", i);
   std::snprintf(lat, sizeof lat, "4800.%04d", i * 6);  // 0,0006' par seconde : 1e-5 °
   r.onSentence(0, i * S, Nmea(std::string("GPRMC,") + tod + "," + status + "," + lat + ",N,00400.0000,W,5.0,90.0,261126,,," + mode));
@@ -251,6 +251,194 @@ int TestRecipe() {
     CHECK(r.simulated() && r.sourceSimulated(1) && !r.sourceSimulated(0));
   }
   std::printf("recette « direct » : OK\n");
+  return 0;
+}
+
+// Corrections navire (recette 0.2, T08) : valeurs calculées à la main ; repère C2 § 1
+// Déplacement (m) nord / est entre deux positions, rayons de courbure WGS84 (écrit ici sans relire la recette)
+void NorthEast(double lat0, double lon0, double lat1, double lon1, double& n, double& e) {
+  const double k = 3.14159265358979323846 / 180.0, a = 6378137.0, e2 = 6.69437999014e-3;
+  const double s = std::sin(lat0 * k), w = 1 - e2 * s * s;
+  n = (lat1 - lat0) * k * a * (1 - e2) / (w * std::sqrt(w));
+  e = (lon1 - lon0) * k * a / std::sqrt(w) * std::cos(lat0 * k);
+}
+
+int TestRecipeVessel() {
+  std::vector<Sounding> out;
+  const double k = 3.14159265358979323846 / 180.0;
+  // Positions GNSS (Fix : RMC 5 nœuds route 090, GGA) ; cap, assiette à 10 Hz sur la connexion « gnss »
+  const auto feed = [](process::DirectRecipe& r, int seconds, const std::function<std::string(int)>& att) {
+    for (int i = 0; i <= seconds; ++i) {
+      Fix(r, i, 4, "R");
+      for (int j = 0; j < 10 && i < seconds; ++j) {
+        const std::string a = att(i * 10 + j);
+        if (!a.empty()) r.onSentence(0, i * S + j * S / 10 + 2000000, Nmea(a));
+      }
+    }
+  };
+  const auto refLat = [](int64_t mono) { return 48 + 1e-5 * double(mono) / double(S); };  // antenne (Fix)
+  process::RecipeOptions o;
+  o.transducerDepth["sonde/SD"] = 0.6;
+  {  // décalage avant de 2 m, cap 090 par HDT, sans assiette : empreinte 2 m à l'est, z = 12 + 0,6
+    o.offset["sonde/SD"] = {{2.0, 0, 0}};
+    auto r = MakeRecipe(o);
+    feed(r, 4, [](int) { return std::string("GPHDT,90.00,T"); });
+    r.onSentence(1, S + S / 2, Nmea("SDDPT,12.0,"));
+    out.clear();
+    r.poll(10 * S, out);
+    CHECK(out.size() == 1);
+    double n = 0, e = 0;
+    NorthEast(refLat(S + S / 2), -4.0, out[0].lat, out[0].lon, n, e);
+    CHECK(std::fabs(n) < 1e-3 && std::fabs(e - 2.0) < 1e-3 && std::fabs(out[0].z - 12.6f) < 1e-5);
+    CHECK(r.counters().noAttitude == 1 && r.counters().noHeading == 0);
+    const auto nav = r.nav();
+    CHECK(nav.heading.known && nav.heading.sentence == "HDT" && nav.heading.source == 0 && !nav.attitude.known);
+  }
+  {  // sans compas : route fond de RMC (090, 2,6 m/s) ; même résultat
+    auto r = MakeRecipe(o);
+    feed(r, 4, [](int) { return std::string(); });
+    r.onSentence(1, S + S / 2, Nmea("SDDPT,12.0,"));
+    out.clear();
+    r.poll(10 * S, out);
+    double n = 0, e = 0;
+    CHECK(out.size() == 1);
+    NorthEast(refLat(S + S / 2), -4.0, out[0].lat, out[0].lon, n, e);
+    CHECK(std::fabs(n) < 1e-3 && std::fabs(e - 2.0) < 1e-3);
+    CHECK(r.nav().heading.sentence == "COG");
+  }
+  {  // cap « ne pas corriger » : décalage horizontal non appliqué, compté
+    process::RecipeOptions o2 = o;
+    o2.useHeading = false;
+    auto r = MakeRecipe(o2);
+    feed(r, 4, [](int) { return std::string("GPHDT,90.00,T"); });
+    r.onSentence(1, S + S / 2, Nmea("SDDPT,12.0,"));
+    out.clear();
+    r.poll(10 * S, out);
+    CHECK(out.size() == 1 && std::fabs(out[0].lon + 4.0) < 1e-12 && r.counters().noHeading == 1);
+  }
+  {  // roulis 10° tribord vers le bas (XDR), cap 000, transducteur 3,8 m sous l'antenne : la quille part à bâbord
+     // (ouest) de 3,8·sin 10°, et remonte de 3,8·(1 − cos 10°)
+    process::RecipeOptions o2 = o;
+    o2.offset["sonde/SD"] = {{0, 0, 3.8}};
+    auto r = MakeRecipe(o2);
+    feed(r, 4, [](int i) {  // XDR et HDT à 5 Hz chacune
+      return i % 2 ? std::string("GPHDT,0.00,T") : std::string("YXXDR,A,0.0,D,PTCH,A,10.0,D,ROLL");
+    });
+    r.onSentence(1, S + S / 2, Nmea("SDDPT,12.0,"));
+    out.clear();
+    r.poll(10 * S, out);
+    CHECK(out.size() == 1);
+    double n = 0, e = 0;
+    NorthEast(refLat(S + S / 2), -4.0, out[0].lat, out[0].lon, n, e);
+    CHECK(std::fabs(n) < 1e-3 && std::fabs(e + 3.8 * std::sin(10 * k)) < 1e-3);
+    CHECK(std::fabs(out[0].z - (12.6 + 3.8 * (std::cos(10 * k) - 1))) < 1e-5);
+    CHECK(r.nav().attitude.sentence == "XDR" && r.counters().noAttitude == 0);
+  }
+  {  // étrave levée de 5° (tangage), transducteur 2 m en avant et 1 m dessous : z = 12,6 − 2·sin 5° + (cos 5° − 1)
+    process::RecipeOptions o2 = o;
+    o2.offset["sonde/SD"] = {{2.0, 0, 1.0}};
+    auto r = MakeRecipe(o2);
+    feed(r, 4, [](int) { return std::string("YXXDR,A,5.0,D,PTCH,A,0.0,D,ROLL"); });
+    r.onSentence(1, S + S / 2, Nmea("SDDPT,12.0,"));
+    out.clear();
+    r.poll(10 * S, out);
+    CHECK(out.size() == 1);
+    CHECK(std::fabs(out[0].z - (12.6 - 2 * std::sin(5 * k) + (std::cos(5 * k) - 1))) < 1e-5);
+    double n = 0, e = 0;  // cap = route fond 090 : avant = est
+    NorthEast(refLat(S + S / 2), -4.0, out[0].lat, out[0].lon, n, e);
+    CHECK(std::fabs(e - (2 * std::cos(5 * k) + std::sin(5 * k))) < 1e-3 && std::fabs(n) < 1e-3);
+  }
+  {  // interpolation au temps de la sonde (roulis 0 → 10° entre deux mesures) et attente de la mesure suivante
+    process::RecipeOptions o2 = o;
+    o2.offset["sonde/SD"] = {{0, 0, 3.8}};
+    auto r = MakeRecipe(o2);
+    for (int i = 0; i <= 3; ++i) Fix(r, i, 4, "R");
+    r.onSentence(0, S, Nmea("YXXDR,A,0.0,D,PTCH,A,0.0,D,ROLL"));
+    r.onSentence(1, S + S / 4, Nmea("SDDPT,12.0,"));
+    out.clear();
+    r.poll(S + S / 2, out);
+    CHECK(out.empty());  // position et roulis suivants attendus
+    r.onSentence(0, S + S / 2, Nmea("YXXDR,A,0.0,D,PTCH,A,10.0,D,ROLL"));
+    r.poll(10 * S, out);
+    CHECK(out.size() == 1 && std::fabs(out[0].z - (12.6 + 3.8 * (std::cos(5 * k) - 1))) < 1e-5);
+  }
+  {  // assiette muette plus de 1 s : correction non appliquée, état inchangé
+    process::RecipeOptions o2 = o;
+    o2.offset["sonde/SD"] = {{0, 0, 3.8}};
+    auto r = MakeRecipe(o2);
+    for (int i = 0; i <= 4; ++i) Fix(r, i, 4, "R");
+    r.onSentence(0, 0, Nmea("YXXDR,A,0.0,D,PTCH,A,10.0,D,ROLL"));
+    r.onSentence(1, 2 * S + S / 2, Nmea("SDDPT,12.0,"));
+    out.clear();
+    r.poll(10 * S, out);
+    CHECK(out.size() == 1 && std::fabs(out[0].z - 12.6f) < 1e-5 && out[0].state == SoundingState::Valid);
+    CHECK(r.counters().noAttitude == 1);
+  }
+  {  // $PASHR SBG : pilonnement positif vers le BAS dans la phrase ; navire soulevé de 0,20 m ⇒ z − 0,20
+    process::RecipeOptions o2 = o;
+    o2.offset.clear();
+    o2.pashrVariant["gnss"] = "sbg";
+    auto r = MakeRecipe(o2);
+    feed(r, 4, [](int) { return std::string("PASHR,100000.00,090.00,T,+000.00,+000.00,-000.20,0.05,0.05,0.2,2,0"); });
+    r.onSentence(1, S + S / 2, Nmea("SDDPT,12.0,"));
+    out.clear();
+    r.poll(10 * S, out);
+    CHECK(out.size() == 1 && std::fabs(out[0].z - 12.4f) < 1e-5);
+    const auto nav = r.nav();
+    CHECK(nav.heave.known && nav.heave.sentence == "PASHR" && nav.heave.variant == "sbg" && !nav.pashrVariantMissing);
+    CHECK(nav.attitude.sentence == "PASHR" && nav.heading.sentence == "PASHR");
+    CHECK(std::fabs(nav.heave.rateHz - 10.0) < 0.5);
+  }
+  {  // variantes NovAtel / WASSP : positif vers le haut
+    process::RecipeOptions o2 = o;
+    o2.offset.clear();
+    o2.pashrVariant["gnss"] = "sbg_wassp";
+    auto r = MakeRecipe(o2);
+    feed(r, 4, [](int) { return std::string("PASHR,100000.00,090.00,T,+000.00,+000.00,+000.200,0.05,0.05,0.2,2,0"); });
+    r.onSentence(1, S + S / 2, Nmea("SDDPT,12.0,"));
+    out.clear();
+    r.poll(10 * S, out);
+    CHECK(out.size() == 1 && std::fabs(out[0].z - 12.4f) < 1e-5);
+  }
+  {  // sans variante : pilonnement écarté (la phrase reste dans le brut), signalé ; HDT prime sur $PASHR pour le cap
+    process::RecipeOptions o2 = o;
+    o2.offset.clear();
+    auto r = MakeRecipe(o2);
+    feed(r, 4, [](int i) {
+      return i % 2 ? std::string("GPHDT,91.00,T")
+                   : std::string("PASHR,100000.00,090.00,T,+001.00,+000.00,-000.20,0.05,0.05,0.2,2,0");
+    });
+    r.onSentence(1, S + S / 2, Nmea("SDDPT,12.0,"));
+    out.clear();
+    r.poll(10 * S, out);
+    CHECK(out.size() == 1 && std::fabs(out[0].z - 12.6f) < 1e-5);
+    const auto nav = r.nav();
+    CHECK(!nav.heave.known && nav.pashrVariantMissing && nav.heading.sentence == "HDT");
+  }
+  {  // pilonnement « ne pas corriger »
+    process::RecipeOptions o2 = o;
+    o2.offset.clear();
+    o2.pashrVariant["gnss"] = "sbg";
+    o2.useHeave = false;
+    auto r = MakeRecipe(o2);
+    feed(r, 4, [](int) { return std::string("PASHR,100000.00,090.00,T,+000.00,+000.00,-000.20,0.05,0.05,0.2,2,0"); });
+    r.onSentence(1, S + S / 2, Nmea("SDDPT,12.0,"));
+    out.clear();
+    r.poll(10 * S, out);
+    CHECK(out.size() == 1 && std::fabs(out[0].z - 12.6f) < 1e-5 && !r.nav().heave.known && !r.nav().pashrVariantMissing);
+  }
+  {  // identifiant de la recette : version 0.2, réglages du navire dans la description
+    process::RecipeOptions o2 = o;
+    o2.offset["sonde/SD"] = {{1.0, 0.3, 3.8}};
+    o2.pashrVariant["gnss"] = "sbg";
+    const std::string js = service::DirectRecipeJson(o2);
+    CHECK(js.find("\"version\":\"0.2\"") != std::string::npos);
+    CHECK(js.find("\"offset_m\":{\"sonde/SD\":[1,0.3,3.8]}") != std::string::npos);
+    CHECK(js.find("\"pashr\":{\"gnss\":\"sbg\"}") != std::string::npos);
+    CHECK(service::DirectRecipeId(o2).compare(0, 11, "direct-0.2-") == 0);
+    CHECK(service::DirectRecipeId(o2) != service::DirectRecipeId(o));
+  }
+  std::printf("recette « direct » 0.2 (corrections navire) : OK\n");
   return 0;
 }
 
@@ -776,7 +964,7 @@ int TestService(const fs::path& base, const std::vector<Line>& capture, const Ex
   bathycore::model::HbjReader rd;
   CHECK(rd.open(files[0], err));
   CHECK(rd.count() == sa.size() && rd.header().simulated && !rd.header().zrefDatum);
-  CHECK(rd.header().json.find("\"recipe\":\"direct-0.1-") != std::string::npos);
+  CHECK(rd.header().json.find("\"recipe\":\"direct-0.2-") != std::string::npos);
   CHECK(rd.header().json.find("\"streams\":[{\"id\":1,\"sensor\":\"Sondeur SD (DPT, UDP:127.0.0.1:0)\"") !=
         std::string::npos);
   std::vector<Sounding> hs;
@@ -964,6 +1152,7 @@ int Run(const std::vector<std::string>& args) {
   CHECK(!ec);
   int fail = TestDecode();
   if (!fail) fail = TestRecipe();
+  if (!fail) fail = TestRecipeVessel();
   if (!fail) fail = TestService(dir, capture, ex, isLight ? 2.0 : 4.0, cross);  // ×4 : 60 s
   if (fail) {
     std::printf("ÉCHEC : fichiers gardés dans %s\n", dir.u8string().c_str());

@@ -30,6 +30,20 @@
 //    prend l'état le plus mauvais de ses sources ;
 //  - simulé : session simulée, `$PHBSIM` vu sur la connexion du sondeur ou du GNSS, ou fix 8 ;
 //  - ordre G5 dans chaque flux (t croissant ou égal) ; une sonde qui reculerait est comptée, jamais envoyée.
+// Recette 0.2 (consigne T08, A-VALIDER Q34) : corrections navire. Repère du contrat C2 § 1 (x avant, y tribord, z bas ;
+// roulis + tribord vers le bas, tangage + étrave vers le haut, pilonnement + vers le haut) :
+//  - décalage du transducteur par rapport au point dont le GNSS donne la position (antenne ou centrale), même clé
+//    que l'immersion ; tourné par le cap, le tangage et le roulis (R = Rz(cap)·Ry(tangage)·Rx(roulis)) ;
+//  - empreinte à la verticale du transducteur (Q34 g : portée minimale du cône) : position GNSS + composantes
+//    nord / est du décalage tourné ; sans cap, décalage horizontal non appliqué (état inchangé, Q34 c) ;
+//  - z = profondeur sous le transducteur + immersion + (composante verticale du décalage tourné − décalage
+//    vertical) − pilonnement du point GNSS ; sans assiette ou sans pilonnement : terme non appliqué (Q34 d) ;
+//  - cap : HDT / THS, puis $PASHR, puis HDG (déclinaison donnée), puis route fond au-delà de `cogMinSpeedMs`,
+//    puis dernier cap connu pendant `headingHoldNs` ; assiette : $PASHR puis XDR ; pilonnement : $PASHR dont la
+//    variante est réglée sur la connexion (sans variante : écarté, Q34 e ; la phrase reste dans le brut) ;
+//  - grandeurs interpolées au temps de la sonde entre deux mesures espacées d'au plus `attitudeGapNs`, jamais
+//    extrapolées (la sonde attend la mesure suivante au plus `attitudeGapNs`) ; source choisie comme le GNSS :
+//    la première vue, remplacée par une source de meilleur rang ou si elle se tait (`gnssSilenceNs`).
 // Phrases à somme fausse ou absente : jamais utilisées (elles sont dans le brut).
 // onSentence : fils des connexions ; poll et lectures d'état : fil du service. Toutes les méthodes sont sûres entre
 // fils.
@@ -37,6 +51,7 @@
 
 #include "bathycore/model/Hbj.h"
 
+#include <array>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -59,7 +74,18 @@ struct RecipeOptions {
   // immersion du transducteur (m, positive vers le bas) : clé « connexion/émetteur » (ex. « sonde/SD ») ou
   // « connexion »
   std::map<std::string, double> transducerDepth;
+  // décalage du transducteur par rapport au point de position GNSS (m : avant, tribord, bas), même clé
+  std::map<std::string, std::array<double, 3>> offset;
+  bool useHeading = true, useAttitude = true, useHeave = true;  // « auto » / « none » (Q34 b)
+  // variante de $PASHR par connexion : « novatel », « sbg », « sbg_wassp » ; absente : pilonnement écarté
+  std::map<std::string, std::string> pashrVariant;
+  double cogMinSpeedMs = 0.5;              // route fond prise comme cap au-delà (Q34 c)
+  int64_t headingHoldNs = 30000000000LL;   // dernier cap connu gardé
+  int64_t attitudeGapNs = 1000000000LL;    // mesures plus espacées, ou capteur muet : pas de correction (Q34 d)
 };
+
+// Variante de $PASHR connue ; `heaveDown` : pilonnement de la phrase positif vers le bas
+bool PashrVariant(const std::string& v, bool* heaveDown = nullptr);
 
 // Connexion vue par la recette (même ordre que les connexions de l'acquisition)
 struct RecipeSource {
@@ -92,11 +118,27 @@ struct RecipeGnss {
   bool simulated = false;
 };
 
+// Source d'une correction (état visible, message status « nav »)
+struct RecipeNavSource {
+  bool known = false;
+  int source = -1;       // connexion
+  std::string sentence;  // « HDT », « THS », « HDG », « PASHR », « XDR », « COG » (route fond)
+  std::string variant;   // $PASHR : variante réglée
+  double rateHz = 0;     // sur les 10 dernières secondes
+};
+struct RecipeNav {
+  RecipeNavSource heading, attitude, heave;
+  bool pashrVariantMissing = false;  // $PASHR reçue d'une connexion sans variante réglée : pilonnement écarté
+};
+
 struct RecipeCounters {
   uint64_t depthSentences = 0;  // DPT / DBT justes reçues
   uint64_t otherPath = 0;       // du chemin non retenu (restent dans le brut)
   uint64_t noPosition = 0;      // sondes écartées faute de position
   uint64_t produced = 0;
+  uint64_t noHeading = 0;       // décalage horizontal non nul non appliqué faute de cap
+  uint64_t noAttitude = 0;      // décalage non nul sans correction d'assiette
+  uint64_t noHeave = 0;         // sondes sans pilonnement alors qu'une source de pilonnement a été vue
 };
 
 class DirectRecipe {
@@ -112,6 +154,7 @@ class DirectRecipe {
   std::vector<RecipeStream> streams() const;
   RecipeGnss gnss() const;
   RecipeCounters counters() const;
+  RecipeNav nav() const;
   // Vrai si une source qui sert à la recette est simulée
   bool simulated() const;
   // Connexion simulée (session simulée ou $PHBSIM vu)
@@ -130,6 +173,8 @@ class DirectRecipe {
     int sats = -1;
     double hdop = -1;
     int64_t drStart = -1;  // mono du début de l'estime en cours (fix 6), -1 sinon
+    double cog = -1;       // route fond vraie (°), -1 inconnue
+    double sog = -1;       // vitesse fond (m/s), -1 inconnue
   };
   struct Gnss {
     std::deque<Fix> fixes;
@@ -140,7 +185,24 @@ class DirectRecipe {
     int64_t mono = 0;
     double z = 0;
     bool doubtful = false;  // immersion inconnue
+    std::array<double, 3> offset{{0, 0, 0}};
   };
+  // Grandeur mesurée par une source (cap, assiette, pilonnement)
+  struct Sample {
+    int64_t mono = 0;
+    double v = 0;
+  };
+  enum Quantity { kHeading = 0, kAttitude = 1, kHeave = 2, kQuantities = 3 };
+  struct Provider {
+    int source = 0;
+    std::string sentence;  // « HDT »…
+    std::string variant;
+    int rank[kQuantities] = {0, 0, 0};
+    int64_t last[kQuantities] = {0, 0, 0};
+    std::deque<Sample> heading, roll, pitch, heave;
+    std::deque<int64_t> recent[kQuantities];
+  };
+  using ProviderKey = std::pair<int, std::string>;  // connexion × adresse de la phrase
   struct Sounder {
     int source = 0;
     std::string talker;
@@ -153,7 +215,13 @@ class DirectRecipe {
   void addStream(Sounder& s, int path);
   bool resolve(const Pending& p, int64_t nowMono, bathycore::model::Sounding& out, bool& wait);
   int stateOf(const Fix& f, int64_t mono, bool& dr) const;
-  double draft(int source, const std::string& talker, bool& known) const;
+  double draft(int source, const std::string& talker, bool& known, std::array<double, 3>& offset) const;
+  void onAttitude(int source, int64_t mono, std::string_view s);
+  void addSample(const ProviderKey& key, Quantity q, int rank, int64_t mono);
+  // 1 : valeur ; 0 : absente ; -1 : attendre la mesure suivante
+  int interp(const std::deque<Sample>& s, int64_t t, int64_t now, bool angle, double& v) const;
+  int heading(int64_t t, int64_t now, const Fix* a, const Fix* b, double w, double& deg) const;
+  RecipeNavSource navSource(Quantity q) const;
 
   const RecipeOptions o_;
   const std::vector<RecipeSource> src_;
@@ -168,6 +236,12 @@ class DirectRecipe {
   std::vector<std::deque<int64_t>> recent_;    // par flux : mono des sondes des 10 dernières s
   std::vector<bool> simSource_;                // $PHBSIM vu sur la connexion
   RecipeCounters cnt_;
+  std::map<ProviderKey, Provider> providers_;
+  ProviderKey sel_[kQuantities] = {{-1, std::string()}, {-1, std::string()}, {-1, std::string()}};
+  bool heaveSeen_ = false;
+  bool pashrVariantMissing_ = false;
+  int64_t lastMono_ = 0;     // dernière phrase reçue
+  std::string lastNavSig_;   // sources de cap / assiette / pilonnement au dernier poll
   bool changed_ = true;
   int lastFix_ = -2;
   bool lastDr_ = false;

@@ -27,8 +27,10 @@ hydrobridge info …\2026-11-30_1828_213f4876.hbj --json         # un journal, s
 
 - **Brut** : session, version de HydroBridge, identifiant anonyme de l'installation, **SIMULATION** le cas échéant,
   début, fin et durée, fichiers (taille, *complet* ou *coupé (arrêt brutal)*), connexions (transport, nombre de
-  messages, première et dernière heure), immersion des sondeurs enregistrée, repères d'horloge, événements (début
-  et fin de session, pertes et retours de source, réglages changés, notes).
+  messages, première et dernière heure), navire enregistré (immersion et position de chaque sondeur par rapport
+  au GNSS ; cap, assiette et pilonnement « automatique » ou « ne pas corriger » ; variante de `$PASHR` des
+  connexions), repères d'horloge, événements (début et fin de session, pertes et retours de source, réglages
+  changés, notes).
 - **Journal** : format, référence des profondeurs, recette, nombre de sondes par état (valides, douteuses,
   rejetées, interpolées), à l'estime, rejouées, sondes par flux (sondeur) avec leur période, emprise et
   profondeurs extrêmes.
@@ -44,7 +46,11 @@ hydrobridge rejeu <dossier de session> --remplacer              # remplace le jo
 ```
 
 Les phrases du brut passent, à leur **heure de réception enregistrée**, dans la recette « direct » (celle du
-service) avec l'**immersion des sondeurs enregistrée dans le brut**. Le résultat est un nouveau journal `.hbj`,
+service) avec les **réglages du navire enregistrés dans le brut** (immersion et position des sondeurs, cap,
+assiette, pilonnement, variante de `$PASHR` : corrections navire, recette 0.2) ; un brut enregistré avant ces
+réglages est rejoué sans décalage ni assiette. Le résultat affiche aussi les sondes sans cap, sans assiette ou
+sans pilonnement, et prévient si des `$PASHR` sont arrivées d'une connexion sans variante réglée (pilonnement
+écarté, phrases gardées dans le brut). Le résultat est un nouveau journal `.hbj`,
 de même nom que celui du direct, dont les sondes portent la marque **« rejeu »** (données simulées : toujours
 marquées). Sur une session complète, ce sont les mêmes sondes que celles du direct ; c'est la base du
 post-traitement (autres recettes plus tard). Un journal de la même session déjà présent dans le dossier de sortie

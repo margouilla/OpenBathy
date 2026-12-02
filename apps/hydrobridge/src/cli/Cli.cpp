@@ -329,10 +329,23 @@ void PrintRaw(const CliContext& c, const RawSessionInfo& s, const RawScan& sc) {
     if (ch.firstNs >= 0) l += ", " + TextUtcNs(ch.firstNs) + " → " + TextUtcNs(ch.lastNs);
     c.out(l);
   }
-  for (const auto& kv : s.transducerDepth) {
+  const auto m2 = [](double v) {
     char b[32];
-    std::snprintf(b, sizeof b, "%.2f", kv.second);
-    c.out(Format(Tr("  immersion du sondeur {0} : {1} m"), {kv.first, std::string(b)}));
+    std::snprintf(b, sizeof b, "%.2f", v);
+    return std::string(b);
+  };
+  for (const auto& sd : s.config.sounders) {
+    c.out(Format(Tr("  immersion du sondeur {0} : {1} m"), {sd.key, m2(sd.transducerDepthM)}));
+    if (sd.offsetM[0] != 0 || sd.offsetM[1] != 0 || sd.offsetM[2] != 0)
+      c.out(Format(Tr("  position du sondeur {0} par rapport au GNSS : avant {1} m, tribord {2} m, dessous {3} m"),
+                   {sd.key, m2(sd.offsetM[0]), m2(sd.offsetM[1]), m2(sd.offsetM[2])}));
+  }
+  if (s.configKnown) {
+    const auto mode = [](bool on) { return on ? Tr("automatique") : Tr("ne pas corriger"); };
+    c.out(Format(Tr("  cap : {0} ; assiette : {1} ; pilonnement : {2}"),
+                 {mode(s.config.useHeading), mode(s.config.useAttitude), mode(s.config.useHeave)}));
+    for (const auto& kv : s.config.pashrVariant)
+      c.out(Format(Tr("  variante de $PASHR de {0} : {1}"), {kv.first, kv.second}));
   }
   c.out(Format(Tr("  repères d'horloge : {0}"), {std::to_string(sc.clockMarks)}));
   c.out(Format(Tr("  événements : {0}"), {std::to_string(sc.events.size())}));
@@ -362,8 +375,21 @@ void JsonRaw(JsonWriter& w, const RawSessionInfo& s, const RawScan& sc) {
     w.beginObject().key("name").value(ch.topic.substr(5)).key("transport").value(ch.transport).key("messages")
         .value(ch.messages).key("first_ns").value(ch.firstNs).key("last_ns").value(ch.lastNs).endObject();
   w.endArray().key("transducer_depth_m").beginObject();
-  for (const auto& kv : s.transducerDepth) w.key(kv.first).value(kv.second);
-  w.endObject().key("clock_marks").value(sc.clockMarks).key("events").beginArray();
+  for (const auto& sd : s.config.sounders) w.key(sd.key).value(sd.transducerDepthM);
+  w.endObject().key("offset_m").beginObject();
+  for (const auto& sd : s.config.sounders)
+    w.key(sd.key).beginArray().value(sd.offsetM[0]).value(sd.offsetM[1]).value(sd.offsetM[2]).endArray();
+  w.endObject().key("attitude");
+  if (!s.configKnown) {
+    w.null();
+  } else {
+    w.beginObject().key("heading").value(s.config.useHeading ? "auto" : "none");
+    w.key("attitude").value(s.config.useAttitude ? "auto" : "none");
+    w.key("heave").value(s.config.useHeave ? "auto" : "none").key("pashr").beginObject();
+    for (const auto& kv : s.config.pashrVariant) w.key(kv.first).value(kv.second);
+    w.endObject().endObject();
+  }
+  w.key("clock_marks").value(sc.clockMarks).key("events").beginArray();
   for (const auto& e : sc.events) {
     w.beginObject().key("t_ns").value(e.tNs).key("type").value(e.type);
     if (!e.connection.empty()) w.key("connection").value(e.connection);
@@ -513,9 +539,8 @@ int CmdReplayOffline(const Parsed& p, const CliContext& c, const RawSessionInfo&
   so.hbVersion = c.hbVersion;
   so.hydrosimSession = s.hydrosimSession;
   so.simulated = s.simulated;
-  so.nameUs = s.firstNs / 1000;
-  process::RecipeOptions ro;
-  ro.transducerDepth = s.transducerDepth;
+  so.nameUs = (s.startNs >= 0 ? s.startNs : s.firstNs) / 1000;  // même nom que le journal du direct
+  const process::RecipeOptions ro = s.recipe;
   service::ReplayJournalResult r;
   std::string err;
   c.out(Format(Tr("rejeu de la session {0} ({1} fichiers bruts)…"), {s.sessionId, std::to_string(s.files.size())}));
@@ -531,6 +556,15 @@ int CmdReplayOffline(const Parsed& p, const CliContext& c, const RawSessionInfo&
                   st.active ? std::string() : Tr(" (chemin remplacé)")}));
   if (r.counters.noPosition)
     c.out(Format(Tr("  {0} sondes écartées faute de position"), {std::to_string(r.counters.noPosition)}));
+  if (r.counters.noHeading)
+    c.out(Format(Tr("  {0} sondes sans cap : décalage horizontal non appliqué"), {std::to_string(r.counters.noHeading)}));
+  if (r.counters.noAttitude)
+    c.out(Format(Tr("  {0} sondes sans assiette : correction d'assiette non appliquée"),
+                 {std::to_string(r.counters.noAttitude)}));
+  if (r.counters.noHeave)
+    c.out(Format(Tr("  {0} sondes sans pilonnement"), {std::to_string(r.counters.noHeave)}));
+  if (r.pashrVariantMissing)
+    c.out(Tr("  $PASHR reçue sans variante réglée : pilonnement écarté (les phrases restent dans le brut)"));
   for (const auto& f : r.files) c.out(Format(Tr("journal : {0}"), {f}));
   if (r.simulated) c.out(Tr("SIMULATION : données simulées (HydroSim)"));
   return kOk;
@@ -587,7 +621,7 @@ int CmdReplayServe(const Parsed& p, const CliContext& c, const RawSessionInfo& s
   so.raw.simulated = s.simulated;
   so.raw.hydrosimSession = s.hydrosimSession;
   so.journalDir = tmp;
-  so.recipe.transducerDepth = s.transducerDepth;
+  so.recipe = s.recipe;
   so.batchNs = static_cast<int64_t>(cfg.batchS * 1e9);
   so.forward = fwd;
   so.wsAddress = cfg.netAddress;

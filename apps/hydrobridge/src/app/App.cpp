@@ -268,8 +268,9 @@ struct App::Impl {
     }
     w.key("raw").beginObject().key("files_closed").value(static_cast<uint64_t>(svc.rawFiles().size()));
     w.key("bytes").value(bytes).key("free_bytes").value(freeBytes).endObject();
+    const std::vector<io::ConnectionStatus> conns = svc.connections();
     w.key("sources").beginArray();
-    for (const auto& s : svc.connections()) {
+    for (const auto& s : conns) {
       w.beginObject().key("name").value(s.name);
       for (const auto& cc : c.connections)
         if (cc.name == s.name) w.key("transport").value(io::TransportText(cc));
@@ -295,6 +296,24 @@ struct App::Impl {
       w.key("simulated").value(s.simulated).key("order_refused").value(s.orderRefused).endObject();
     }
     w.endArray();
+    // sources des corrections navire (T08, A-VALIDER Q34 f) : null = aucune
+    const process::RecipeNav nv = svc.recipeNav();
+    const auto navSrc = [&](const char* k, const process::RecipeNavSource& x) {
+      w.key(k);
+      if (!x.known) {
+        w.null();
+        return;
+      }
+      const std::string name =
+          x.source >= 0 && x.source < static_cast<int>(conns.size()) ? conns[static_cast<size_t>(x.source)].name : "";
+      w.beginObject().key("connection").value(name).key("sentence").value(x.sentence);
+      w.key("variant").value(x.variant).key("rate_hz").value(x.rateHz).endObject();
+    };
+    w.key("nav").beginObject();
+    navSrc("heading", nv.heading);
+    navSrc("attitude", nv.attitude);
+    navSrc("heave", nv.heave);
+    w.key("pashr_variant_missing").value(nv.pashrVariantMissing).endObject();
     const auto jf = svc.journalFiles();
     w.key("journal").value(jf.empty() ? std::string() : util::U8Path(jf.back()).filename().u8string());
     w.endObject();
@@ -337,7 +356,7 @@ struct App::Impl {
     so.raw.clockIntervalNs = static_cast<int64_t>(c.clockS * 1e9);
     so.connections = c.connections;
     so.forward = c.forward;
-    for (const auto& s : c.sounders) so.recipe.transducerDepth[s.key] = s.transducerDepthM;
+    so.recipe = RecipeFromConfig(c);
     so.batchNs = static_cast<int64_t>(c.batchS * 1e9);
     return so;
   }

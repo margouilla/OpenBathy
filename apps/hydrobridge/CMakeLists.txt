@@ -191,6 +191,17 @@ if(HB_BUILD_TESTS)
     --capture ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_nmea0183.tsv
     --expected ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_c2_attendu.tsv --cross ${_hb_cross})
   set_tests_properties(hydrobridge_ws PROPERTIES TIMEOUT 600 FIXTURES_SETUP hb_ws_croise)
+  # corrections navire (T08) : captures HydroSim (données simulées) passées dans la recette « direct » 0.2 au temps
+  # simulé, réglages lus dans l'entête du fichier attendu ; sondes comparées au calcul indépendant
+  # (tools/c2_expected.py --cas) : Ellipse-D (HDT, $PASHR sbg) et HS75 avec THS et XDR
+  add_executable(test_recipe_capture ${OPENBATHY_ROOT}/tests/hydrobridge/test_recipe_capture.cpp)
+  target_link_libraries(test_recipe_capture PRIVATE hb_app)
+  add_test(NAME hydrobridge_recette_t08 COMMAND test_recipe_capture
+    --capture ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_nmea0183_t08.tsv
+    --expected ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_c2_attendu_t08.tsv --nav HDT,PASHR,PASHR)
+  add_test(NAME hydrobridge_recette_t08_xdr COMMAND test_recipe_capture
+    --capture ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_nmea0183_t08_xdr.tsv
+    --expected ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_c2_attendu_t08_xdr.tsv --nav THS,XDR,-)
   # service autonome (T05a) : configuration, identifiant d'installation, appairage, commandes, début / fin
   # d'enregistrement, pages HTTP, capture HydroSim (données simulées) rejouée ; puis l'exécutable lui-même (lancé,
   # page et WebSocket, arrêt propre)
@@ -209,7 +220,8 @@ if(HB_BUILD_TESTS)
   set(_hb_cli_fixture ${CMAKE_CURRENT_BINARY_DIR}/cli_csv)
   add_test(NAME hydrobridge_cli COMMAND test_cli --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_cli
     --capture ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_nmea0183.tsv
-    --expected-csv ${OPENBATHY_ROOT}/tests/hydrobridge/data/export_attendu.csv --fixture ${_hb_cli_fixture})
+    --expected-csv ${OPENBATHY_ROOT}/tests/hydrobridge/data/export_attendu.csv --fixture ${_hb_cli_fixture}
+    --capture-t08 ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_nmea0183_t08.tsv)
   set_tests_properties(hydrobridge_cli PROPERTIES TIMEOUT 300 FIXTURES_SETUP hb_cli_csv)
 
   # page web : syntaxe du JavaScript (Node.js, s'il est là ; présent sur les machines de la CI)
@@ -225,6 +237,15 @@ if(HB_BUILD_TESTS)
       --root ${OPENBATHY_ROOT})
     add_test(NAME hydrobridge_c2_attendu
       COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/c2_expected.py --check)
+    # recette 0.2 (T08) : fichiers attendus reproduits ; corrections comparées à la vérité de HydroSim (seuils et
+    # raisons : THRESHOLDS de tools/c2_expected.py)
+    foreach(_cas t08 t08_xdr)
+      add_test(NAME hydrobridge_c2_attendu_${_cas}
+        COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/c2_expected.py --cas ${_cas} --check)
+    endforeach()
+    add_test(NAME hydrobridge_verite_t08
+      COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/c2_expected.py --cas t08
+              --verite ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_verite_t08.tsv)
     # essai croisé : sondes de hydrobridge_ws recalculées par tools/c2_expected.py aux heures de réception réelles
     # (relues dans le brut), comparées exactement ; indépendant du rythme de la machine
     add_test(NAME hydrobridge_ws_croise

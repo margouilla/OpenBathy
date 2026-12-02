@@ -283,7 +283,25 @@
                  (x.simulated ? ' [' + T('simulé') + ']' : '') + ' · ' + T('refusées (ordre)') + ' ' +
                  numFmt(x.order_refused)]);
     l.append(kv(rows));
+    if (st.live.nav) l.append(el('p', null, navLine(st.live.nav)));
     renderLog();
+  }
+
+  // « Cap : HDT (nmea, 10 Hz) — Assiette : $PASHR SBG (nmea, 10 Hz) — Pilonnement : aucun » (Q34 f)
+  function navLine(n) {
+    const variants = { novatel: 'NovAtel', sbg: 'SBG', sbg_wassp: 'SBG WASSP' };
+    const one = (x, heave) => {
+      if (!x) return heave && n.pashr_variant_missing ? T('variante de $PASHR à choisir') : T('aucun');
+      let name = x.sentence;
+      if (name === 'COG') name = T('route fond');
+      else if (name === 'HDG') name = T('HDG (magnétique corrigé)');
+      else if (name === 'PASHR') name = '$PASHR' + (x.variant ? ' ' + (variants[x.variant] || x.variant) : '');
+      const where = x.sentence === 'COG' ? x.connection
+        : x.connection + ', ' + numFmt(x.rate_hz, 0) + ' ' + T('Hz');
+      return name + ' (' + where + ')';
+    };
+    return F(T('Cap : {0} — Assiette : {1} — Pilonnement : {2}'), one(n.heading, false), one(n.attitude, false),
+             one(n.heave, true));
   }
 
   function renderLog() {
@@ -366,18 +384,41 @@
       renderSettings();
     } }, '+ ' + T('Ajouter une connexion')));
 
-    // sondeurs
+    // sondeurs : immersion et position du transducteur par rapport au point de position GNSS (T08, Q34 f)
     const snd = el('fieldset', null, el('legend', null, T('Sondeurs')),
-      el('p', { class: 'muted' }, T('Immersion du transducteur (m)') + ' — ' + T('connexion ou connexion/émetteur')));
-    m.sounders.forEach((s, i) => snd.append(el('div', { class: 'row' },
-      input(s, 'key', { placeholder: 'nmea/SD' }), input(s, 'transducer_depth_m', { num: true }),
-      el('button', { type: 'button', class: 'danger', disabled: !canCommand(),
-                     onclick: () => { m.sounders.splice(i, 1); touch(); renderSettings(); } }, T('Supprimer')))));
+      el('p', { class: 'muted' }, T('Position du transducteur par rapport au point de position GNSS (antenne ou centrale)')));
+    if (m.sounders.length) {
+      const rows = m.sounders.map((s, i) => {
+        if (!Array.isArray(s.offset_m)) s.offset_m = [0, 0, 0];
+        return el('tr', null, el('td', null, input(s, 'key', { placeholder: 'nmea/SD' })),
+          el('td', null, input(s, 'transducer_depth_m', { num: true })),
+          el('td', null, input(s.offset_m, 0, { num: true })), el('td', null, input(s.offset_m, 1, { num: true })),
+          el('td', null, input(s.offset_m, 2, { num: true })),
+          el('td', null, el('button', { type: 'button', class: 'danger', disabled: !canCommand(),
+                                        onclick: () => { m.sounders.splice(i, 1); touch(); renderSettings(); } }, T('Supprimer'))));
+      });
+      snd.append(el('table', null,
+        el('thead', null, el('tr', null, el('th', null, T('Connexion/émetteur')), el('th', null, T('Immersion (m)')),
+          el('th', null, T('Avant (m)')), el('th', null, T('Tribord (m)')), el('th', null, T('Dessous (m)')), el('th', null, ''))),
+        el('tbody', null, rows)));
+    }
     snd.append(el('button', { type: 'button', disabled: !canCommand(), onclick: () => {
-      m.sounders.push({ key: (m.connections[0] ? m.connections[0].name : 'nmea'), transducer_depth_m: 0.5 });
+      m.sounders.push({ key: (m.connections[0] ? m.connections[0].name : 'nmea'), transducer_depth_m: 0.5, offset_m: [0, 0, 0] });
       touch();
       renderSettings();
     } }, '+ ' + T('Ajouter')));
+
+    // cap et assiette (Q34 b, f) : automatique ou ne pas corriger
+    if (!m.attitude) m.attitude = { heading: 'auto', attitude: 'auto', heave: 'auto' };
+    const att = el('fieldset', null, el('legend', null, T('Cap et assiette')),
+      [['heading', T('Cap')], ['attitude', T('Assiette')], ['heave', T('Pilonnement')]].map(([k, name]) =>
+        el('div', null, el('span', { class: 'lead' }, name),
+          [['auto', T('automatique')], ['none', T('ne pas corriger')]].map(([v, t]) => {
+            const r = el('input', { type: 'radio', name: 'att_' + k, value: v, disabled: !canCommand() });
+            r.checked = (m.attitude[k] || 'auto') === v;
+            r.addEventListener('change', () => { if (r.checked) { m.attitude[k] = v; touch(); } });
+            return lbl(r, t);
+          }))));
 
     // renvoi
     const fw = m.forward;
@@ -427,7 +468,7 @@
         dirty = false; saveMsg = null; editing = -1; model = JSON.parse(JSON.stringify(config)); renderSettings();
       } }, T('Annuler les changements')),
       el('button', { type: 'button', class: 'primary', disabled: !canCommand(), onclick: save }, T('Enregistrer les réglages')));
-    form.replaceChildren(...[g, conns, snd, fwd, raw, live, net, msg, actions].filter((x) => x));
+    form.replaceChildren(...[g, conns, snd, att, fwd, raw, live, net, msg, actions].filter((x) => x));
   }
 
   function connEditor(c) {
@@ -448,8 +489,14 @@
                        input(c, 'address', { placeholder: c.kind === 'tcp' ? '192.168.4.1' : T('toutes les interfaces') })),
                    lbl(T('Port'), input(c, 'port', { num: true, int: true })));
       }
+      const pv = { pashr: c.pashr || '' };
       parts.push(lbl(T('Délai de silence (s)'), input(c, 'silence_s', { num: true })),
                  lbl(T('Nouvel essai (s)'), input(c, 'retry_s', { num: true })),
+                 lbl(T('Variante de $PASHR'), select(pv, 'pashr', [['', T('— non réglée —')],
+                   ['novatel', T('NovAtel / Trimble (pilonnement vers le haut)')],
+                   ['sbg', T('SBG Ellipse (pilonnement vers le bas)')],
+                   ['sbg_wassp', T('SBG, sortie WASSP (pilonnement vers le haut)')]],
+                   () => { if (pv.pashr) c.pashr = pv.pashr; else delete c.pashr; })),
                  el('button', { type: 'button', onclick: () => { editing = -1; renderSettings(); } }, T('Valider')));
       box.replaceChildren(...parts);
     };

@@ -80,6 +80,8 @@ class RawRecorder {
   // Heure UTC (ns) d'une heure monotone de la session (même décalage que log_time, fixé à l'ouverture) : temps des
   // sondes de la recette « direct »
   int64_t utcNs(int64_t monoNs) const;
+  // Heure UTC (ns) de l'événement « session_start » du brut : heure du nom du journal (direct et rejeu)
+  int64_t startUtcNs() const;
 
   // Ajoute une connexion (canal /raw/<name>) ; rend son numéro, ou -1 (error())
   int addConnection(const RawConnection& c);

@@ -129,17 +129,25 @@ bool OpenRawSession(const std::vector<std::string>& files, RawSessionInfo& out, 
     }
     if (!reg.empty()) out.registry = reg.back();
   }
-  // immersion des sondeurs : clé « sounders » de la configuration rangée dans le registre (absente : aucune)
-  Json j;
-  std::string je;
-  if (!out.registry.empty() && Json::Parse(out.registry, j, je) && j["sounders"].isArray())
-    for (const auto& s : j["sounders"].items()) {
-      const std::string key = s["key"].str();
-      const double d = s["transducer_depth_m"].num(-1);
-      if (!key.empty() && d >= 0) out.transducerDepth[key] = d;
+  // réglages de la recette : configuration rangée dans le registre (autre registre : aucune correction)
+  if (!out.registry.empty()) {
+    std::vector<std::string> errors;
+    if (!app::RegistryConfig(out.registry, out.config, out.configKnown, errors)) {
+      err = Format(Tr("réglages enregistrés dans le brut illisibles : {0}"), {errors.empty() ? std::string() : errors.front()});
+      return false;
     }
-  // premier message d'une connexion
+  }
+  out.recipe = app::RecipeFromConfig(out.config);
+  out.recipe.sessionSimulated = out.simulated;
+  // début de session (écrit avant toute phrase) et premier message d'une connexion
   const bool ok = rs.forEach([&](const io::RawMessage& m) {
+    if (m.channel->topic == "/hb/events" && out.startNs < 0) {
+      bathycore::util::Json j;
+      std::string e;
+      if (bathycore::util::Json::Parse(m.text(), j, e) && j["type"].str() == "session_start")
+        out.startNs = static_cast<int64_t>(m.logTime);
+      return true;
+    }
     if (m.channel->topic.compare(0, kRaw.size(), kRaw) != 0) return true;
     out.firstNs = static_cast<int64_t>(m.logTime);
     return false;

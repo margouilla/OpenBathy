@@ -2,6 +2,40 @@
 
 ## Non publié
 
+### 2026-12-02 — T08 : corrections navire (recette « direct » 0.2)
+
+- **Décodage NMEA 0183** (`decode/Nmea0183`) : cap `HDT`, `THS` (mode A / E), `HDG` (déclinaison donnée), assiette
+  `XDR` (`PTCH` / `PITCH`, `ROLL`), **`$PASHR`** (cap, roulis, tangage, pilonnement tel qu'écrit) ; route fond de
+  `RMC` et `VTG`. Exemples des documentations NovAtel et SBG relus par les essais.
+- **Recette « direct » 0.2** (contrat C2 v0.8 § 3 bis ; A-VALIDER Q34) : décalage de chaque transducteur par
+  rapport au point de position GNSS tourné par le cap et l'assiette (empreinte à la verticale du transducteur),
+  variation d'immersion due à l'assiette, pilonnement ; sources de cap (`HDT` / `THS`, `$PASHR`, `HDG`, route fond
+  au-delà de 0,5 m/s, dernier cap pendant 30 s), d'assiette (`$PASHR`, `XDR`) et de pilonnement (`$PASHR` selon la
+  variante de la connexion : `novatel`, `sbg`, `sbg_wassp` ; sans variante, écarté des sondes, phrases gardées
+  dans le brut) ; valeurs interpolées au temps de la sonde, jamais extrapolées ; décalages nuls : sondes de la
+  0.1. Identifiant `direct-0.2-<empreinte>` ; description JSON de la recette avec le navire et les sources.
+- **Réglages** (`hydrobridge.json`, enregistrés dans le brut) : `connections[].pashr`, `sounders[].offset_m`
+  (avant, tribord, dessous ; −50 à 50 m), `attitude` (`heading`, `attitude`, `heave` : `auto` | `none`).
+- **Rejeu** : réglages du navire relus dans `registry.json` (`RegistryConfig`, `RecipeFromConfig` : une seule
+  implémentation pour le service et le rejeu) ; brut sans ces clés rejoué comme avant. `info` montre le navire
+  enregistré ; `rejeu` compte les sondes sans cap, sans assiette, sans pilonnement et signale une `$PASHR` sans
+  variante réglée.
+- **Page web** : tableau des sondeurs (immersion, avant, tribord, dessous), section *Cap et assiette*
+  (automatique / ne pas corriger), variante de `$PASHR` dans l'éditeur de connexion, ligne « Cap : … —
+  Assiette : … — Pilonnement : … » dans la carte *Direct* ; état `live.nav` ; message `status` : champ `nav`
+  (ajout compatible). Textes anglais dans `LangEn.inc`.
+- **Essais** (HydroSim v0.9.2, données simulées) : sets `set_t08.json` (SBG Ellipse-D : `HDT`, `$PASHR` sbg) et
+  `set_t08_xdr.json` (`THS`, `XDR`), captures et vérité réduite (`tools/make_nmea_capture.py --set --session
+  --duree --verite`) ; calcul indépendant de la recette 0.2 (`tools/c2_expected.py --cas`) comparé à la recette
+  C++ (`hydrobridge_recette_t08`, `hydrobridge_recette_t08_xdr` : sondes identiques) ; comparaison à la vérité
+  (`hydrobridge_verite_t08` : horizontal 1,24 → 0,15 m, travers 0,34 → 0,02 m, vertical 0,18 → 0,07 m) ;
+  session T08 enregistrée puis rejouée (`hydrobridge_cli` : rejeu = direct, `info`) ; décodage, recette sur
+  phrases fabriquées, réglages refusés.
+- **Correction** : le journal du direct prend son nom de l'heure du début de session du brut (événement
+  `session_start`), relue par `rejeu` : avant, l'heure de création du fichier (premier lot) donnait un nom
+  différent du journal rejoué quand une minute changeait entre les deux (échec intermittent de
+  `hydrobridge_cli`, CI Debian 12 x86_64).
+
 ### 2026-12-01 — T07b : session entière servie à BathyView
 
 - Aucun changement de comportement. Le service sert déjà une session terminée en entier (`resume` sans flux, puis

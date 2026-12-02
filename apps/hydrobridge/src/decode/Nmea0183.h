@@ -69,9 +69,35 @@ struct NmeaPositionReading {
   int satsUsed = -1;            // GGA champ 7 (jamais le nombre de GSV)
   double hdop = -1;             // GGA, -1 inconnue
   double sogMs = -1;            // RMC : vitesse fond (m/s), -1 inconnue
+  double cogDeg = -1;           // RMC : route fond vraie (°, 0–360), -1 inconnue
 };
 // RMC (mode NMEA 2.3 si présent, sinon statut : A ⇒ 1, V ⇒ 0) ou GGA (qualité) ; false : autre phrase, somme
 // fausse ou absente, position absente ou hors limites.
 bool NmeaPosition(std::string_view data, NmeaPositionReading& out);
+
+// Route et vitesse fond de VTG (phrase à somme juste) : VTG,route vraie,T,route magnétique,M,nœuds,N,km/h,K[,mode].
+// false : autre phrase, somme fausse, route vraie ou vitesse absente, mode N (données non valables).
+bool NmeaCourse(std::string_view data, double& cogDeg, double& sogMs);
+
+// Cap et attitude (phrase à somme juste seulement ; spécification HydroSim v0.9.2 § 6, consigne T08). Signes du
+// contrat C2 § 1 : roulis + tribord vers le bas, tangage + étrave vers le haut. Le pilonnement est rendu tel
+// qu'écrit dans la phrase : son sens dépend de la variante de $PASHR (réglage de la connexion), appliqué par la
+// recette.
+enum class AttitudeSentence { Hdt, Ths, Hdg, Xdr, Pashr };
+struct NmeaAttitudeReading {
+  AttitudeSentence kind = AttitudeSentence::Hdt;
+  std::string address;  // « GPHDT », « YXXDR », « PASHR »…
+  bool hasHeading = false;
+  double headingDeg = 0;  // vrai, 0–360 (HDG : magnétique + déviation + déclinaison)
+  bool hasRoll = false, hasPitch = false;
+  double rollDeg = 0, pitchDeg = 0;
+  bool hasHeave = false;
+  double heaveSentenceM = 0;  // $PASHR champ 6, signe de la phrase
+};
+// HDT,x.x,T ; THS,x.x,mode (A autonome ou E estimé ; autres modes : false) ; HDG,cap,dév,E/W,décl,E/W (sans
+// déclinaison : false) ; XDR par groupes type,valeur,unité,nom (type A, unité D, noms PTCH / PITCH / ROLL ; sans
+// roulis ni tangage : false) ; $PASHR,heure,cap,T,roulis,tangage,pilonnement,… (champs vides : absents ; ni cap,
+// ni roulis, ni tangage : false).
+bool NmeaAttitude(std::string_view data, NmeaAttitudeReading& out);
 
 }  // namespace hb::decode

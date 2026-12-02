@@ -895,3 +895,139 @@ bulle d'un bouton désactivé).
   3. Rien de plus.
 - **Recommandation** : 1.
 - **Réponse** (2026-12-01) : **1** (texte à côté).
+
+## Q34 — 2026-12-02 — T08 : corrections navire (§ 6.2, points 1, 2 et 4)
+
+Consigne : `docs/hydrobridge/taches/T08-corrections-navire.md`. Ce que l'utilisateur règle, ce qu'il voit, et le
+matériel pris en charge. Repère et signes du contrat C2 § 1 : x avant, y tribord, z vers le bas ; roulis positif
+tribord vers le bas, tangage positif étrave vers le haut, pilonnement positif vers le haut.
+
+**Capteur réel visé** (point 2) : **SBG Ellipse-D (Marine)**, centrale inertielle à GNSS double antenne, en NMEA
+0183 sur une seule sortie : `GPGGA`, `GPRMC`, `GPZDA`, `GPVTG` (1 Hz), `GPHDT`, `GPROT`, `$PASHR` (10 Hz). Ni
+`THS` ni `XDR`. Signes documentés par SBG (sbgECom 5.8). Le HS75 réel n'a pas de sortie NMEA 0183 ni de
+pilonnement (manuel 988-12722-001) : il viendra avec la tâche NMEA 2000, sans pilonnement. Aucun matériel n'est
+exigé : chaque correction est facultative.
+
+**a) Ce que l'utilisateur mesure sur son bateau**
+  1. **Position de chaque transducteur par rapport au point dont le GNSS donne la position** (l'antenne, ou le
+     point de montage de la centrale pour l'Ellipse-D), avant, tribord, vertical vers le bas, en m ; plus
+     l'**immersion** du transducteur (réglage actuel, inchangé). Une seule mesure par sondeur ; la rotation due à
+     l'assiette se fait autour de ce point, et le pilonnement est celui de ce point. Exemple du set d'essai :
+     sonde 1,0 m en avant, 0,3 m à tribord, 3,8 m sous la centrale, immersion 0,6 m.
+  2. Point de référence libre, plus la position du GNSS et celle de chaque transducteur (usage hydrographique,
+     format des sets HydroSim). Plus de saisies, sans gain avec un seul GNSS.
+- Décalages nuls par défaut (comportement d'aujourd'hui). La composante verticale ne sert qu'aux effets de
+  l'assiette ; l'immersion reste la valeur qui fixe la profondeur sous la surface.
+
+**b) Clés de `hydrobridge.json`** (enregistrées dans le brut, `registry.json`) :
+```
+"connections": [{"name": "nmea", …, "pashr": "sbg"}],                  voir e
+"sounders": [{"key": "nmea/SD", "transducer_depth_m": 0.6, "offset_m": [1.0, 0.3, 3.8]}],
+"attitude": {"heading": "auto", "attitude": "auto", "heave": "auto"}    auto | none
+```
+`offset_m` : avant, tribord, bas (m), chacun entre −50 et 50, facultatif ([0, 0, 0]). `auto` : première source
+vue (comme le GNSS) ; `none` : pas de correction même si la source existe (pour comparer).
+
+**c) Cap** — ordre : `HDT` / `THS` (vrai), puis cap de `$PASHR`, puis `HDG` avec déclinaison, puis **route fond**
+(`RMC` / `VTG`).
+  1. Route fond si la vitesse dépasse **0,5 m/s (1 nœud)** ; en dessous, dernier cap connu gardé **30 s** ; sinon
+     décalage horizontal **non appliqué** et état de la sonde inchangé (l'erreur reste de l'ordre du décalage,
+     1 à 2 m, en dessous de la précision d'un GNSS de plaisance).
+  2. Comme 1, mais la sonde passe « douteux » quand le décalage n'est pas appliqué et dépasse 2 m.
+  3. Pas de route fond : cap d'un compas ou d'une centrale seulement.
+
+**d) Roulis, tangage, pilonnement** — `$PASHR`, sinon `XDR` (`PTCH` / `PITCH`, `ROLL`) pour roulis et tangage,
+interpolés au temps de la sonde.
+  1. Grandeur absente (pas de capteur, ou capteur muet depuis plus de **1 s**) : correction correspondante non
+     appliquée, état inchangé.
+  2. Sonde « douteux » si un capteur a été vu puis s'est tu.
+
+**e) Variante de `$PASHR`** — la phrase n'est pas normalisée. Le **sens du pilonnement** change selon le
+fabricant : positif vers le bas chez SBG (« Heave, in meters, positive down »), vers le haut chez NovAtel /
+Trimble et dans la sortie WASSP de SBG. Roulis et tangage : signes du contrat chez SBG (« positive port side
+up », « positive bow up ») ; non documentés chez NovAtel et Trimble (pris comme le contrat, **à confirmer** sur un
+appareil réel, contrat C2 § 8 point 6). Réglage **par connexion**, clé `pashr` :
+`novatel` (NovAtel / Trimble, pilonnement vers le haut), `sbg` (SBG Ellipse, vers le bas), `sbg_wassp` (SBG,
+sortie WASSP, vers le haut).
+  1. **Sans réglage** : cap, roulis et tangage de `$PASHR` utilisés ; **pilonnement ignoré** ; l'état affiche
+     « Pilonnement : variante de $PASHR à choisir ». Une erreur de signe doublerait l'effet de la houle au lieu de
+     l'annuler.
+  2. Sans réglage : `novatel` par défaut.
+- Phrases d'attitude prises en charge par T08 : `HDT`, `THS`, `HDG`, `XDR`, `$PASHR`. Les autres phrases
+  propriétaires (`$PSXN`…) attendent une capture d'un appareil réel.
+
+**f) Page web**
+Section *Connexions*, éditeur d'une connexion, une ligne de plus :
+```
+ Variante de $PASHR   [ — non réglée —                               v]
+                        NovAtel / Trimble (pilonnement vers le haut)
+                        SBG Ellipse (pilonnement vers le bas)
+                        SBG, sortie WASSP (pilonnement vers le haut)
+```
+Section *Sondeurs*, une ligne par sondeur :
+```
+Sondeurs — position du transducteur par rapport au point de position GNSS (antenne ou centrale)
+ Connexion/émetteur   Immersion (m)   Avant (m)   Tribord (m)   Dessous (m)
+ [nmea/SD        ]    [0.6  ]         [1.0  ]     [0.3  ]       [3.8  ]      [Supprimer]
+ [+ Ajouter]
+Cap et assiette
+ Cap          (•) automatique  ( ) ne pas corriger
+ Assiette     (•) automatique  ( ) ne pas corriger
+ Pilonnement  (•) automatique  ( ) ne pas corriger
+```
+Dans l'état (page d'accueil), sous la ligne du GNSS :
+```
+Cap : HDT (nmea, 10 Hz) — Assiette : $PASHR SBG (nmea, 10 Hz) — Pilonnement : $PASHR SBG (nmea, 10 Hz)
+```
+(« aucun », « route fond », « HDG (magnétique corrigé) », « variante de $PASHR à choisir » selon le cas ; textes
+anglais : *Heading*, *Attitude*, *Heave*, *none*, *course over ground*, *$PASHR variant*, *not set*, *heave up*,
+*heave down*, *Forward*, *Starboard*, *Below*, *Do not correct*.) L'état passe par un ajout compatible au message
+`status` (`nav`), ignoré par BathyView.
+  1. Comme montré.
+  2. Sans la section *Cap et assiette* (seulement dans `hydrobridge.json`).
+
+**g) Hypothèse d'empreinte** (contrat C2 § 8 point 8, compromis visible sur la profondeur et la position) :
+  1. **Empreinte à la verticale du transducteur**, profondeur = portée mesurée. Un sondeur à faisceau large donne
+     la portée **minimale** dans son cône : juste tant que l'inclinaison reste sous le demi-angle du faisceau
+     (~5° pour un DST810 à 11°).
+  2. Empreinte sur l'axe incliné du faisceau, profondeur = portée × cos(inclinaison) : juste pour un faisceau
+     étroit, fausse de quelques cm à quelques dm sur fond plat avec un faisceau large.
+- Remarque sur les essais : la vérité de HydroSim donne l'empreinte de **l'axe** incliné (et le fond à cet
+  endroit). Avec l'option 1, la comparaison à la vérité montrera donc un écart horizontal d'environ
+  profondeur × tan(inclinaison) (0,5 m à 10 m de fond pour 3° de roulis), qui vient de l'hypothèse et non d'une
+  erreur ; les seuils des essais l'écrivent.
+
+- **Recommandation** : a 1 ; b comme proposé ; c 1 ; d 1 ; e 1 (clé `pashr`, valeurs `novatel` / `sbg` /
+  `sbg_wassp`) ; f 1 ; g 1 ; textes comme écrits ; T08 en une session (repli T08a / T08b de la consigne).
+- **Réponse** (2026-12-02) : **comme recommandé**, avec une précision sur e : **toutes les données sont toujours
+  enregistrées**, même sans réglage de la variante (le brut garde chaque phrase `$PASHR` telle que reçue) ; sans
+  variante, le pilonnement est seulement écarté des sondes envoyées à la base, et reste accessible au traitement
+  pour chercher à déterminer le réglage (sens du pilonnement) après coup.
+
+## Q35 — 2026-12-02 — T08 : variante de `$PASHR` choisie après coup, place de la ligne d'état (§ 6.2, points 1 et 4)
+
+T08 est fait comme Q34 (recommandations, précision sur e). Deux points visibles restent à valider.
+
+**a) Retrouver le sens du pilonnement après coup** (précision de Q34 e : données « accessibles pour le traitement
+afin de voir s'il est possible de déterminer les réglages »). Aujourd'hui, toutes les `$PASHR` sont dans le brut
+et `rejeu` applique les réglages enregistrés (sans variante : pilonnement écarté, et `rejeu` le signale). Pour
+essayer une variante sur une session déjà enregistrée :
+  1. **Option de `rejeu`** : `hydrobridge rejeu <session> --pashr <connexion>=<variante>` (anglais
+     `--pashr <connection>=<variant>`), qui remplace la variante enregistrée pour ce rejeu seulement ; le journal
+     rejoué la porte dans sa recette. Comparer deux rejeux (`info`, ou BathyView) montre lequel annule la houle.
+     Un essai automatique (corrélation du pilonnement avec la profondeur mesurée) viendra avec le post-traitement.
+  2. Rien maintenant : la variante se règle dans `hydrobridge.json` avant la sortie ; le choix après coup attend le
+     post-traitement (projet `.hbp`).
+- **Recommandation** : 1, dans une petite tâche à part (une option, ses textes français et anglais, un essai sur la
+  capture T08 : variante `sbg` = direct, variante `novatel` = pilonnement de signe opposé).
+
+**b) Ligne « Cap : … — Assiette : … — Pilonnement : … » de la page web.** La maquette de Q34 f la plaçait « sous
+la ligne du GNSS », que la page n'a pas : elle est dans la carte *Direct*, sous la ligne de l'état du direct,
+avec les mêmes textes (ex. « Cap : HDT (gnss, 10 Hz) — Assiette : $PASHR SBG (gnss, 10 Hz) — Pilonnement :
+$PASHR SBG (gnss, 10 Hz) »).
+  1. **Garder cette place.**
+  2. Une carte à part *Navigation* (GNSS, cap, assiette, pilonnement) quand la page montrera le GNSS.
+- **Recommandation** : 1 maintenant ; 2 quand l'état GNSS entrera dans la page.
+- **Réponse** (2026-12-02) : **comme recommandé** — a 1 (option `rejeu --pashr <connexion>=<variante>`, dans une
+  petite tâche à part, après T08) ; b 1 (ligne gardée dans la carte *Direct* ; carte *Navigation* quand l'état GNSS
+  entrera dans la page).

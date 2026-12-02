@@ -28,7 +28,11 @@
 //   "network": {"address": "", "port": 10120},  page web et WebSocket ; "" : toutes les interfaces
 //   "connections": [{"name": "nmea", "kind": "udp", "address": "", "port": 10110, "silence_s": 5, "retry_s": 2}],
 //                  série : "kind": "serial", "device": "COM3", "baud": 4800 ; TCP : "kind": "tcp", "address": hôte
-//   "sounders": [{"key": "nmea/SD", "transducer_depth_m": 0.5}],   clé : connexion ou connexion/émetteur
+//                  facultatif : "pashr": "novatel" | "sbg" | "sbg_wassp" (variante de $PASHR, A-VALIDER Q34 e)
+//   "sounders": [{"key": "nmea/SD", "transducer_depth_m": 0.5, "offset_m": [1.0, 0.3, 3.8]}],
+//                  clé : connexion ou connexion/émetteur ; offset_m : transducteur par rapport au point de position
+//                  GNSS (avant, tribord, bas), facultatif (Q34 a, b)
+//   "attitude": {"heading": "auto", "attitude": "auto", "heave": "auto"},   auto | none (Q34 b)
 //   "forward": {"enabled": true, "address": "127.0.0.1", "port": 10111, "bad_checksum": false, "hbsim": true,
 //               "filters": [{"connection": "nmea", "select": "types", "types": ["RMC", "GGA"]}]},  all | none | types
 //   "raw": {"file_minutes": 60, "file_mb": 500, "chunk_s": 1, "clock_s": 10},
@@ -38,9 +42,12 @@
 
 #include "io/Connection.h"
 #include "io/NavForwarder.h"
+#include "process/DirectRecipe.h"
 
 #include "bathycore/util/Json.h"
 
+#include <array>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -51,6 +58,7 @@ constexpr const char* kConfigFormat = "hydrobridge-config/1";
 struct SounderSetting {
   std::string key;  // « connexion » ou « connexion/émetteur » (ex. « nmea/SD »)
   double transducerDepthM = 0;
+  std::array<double, 3> offsetM{{0, 0, 0}};  // avant, tribord, bas (m), par rapport au point de position GNSS
 };
 
 struct AppConfig {
@@ -61,7 +69,9 @@ struct AppConfig {
   std::string netAddress;  // vide : toutes les interfaces (réseau du bord, A-VALIDER Q5)
   int netPort = 10120;     // 0 : tiré par le système (essais)
   std::vector<io::ConnectionConfig> connections;
+  std::map<std::string, std::string> pashrVariant;  // connexion → novatel | sbg | sbg_wassp
   std::vector<SounderSetting> sounders;
+  bool useHeading = true, useAttitude = true, useHeave = true;  // « attitude » : auto / none
   io::ForwardConfig forward;
   double fileMinutes = 60;  // A-VALIDER Q7
   double fileMb = 500;
@@ -82,6 +92,14 @@ bool ConfigFromJson(const bathycore::util::Json& j, const AppConfig& base, AppCo
                     std::vector<std::string>& errors);
 // Vérification complète (limites, noms, connexions, renvoi, boucles)
 bool CheckConfig(const AppConfig& c, std::vector<std::string>& errors);
+
+// Réglages de la recette « direct » tirés de la configuration (service et rejeu : une seule implémentation)
+process::RecipeOptions RecipeFromConfig(const AppConfig& c);
+// Configuration enregistrée dans le brut (pièce jointe registry.json) : lue comme le fichier, sans les vérifications
+// qui dépendent de la machine (dossier, langue, connexions). Un registre qui n'est pas une configuration
+// (« hydrosim-set/1 »…) : `isConfig` faux, true et configuration par défaut (aucune correction). false et `errors` si
+// c'est une configuration illisible.
+bool RegistryConfig(const std::string& text, AppConfig& out, bool& isConfig, std::vector<std::string>& errors);
 
 // Texte JSON : `pretty` sur plusieurs lignes (fichier) ; `withDataDir` faux : dossier des données omis (registre du
 // brut, configuration lue par un appareil non appairé : le chemin contient souvent le nom de l'utilisateur) ;
