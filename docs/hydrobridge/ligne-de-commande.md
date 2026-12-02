@@ -56,6 +56,18 @@ marquées). Sur une session complète, ce sont les mêmes sondes que celles du d
 post-traitement (autres recettes plus tard). Un journal de la même session déjà présent dans le dossier de sortie
 n'est remplacé qu'avec `--remplacer`.
 
+### Retrouver le sens du pilonnement : `--pashr`
+
+```powershell
+hydrobridge rejeu <dossier de session> --sortie <session>\rejeu_novatel --pashr gnss=novatel
+```
+
+`--pashr <connexion>=<variante>` remplace, **pour ce rejeu seulement**, la variante de `$PASHR` enregistrée pour
+cette connexion (`novatel`, `sbg` ou `sbg_wassp` : sens du pilonnement ; répétable, une connexion à la fois). Les
+phrases `$PASHR` sont toujours dans le brut, même sans variante réglée pendant la sortie : comparer deux rejeux
+(`info`, ou BathyView) montre la variante qui annule la houle. Le journal rejoué porte la variante dans sa recette
+(identifiant différent de celui du direct si elle change). Valable aussi avec `--servir`.
+
 ### Revoir une sortie dans OpenCPN sans bateau : `--servir`
 
 ```powershell

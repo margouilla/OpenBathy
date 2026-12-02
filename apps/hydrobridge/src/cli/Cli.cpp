@@ -68,6 +68,7 @@ const std::vector<OptSpec>& Options() {
       {"servir", false, {"--servir", "--serve"}},
       {"vitesse", true, {"--vitesse", "--speed"}},
       {"config", true, {"--config"}},
+      {"pashr", true, {"--pashr"}},  // répétable : une connexion par occurrence
   };
   return v;
 }
@@ -83,6 +84,7 @@ struct Parsed {
   std::string command;
   std::vector<std::string> positional;
   std::map<std::string, std::string> opts;
+  std::vector<std::string> pashr;  // valeurs de --pashr, dans l'ordre
   std::string bad;  // option inconnue ou sans valeur
   bool has(const char* k) const { return opts.count(k) > 0; }
   std::string get(const char* k) const {
@@ -107,6 +109,7 @@ Parsed Parse(const std::vector<std::string>& args) {
         continue;
       }
       p.opts[spec->name] = spec->value ? args[++i] : std::string("1");
+      if (std::string(spec->name) == "pashr") p.pashr.push_back(p.opts[spec->name]);
     } else {
       p.positional.push_back(a);
     }
@@ -153,6 +156,40 @@ void HelpReplay(const CliContext& c) {
   c.out(Tr("  --servir             sert la session rejouée à BathyView comme le direct et renvoie la navigation"));
   c.out(Tr("                       vers OpenCPN (réseau et renvoi de la configuration) ; Ctrl+C pour arrêter"));
   c.out(Tr("  --vitesse <x>        rythme du rejeu servi : 1 = celui d'origine (0,1 à 100)"));
+  c.out(Tr("  --pashr <connexion>=<variante>"));
+  c.out(Tr("                       variante de $PASHR essayée pour ce rejeu (novatel, sbg, sbg_wassp) au lieu de"));
+  c.out(Tr("                       celle enregistrée : sens du pilonnement ; répétable, une connexion à la fois"));
+}
+
+// --pashr <connexion>=<variante> : variante de $PASHR remplacée pour ce rejeu seulement (A-VALIDER Q35 a)
+bool ApplyPashrOptions(const Parsed& p, const CliContext& c, RawSessionInfo& s) {
+  for (const std::string& v : p.pashr) {
+    const size_t eq = v.find('=');
+    if (eq == std::string::npos || eq == 0 || eq + 1 >= v.size()) {
+      c.err(Format(Tr("--pashr : <connexion>=<variante> attendu : {0}"), {v}));
+      return false;
+    }
+    const std::string conn = v.substr(0, eq), variant = v.substr(eq + 1);
+    if (!process::PashrVariant(variant)) {
+      c.err(Format(Tr("--pashr : variante inconnue : {0} (novatel, sbg ou sbg_wassp)"), {variant}));
+      return false;
+    }
+    std::string names;
+    bool known = false;
+    for (const auto& src : s.sources) {
+      known = known || src.name == conn;
+      names += (names.empty() ? "" : ", ") + src.name;
+    }
+    if (!known) {
+      c.err(Format(Tr("--pashr : connexion absente du brut : {0} (connexions : {1})"), {conn, names}));
+      return false;
+    }
+    auto it = s.recipe.pashrVariant.find(conn);
+    const std::string before = it == s.recipe.pashrVariant.end() ? Tr("non réglée") : it->second;
+    s.recipe.pashrVariant[conn] = variant;
+    c.out(Format(Tr("variante de $PASHR de {0} pour ce rejeu : {1} (enregistrée : {2})"), {conn, variant, before}));
+  }
+  return true;
 }
 
 void HelpExport(const CliContext& c) {
@@ -696,6 +733,7 @@ int CmdReplay(const Parsed& p, const CliContext& c) {
     c.err(Format(Tr("aucune phrase dans le brut de la session {0}"), {s.sessionId}));
     return kFail;
   }
+  if (!ApplyPashrOptions(p, c, s)) return kUsage;
   return p.has("servir") ? CmdReplayServe(p, c, s) : CmdReplayOffline(p, c, s);
 }
 

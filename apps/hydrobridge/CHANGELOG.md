@@ -2,6 +2,15 @@
 
 ## Non publié
 
+### 2026-12-02 — `rejeu --pashr` : variante de `$PASHR` essayée après coup
+
+- `hydrobridge rejeu <session> --pashr <connexion>=<variante>` (A-VALIDER Q35 a) : variante de `$PASHR`
+  (`novatel`, `sbg`, `sbg_wassp`) remplacée pour ce rejeu seulement, au lieu de celle enregistrée (ou de
+  l'absence de réglage) ; répétable ; aussi avec `--servir`. Le journal rejoué porte la variante dans sa recette.
+  Refusés : forme sans `=`, variante inconnue, connexion absente du brut. 7 textes ajoutés à `LangEn.inc`.
+- Essai `hydrobridge_cli` (session T08) : variante enregistrée redonnée ⇒ sondes et recette du direct ; variante
+  opposée ⇒ mêmes positions, profondeur changée par le pilonnement, autre recette ; refus.
+
 ### 2026-12-02 — T08 : corrections navire (recette « direct » 0.2)
 
 - **Décodage NMEA 0183** (`decode/Nmea0183`) : cap `HDT`, `THS` (mode A / E), `HDG` (déclinaison donnée), assiette

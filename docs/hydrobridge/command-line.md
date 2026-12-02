@@ -49,6 +49,16 @@ from a connection with no variant set (heave left out, sentences kept in the raw
 whose soundings carry the **'replay'** flag (simulated data stay flagged). On a complete session these are the
 same soundings as the live ones.
 
+`--pashr <connection>=<variant>` replaces, **for this replay only**, the `$PASHR` variant recorded for that
+connection (`novatel`, `sbg` or `sbg_wassp`: direction of heave; repeatable, one connection at a time). `$PASHR`
+sentences are always kept in the raw files, even with no variant set during the trip: comparing two replays
+(`info`, or BathyView) shows which variant cancels the swell. The replayed journal carries the variant in its
+recipe. Also works with `--serve`.
+
+```powershell
+hydrobridge replay <session folder> --output <session>\rejeu_novatel --pashr gnss=novatel
+```
+
 ### Review a trip in OpenCPN without the boat: `--serve`
 
 ```powershell

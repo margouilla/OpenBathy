@@ -646,6 +646,34 @@ int TestVesselSession(const fs::path& base, const std::vector<Line>& capture) {
   CHECK(c.said("variante de $PASHR de gnss : sbg"));
   CHECK(c.run({"info", dir.u8string(), "--json"}) == 0);
   std::printf("corrections navire : rejeu de %zu sondes identique au direct (recette 0.2) : OK\n", a.size());
+
+  // --pashr (A-VALIDER Q35 a) : variante enregistrée redonnée ⇒ mêmes sondes, même recette ; variante opposée
+  // (novatel : pilonnement vers le haut) ⇒ mêmes positions, z changé de deux fois le pilonnement, autre recette
+  const fs::path same = base / "rejeu_sbg", other = base / "rejeu_novatel";
+  CHECK(c.run({"rejeu", dir.u8string(), "--sortie", same.u8string(), "--pashr", "gnss=sbg"}) == 0);
+  CHECK(c.said("variante de $PASHR de gnss pour ce rejeu : sbg (enregistrée : sbg)"));
+  std::vector<model::Sounding> s1, s2;
+  std::vector<cli::JournalFile> h1, h2;
+  CHECK(cli::ReadSoundings(Glob(same, ".hbj"), s1, h1, e) && s1.size() == b.size() && h1[0].recipe == hb[0].recipe);
+  for (size_t i = 0; i < b.size(); ++i) CHECK(SameSounding(s1[i], b[i]));
+  CHECK(c.run({"replay", dir.u8string(), "--output", other.u8string(), "--pashr", "gnss=novatel"}) == 0);
+  CHECK(cli::ReadSoundings(Glob(other, ".hbj"), s2, h2, e) && s2.size() == b.size());
+  CHECK(h2[0].recipe != hb[0].recipe && h2[0].recipe.compare(0, 11, "direct-0.2-") == 0);
+  size_t heaveChanged = 0;
+  for (size_t i = 0; i < b.size(); ++i) {
+    CHECK(s2[i].t_us == b[i].t_us && s2[i].lat == b[i].lat && s2[i].lon == b[i].lon);
+    if (std::fabs(s2[i].z - b[i].z) > 0.005f) ++heaveChanged;
+  }
+  CHECK(heaveChanged > b.size() / 2);
+  // refus : forme, variante, connexion
+  CHECK(c.run({"rejeu", dir.u8string(), "--sortie", other.u8string(), "--pashr", "gnss"}) == 2 &&
+        c.complained("<connexion>=<variante>"));
+  CHECK(c.run({"rejeu", dir.u8string(), "--sortie", other.u8string(), "--pashr", "gnss=trimble"}) == 2 &&
+        c.complained("variante inconnue : trimble"));
+  CHECK(c.run({"rejeu", dir.u8string(), "--sortie", other.u8string(), "--pashr", "centrale=sbg"}) == 2 &&
+        c.complained("connexion absente du brut : centrale (connexions : gnss, sonde)"));
+  std::printf("rejeu --pashr : variante enregistrée = direct, variante opposée : pilonnement changé (%zu sondes) : "
+              "OK\n", heaveChanged);
   return 0;
 }
 
