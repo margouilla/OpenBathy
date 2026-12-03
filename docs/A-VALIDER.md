@@ -1169,4 +1169,5 @@ sondeur ou de connexion sans changer le brut, comme `--pashr` (Q35 a) :
   2. Pas d'option : changer la latence dans `hydrobridge.json` vaut seulement pour les sessions suivantes.
 
 - **Recommandation** : a 1 (recette 0.5, dans T10b) ; b 1 (dans T10b).
-- **Réponse** : _à remplir_
+- **Réponse** (2026-12-03) : **comme recommandé** — a 1 (écart selon la cadence de la source, recette 0.5) ; b 1
+  (`rejeu --latence <clé>=<s>`) ; les deux dans T10b.
