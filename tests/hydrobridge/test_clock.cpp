@@ -147,7 +147,7 @@ struct Feed {
 void Run(process::DirectRecipe& r, const Feed& f, std::vector<Sounding>& out) {
   for (int i = 0; i < f.seconds; ++i) {
     const int sec = (f.shiftAt >= 0 && i >= f.shiftAt) ? i - 2 : i;
-    char tod[16], lat[32], zda[64];
+    char tod[32], lat[32], zda[96];
     std::snprintf(tod, sizeof tod, "1000%02d.00", sec);
     std::snprintf(lat, sizeof lat, "4800.%04d", i * 6);  // 1e-5 ° par seconde de fix
     std::snprintf(zda, sizeof zda, "GPZDA,%s,26,11,2026,00,00", tod);
@@ -276,7 +276,7 @@ int TestRecipe() {
     auto r = Make(o, pc);
     std::vector<Sounding> c;
     for (int i = 0; i < 6; ++i) {
-      char tod[16], lat[32], hdt[32];
+      char tod[32], lat[32], hdt[32];
       std::snprintf(tod, sizeof tod, "1000%02d.00", i);
       std::snprintf(lat, sizeof lat, "4800.%04d", i * 6);
       r.onSentence(0, i * S + 300 * MS, Nmea(std::string("GPRMC,") + tod + ",A," + lat +
