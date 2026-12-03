@@ -1092,3 +1092,47 @@ modèle, PGN reçus) dans la carte de la connexion.
   e comme montré ; T09 en une session avec le repli T09a / T09b.
 - **Réponse** (2026-12-02) : **comme recommandé** — a 1 ; b 1 ; c 1 et c1 ; d 1 (pas de renvoi des connexions
   N2K) ; e comme montré ; T09 dans une nouvelle session Claude Code.
+
+## Q37 — 2026-12-03 — T10 : modèle d'horloge et latences (§ 6.2, points 1 et 4)
+
+Consigne : `docs/hydrobridge/taches/T10-horloge-latences.md`. Aujourd'hui une sonde est datée à l'heure du PC à sa
+réception et placée à la position de cet instant. Un sondeur émet pourtant sa mesure après l'avoir faite
+(DST810 : 0,2 s ⇒ environ 0,6 m le long de la route à 3 m/s), et l'horloge du PC peut être fausse à bord.
+
+**a) Heure des sondes** (compromis visible) :
+  1. **Heure GNSS** : modèle d'horloge ajusté sur les repères GNSS déjà enregistrés (ZDA, RMC, PGN 126992 /
+     129029) ; les positions sont placées à l'heure de leur fix. Sans GNSS daté : heure du PC, et la page le dit.
+     Si le PC s'écarte de plus de 2 s, la page l'affiche (« horloge de l'ordinateur : +2,1 s, heure GNSS
+     utilisée »).
+  2. Heure du PC, comme aujourd'hui (latences seules corrigées) : simple, mais marée fausse si le PC dérive.
+
+**b) Latence des sondeurs** (réglage) :
+  1. **Réglage par sondeur** `latency_s` (0 par défaut, 0 à 5 s), colonne « Latence (s) » du tableau des
+     sondeurs. Quand un même transducteur arrive par deux chemins (DST810 en 0183 et en N2K), la page **affiche**
+     l'écart mesuré entre eux (« Sondeur 35 (N2K) en avance de 0,15 s sur nmea/SD »), sans l'appliquer.
+  2. Valeurs par défaut par modèle d'appareil (table interne) : aucune source publiée fiable pour les sondeurs
+     de plaisance ; risque de fausse précision.
+  3. Latence estimée et appliquée automatiquement : impossible sans référence pour un sondeur seul.
+
+**c) Latence des instruments de navigation sans heure** (cap `HDT` / 127250, assiette `XDR` / 127257,
+pilonnement 127252 ; `$PASHR`, GGA, RMC, 129029 portent leur heure et n'en ont pas besoin) :
+  1. **Réglage par connexion** `latency_s` (0 par défaut), champ « Latence (s) » de l'éditeur de connexion ; sur
+     une connexion NMEA 2000 il vaut pour tous ses appareils sauf les sondeurs (réglés au point b).
+  2. Rien en 0.4 (cap et assiette varient lentement ; la latence du cap compte surtout en virage).
+
+**d) Direct et rejeu** (compromis visible) :
+  1. **Même modèle causal** (repères passés seulement) dans les deux : le rejeu redonne exactement le direct,
+     comme aujourd'hui. Un modèle lissé sur toute la session viendra avec le module de post-traitement.
+  2. Rejeu non causal (meilleur en début de session et autour d'un saut d'horloge) : le rejeu diffère alors du
+     direct.
+
+**e) Ce que montre la page** (carte *Direct*, sous la ligne Cap / Assiette / Pilonnement) :
+```
+Horloge : GNSS (n2k, PGN 126992) — ordinateur +2,1 s — saut de −2,0 s à 10:03:20
+Latences : Sondeur 35 0,20 s · nmea/SD 0,20 s · n2k (navigation) 0,05 s
+```
+Sans GNSS daté : « Horloge : ordinateur (aucune heure GNSS reçue) » en couleur d'alerte. `info` montre les mêmes
+informations pour une session enregistrée.
+
+- **Recommandation** : a 1 ; b 1 ; c 1 ; d 1 ; e comme montré ; T10 en une session après cette réponse, avec le
+  repli T10a (horloge, recette 0.4, latences dans `hydrobridge.json`) / T10b (page, mesure relative).
