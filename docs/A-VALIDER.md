@@ -1171,3 +1171,65 @@ sondeur ou de connexion sans changer le brut, comme `--pashr` (Q35 a) :
 - **Recommandation** : a 1 (recette 0.5, dans T10b) ; b 1 (dans T10b).
 - **Réponse** (2026-12-03) : **comme recommandé** — a 1 (écart selon la cadence de la source, recette 0.5) ; b 1
   (`rejeu --latence <clé>=<s>`) ; les deux dans T10b.
+
+## Q39 — 2026-12-04 — T11 : qualité GNSS et estime (§ 6.2, points 1 et 4)
+
+Consigne : `docs/hydrobridge/taches/T11-qualite-gnss-estime.md`. Aujourd'hui seule l'estime **annoncée par le
+récepteur** (code `fix` 6) est traitée : sondes « douteuses » 10 s, puis « rejetées ». Un GNSS **muet** (coupé, fix
+perdu sans estime) laisse les sondes sur la dernière position 3 s, puis les écarte ; le premier récepteur vu est
+gardé même si un autre est meilleur ; une position fausse annoncée valide passe ; aucune incertitude n'est calculée.
+
+**a) GNSS muet ou sans fix** (compromis visible) :
+  1. **Estime de HydroBridge** : position prolongée depuis la dernière position valide avec la route et la vitesse
+     fond (cap et vitesse surface s'ils sont reçus), seulement si cette position a moins de 3 s au début de la
+     coupure ; sondes marquées **estime**, même règle que l'estime du récepteur (douteuses puis rejetées, point b) ;
+     bandeau « GNSS À L'ESTIME » de BathyView allumé. Une coupure de 6 s ne perd plus de sondes.
+  2. Comme aujourd'hui : dernière position 3 s (« douteux »), puis sondes écartées.
+
+**b) Règle de l'estime** (contrat C2 § 8 point 9, encore « proposé ») :
+  1. **Douteux pendant 10 s, puis rejeté** ; `thu` croît de 5 % de la distance parcourue depuis le début de
+     l'estime (`k` = 0,05) ; `dr_max_s` et `k` dans `hydrobridge.json` seulement (pas sur la page), enregistrés
+     dans le brut ; `rejeu` les relit.
+  2. Même règle, réglages aussi sur la page (section *Cap et assiette* renommée *Navigation*).
+  3. Rejet immédiat de toute sonde à l'estime.
+
+**c) Plusieurs récepteurs** (compromis visible) :
+  1. **Le meilleur fix** : RTK fixe > RTK flottant > précis > DGNSS > autonome ; on change de récepteur quand un
+     autre est meilleur depuis 5 s, ou tout de suite si le récepteur suivi passe à l'estime, perd son fix ou se
+     tait ; changement noté (page, `info`) ; l'estime de HydroBridge (a 1) ne sert que si aucun récepteur n'a de fix.
+  2. Ordre de préférence réglé par l'utilisateur (liste des connexions) ; le suivant seulement si le premier se
+     tait ou perd son fix.
+  3. Comme aujourd'hui : le premier vu, remplacé seulement s'il se tait.
+
+**d) Contrôles des positions annoncées valides** (compromis visible) :
+  1. **Saut** : position à plus de max(10 m, 3 × précision du fix) de celle attendue par la vitesse fond ⇒ écartée
+     et comptée (au bout de 3 positions concordantes, la nouvelle trace est acceptée : vrai saut de récepteur) ;
+     **position figée** (même position 3 fois de suite, vitesse fond > 0,5 m/s) ⇒ traitée comme muette (a) ;
+     **HDOP > 5 ou moins de 4 satellites** ⇒ sonde au moins « douteuse ».
+  2. Saut et position figée seulement (pas de seuil HDOP / satellites : les récepteurs de plaisance les annoncent
+     mal, ex. 0 satellite en NMEA 2000).
+  3. Aucun contrôle (la position annoncée valide est crue).
+
+**e) Incertitudes des sondes** (format et compromis visible) :
+  1. **`thu` seulement** (horizontale, 95 %, S-44) : précision selon le code `fix` — autonome 5 m, DGNSS 2 m, précis
+     1 m, RTK fixe 0,05 m, RTK flottant 0,5 m — multipliée par le HDOP s'il dépasse 1 (autonome, DGNSS, précis),
+     plus l'estime (b) et le bras de levier × 1° de cap ; ajoutée au `.hbj` (les anciens restent lisibles) et aux
+     messages vers BathyView (qui la garde sans changer son affichage pour l'instant). `tvu` plus tard (célérité,
+     pilonnement, données du sondeur : post-traitement).
+  2. `thu` et **`tvu`** a priori : `tvu` = √(0,10² + (0,01 × profondeur)²) m (résolution 0,1 m, célérité inconnue
+     1 %), + 0,2 m sans pilonnement : chiffre plausible mais deviné pour un sondeur de plaisance (même risque de
+     fausse précision que les latences par modèle, Q37 b 2).
+  3. Aucune incertitude (état valide / douteux / rejeté seulement).
+
+**f) Ce que montre la page** (carte *Direct*, sous la ligne Horloge) :
+```
+GNSS : HS75 (n2k, PGN 129029) — RTK fixe, 18 satellites, HDOP 0,7 — 2 récepteurs
+GNSS : HS75 (n2k) — à l'estime du récepteur depuis 12 s (sondes rejetées après 10 s)
+GNSS : aucun fix depuis 4 s — estime de HydroBridge (route 87°, 3,1 m/s)
+Positions écartées : 2 sauts, 1 position figée
+```
+Lignes d'estime en couleur d'alerte ; « Positions écartées » seulement s'il y en a. `info` et `rejeu` : temps passé
+par code `fix`, périodes d'estime (récepteur, HydroBridge), positions écartées, changements de récepteur.
+
+- **Recommandation** : a 1 ; b 1 ; c 1 ; d 1 ; e 1 ; f comme montré ; T11 en une session après cette réponse, avec le
+  repli T11a (estime, choix du récepteur, contrôles, recette 0.6) / T11b (`thu` et format, page, état, `info`).
