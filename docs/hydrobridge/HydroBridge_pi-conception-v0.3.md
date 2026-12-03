@@ -239,8 +239,11 @@ connexions NMEA 2000 (compteurs, appareils vus, adresse changée), sources nomm�
 jamais renvoyées vers OpenCPN ; A-VALIDER Q36 ; SocketCAN : plus tard), modèles d'horloge et latences (**T10a fait**
 le 2026-12-03 : modèle causal ajusté sur les repères GNSS, positions à l'heure de leur fix, sondes datées à l'heure
 GNSS, réglages `latency_s` des sondeurs et des connexions, recette « direct » 0.4, contrat C2 v0.10 ; `info` et
-`rejeu` montrent l'horloge ; A-VALIDER Q37 ; T10b : page, état, écart mesuré entre deux chemins d'un même
-transducteur), recette « direct », service autonome |
+`rejeu` montrent l'horloge ; A-VALIDER Q37 ; **T10b-1 fait** le 2026-12-03 : écart d'interpolation du cap, de
+l'assiette et du pilonnement selon la cadence de la source (assiette à 1 Hz du HS75), recette « direct » 0.5, contrat
+C2 v0.11 ; `rejeu --latence` ; écart mesuré entre deux chemins d'un même transducteur (information, jamais appliqué) ;
+horloge, latences et écarts dans l'état WebSocket ; A-VALIDER Q38 ; T10b-2 : page et textes traduits), recette
+« direct », service autonome |
 | V2 | **reprise du code sonar de PersonalDepth** (§ 7.4) : `bathycore/sonar` à l'identique, lecteur unique `SonarLog`, recalage journal ↔ navigation, mosaïque en post-traitement avec la navigation HydroBridge, attributs de fond (`proto` 1.2), base `.pdi` de session + `TILES`, panneau échogramme en relecture |
 | V3 | mosaïque en direct (égalisation causale), sonars ouverts en direct (Omniscan, Ping), contacts + `CONTACTS`, Humminbird / `.RSD` puis XTF / JSF, exports recherche, classification |
 

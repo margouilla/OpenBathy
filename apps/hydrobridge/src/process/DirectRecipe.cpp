@@ -103,7 +103,8 @@ DirectRecipe::DirectRecipe(const RecipeOptions& o, std::vector<RecipeSource> sou
       utc_(std::move(utcNs)),
       clock_(o.clock),
       firstRecv_(kNoTime),
-      simSource_(src_.size(), false) {
+      simSource_(src_.size(), false),
+      lastOffsetEnd_(kNoTime) {
   for (const auto& sc : src_) {
     decode::N2kFormat f = decode::N2kFormat::YdRaw;
     n2k_.push_back(decode::N2kFormatOfEncoding(sc.encoding, f) ? std::make_unique<decode::N2kStream>(f) : nullptr);
@@ -264,6 +265,18 @@ void DirectRecipe::onAttitude(int source, int64_t mono, std::string_view s) {
     while (!d->empty() && mono - d->front().mono > kKeepFixesNs) d->pop_front();
 }
 
+int64_t DirectRecipe::sampleGap(const std::deque<Sample>& s, size_t i) const {
+  // intervalles entre les mesures des `attitudeGapWindowNs` qui finissent à la mesure i (comprise)
+  std::vector<int64_t> iv;
+  for (size_t k = i; k > 0 && s[k - 1].mono >= s[i].mono - o_.attitudeGapWindowNs; --k)
+    iv.push_back(s[k].mono - s[k - 1].mono);
+  if (iv.empty()) return o_.attitudeGapNs;
+  const size_t mid = (iv.size() - 1) / 2;  // médiane basse
+  std::nth_element(iv.begin(), iv.begin() + static_cast<std::ptrdiff_t>(mid), iv.end());
+  const int64_t gap = iv[mid] + iv[mid] / 2;
+  return std::max(o_.attitudeGapNs, std::min(o_.attitudeGapMaxNs, gap));
+}
+
 int DirectRecipe::interp(const std::deque<Sample>& s, int64_t t, int64_t now, bool angle, double& v) const {
   if (s.empty()) return 0;
   auto it2 = std::lower_bound(s.begin(), s.end(), t, [](const Sample& x, int64_t m) { return x.mono < m; });
@@ -273,15 +286,16 @@ int DirectRecipe::interp(const std::deque<Sample>& s, int64_t t, int64_t now, bo
     v = f2->v;
     return 1;
   }
+  const int64_t gap = f1 ? sampleGap(s, static_cast<size_t>(std::distance(s.begin(), it2)) - 1) : 0;
   if (f1 && f2) {
-    if (f2->mono - f1->mono > o_.attitudeGapNs) return 0;  // capteur muet entre les deux mesures
+    if (f2->mono - f1->mono > gap) return 0;  // capteur muet entre les deux mesures
     const double w = double(t - f1->mono) / double(f2->mono - f1->mono);
     v = angle ? Wrap360(f1->v + w * AngleDiff(f2->v, f1->v)) : f1->v + w * (f2->v - f1->v);
     return 1;
   }
   if (f1) {
-    if (t - f1->mono > o_.attitudeGapNs) return 0;  // capteur muet
-    return now - t < o_.attitudeGapNs ? -1 : 0;     // mesure suivante attendue, jamais d'extrapolation
+    if (t - f1->mono > gap) return 0;  // capteur muet
+    return now - t < gap ? -1 : 0;     // mesure suivante attendue, jamais d'extrapolation
   }
   return 0;  // sonde antérieure à toute mesure
 }
@@ -384,6 +398,7 @@ void DirectRecipe::onDepth(int source, const std::string& talker, int path, int6
   Sounder& sd = it->second;
   Pending p;
   p.recv = mono;
+  p.below = below;
   p.mono = mono - sounderLatency(source, talker);  // instant de la mesure (Q37 b)
   bool known = false;
   const double dr = draft(source, talker, known, p.offset);
@@ -398,21 +413,59 @@ void DirectRecipe::onDepth(int source, const std::string& talker, int path, int6
   if (path == 3) {  // sondeur NMEA 2000 : un seul chemin
     if (sd.path != 3) addStream(sd, 3);
     pending_[sd.stream].push_back(p);
+    keepDepth(sd, mono, below);
   } else if (path == 1) {
     if (sd.path != 1) {
-      if (sd.path == 2) streams_[sd.stream].active = false;  // DBT remplacé par DPT, définitivement
+      if (sd.path == 2) {
+        streams_[sd.stream].active = false;  // DBT remplacé par DPT, définitivement
+        sd.series.clear();
+      }
       cnt_.otherPath += sd.dbtWait.size();
       sd.dbtWait.clear();
       addStream(sd, 1);
     }
     pending_[sd.stream].push_back(p);
+    keepDepth(sd, mono, below);
   } else if (sd.path == 2) {
     pending_[sd.stream].push_back(p);
+    keepDepth(sd, mono, below);
   } else if (sd.path == 1) {
     ++cnt_.otherPath;
   } else {
     sd.dbtWait.emplace_back(mono, p);
   }
+}
+
+void DirectRecipe::keepDepth(Sounder& sd, int64_t recv, double below) {
+  if (o_.pathOffsetEveryNs <= 0) return;
+  sd.series.push_back({recv, below});
+  // gardées : la fenêtre du calcul et la période entre deux calculs
+  const int64_t keep = o_.pathOffset.windowNs + o_.pathOffsetEveryNs;
+  size_t drop = 0;
+  while (drop < sd.series.size() && recv - sd.series[drop].recv > keep) ++drop;
+  if (drop > 256 || drop == sd.series.size()) sd.series.erase(sd.series.begin(), sd.series.begin() + drop);
+}
+
+void DirectRecipe::computePathOffsets(int64_t endNs) {
+  std::vector<const Sounder*> v;
+  for (const auto& kv : sounders_)
+    if (kv.second.series.size() >= 2) v.push_back(&kv.second);
+  for (size_t i = 0; i < v.size(); ++i)
+    for (size_t j = i + 1; j < v.size(); ++j) {
+      PathOffsetResult r;
+      if (!EstimatePathOffset(v[i]->series, v[j]->series, endNs, o_.pathOffset, r) || !r.valid) continue;
+      const auto key = [&](const Sounder* s) { return src_[static_cast<size_t>(s->source)].name + "/" + s->talker; };
+      RecipePathOffset po;
+      // r.lagNs > 0 : i reçu après j, j en avance
+      po.ahead = key(r.lagNs >= 0 ? v[j] : v[i]);
+      po.behind = key(r.lagNs >= 0 ? v[i] : v[j]);
+      po.offsetNs = r.lagNs >= 0 ? r.lagNs : -r.lagNs;
+      po.atUtcNs = utcAt(endNs, endNs);
+      po.points = r.points;
+      po.residualM = r.residualM;
+      po.signalM = r.signalM;
+      offsets_[std::make_pair(key(v[i]), key(v[j]))] = po;  // état lu chaque seconde : pas de status renvoyé
+    }
 }
 
 void DirectRecipe::addN2kSample(int source, const decode::N2kMessage& m, Quantity q, int64_t mono) {
@@ -776,7 +829,10 @@ void DirectRecipe::poll(int64_t now, std::vector<Sounding>& out) {
     Sounder& sd = kv.second;
     if (sd.path != 0 || now - sd.firstMono < o_.pathWindowNs) continue;
     addStream(sd, 2);
-    for (auto& w : sd.dbtWait) pending_[sd.stream].push_back(w.second);
+    for (auto& w : sd.dbtWait) {
+      pending_[sd.stream].push_back(w.second);
+      keepDepth(sd, w.second.recv, w.second.below);
+    }
     sd.dbtWait.clear();
   }
   for (size_t i = 0; i < streams_.size(); ++i) {
@@ -808,6 +864,14 @@ void DirectRecipe::poll(int64_t now, std::vector<Sounding>& out) {
     auto& r = recent_[i];
     TrimSamples(r, now);
     rs.rateHz = Rate(r);
+  }
+  // écart entre chemins : fenêtres qui finissent à première phrase + k × période, mesures reçues jusque-là
+  if (o_.pathOffsetEveryNs > 0 && firstRecv_ != kNoTime) {
+    const int64_t end = firstRecv_ + (lastMono_ - firstRecv_) / o_.pathOffsetEveryNs * o_.pathOffsetEveryNs;
+    if (end > firstRecv_ && (lastOffsetEnd_ == kNoTime || end > lastOffsetEnd_)) {
+      lastOffsetEnd_ = end;
+      computePathOffsets(end);
+    }
   }
   // sources de cap / assiette / pilonnement visibles : status à renvoyer
   std::string sig;
@@ -911,6 +975,13 @@ RecipeClock DirectRecipe::clock() const {
   }
   for (const auto& j : clock_.jumps()) c.jumps.push_back({j.gnssNs, j.stepNs, j.sourceChanged});
   return c;
+}
+
+std::vector<RecipePathOffset> DirectRecipe::pathOffsets() const {
+  std::lock_guard<std::mutex> lk(m_);
+  std::vector<RecipePathOffset> v;
+  for (const auto& kv : offsets_) v.push_back(kv.second);
+  return v;
 }
 
 RecipeCounters DirectRecipe::counters() const {

@@ -156,3 +156,30 @@ $py = "..\HydroSim\.venv\Scripts\python.exe"; $d = "tests\hydrobridge\data"
 py -3 tools\t10_expected.py                                                        # écrit (--check : vérifie)
 py -3 tools\t10_expected.py --verite $d\hydrosim_verite_t10.tsv
 ```
+
+## `set_t10b.json` : set HydroSim de T10b (assiette à 1 Hz, écart entre deux chemins)
+
+Celui de T10 avec deux changements (consigne T10b, A-VALIDER Q38) : **127257 (assiette) à 1 Hz**, cadence du manuel
+du HS75 (avec la gigue de latence, deux mesures sont souvent espacées de plus de 1 s : écart d'interpolation de la
+recette 0.5) ; **DST810 à 0,05 s ± 0,01 s en NMEA 2000** et toujours 0,2 s ± 0,02 s en NMEA 0183 (écart vrai de
+0,15 s entre les deux chemins). Défauts, horloge du HS75 et reste du set : comme T10. Nom du set sans accent (il
+part dans `$PHBSIM`, en ASCII).
+
+## `hydrosim_n2k_t10b.tsv`, `hydrosim_verite_t10b.tsv`, `hydrosim_c2_attendu_t10b.tsv`
+
+Capture de ce set, 150 s, session figée `T10B` (HydroSim v0.9.2), et sa vérité terrain ; sondes attendues de la
+recette 0.5 calculées par `tools/t10_expected.py --cas t10b` (latences réglées : sondeur `n2k/35` 0,05 s,
+`sonde0183/SD` 0,2 s, connexion `n2k` 0,05 s ; ligne `# ecart_chemins` : écart mesuré entre les deux chemins).
+Essais : `hydrobridge_recette_t10b_yd`, `_ascii`, `_ngt1` (C++ = calcul indépendant), `hydrobridge_t10b_compteurs_*`
+(horloge, compteurs, écart entre chemins à 2 ms près), `hydrobridge_t10b_attendu` (reproduit),
+`hydrobridge_verite_t10b` (avant, règle de 1 s de la recette 0.4 / après, 0.5 : travers 0,150 → 0,038 m ; écart
+entre chemins mesuré 0,18 s pour 0,15 s vrai ; seuils et raisons : `THRESHOLDS_B` du script). La capture T10 sert
+aussi à l'écart entre chemins : mêmes latences sur les deux chemins, écart mesuré 0,011 s.
+
+```powershell
+$py = "..\HydroSim\.venv\Scripts\python.exe"; $d = "tests\hydrobridge\data"
+& $py tools\make_nmea_capture.py --hydrosim ..\HydroSim --set $d\set_t10b.json --session T10B --duree 150 `
+  --out $d\hydrosim_n2k_t10b.tsv --verite $d\hydrosim_verite_t10b.tsv             # écrit (--check : vérifie)
+py -3 tools\t10_expected.py --cas t10b                                             # écrit (--check : vérifie)
+py -3 tools\t10_expected.py --cas t10b --verite $d\hydrosim_verite_t10b.tsv
+```

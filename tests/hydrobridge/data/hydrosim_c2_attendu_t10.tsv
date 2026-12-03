@@ -1,8 +1,9 @@
-# OpenBathy - sondes attendues de la recette « direct » 0.4 (données SIMULÉES), tools/t10_expected.py
+# OpenBathy - sondes attendues de la recette « direct » 0.5 (données SIMULÉES), tools/t10_expected.py
 # capture tests/hydrobridge/data/hydrosim_n2k_t10.tsv ; flux PGN 128267 (n2k/35) et DPT (sonde0183/SD) ; horloge du PC +2.1 s, 30 ppm
 # reglages	{"connections":[{"name":"n2k","port":1457,"format":"yd_raw","latency_s":0.05},{"name":"sonde0183","port":10112}],"sounders":[{"key":"n2k/35","transducer_depth_m":0.6,"offset_m":[1.0,0.3,3.8],"latency_s":0.2},{"key":"sonde0183/SD","transducer_depth_m":0.6,"offset_m":[1.0,0.3,3.8],"latency_s":0.2}]}
 # horloge	repères 288, écartés 0, sauts -1.9978 s ; sondes à l'heure du PC 0, mesures datées par leur réception 1, écartées 0, refusées (ordre) 12
 # sans_cap	2
+# ecart_chemins	sonde0183/SD en avance de 0.011029 s sur n2k/35 (1177 points, fenêtre finie à 148.268712 s)
 # t_s	z_m	lat	lon	q	fix	sondeur
 0.242897	16.1500	48.380119553	-4.492295524	1	4	35
 0.442903	16.1606	48.380117243	-4.492280403	1	4	35

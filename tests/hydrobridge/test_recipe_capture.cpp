@@ -31,6 +31,8 @@
 // (--pc-derive <ppm entiers>) : heure monotone = temps simulé + (temps simulé / 10⁶) × dérive, heure du PC = début +
 // décalage + heure monotone. Temps attendus au µs (colonne 1 en secondes, jusqu'à 6 décimales). --compteurs
 // <fichier> : écrit les compteurs de la recette et l'horloge (comparés par tools/t10_expected.py --compteurs).
+// Recette 0.5 (consigne T10b, A-VALIDER Q38) : capture T10b (assiette à 1 Hz, DST810 à 0,05 s en NMEA 2000 et 0,2 s
+// en NMEA 0183) ; --compteurs écrit aussi l'écart mesuré entre les deux chemins (comparé au calcul indépendant).
 
 #include "app/Config.h"
 #include "io/N2kFramer.h"
@@ -303,6 +305,10 @@ int Run(const std::vector<std::string>& args) {
   for (const auto& j : ck.jumps)
     std::printf("  saut %+.6f s à %.6f s (heure GNSS depuis le début)%s\n", double(j.stepNs) * 1e-9,
                 double(j.utcNs - kStartUtcNs) * 1e-9, j.sourceChanged ? ", source changée" : "");
+  for (const auto& po : r.pathOffsets())
+    std::printf("écart entre chemins : %s en avance de %.6f s sur %s (%d points, écart résiduel %.3f m, fond %.3f m)\n",
+                po.ahead.c_str(), double(po.offsetNs) * 1e-9, po.behind.c_str(), po.points, po.residualM,
+                po.signalM);
   if (!countersPath.empty()) {  // comparé par tools/t10_expected.py --compteurs
     std::ofstream f;
     bathycore::util::OpenOut(f, countersPath, std::ios::out | std::ios::binary | std::ios::trunc);
@@ -311,6 +317,9 @@ int Run(const std::vector<std::string>& args) {
       << "\npc_minus_gnss_ns\t" << ck.pcMinusGnssNs << "\nsystem_time\t" << n.systemTime << "\nclock_fallback\t"
       << n.clockFallback << "\ntime_backwards\t" << n.timeBackwards << "\njumps\t" << ck.jumps.size() << "\n";
     for (const auto& j : ck.jumps) f << "jump\t" << j.utcNs - kStartUtcNs << "\t" << j.stepNs << "\n";
+    for (const auto& po : r.pathOffsets())
+      f << "path_offset\t" << po.ahead << "\t" << po.behind << "\t" << po.offsetNs << "\t" << po.points << "\t"
+        << po.atUtcNs - kStartUtcNs << "\n";
     CHECK(f.good());
   }
   std::printf("recette sur la capture : sondes identiques au calcul indépendant\n");

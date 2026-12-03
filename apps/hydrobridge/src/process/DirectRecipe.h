@@ -69,6 +69,13 @@
 //    au début de la session (`kClockStartNs`), une sonde reçue avant le premier repère l'attend au plus
 //    `positionWaitNs` ; sans heure GNSS : heure du PC (comptée, Q37 a) ;
 //  - mesure dont l'instant recule par rapport à la précédente de la même source : écartée (comptée).
+// Recette 0.5 (consigne T10b, A-VALIDER Q38 a) : écart permis entre deux mesures de cap, d'assiette ou de pilonnement
+// interpolées (et attente de la mesure suivante) = 1,5 × l'intervalle habituel de la source (médiane des intervalles
+// entre ses mesures des `attitudeGapWindowNs` qui finissent à la mesure d'avant la sonde), au moins `attitudeGapNs`,
+// au plus `attitudeGapMaxNs` : une source à 10 Hz garde 1 s, une assiette à 1 Hz (HS75) est interpolée jusqu'à 1,5 s.
+// Écart entre deux chemins (consigne T10 point 4, A-VALIDER Q37 b) : profondeurs reçues de chaque sondeur gardées,
+// décalage mesuré entre chaque paire de sondeurs toutes les `pathOffsetEveryNs` (process/PathOffset) ; information
+// seulement, jamais appliqué.
 // Phrases à somme fausse ou absente, unités N2K illisibles : jamais utilisées (elles sont dans le brut).
 // onSentence : fils des connexions ; poll et lectures d'état : fil du service. Toutes les méthodes sont sûres entre
 // fils.
@@ -78,6 +85,7 @@
 
 #include "decode/Nmea2000.h"
 #include "process/Clock.h"
+#include "process/PathOffset.h"
 
 #include <array>
 #include <cstdint>
@@ -109,7 +117,11 @@ struct RecipeOptions {
   std::map<std::string, std::string> pashrVariant;
   double cogMinSpeedMs = 0.5;              // route fond prise comme cap au-delà (Q34 c)
   int64_t headingHoldNs = 30000000000LL;   // dernier cap connu gardé
-  int64_t attitudeGapNs = 1000000000LL;    // mesures plus espacées, ou capteur muet : pas de correction (Q34 d)
+  // mesures plus espacées, ou capteur muet : pas de correction (Q34 d) ; recette 0.5 (Q38 a) : 1,5 × intervalle
+  // habituel de la source (médiane sur `attitudeGapWindowNs`), entre `attitudeGapNs` et `attitudeGapMaxNs`
+  int64_t attitudeGapNs = 1000000000LL;
+  int64_t attitudeGapMaxNs = 3000000000LL;
+  int64_t attitudeGapWindowNs = 10000000000LL;
   // recette 0.4 (Q37) : heure GNSS (faux : heure du PC, essais seulement : sondes de la recette 0.3)
   bool gnssClock = true;
   ClockOptions clock;
@@ -117,6 +129,9 @@ struct RecipeOptions {
   std::map<std::string, int64_t> sounderLatencyNs;
   // latence des messages sans heure d'une connexion, sauf les sondeurs (ns, Q37 c) ; aussi celle de ses repères
   std::map<std::string, int64_t> connectionLatencyNs;
+  // écart entre deux chemins (information) : calcul toutes les `pathOffsetEveryNs` (0 : jamais)
+  int64_t pathOffsetEveryNs = 10000000000LL;
+  PathOffsetOptions pathOffset;
 };
 
 // Variante de $PASHR connue ; `heaveDown` : pilonnement de la phrase positif vers le bas
@@ -201,6 +216,16 @@ struct RecipeClock {
   std::vector<RecipeClockJump> jumps;
 };
 
+// Écart mesuré entre deux sondeurs (consigne T10 point 4) : `ahead` reçu `offsetNs` avant `behind` pour une même
+// profondeur ; clés « connexion/émetteur » (« n2k/35 », « nmea/SD »), comme les réglages des sondeurs
+struct RecipePathOffset {
+  std::string ahead, behind;
+  int64_t offsetNs = 0;  // ≥ 0
+  int64_t atUtcNs = 0;   // heure de la mesure (fin de la fenêtre)
+  int points = 0;
+  double residualM = 0, signalM = 0;
+};
+
 class DirectRecipe {
  public:
   // `utcNs` : heure UTC (ns) d'une heure monotone de la session (RawRecorder::utcNs)
@@ -216,6 +241,10 @@ class DirectRecipe {
   RecipeCounters counters() const;
   RecipeNav nav() const;
   RecipeClock clock() const;
+  // Dernier écart valable de chaque paire de sondeurs (information seulement)
+  std::vector<RecipePathOffset> pathOffsets() const;
+  // Options de la recette (latences appliquées : état visible)
+  const RecipeOptions& options() const { return o_; }
   // Vrai si une source qui sert à la recette est simulée
   bool simulated() const;
   // Connexion simulée (session simulée ou $PHBSIM vu)
@@ -253,6 +282,7 @@ class DirectRecipe {
     int64_t mono = 0;  // instant de la mesure (heure de la recette)
     int64_t recv = 0;  // réception
     double z = 0;
+    double below = 0;       // profondeur sous le transducteur reçue
     bool doubtful = false;  // immersion inconnue
     std::array<double, 3> offset{{0, 0, 0}};
   };
@@ -280,6 +310,7 @@ class DirectRecipe {
     int path = 0;  // 0 pas encore choisi, 1 DPT, 2 DBT, 3 PGN 128267
     std::vector<std::pair<int64_t, Pending>> dbtWait;  // DBT reçues avant le choix
     int stream = -1;  // indice dans streams_
+    std::vector<DepthSample> series;  // profondeurs reçues du chemin retenu (écart entre chemins)
   };
 
   void addStream(Sounder& s, int path);
@@ -307,6 +338,11 @@ class DirectRecipe {
   void addSample(const ProviderKey& key, Quantity q, int rank, int64_t mono);
   // 1 : valeur ; 0 : absente ; -1 : attendre la mesure suivante
   int interp(const std::deque<Sample>& s, int64_t t, int64_t now, bool angle, double& v) const;
+  // Écart permis après la mesure `i` de `s` (recette 0.5)
+  int64_t sampleGap(const std::deque<Sample>& s, size_t i) const;
+  // Profondeur reçue d'un sondeur, gardée pour l'écart entre chemins
+  void keepDepth(Sounder& sd, int64_t recv, double below);
+  void computePathOffsets(int64_t endNs);
   // `solved` : route fond prise seulement si reçue au plus tard à cet instant (même résultat en direct et en rejeu)
   int heading(int64_t t, int64_t now, const Fix* a, const Fix* b, double w, int64_t solved, double& deg) const;
   RecipeNavSource navSource(Quantity q) const;
@@ -336,6 +372,8 @@ class DirectRecipe {
   bool changed_ = true;
   int lastFix_ = -2;
   bool lastDr_ = false;
+  int64_t lastOffsetEnd_;  // fin de la dernière fenêtre de l'écart entre chemins
+  std::map<std::pair<std::string, std::string>, RecipePathOffset> offsets_;
 };
 
 }  // namespace hb::process

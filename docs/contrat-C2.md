@@ -1,12 +1,18 @@
-# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.10)
+# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.11)
 
-Statut : **v0.10 du 2026-12-03** (T10 : modèle d'horloge et latences). Protocole **2.0** inchangé pour BathyView ; les commandes
+Statut : **v0.11 du 2026-12-03** (T10b : écart d'interpolation selon la cadence des sources). Protocole **2.0** inchangé pour BathyView ; les commandes
 de la page web (types ajoutés, `proto` 2.1) sont décrites à part : [`hydrobridge/interface-commande.md`](hydrobridge/interface-commande.md).
 Implémenté :
 `hello`, `status`, `soundings`, `journal`, `session_end`, `fetch` (sondes), `fetch_end`, `error` — messages dans
 `libs/c2` (une seule implémentation pour les deux produits), transport WebSocket dans `libs/net` (CivetWeb 1.16),
 service dans `apps/hydrobridge/src/service/`, client du direct dans BathyView. `tiles` et `contacts` : pas encore
 (un `fetch` de tuiles ou de contacts reçoit seulement `fetch_end`).
+
+Changements de la v0.11 depuis la v0.10 (T10b, A-VALIDER Q38 a ; aucun changement de format des messages) :
+- Recette « direct » **0.5** (§ 3 bis) : cap, assiette et pilonnement interpolés entre deux mesures espacées d'au
+  plus **1,5 × l'intervalle habituel de leur source** (médiane des 10 dernières secondes), au moins 1 s, au plus
+  3 s ; une source à 10 Hz garde 1 s (sondes de la 0.4 inchangées), une assiette à 1 Hz est interpolée jusqu'à
+  1,5 s ; identifiant `direct-0.5-<empreinte>`.
 
 Changements de la v0.10 depuis la v0.9 (T10, A-VALIDER Q37 ; aucun changement de format des messages) :
 - Recette « direct » **0.4** (§ 3 bis) : chaque mesure placée à l'**instant où elle a été faite** (heure du fix,
@@ -119,7 +125,7 @@ Temps, capteur, canal (primaire, secondaire, downscan, latéral bâbord / tribor
 ### Sonde (produit final du traitement)
 | Champ | Contenu |
 |---|---|
-| t | temps corrigé de l'émission (recette « direct » 0.4 : heure GNSS de la mesure, § 3 bis) |
+| t | temps corrigé de l'émission (recette « direct » 0.4 et suivantes : heure GNSS de la mesure, § 3 bis) |
 | lat, lon | position de l'empreinte (bras de levier et attitude appliqués) |
 | z | profondeur (m, positive vers le bas) |
 | zref | `surface` (sous la surface instantanée, toutes corrections navire appliquées) ou `datum` (réduite à un zéro, nommé dans `datum`) |
@@ -308,7 +314,28 @@ réception enregistrée en rejeu) ; chaque mesure y est placée à l'instant où
   fixée à l'ouverture du journal et son empreinte identifie la recette ;
 - non corrigés en 0.4 : latence du repère d'horloge au-delà de la latence réglée (l'enveloppe basse prend le
   repère le moins retardé), gigue des latences, PPS ; latence relative de deux chemins d'un même transducteur :
-  mesurée et affichée seulement (T10b).
+  mesurée et affichée seulement (T10b, ci-dessous).
+
+**Recette « direct » 0.5** (v0.11, consigne T10b, A-VALIDER Q38 a ; identifiant `direct-0.5-<empreinte>`) : la 0.4,
+avec un écart maximal d'interpolation du cap, de l'assiette et du pilonnement qui suit la cadence de leur source :
+- écart permis entre deux mesures interpolées = **1,5 × la médiane des intervalles** entre les mesures de la source
+  dans les 10 s qui finissent à la mesure d'avant la sonde (médiane basse, instants des mesures), **au moins 1 s,
+  au plus 3 s** ; aucun intervalle connu : 1 s. La sonde attend la mesure suivante au plus autant ; au-delà, terme
+  non appliqué (comme en 0.2) ;
+- une source à 10 Hz garde 1 s : les sondes des essais T08, T09 et T10 sont identiques à celles de la 0.4 ; une
+  assiette à 1 Hz avec la gigue d'un vrai appareil (HS75, PGN 127257) est interpolée jusqu'à 1,5 s, au lieu d'être
+  perdue une fois sur deux (essai HydroSim T10b : écart en travers 0,150 → 0,038 m en moyenne quadratique) ;
+- description JSON : `attitude_gap` (`factor` 1,5, `median_window_s`, `min_s`, `max_s`) remplace
+  `attitude_max_gap_s`.
+
+**Écart entre deux chemins** (consigne T10 point 4, A-VALIDER Q37 b ; information, jamais appliqué, hors des
+sondes) : quand un même transducteur arrive par deux chemins (DST810 en NMEA 0183 et en NMEA 2000), le décalage
+dans le temps de leurs deux séries de profondeurs est l'écart entre leurs latences. HydroBridge le mesure pour chaque
+paire de sondeurs toutes les 10 s, sur les 120 dernières secondes (heures de réception, profondeurs reçues ;
+aberrantes retirées ; deux séries lissées par le même noyau gaussien de 0,4 s ; décalage du plus petit écart
+quadratique dans ±2 s), et le garde s'il est sûr (au moins 30 s communes, fond qui varie d'au moins 0,1 m, écart
+résiduel d'au plus la moitié de cette variation). Précision mesurée sur HydroSim : environ 0,04 s. Donné par l'état
+de la page (`live.path_offsets`) et par `rejeu`.
 
 ## 4. Échanges HydroBridge → BathyView (protocole 2.0)
 

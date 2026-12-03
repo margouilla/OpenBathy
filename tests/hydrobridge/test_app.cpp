@@ -42,6 +42,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -559,7 +560,8 @@ int TestFirstLaunch(const fs::path& dir) {
 // ================================================================ 4. NMEA 2000 dans l'état (T09b)
 // Capture HydroSim T09 (sortie YD RAW, données simulées) rejouée vers une connexion UDP `yd_raw` : compteurs,
 // appareils vus (adresse, modèle 126996, simulé, PGN reçus), sources de la recette nommées par PGN, appareil qui
-// change d'adresse (Address Claim du DST810 rejoué à l'adresse 36), connexion jamais renvoyée.
+// change d'adresse (Address Claim du DST810 rejoué à l'adresse 36), connexion jamais renvoyée. T10b : horloge de la
+// recette (heure GNSS, repères), latences appliquées, écarts entre chemins (liste, vide : un seul sondeur).
 int TestN2kState(const fs::path& dir, const std::vector<Line>& cap) {
   const fs::path conf = dir / "n2k" / "conf";
   const fs::path data = dir / "n2k" / util::U8Path("données");
@@ -573,7 +575,9 @@ int TestN2kState(const fs::path& dir, const std::vector<Line>& cap) {
   app::SounderSetting sd;
   sd.key = "n2k/35";
   sd.transducerDepthM = 0.5;
+  sd.latencyS = 0.2;
   c.sounders = {sd};
+  c.connectionLatencyS["n2k"] = 0.05;
   const fs::path cpath = conf / "hydrobridge.json";
   CHECK(WriteFile(cpath, app::ConfigToJson(c, true)));
   app::AppOptions o;
@@ -639,6 +643,16 @@ int TestN2kState(const fs::path& dir, const std::vector<Line>& cap) {
   CHECK(nav["heading"]["sentence"].str() == "PGN 127250" && nav["heading"]["connection"].str() == "n2k" &&
         nav["heading"]["address"].integer() == 10);
   CHECK(nav["attitude"]["sentence"].str() == "PGN 127257" && nav["heave"]["sentence"].str() == "PGN 127252");
+  // T10b (A-VALIDER Q37 e) : horloge, latences, écarts entre chemins
+  const Json& ck = st["live"]["clock"];
+  CHECK(ck["reference"].str() == "gnss" || ck["reference"].str() == "system");
+  CHECK(ck["marks"].integer() > 0 && ck["jumps"].isArray() && ck.has("system_time") && ck.has("pc_minus_gnss_s"));
+  if (ck["reference"].str() == "gnss")
+    CHECK(ck["connection"].str() == "n2k" && ck["device"].str() == "10" && ck["sentence"].str().compare(0, 4, "PGN ") == 0 &&
+          ck["pc_minus_gnss_s"].type() == Json::Number && ck["last_mark_age_s"].type() == Json::Number);
+  const Json& lat = st["live"]["latency_s"];
+  CHECK(std::fabs(lat["sounders"]["n2k/35"].num() - 0.2) < 1e-9 && std::fabs(lat["connections"]["n2k"].num() - 0.05) < 1e-9);
+  CHECK(st["live"]["path_offsets"].isArray() && st["live"]["path_offsets"].size() == 0);
   // le DST810 réclame l'adresse 36 (même NAME) : signalé « passé de 35 à 36 », modèle repris
   std::string claim36 = claim35;
   claim36.replace(claim36.find("18EEFF23"), 8, "18EEFF24");

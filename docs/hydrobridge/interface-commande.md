@@ -1,6 +1,7 @@
 # HydroBridge — interface de commande (protocole 2.1)
 
-Statut : **v0.2 du 2026-11-30** (T05a ; T05b : `whoami`, `state.now`, page web). Complète le [contrat C2](../contrat-C2.md), qui ne décrit que ce dont
+Statut : **v0.2 du 2026-11-30** (T05a ; T05b : `whoami`, `state.now`, page web ; T10b du 2026-12-03 : horloge,
+latences et écarts entre chemins dans `state.live`). Complète le [contrat C2](../contrat-C2.md), qui ne décrit que ce dont
 BathyView a besoin. Même WebSocket (`ws://<hôte>:10120/v2`), même enveloppe (`{"type":…,"proto":…}`), même
 `hello`. Les types ajoutés ici portent `"proto":"2.1"` ; un client 2.0 (BathyView) les ignore (contrat § 4.1).
 Implémentation : `apps/hydrobridge/src/app/App.cpp` ; essai : `tests/hydrobridge/test_app.cpp`.
@@ -76,7 +77,21 @@ port occupé, disque…) ; `message` dans la langue du service.
   chacun `connection`, `sentence` (`HDT`, `THS`, `HDG`, `PASHR`, `XDR`, `COG` ; depuis T09 `PGN 127250`,
   `PGN 127257`, `PGN 127252`), `variant`, `rate_hz`, `address` (T09b : adresse NMEA 2000 de l'appareil, `null` en
   NMEA 0183), ou `null` —
-  et `pashr_variant_missing`.
+  et `pashr_variant_missing` ;
+  depuis T10b (A-VALIDER Q37 b, c, e), dans `live` :
+  `clock` (horloge de la recette) : `reference` (`gnss` : heure GNSS par le modèle d'horloge ; `system` : heure de
+  l'ordinateur, aucune heure GNSS reçue), `connection` (connexion de la source, `null` sans heure GNSS), `device`
+  (émetteur NMEA 0183 ou adresse NMEA 2000), `sentence` (dernier repère : `GPZDA`, `GPRMC`, `PGN 126992`,
+  `PGN 129029`), `pc_minus_gnss_s` (écart de l'horloge de l'ordinateur sur l'heure GNSS, `null` sans heure GNSS),
+  `last_mark_age_s` (âge du dernier repère, `null`), `marks`, `rejected` (repères pris, écartés), `system_time`
+  (sondes datées à l'heure de l'ordinateur), `jumps` (sauts de l'horloge GNSS : `utc_us`, `step_s`,
+  `source_changed`) ;
+  `latency_s` (latences appliquées par la recette de la session, réglages `latency_s` ou `rejeu --latence`) :
+  `sounders` (clé du sondeur → s), `connections` (connexion → s) ; une latence nulle n'y figure pas ;
+  `path_offsets` (écart mesuré entre deux sondeurs, contrat C2 § 3 bis ; information, jamais appliqué ; liste vide
+  tant que rien n'est sûr) : `ahead`, `behind` (clés des sondeurs : `ahead` reçoit une même profondeur `offset_s`
+  avant `behind`), `offset_s` (≥ 0), `at` (µs UTC de la mesure, fin de sa fenêtre de 120 s), `points` (points de
+  grille de 0,1 s comparés), `residual_m` (écart résiduel), `signal_m` (variation du fond dans la fenêtre).
 - **`log`** (abonnés `state`) : `t` (µs UTC), `level` (`info` | `warning` | `error`), `text`.
 - **`config`** (abonnés `config`, après `set_config`) : `config` sans `data_dir`.
 

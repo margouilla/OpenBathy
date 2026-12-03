@@ -33,6 +33,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -69,6 +70,7 @@ const std::vector<OptSpec>& Options() {
       {"vitesse", true, {"--vitesse", "--speed"}},
       {"config", true, {"--config"}},
       {"pashr", true, {"--pashr"}},  // répétable : une connexion par occurrence
+      {"latence", true, {"--latence", "--latency"}},  // répétable : une clé par occurrence (T10b)
   };
   return v;
 }
@@ -85,6 +87,7 @@ struct Parsed {
   std::vector<std::string> positional;
   std::map<std::string, std::string> opts;
   std::vector<std::string> pashr;  // valeurs de --pashr, dans l'ordre
+  std::vector<std::string> latency;  // valeurs de --latence, dans l'ordre
   std::string bad;  // option inconnue ou sans valeur
   bool has(const char* k) const { return opts.count(k) > 0; }
   std::string get(const char* k) const {
@@ -110,6 +113,7 @@ Parsed Parse(const std::vector<std::string>& args) {
       }
       p.opts[spec->name] = spec->value ? args[++i] : std::string("1");
       if (std::string(spec->name) == "pashr") p.pashr.push_back(p.opts[spec->name]);
+      if (std::string(spec->name) == "latence") p.latency.push_back(p.opts[spec->name]);
     } else {
       p.positional.push_back(a);
     }
@@ -159,6 +163,9 @@ void HelpReplay(const CliContext& c) {
   c.out(Tr("  --pashr <connexion>=<variante>"));
   c.out(Tr("                       variante de $PASHR essayée pour ce rejeu (novatel, sbg, sbg_wassp) au lieu de"));
   c.out(Tr("                       celle enregistrée : sens du pilonnement ; répétable, une connexion à la fois"));
+  c.out(Tr("  --latence <clé>=<s>  latence essayée pour ce rejeu (0 à 5 s) au lieu de celle enregistrée : clé d'un"));
+  c.out(Tr("                       sondeur (n2k/35, nmea/SD) ou connexion (n2k : cap, assiette, pilonnement) ;"));
+  c.out(Tr("                       répétable, une clé à la fois"));
 }
 
 // --pashr <connexion>=<variante> : variante de $PASHR remplacée pour ce rejeu seulement (A-VALIDER Q35 a)
@@ -188,6 +195,71 @@ bool ApplyPashrOptions(const Parsed& p, const CliContext& c, RawSessionInfo& s) 
     const std::string before = it == s.recipe.pashrVariant.end() ? Tr("non réglée") : it->second;
     s.recipe.pashrVariant[conn] = variant;
     c.out(Format(Tr("variante de $PASHR de {0} pour ce rejeu : {1} (enregistrée : {2})"), {conn, variant, before}));
+  }
+  return true;
+}
+
+std::string Seconds(double s, bool sign);
+
+// --latence <clé>=<s> : latence d'un sondeur (« connexion/émetteur ») ou d'une connexion (« connexion ») remplacée
+// pour ce rejeu seulement (A-VALIDER Q38 b) ; 0 à 5 s
+bool ApplyLatencyOptions(const Parsed& p, const CliContext& c, RawSessionInfo& s) {
+  for (const std::string& v : p.latency) {
+    const size_t eq = v.find('=');
+    if (eq == std::string::npos || eq == 0 || eq + 1 >= v.size()) {
+      c.err(Format(Tr("--latence : <clé>=<secondes> attendu : {0}"), {v}));
+      return false;
+    }
+    const std::string key = v.substr(0, eq);
+    std::string num = v.substr(eq + 1);
+    std::replace(num.begin(), num.end(), ',', '.');
+    double sec = 0;
+    if (!bathycore::util::ParseNumber(num, '.', sec) || !(sec >= 0 && sec <= 5)) {
+      c.err(Format(Tr("--latence : latence invalide : {0} (0 à 5 s)"), {v.substr(eq + 1)}));
+      return false;
+    }
+    const size_t slash = key.find('/');
+    const std::string conn = key.substr(0, slash);
+    std::string names;
+    const process::RecipeSource* src = nullptr;
+    for (const auto& x : s.sources) {
+      if (x.name == conn) src = &x;
+      names += (names.empty() ? "" : ", ") + x.name;
+    }
+    if (!src) {
+      c.err(Format(Tr("--latence : connexion absente du brut : {0} (connexions : {1})"), {conn, names}));
+      return false;
+    }
+    const int64_t ns = std::llround(sec * 1e9);
+    if (slash == std::string::npos) {  // connexion : messages sans heure, sauf les sondeurs
+      auto it = s.recipe.connectionLatencyNs.find(conn);
+      const int64_t before = it == s.recipe.connectionLatencyNs.end() ? 0 : it->second;
+      if (ns > 0) s.recipe.connectionLatencyNs[conn] = ns;
+      else s.recipe.connectionLatencyNs.erase(conn);
+      c.out(Format(Tr("latence de {0} (navigation) pour ce rejeu : {1} s (enregistrée : {2} s)"),
+                   {conn, Seconds(sec, false), Seconds(double(before) * 1e-9, false)}));
+      continue;
+    }
+    // sondeur : émetteur NMEA 0183, ou adresse NMEA 2000 (0 à 251 en chiffres sans zéro devant)
+    const std::string dev = key.substr(slash + 1);
+    bool ok = !dev.empty() && dev.find('/') == std::string::npos;
+    if (ok && src->encoding.compare(0, 4, "n2k-") == 0) {
+      ok = dev.size() <= 3 && std::all_of(dev.begin(), dev.end(), [](char ch) { return ch >= '0' && ch <= '9'; }) &&
+           (dev.size() == 1 || dev[0] != '0') && std::atoi(dev.c_str()) <= 251;
+    }
+    if (!ok) {
+      c.err(Format(Tr("--latence : sondeur invalide : {0} (<connexion>/<émetteur> ou <connexion>/<adresse 0 à 251>)"),
+                   {key}));
+      return false;
+    }
+    auto& m = s.recipe.sounderLatencyNs;
+    auto it = m.find(key);
+    if (it == m.end()) it = m.find(conn);  // réglage de toute la connexion
+    const int64_t before = it == m.end() ? 0 : it->second;
+    m[key] = ns;
+    if (ns == 0 && m.find(conn) == m.end()) m.erase(key);  // rien à masquer : pas de 0 dans la recette
+    c.out(Format(Tr("latence du sondeur {0} pour ce rejeu : {1} s (enregistrée : {2} s)"),
+                 {key, Seconds(sec, false), Seconds(double(before) * 1e-9, false)}));
   }
   return true;
 }
@@ -687,6 +759,9 @@ int CmdReplayOffline(const Parsed& p, const CliContext& c, const RawSessionInfo&
   c.out(Format(Tr("  horloge : {0}"), {ClockText(r.clock, s.sources)}));
   const std::string lat = LatencyText(ro);
   if (!lat.empty()) c.out(Format(Tr("  latences : {0}"), {lat}));
+  for (const auto& po : r.pathOffsets)  // T10b : information, jamais appliquée
+    c.out(Format(Tr("  écart entre chemins : {0} en avance de {1} s sur {2} (mesuré à {3})"),
+                 {po.ahead, Seconds(double(po.offsetNs) * 1e-9, false), po.behind, TextUtcNs(po.atUtcNs)}));
   if (r.counters.systemTime)
     c.out(Format(Tr("  {0} sondes datées à l'heure de l'ordinateur (aucune heure GNSS)"),
                  {std::to_string(r.counters.systemTime)}));
@@ -827,7 +902,7 @@ int CmdReplay(const Parsed& p, const CliContext& c) {
     c.err(Format(Tr("aucune phrase dans le brut de la session {0}"), {s.sessionId}));
     return kFail;
   }
-  if (!ApplyPashrOptions(p, c, s)) return kUsage;
+  if (!ApplyPashrOptions(p, c, s) || !ApplyLatencyOptions(p, c, s)) return kUsage;
   return p.has("servir") ? CmdReplayServe(p, c, s) : CmdReplayOffline(p, c, s);
 }
 

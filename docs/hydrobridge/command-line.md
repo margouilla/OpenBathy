@@ -54,7 +54,10 @@ from a connection with no variant set (heave left out, sentences kept in the raw
 shows the **clock** as `info` does, the recorded **latencies**, and counts soundings dated with the computer time
 (no GNSS time), measurements dated at reception (GNSS time disagreeing with the clock, during a jump) and
 measurements discarded (instant earlier than the previous one). The clock model is causal: the replay gives
-exactly the live soundings. The result is a new
+exactly the live soundings. Since T10b it also gives the **offset measured between two paths** of the same
+transducer (for example `offset between paths: n2k/35 ahead of sonde0183/SD by 0.18 s (measured at …)`: the DST810
+received over NMEA 2000 arrives 0.18 s earlier than over NMEA 0183; C2 contract § 3 bis; information only, to about
+0.04 s). The result is a new
 `.hbj` journal, same name as the live one,
 whose soundings carry the **'replay'** flag (simulated data stay flagged). On a complete session these are the
 same soundings as the live ones.
@@ -67,6 +70,18 @@ recipe. Also works with `--serve`.
 
 ```powershell
 hydrobridge replay <session folder> --output <session>\rejeu_novatel --pashr gnss=novatel
+```
+
+`--latency <key>=<seconds>` replaces, **for this replay only**, the recorded latency (A-VALIDER Q38 b): key of a
+sounder (`n2k/35`, `nmea/SD`: time from the measurement to its reception) or of a connection alone (`n2k`: heading,
+attitude, heave and clock marks of that connection, except its sounders); 0 to 5 s (comma or point); repeatable,
+one key at a time. The `latencies` line of the output shows those applied; the replayed journal carries them in its
+recipe (id different from the live one); `info` always shows the recorded ones. Useful to set a latency from the
+offset measured between two paths, then to copy it into the sounder settings for the next trips. Also works with
+`--serve`.
+
+```powershell
+hydrobridge replay <session folder> --output <session>\rejeu_latency --latency n2k/35=0.05
 ```
 
 ### Review a trip in OpenCPN without the boat: `--serve`

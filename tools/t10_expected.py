@@ -13,8 +13,9 @@
 # GNU General Public License for more details.
 #
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Calcule, indépendamment du code C++ de HydroBridge, les sondes que la recette « direct » 0.4 doit produire à
-partir de la capture tests/hydrobridge/data/hydrosim_n2k_t10.tsv (données SIMULÉES ; consigne T10, A-VALIDER Q37).
+"""Calcule, indépendamment du code C++ de HydroBridge, les sondes que la recette « direct » 0.5 doit produire à
+partir de la capture tests/hydrobridge/data/hydrosim_n2k_t10.tsv (données SIMULÉES ; consigne T10, A-VALIDER Q37) ou,
+avec --cas t10b, de hydrosim_n2k_t10b.tsv (consigne T10b, A-VALIDER Q38).
 
 Capture (set_t10.json) : celle de T09 (HS75 à l'adresse 10 et DST810 à l'adresse 35 sur une dorsale NMEA 2000 lue
 par trois passerelles, DST810 aussi en NMEA 0183 sur sonde0183) avec gigue de latence (DST810 0,2 ± 0,02 s, HS75
@@ -42,11 +43,29 @@ Règles de la recette 0.4 (réglages : SETTINGS, latences de Q37 b, c) :
   route fond (129026) rattachée à une position n'y sert que si elle est reçue avant (cas des premières sondes,
   mesurées avant le premier cap) ; ordre G5 : une sonde dont l'heure recule dans son flux est écartée.
 
+Recette 0.5 (A-VALIDER Q38 a) : cap, assiette et pilonnement interpolés entre deux mesures espacées d'au plus
+1,5 × la médiane (basse) des intervalles entre les mesures de la série des 10 s qui finissent à la première des deux
+(comprise), au moins 1 s, au plus 3 s (en ns entiers : m + m // 2) ; aucun intervalle : 1 s.
+
+Cas t10b (set_t10b.json) : celui de T10 avec l'assiette 127257 à 1 Hz (cadence du HS75) et le DST810 à 0,05 s
+± 0,01 s en NMEA 2000, 0,2 s ± 0,02 s en NMEA 0183 ; latences réglées : sondeur n2k/35 0,05 s, sonde0183/SD 0,2 s.
+
+Écart entre deux chemins (consigne T10 point 4, information seulement) : profondeurs sous le transducteur reçues de
+chaque sondeur (chemin retenu : 128267, DPT), heure de réception ; toutes les 10 s depuis la première ligne reçue,
+fenêtre des 120 s qui finissent là ; aberrantes retirées (écart > 0,5 m à la médiane de leurs voisins, deux de chaque
+côté, à 2 s au plus, au moins deux) ; lissage gaussien σ 0,4 s tronqué à 3 σ (exp exacte ; somme des poids ≥ 0,5)
+sur la grille fin − 1,2 s − k × 0,1 s (≥ début + 1,2 s) ; décalage τ de l'écart quadratique moyen (moyenne retirée)
+le plus petit, de −2 s à 2 s par 50 ms puis ±50 ms par 5 ms, parabole ; au moins 300 points ; valable si |τ| ≤ 1,9 s,
+écart type de la série lissée ≥ 0,1 m et écart résiduel ≤ moitié de cet écart type ; dernier écart valable gardé.
+
   t10_expected.py                  écrit tests/hydrobridge/data/hydrosim_c2_attendu_t10.tsv
+  t10_expected.py --cas t10b       même chose pour la capture T10b (hydrosim_c2_attendu_t10b.tsv)
   t10_expected.py --check          vérifie qu'il est reproduit (ctest hydrobridge_t10_attendu)
-  t10_expected.py --compteurs F    compare l'horloge et les compteurs écrits par l'essai C++ (--compteurs)
+  t10_expected.py --compteurs F    compare l'horloge et les compteurs écrits par l'essai C++ (--compteurs) ; t10b :
+                                   et l'écart entre les deux chemins (à 2 ms près)
   t10_expected.py --verite V       comparaison à la vérité de HydroSim avant (recette 0.3 : heure du PC, latences
-                                   nulles) / après (0.4) ; seuils et raisons : THRESHOLDS
+                                   nulles) / après (0.5) ; seuils et raisons : THRESHOLDS ; t10b : avant = règle
+                                   de 1 s (recette 0.4), après = 0.5, et écart entre chemins comparé aux latences
 """
 
 from __future__ import annotations
@@ -79,6 +98,17 @@ POS_WAIT_NS = 3 * NS
 MAX_GAP_NS = 3 * NS
 DR_MAX_NS = 10 * NS
 
+ATT_GAP_MIN_NS = NS
+ATT_GAP_MAX_NS = 3 * NS
+ATT_GAP_WINDOW_NS = 10 * NS
+
+OFF_EVERY_NS = 10 * NS
+OFF_WINDOW_NS = 120 * NS
+OFF_MAX_LAG_NS = 2 * NS
+OFF_SIGMA_NS = 400 * 1000000
+OFF_GRID_NS = 100 * 1000000
+OFF_MIN_POINTS = 300
+
 # Réglages (fragment de hydrobridge.json relu par l'essai C++) : géométrie de T09, latences de set_t10.json
 SETTINGS = {
     "connections": [{"name": "n2k", "port": 1457, "format": "yd_raw", "latency_s": 0.05},
@@ -86,6 +116,20 @@ SETTINGS = {
     "sounders": [{"key": "n2k/35", "transducer_depth_m": 0.6, "offset_m": [1.0, 0.3, 3.8], "latency_s": 0.2},
                  {"key": "sonde0183/SD", "transducer_depth_m": 0.6, "offset_m": [1.0, 0.3, 3.8],
                   "latency_s": 0.2}]}
+
+SETTINGS_B = {
+    "connections": [{"name": "n2k", "port": 1457, "format": "yd_raw", "latency_s": 0.05},
+                    {"name": "sonde0183", "port": 10112}],
+    "sounders": [{"key": "n2k/35", "transducer_depth_m": 0.6, "offset_m": [1.0, 0.3, 3.8], "latency_s": 0.05},
+                 {"key": "sonde0183/SD", "transducer_depth_m": 0.6, "offset_m": [1.0, 0.3, 3.8],
+                  "latency_s": 0.2}]}
+
+CASES = {
+    "t10": {"capture": CAPTURE, "out": OUT, "set": SET, "settings": SETTINGS},
+    "t10b": {"capture": os.path.join(DATA, "hydrosim_n2k_t10b.tsv"),
+             "out": os.path.join(DATA, "hydrosim_c2_attendu_t10b.tsv"),
+             "set": os.path.join(DATA, "set_t10b.json"), "settings": SETTINGS_B},
+}
 
 # Comparaison à la vérité (sondes d'état « bon », pings non aberrants ; référence : le ping de la sonde, au temps de
 # sa mesure). Seuils après la recette 0.4 (moyenne quadratique / max) et leurs raisons :
@@ -102,6 +146,18 @@ SETTINGS = {
 # la vérité × écart le long de la route).
 THRESHOLDS = {"l_rms": 0.10, "l_max": 0.35, "h_rms": 0.15, "h_max": 0.35, "v_rms": 0.10, "v_max": 0.25,
               "t_rms": 0.04, "t_max": 0.10, "l_before_min": 0.4, "t_before_min": 1.5}
+
+# Cas t10b (assiette 127257 à 1 Hz avec gigue, A-VALIDER Q38 a ; écart entre chemins, consigne T10 point 4).
+# Avant = règle de 1 s (recette 0.4) : deux mesures d'assiette sont souvent espacées de plus de 1 s, le roulis n'est
+# alors pas corrigé (mesuré : travers 0,150 m) ; après (0.5) : interpolées jusqu'à 1,5 s (mesuré : travers 0,038 /
+# 0,167 m ; reste l'interpolation linéaire d'un roulis de 6,5 s de période entre deux mesures à 1 s). Seuils après :
+# travers 0,06 / 0,25 m ; avant au moins 0,10 m (sinon l'essai ne prouverait rien) ; le long de la route, horizontal,
+# vertical et heure comme T10 (0,10 / 0,15 / 0,10 m, 0,04 s). Écart entre chemins : 0,05 s autour de l'écart vrai des
+# latences du set (0,15 s) ; précision de la mesure ≈ 0,04 s (fond rugueux échantillonné à 2 Hz en NMEA 0183,
+# gigue 0,02 s ; mesuré 0,181 s).
+THRESHOLDS_B = {"x_rms": 0.06, "x_max": 0.25, "x_before_min": 0.10, "l_rms": 0.10, "h_rms": 0.15, "v_rms": 0.10,
+                "t_rms": 0.04, "offset_tol": 0.05}
+
 
 
 def mono(r):
@@ -170,15 +226,133 @@ class Clock:
         self.cand = []
 
 
+class GapSeries(c2.Series):
+    """Série interpolée avec l'écart permis de la recette 0.5 (gap05) ou 1 s (recette 0.4)."""
+
+    def __init__(self, gap05=True):
+        super().__init__()
+        self.gap05 = gap05
+
+    def gap(self, i):
+        if not self.gap05:
+            return ATT_GAP_MIN_NS
+        lo = self.t[i] - ATT_GAP_WINDOW_NS
+        iv = sorted(self.t[k] - self.t[k - 1] for k in range(1, i + 1) if self.t[k - 1] >= lo)
+        if not iv:
+            return ATT_GAP_MIN_NS
+        m = iv[(len(iv) - 1) // 2]
+        return max(ATT_GAP_MIN_NS, min(ATT_GAP_MAX_NS, m + m // 2))
+
+    def interp(self, t, angle):
+        i = bisect.bisect_left(self.t, t)
+        if i < len(self.t) and self.t[i] == t:
+            return self.v[i]
+        if 0 < i < len(self.t):
+            t1, t2 = self.t[i - 1], self.t[i]
+            if t2 - t1 > self.gap(i - 1):
+                return None
+            w = (t - t1) / (t2 - t1)
+            a, b = self.v[i - 1], self.v[i]
+            if angle:
+                d = (b - a + 180.0) % 360.0 - 180.0
+                return (a + w * d) % 360.0
+            return a + w * (b - a)
+        return None
+
+
+def median(v):
+    v = sorted(v)
+    n = len(v)
+    return v[n // 2] if n % 2 else 0.5 * (v[n // 2 - 1] + v[n // 2])
+
+
+def path_offset(a, b, end):
+    """Écart entre deux séries (réception ns, profondeur) : (valable, τ ns, points, résiduel, signal) ; a(t) ≈ b(t − τ).
+    None si rien n'est calculable."""
+    def clean(s):
+        w = [x for x in s if end - OFF_WINDOW_NS < x[0] <= end]
+        out = []
+        for i, (t, z) in enumerate(w):
+            nb = [w[j][1] for j in range(max(0, i - 2), min(len(w), i + 3)) if j != i and abs(w[j][0] - t) <= 2 * NS]
+            if len(nb) >= 2 and abs(z - median(nb)) > 0.5:
+                continue
+            out.append((t, z))
+        return out
+    ca, cb = clean(a), clean(b)
+    if len(ca) < 2 or len(cb) < 2:
+        return None
+    half = 3 * OFF_SIGMA_NS
+    ta, tb = [x[0] for x in ca], [x[0] for x in cb]
+
+    def smooth(s, ts, t):
+        sw = sz = 0.0
+        for k in range(bisect.bisect_left(ts, t - half), bisect.bisect_right(ts, t + half)):
+            w = math.exp(-0.5 * ((ts[k] - t) / OFF_SIGMA_NS) ** 2)
+            sw += w
+            sz += w * s[k][1]
+        return sz / sw if sw >= 0.5 else None
+    grid = []
+    g = end - half
+    while g >= end - OFF_WINDOW_NS + half:
+        v = smooth(ca, ta, g)
+        if v is not None:
+            grid.append((g, v))
+        g -= OFF_GRID_NS
+    if not grid:
+        return None
+    cache = {}
+
+    def sb(t):
+        if t not in cache:
+            cache[t] = smooth(cb, tb, t)
+        return cache[t]
+
+    def score(tau):
+        ds = [z - y for g, z in grid for y in (sb(g - tau),) if y is not None]
+        if len(ds) < OFF_MIN_POINTS:
+            return None
+        m = sum(ds) / len(ds)
+        return max(0.0, sum(d * d for d in ds) / len(ds) - m * m), len(ds)
+    best = None
+    for k in range(-OFF_MAX_LAG_NS // (50 * 1000000), OFF_MAX_LAG_NS // (50 * 1000000) + 1):
+        r = score(k * 50 * 1000000)
+        if r is not None and (best is None or r[0] < best[1]):
+            best = (k * 50 * 1000000, r[0], r[1])
+    if best is None:
+        return None
+    coarse = best[0]
+    fine = {}
+    for j in range(-10, 11):
+        tau = coarse + j * 5 * 1000000
+        r = score(tau)
+        fine[j] = r
+        if r is not None and r[0] < best[1]:
+            best = (tau, r[0], r[1])
+    j = (best[0] - coarse) // (5 * 1000000)
+    off = 0.0
+    if -10 < j < 10 and fine[j - 1] is not None and fine[j + 1] is not None:
+        s0, s1, s2 = fine[j - 1][0], fine[j][0], fine[j + 1][0]
+        den = s0 - 2 * s1 + s2
+        if den > 0:
+            off = max(-0.5, min(0.5, 0.5 * (s0 - s2) / den))
+    lag = best[0] + round(off * 5 * 1000000)
+    gv = [v for _, v in grid]
+    mg = sum(gv) / len(gv)
+    signal = math.sqrt(sum((v - mg) ** 2 for v in gv) / len(gv))
+    resid = math.sqrt(best[1])
+    valid = abs(lag) <= OFF_MAX_LAG_NS - 100 * 1000000 and signal >= 0.1 and resid <= 0.5 * signal
+    return valid, lag, best[2], resid, signal
+
+
 def latency(cfg):
     conn = {c["name"]: round(c.get("latency_s", 0.0) * 1e9) for c in cfg["connections"]}
     snd = {s["key"]: round(s.get("latency_s", 0.0) * 1e9) for s in cfg["sounders"]}
     return conn, snd
 
 
-def compute(rows, gateway="yd", cfg=None, gnss_clock=True, pc_offset=PC_OFFSET_NS):
+def compute(rows, gateway="yd", cfg=None, gnss_clock=True, pc_offset=PC_OFFSET_NS, gap05=True, offsets=False):
     """Sondes (t_us depuis le début, z, lat, lon, état, fix, sondeur, profondeur, réception (s simulées), sans cap) dans l'ordre
-    (sondeur, temps) ; horloge ; compteurs."""
+    (sondeur, temps) ; horloge ; compteurs (offsets : « path_offsets » = {(avance, retard): (τ ns, points, fin ns)})."""
     cfg = SETTINGS if cfg is None else cfg
     vessel = c2.Vessel(cfg)
     lat_conn, lat_snd = latency(cfg)
@@ -188,7 +362,25 @@ def compute(rows, gateway="yd", cfg=None, gnss_clock=True, pc_offset=PC_OFFSET_N
     fixes = []      # t (instant), recv, lat, lon, fix, cog, sog
     quality = None
     lag29 = None
-    series = {k: c2.Series() for k in ("heading", "roll", "pitch", "heave")}
+    series = {k: GapSeries(gap05) for k in ("heading", "roll", "pitch", "heave")}
+    depths = {"n2k/35": [], "sonde0183/SD": []}  # écart entre chemins : (réception, profondeur reçue)
+    first_line = mono(c2.ns(min(t for t, o, _ in rows if o in (gateway, "sonde0183"))))
+    off_state = {"last_end": None, "pair": None}
+
+    def path_check(upto):
+        """Écart entre chemins à la dernière fin de fenêtre ≤ upto (dernière réception traitée)."""
+        end = first_line + (upto - first_line) // OFF_EVERY_NS * OFF_EVERY_NS
+        if end <= first_line or (off_state["last_end"] is not None and end <= off_state["last_end"]):
+            return
+        off_state["last_end"] = end
+        r = path_offset(depths["n2k/35"], depths["sonde0183/SD"], end)
+        if r is not None and r[0]:
+            lag = r[1]  # > 0 : n2k/35 reçu après sonde0183/SD
+            d = clock.offset(end) if gnss_clock else None  # heure GNSS de la fin de la fenêtre
+            at = end - d if d is not None else START_NS + pc_offset + end
+            off_state["pair"] = (("sonde0183/SD", "n2k/35") if lag >= 0 else ("n2k/35", "sonde0183/SD"),
+                                 abs(lag), r[2], at)
+    prev_recv = None
     pending = []    # (instant, réception, z, bras de levier, profondeur, sondeur)
     events = [(t, "n2k", m) for t, *m in n2k.messages(rows, gateway)]
     events += [(t, o, b) for t, o, b in rows if o == "sonde0183"]
@@ -214,6 +406,9 @@ def compute(rows, gateway="yd", cfg=None, gnss_clock=True, pc_offset=PC_OFFSET_N
 
     for t, o, m in events:
         recv = mono(c2.ns(t))
+        if offsets and prev_recv is not None and recv > prev_recv:  # la recette calcule après chaque ligne
+            path_check(prev_recv)
+        prev_recv = recv
         if o == "sonde0183":
             if not c2.checksum_ok(m):
                 continue
@@ -223,6 +418,7 @@ def compute(rows, gateway="yd", cfg=None, gnss_clock=True, pc_offset=PC_OFFSET_N
                 imm, lever = vessel.sounder("sonde0183", addr[:2])
                 tau = recv - lat_snd.get("sonde0183/SD", 0)
                 pending.append((tau, recv, d + imm, lever, d, "SD", t))
+                depths["sonde0183/SD"].append((recv, d))
             continue
         pgn, _, src, _, data = m
         v = n2k.decode(pgn, data)
@@ -254,6 +450,7 @@ def compute(rows, gateway="yd", cfg=None, gnss_clock=True, pc_offset=PC_OFFSET_N
         elif pgn == 128267 and src == 35:
             imm, lever = vessel.sounder("n2k", "35")
             pending.append((recv - lat_snd.get("n2k/35", 0), recv, v["depth"] + imm, lever, v["depth"], "35", t))
+            depths["n2k/35"].append((recv, v["depth"]))
         elif pgn == 127250:
             add(series["heading"], recv - lc, v["heading"])
         elif pgn == 127257:
@@ -267,6 +464,9 @@ def compute(rows, gateway="yd", cfg=None, gnss_clock=True, pc_offset=PC_OFFSET_N
                 series["pitch"].add(recv - lc, v["pitch"])
         elif pgn == 127252:
             add(series["heave"], recv - lc, v["heave"])
+    if offsets and prev_recv is not None:
+        path_check(prev_recv)
+    cnt["path_offset"] = off_state["pair"]
     dr = None
     for fx in fixes:
         dr = (fx["t"] if dr is None else dr) if fx["fix"] == 6 else None
@@ -377,16 +577,19 @@ def us_text(us):
     return "%s%d.%06d" % ("-" if us < 0 else "", abs(us) // 1000000, abs(us) % 1000000)
 
 
-def expected_text(res, clock, cnt) -> str:
-    lines = ["# OpenBathy - sondes attendues de la recette « direct » 0.4 (données SIMULÉES), tools/t10_expected.py",
-             "# capture tests/hydrobridge/data/hydrosim_n2k_t10.tsv ; flux PGN 128267 (n2k/35) et DPT (sonde0183/SD) ;"
-             " horloge du PC +%.1f s, %d ppm" % (PC_OFFSET_NS / 1e9, PC_DRIFT_PPM),
-             "# reglages\t" + json.dumps(SETTINGS, separators=(",", ":")),
+def expected_text(res, clock, cnt, case) -> str:
+    lines = ["# OpenBathy - sondes attendues de la recette « direct » 0.5 (données SIMULÉES), tools/t10_expected.py",
+             "# capture tests/hydrobridge/data/%s ; flux PGN 128267 (n2k/35) et DPT (sonde0183/SD) ;"
+             " horloge du PC +%.1f s, %d ppm" % (os.path.basename(case["capture"]), PC_OFFSET_NS / 1e9, PC_DRIFT_PPM),
+             "# reglages\t" + json.dumps(case["settings"], separators=(",", ":")),
              "# horloge\trepères %d, écartés %d, sauts %s ; sondes à l'heure du PC %d, mesures datées par leur réception"
              " %d, écartées %d, refusées (ordre) %d" % (
                  clock.marks, clock.rejected, ",".join("%+.4f s" % (j / 1e9) for _, j in clock.jumps),
                  cnt["system_time"], cnt["clock_fallback"], cnt["time_backwards"], cnt["refused"]),
              "# sans_cap\t%d" % sum(1 for s in res if s[9]),
+             ] + (["# ecart_chemins\t%s en avance de %.6f s sur %s (%d points, fenêtre finie à %.6f s)" % (
+                 po[0][0], po[1] / 1e9, po[0][1], po[2], (po[3] - START_NS) / 1e9)]
+                  if (po := cnt.get("path_offset")) else []) + [
              "# t_s\tz_m\tlat\tlon\tq\tfix\tsondeur"]
     for t, z, lat, lon, st, fx, key, *_ in res:
         lines.append("%s\t%.4f\t%.9f\t%.9f\t%d\t%d\t%s" % (us_text(t), z, lat, lon, st, fx, key))
@@ -394,14 +597,18 @@ def expected_text(res, clock, cnt) -> str:
 
 
 def compare_counters(path, clock, cnt) -> int:
-    """Horloge et compteurs de l'essai C++ (--compteurs) comparés au calcul indépendant."""
+    """Horloge et compteurs de l'essai C++ (--compteurs) comparés au calcul indépendant ; écart entre chemins (cas
+    calculé avec offsets) : mêmes sondeurs, même fin de fenêtre, τ à 2 ms près, points à 2 près."""
     got = {}
     jumps = []
+    offs = []
     with open(path, encoding="utf-8") as f:
         for line in f:
             c = line.rstrip("\n").split("\t")
             if c[0] == "jump":
                 jumps.append((int(c[1]), int(c[2])))
+            elif c[0] == "path_offset":
+                offs.append((c[1], c[2], int(c[3]), int(c[4]), int(c[5])))
             elif len(c) == 2:
                 got[c[0]] = int(c[1])
     fo = clock.offset(clock.last)
@@ -418,6 +625,16 @@ def compare_counters(path, clock, cnt) -> int:
         {k: got.get(k) for k in want}, want, got.get("pc_minus_gnss_ns", 0) / 1e9, (pc or 0) / 1e9))
     if pc is None or got.get("pc_minus_gnss_ns") != pc:
         bad.append("pc_minus_gnss_ns")
+    if "path_offset" in cnt:
+        po = cnt["path_offset"]
+        want_o = [] if po is None else [(po[0][0], po[0][1], po[1], po[2], po[3] - START_NS)]
+        print("écart entre chemins : C++ %s ; attendu %s (avance, retard, tau ns, points, fin de fenêtre ns depuis le "
+              "début)" % (offs, want_o))
+        same = len(offs) == len(want_o) and all(
+            a[0] == b[0] and a[1] == b[1] and abs(a[2] - b[2]) <= 2000000 and abs(a[3] - b[3]) <= 2 and a[4] == b[4]
+            for a, b in zip(offs, want_o))
+        if not same:
+            bad.append("path_offset")
     if bad:
         print("DIFFÉRENT : " + ", ".join(bad))
         return 1
@@ -436,31 +653,43 @@ def gnss_clock_error(t_sim, setd):
     return e
 
 
-def truth_compare(rows, path) -> int:
-    setd = json.load(open(SET, encoding="utf-8"))
-    after, aclock, _ = compute(rows)
-    bcfg = json.loads(json.dumps(SETTINGS))
-    for c in bcfg["connections"]:
-        c.pop("latency_s", None)
-    for s in bcfg["sounders"]:
-        s.pop("latency_s", None)
-    before, _, _ = compute(rows, cfg=bcfg, gnss_clock=False)
+def sounder_lags(setd):
+    """Latence vraie (s) du DST810 par sondeur de la recette (« 35 » : NMEA 2000, « SD » : NMEA 0183)."""
+    dev = next(d for d in setd["devices"] if d["id"] == "dst810")
+    return {("35" if c.get("protocol") == "nmea2000" else "SD"): float(c["lag_s"]) for c in dev["connections"]}
+
+
+def truth_compare(rows, path, case_name="t10") -> int:
+    case = CASES[case_name]
+    setd = json.load(open(case["set"], encoding="utf-8"))
+    lags = sounder_lags(setd)
+    t10b = case_name == "t10b"
+    after, aclock, acnt = compute(rows, cfg=case["settings"], offsets=True)
+    if t10b:  # avant : écart d'interpolation de 1 s (recette 0.4), le reste identique
+        before, _, _ = compute(rows, cfg=case["settings"], gap05=False)
+    else:  # avant : recette 0.3 (heure du PC, latences nulles)
+        bcfg = json.loads(json.dumps(case["settings"]))
+        for c in bcfg["connections"]:
+            c.pop("latency_s", None)
+        for s in bcfg["sounders"]:
+            s.pop("latency_s", None)
+        before, _, _ = compute(rows, cfg=bcfg, gnss_clock=False)
     pings = [p for p in c2.load_truth(path) if not p["outlier"]]
     pings.sort(key=lambda p: float(p["t_sim"]))
     tp = [float(p["t_sim"]) for p in pings]
     shift_t = next((f["t"] for f in setd["fault_schedule"] if f["kind"] == "clock_shift"), None)
 
-    def ping_of(recv_s, dep):
-        """Ping de la sonde : même profondeur au centimètre, mesuré à 0,1 s près de réception − 0,2 s (latence du
-        DST810 ± 5 fois sa gigue ; le ping d'une sonde aberrante, retiré de la vérité, n'est pas remplacé par un autre),
-        le plus proche."""
+    def ping_of(recv_s, dep, lag):
+        """Ping de la sonde : même profondeur au centimètre, mesuré à 0,1 s près de réception − latence du chemin
+        (DST810 ± 5 fois sa gigue ; le ping d'une sonde aberrante, retiré de la vérité, n'est pas remplacé par un
+        autre), le plus proche."""
         i = bisect.bisect_right(tp, recv_s)
         best = None
         for k in range(i - 1, -1, -1):
             if recv_s - tp[k] >= 1.0:
                 break
-            if abs(round(float(pings[k]["measured_m"]), 2) - dep) <= 0.006 and abs(tp[k] - (recv_s - 0.2)) <= 0.1:
-                if best is None or abs(tp[k] - (recv_s - 0.2)) < abs(tp[best] - (recv_s - 0.2)):
+            if abs(round(float(pings[k]["measured_m"]), 2) - dep) <= 0.006 and abs(tp[k] - (recv_s - lag)) <= 0.1:
+                if best is None or abs(tp[k] - (recv_s - lag)) < abs(tp[best] - (recv_s - lag)):
                     best = k
         return best
 
@@ -483,7 +712,7 @@ def truth_compare(rows, path) -> int:
         for t_us, z, lat, lon, q, _, key, dep, t_rx, _ in res:
             if q != 0:
                 continue
-            k = ping_of(t_rx, dep)
+            k = ping_of(t_rx, dep, lags[key])
             if k is None:
                 continue
             p = pings[k]
@@ -504,7 +733,7 @@ def truth_compare(rows, path) -> int:
     rms = lambda a: math.sqrt(sum(e * e for e in a) / len(a)) if a else 0.0  # noqa: E731
     amax = lambda a: max(map(abs, a), default=0.0)  # noqa: E731
     mean = lambda a: sum(a) / len(a) if a else 0.0  # noqa: E731
-    print("vérité t10 : sondes d'état bon comparées à leur ping (au temps de sa mesure)")
+    print("vérité %s : sondes d'état bon comparées à leur ping (au temps de sa mesure)" % case_name)
     for label in ("avant", "après"):
         k = stats[label]
         print("  %s (%d sondes) : le long de la route %.3f / %.3f m (moyenne %+.3f) ; travers %.3f / %.3f m ; "
@@ -516,55 +745,86 @@ def truth_compare(rows, path) -> int:
                amax(k["t"]), mean(k["t"]), mean(k["tu"])))
     print("  sauts de l'horloge GNSS vus : %s" % ", ".join("%+.3f s à %.1f s" % (s / 1e9, (g - START_NS) / 1e9)
                                                          for g, s in aclock.jumps))
-    T = THRESHOLDS
     a, b = stats["après"], stats["avant"]
+    if t10b:
+        return truth_t10b(a, b, acnt, lags, rms, amax)
+    T = THRESHOLDS
     ok = (len(a["h"]) >= 300 and rms(a["l"]) <= T["l_rms"] and amax(a["l"]) <= T["l_max"] and
           rms(a["h"]) <= T["h_rms"] and amax(a["h"]) <= T["h_max"] and rms(a["v"]) <= T["v_rms"] and
           amax(a["v"]) <= T["v_max"] and rms(a["t"]) <= T["t_rms"] and amax(a["t"]) <= T["t_max"] and
           rms(b["l"]) >= T["l_before_min"] and rms(b["t"]) >= T["t_before_min"] and rms(a["s"]) < rms(b["s"]) and
           len(aclock.jumps) == 1 and abs(aclock.jumps[0][1] + 2 * NS) < 0.05 * NS)
+    # écart entre chemins : mêmes latences sur les deux chemins (0,2 s) ⇒ écart vrai nul
+    po = acnt["path_offset"]
+    print("  écart entre chemins : %s ; vrai : 0" % (
+        "aucun" if po is None else "%s en avance de %.3f s sur %s" % (po[0][0], po[1] / 1e9, po[0][1])))
+    ok = ok and po is not None and po[1] <= THRESHOLDS_B["offset_tol"] * NS
     print("  seuils après : le long %.2f / %.2f m, horizontal %.2f / %.2f m, vertical %.2f / %.2f m, heure %.2f / "
-          "%.2f s ; avant : le long >= %.2f m, heure >= %.1f s ; un saut de -2 s" %
+          "%.2f s ; avant : le long >= %.2f m, heure >= %.1f s ; un saut de -2 s ; écart entre chemins <= %.2f s" %
           (T["l_rms"], T["l_max"], T["h_rms"], T["h_max"], T["v_rms"], T["v_max"], T["t_rms"], T["t_max"],
-           T["l_before_min"], T["t_before_min"]))
+           T["l_before_min"], T["t_before_min"], THRESHOLDS_B["offset_tol"]))
+    print("  " + ("seuils tenus" if ok else "SEUILS DÉPASSÉS"))
+    return 0 if ok else 1
+
+
+def truth_t10b(a, b, cnt, lags, rms, amax) -> int:
+    """Seuils du cas t10b (THRESHOLDS_B) : travers corrigé par l'assiette à 1 Hz, écart entre chemins."""
+    T = THRESHOLDS_B
+    po = cnt["path_offset"]
+    true_off = lags["SD"] - lags["35"]
+    print("  écart entre chemins : %s ; vrai : n2k/35 en avance de %.3f s sur sonde0183/SD" % (
+        "aucun" if po is None else "%s en avance de %.3f s sur %s (%d points, fenêtre finie à %.0f s)" % (
+            po[0][0], po[1] / 1e9, po[0][1], po[2], (po[3] - START_NS) / 1e9), true_off))
+    ok = (len(a["h"]) >= 300 and rms(a["x"]) <= T["x_rms"] and amax(a["x"]) <= T["x_max"] and
+          rms(b["x"]) >= T["x_before_min"] and rms(a["l"]) <= T["l_rms"] and rms(a["h"]) <= T["h_rms"] and
+          rms(a["v"]) <= T["v_rms"] and rms(a["t"]) <= T["t_rms"] and po is not None and
+          po[0] == ("n2k/35", "sonde0183/SD") and abs(po[1] / 1e9 - true_off) <= T["offset_tol"])
+    print("  seuils après : travers %.2f / %.2f m, le long %.2f m, horizontal %.2f m, vertical %.2f m, heure %.2f s ; "
+          "avant (1 s) : travers >= %.2f m ; écart entre chemins à %.2f s près" %
+          (T["x_rms"], T["x_max"], T["l_rms"], T["h_rms"], T["v_rms"], T["t_rms"], T["x_before_min"],
+           T["offset_tol"]))
     print("  " + ("seuils tenus" if ok else "SEUILS DÉPASSÉS"))
     return 0 if ok else 1
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--cas", choices=sorted(CASES), default="t10")
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--verite", default=None)
     ap.add_argument("--compteurs", default=None)
     a = ap.parse_args()
-    rows = c2.load(CAPTURE)
+    case = CASES[a.cas]
+    rows = c2.load(case["capture"])
     if a.verite:
-        return truth_compare(rows, a.verite)
-    res, clock, cnt = compute(rows)
+        return truth_compare(rows, a.verite, a.cas)
+    offsets = True  # écart entre chemins : t10 (mêmes latences, ≈ 0) et t10b (0,15 s)
+    res, clock, cnt = compute(rows, cfg=case["settings"], offsets=offsets)
     if a.compteurs:
         return compare_counters(a.compteurs, clock, cnt)
     for g in n2k.GATEWAYS[1:]:
-        if compute(rows, g)[0] != res:
+        if compute(rows, g, cfg=case["settings"])[0] != res:
             print("passerelle %s : sondes différentes" % g)
             return 1
     if sum(1 for s in res if s[9]) > 2:  # les premières sondes (mesurées avant le premier cap reçu) seulement
         print("sondes sans cap")
         return 1
-    text = expected_text(res, clock, cnt)
+    text = expected_text(res, clock, cnt, case)
     n35 = sum(1 for s in res if s[6] == "35")
     print("%d sondes (%d PGN 128267, %d DPT) ; %d repères, %d écartés, sauts %s ; heure du PC %d, datées par leur "
           "réception %d, écartées %d, refusées %d" % (
               len(res), n35, len(res) - n35, clock.marks, clock.rejected,
               [(round((g - START_NS) / 1e9, 3), s / 1e9) for g, s in clock.jumps], cnt["system_time"],
               cnt["clock_fallback"], cnt["time_backwards"], cnt["refused"]))
+    out = case["out"]
     if a.check:
-        with open(OUT, encoding="utf-8", newline="") as f:
+        with open(out, encoding="utf-8", newline="") as f:
             same = f.read() == text
-        print("%s : %s" % (os.path.basename(OUT), "reproduit" if same else "DIFFÉRENT"))
+        print("%s : %s" % (os.path.basename(out), "reproduit" if same else "DIFFÉRENT"))
         return 0 if same else 1
-    with open(OUT, "w", encoding="utf-8", newline="\n") as f:
+    with open(out, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
-    print("%s écrit" % OUT)
+    print("%s écrit" % out)
     return 0
 
 

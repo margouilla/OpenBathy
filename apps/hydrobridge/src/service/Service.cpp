@@ -107,7 +107,11 @@ std::string DirectRecipeJson(const process::RecipeOptions& o) {
   j.key("heave").beginArray();
   if (o.useHeave) j.value("PGN 127252").value("PASHR");
   j.endArray();
-  j.key("attitude_max_gap_s").value(double(o.attitudeGapNs) * 1e-9);
+  // recette 0.5 (consigne T10b, A-VALIDER Q38 a) : écart permis selon la cadence de la source
+  j.key("attitude_gap").beginObject().key("factor").value(1.5);
+  j.key("median_window_s").value(double(o.attitudeGapWindowNs) * 1e-9);
+  j.key("min_s").value(double(o.attitudeGapNs) * 1e-9).key("max_s").value(double(o.attitudeGapMaxNs) * 1e-9);
+  j.endObject();
   j.key("pashr").beginObject();
   for (const auto& kv : o.pashrVariant) j.key(kv.first).value(kv.second);
   j.endObject().endObject();
@@ -804,6 +808,26 @@ process::RecipeNav Service::recipeNav() const {
   return d_->rec ? d_->rec->recipe->nav() : process::RecipeNav();
 }
 
+process::RecipeClock Service::recipeClock() const {
+  std::lock_guard<std::mutex> lk(d_->recM);
+  return d_->rec ? d_->rec->recipe->clock() : process::RecipeClock();
+}
+
+std::vector<process::RecipePathOffset> Service::pathOffsets() const {
+  std::lock_guard<std::mutex> lk(d_->recM);
+  return d_->rec ? d_->rec->recipe->pathOffsets() : std::vector<process::RecipePathOffset>();
+}
+
+process::RecipeOptions Service::recipeOptions() const {
+  std::lock_guard<std::mutex> lk(d_->recM);
+  return d_->rec ? d_->rec->recipe->options() : process::RecipeOptions();
+}
+
+std::vector<process::RecipeSource> Service::recipeSources() const {
+  std::lock_guard<std::mutex> lk(d_->recM);
+  return d_->rec ? d_->rec->sources : std::vector<process::RecipeSource>();
+}
+
 std::vector<io::ConnectionStatus> Service::connections() const {
   std::lock_guard<std::mutex> lk(d_->recM);
   return d_->rec ? d_->rec->acq.status() : std::vector<io::ConnectionStatus>();
@@ -885,6 +909,7 @@ bool ReplayToJournal(const ReplayFeed& feed, const process::RecipeOptions& recip
   result.simulated = store.simulated || r.simulated();
   result.pashrVariantMissing = r.nav().pashrVariantMissing;
   result.clock = r.clock();
+  result.pathOffsets = r.pathOffsets();
   if (!read) {
     err = e;
     return false;

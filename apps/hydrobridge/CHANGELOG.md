@@ -2,6 +2,35 @@
 
 ## Non publié
 
+### 2026-12-03 — T10b-1 : recette « direct » 0.5, écart entre deux chemins, `rejeu --latence`, état
+
+- **Recette « direct » 0.5** (contrat C2 v0.11 § 3 bis, A-VALIDER Q38 a) : cap, assiette et pilonnement interpolés
+  entre deux mesures espacées d'au plus 1,5 × l'intervalle habituel de leur source (médiane des intervalles des 10 s
+  qui finissent à la mesure d'avant la sonde), au moins 1 s, au plus 3 s ; la sonde attend la mesure suivante au plus
+  autant. Une source à 10 Hz garde 1 s (sondes de T08, T09 et T10 identiques à la 0.4) ; l'assiette du HS75 à 1 Hz
+  (PGN 127257) n'est plus perdue une fois sur deux. Identifiant `direct-0.5-<empreinte>` ; description JSON :
+  `attitude_gap` remplace `attitude_max_gap_s`.
+- **Écart entre deux chemins** d'un même transducteur (consigne T10 point 4, A-VALIDER Q37 b ; `process/PathOffset`) :
+  pour chaque paire de sondeurs, toutes les 10 s, décalage des deux séries de profondeurs reçues sur les 120
+  dernières secondes (aberrantes retirées, lissage gaussien commun, plus petit écart quadratique dans ±2 s), gardé
+  s'il est sûr ; information seulement, jamais appliqué.
+- **`rejeu --latence <clé>=<s>`** (A-VALIDER Q38 b) : latence d'un sondeur (`n2k/35`, `nmea/SD`) ou d'une connexion
+  (`n2k`) remplacée pour ce rejeu seulement (0 à 5 s, répétable) ; le journal rejoué la porte dans sa recette,
+  `info` montre toujours celle du brut. `rejeu` affiche aussi l'écart mesuré entre deux chemins. 11 textes ajoutés à
+  `LangEn.inc`.
+- **État WebSocket** (`interface-commande.md`) : `live.clock` (référence `gnss` / `system`, source, dernier repère,
+  écart PC − GNSS, âge du dernier repère, repères, sauts, sondes à l'heure de l'ordinateur), `live.latency_s`
+  (latences appliquées), `live.path_offsets` (écarts entre chemins). Page web : T10b-2.
+- **Essais** (HydroSim v0.9.2 rejoué, données simulées, HydroSim non modifié) : set `set_t10b.json` (assiette à 1 Hz,
+  DST810 à 0,05 s en NMEA 2000 et 0,2 s en NMEA 0183), capture et vérité ; `tools/t10_expected.py --cas t10b`
+  (règle 0.5 et écart entre chemins calculés indépendamment) ; `hydrobridge_recette_t10b_*`,
+  `hydrobridge_t10b_compteurs_*` (écart entre chemins C++ = Python à 2 ms près ; mesuré à 12 µs près),
+  `hydrobridge_t10b_attendu`, `hydrobridge_verite_t10b` (travers 0,150 → 0,038 m ; écart entre chemins 0,18 s pour
+  0,15 s vrai) ; T10 : écart mesuré 0,011 s pour des latences égales ; `hydrobridge_clock` (écart d'interpolation à
+  1 Hz, 10 Hz, 0,4 Hz, 0,25 Hz ; écart entre chemins sur signal synthétique et par la recette),
+  `hydrobridge_cli` (`--latence` : sondes N2K 0,15 s plus tard, recette du journal, refus), `hydrobridge_app`
+  (horloge, latences, écarts dans l'état).
+
 ### 2026-12-03 — T10a : modèle d'horloge et latences (recette « direct » 0.4)
 
 - **Recette « direct » 0.4** (contrat C2 v0.10 § 3 bis, A-VALIDER Q37 a à d) : chaque mesure est placée à l'instant

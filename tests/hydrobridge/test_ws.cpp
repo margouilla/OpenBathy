@@ -432,12 +432,12 @@ int TestRecipeVessel() {
     o2.offset["sonde/SD"] = {{1.0, 0.3, 3.8}};
     o2.pashrVariant["gnss"] = "sbg";
     const std::string js = service::DirectRecipeJson(o2);
-    CHECK(js.find("\"version\":\"0.4\"") != std::string::npos);
+    CHECK(js.find("\"version\":\"0.5\"") != std::string::npos);
     CHECK(js.find("\"time\":\"measurement\"") != std::string::npos);
     CHECK(js.find("\"clock\":{\"reference\":\"gnss\"") != std::string::npos);
     CHECK(js.find("\"offset_m\":{\"sonde/SD\":[1,0.3,3.8]}") != std::string::npos);
     CHECK(js.find("\"pashr\":{\"gnss\":\"sbg\"}") != std::string::npos);
-    CHECK(service::DirectRecipeId(o2).compare(0, 11, "direct-0.4-") == 0);
+    CHECK(service::DirectRecipeId(o2).compare(0, 11, "direct-0.5-") == 0);
     process::RecipeOptions o3 = o2;  // latence réglée : autre recette
     o3.sounderLatencyNs["sonde/SD"] = 200000000;
     CHECK(service::DirectRecipeJson(o3).find("\"latency_s\":{\"sounders\":{\"sonde/SD\":0.2}") !=
@@ -974,7 +974,7 @@ int TestService(const fs::path& base, const std::vector<Line>& capture, const Ex
   bathycore::model::HbjReader rd;
   CHECK(rd.open(files[0], err));
   CHECK(rd.count() == sa.size() && rd.header().simulated && !rd.header().zrefDatum);
-  CHECK(rd.header().json.find("\"recipe\":\"direct-0.4-") != std::string::npos);
+  CHECK(rd.header().json.find("\"recipe\":\"direct-0.5-") != std::string::npos);
   CHECK(rd.header().json.find("\"streams\":[{\"id\":1,\"sensor\":\"Sondeur SD (DPT, UDP:127.0.0.1:0)\"") !=
         std::string::npos);
   std::vector<Sounding> hs;

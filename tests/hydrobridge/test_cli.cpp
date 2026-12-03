@@ -612,7 +612,7 @@ int TestVesselSession(const fs::path& base, const std::vector<Line>& capture) {
   std::string e;
   CHECK(cli::ReadSoundings(live, a, ha, e));
   CHECK(a.size() > 80);
-  CHECK(ha[0].recipe.compare(0, 11, "direct-0.4-") == 0);
+  CHECK(ha[0].recipe.compare(0, 11, "direct-0.5-") == 0);
   Cli c;
   CHECK(c.run({"rejeu", dir.u8string()}) == 0);
   // En direct, chaque connexion a son fil : au tout début, une sonde peut être reçue avant la première mesure de
@@ -662,7 +662,7 @@ int TestVesselSession(const fs::path& base, const std::vector<Line>& capture) {
   for (size_t i = 0; i < b.size(); ++i) CHECK(SameSounding(s1[i], b[i]));
   CHECK(c.run({"replay", dir.u8string(), "--output", other.u8string(), "--pashr", "gnss=novatel"}) == 0);
   CHECK(cli::ReadSoundings(Glob(other, ".hbj"), s2, h2, e) && s2.size() == b.size());
-  CHECK(h2[0].recipe != hb[0].recipe && h2[0].recipe.compare(0, 11, "direct-0.4-") == 0);
+  CHECK(h2[0].recipe != hb[0].recipe && h2[0].recipe.compare(0, 11, "direct-0.5-") == 0);
   size_t heaveChanged = 0;
   for (size_t i = 0; i < b.size(); ++i) {
     CHECK(s2[i].t_us == b[i].t_us && s2[i].lat == b[i].lat && s2[i].lon == b[i].lon);
@@ -777,7 +777,7 @@ int TestN2kSession(const fs::path& base, const std::vector<Line>& capture, const
   std::vector<cli::JournalFile> ha, hb;
   std::string e;
   CHECK(cli::ReadSoundings(live, a, ha, e));
-  CHECK(ha[0].recipe.compare(0, 11, "direct-0.4-") == 0);
+  CHECK(ha[0].recipe.compare(0, 11, "direct-0.5-") == 0);
   CHECK(a.size() > (t10 ? 120u : 700u));  // T09 : ≈ 600 sondes PGN 128267 + 240 DPT ; T10 : 20 s
   if (t10) {  // heure GNSS : première mesure à ≈ 0,25 s (horloge du HS75) ; heure du PC : ≥ 2 s
     const int64_t first = std::min_element(a.begin(), a.end(), [](const model::Sounding& x, const model::Sounding& y) {
@@ -815,6 +815,68 @@ int TestN2kSession(const fs::path& base, const std::vector<Line>& capture, const
     CHECK(c.run({"info", dir.u8string(), "--json"}) == 0 && c.said("\"reference\":\"gnss\",\"connection\":\"n2k\""));
     CHECK(c.said("\"latency_s\":{\"sounders\":{\"n2k/35\":0.2,\"sonde0183/SD\":0.2},\"connections\":{\"n2k\":0.05}}"));
     CHECK(c.run({"rejeu", dir.u8string(), "--remplacer"}) == 0 && c.said("  horloge : GNSS (n2k, PGN "));
+    // --latence (A-VALIDER Q38 b) : latence du sondeur n2k/35 essayée à 0,05 s au lieu de 0,2 s ⇒ ses sondes
+    // mesurées 0,15 s plus tard (heure GNSS + 0,15 s), celles de sonde0183/SD inchangées ; recette du journal rejoué
+    // = celle des latences essayées ; info montre toujours la latence du brut
+    const fs::path l1 = base / ("rejeu_latence_" + gateway), l2 = base / ("rejeu_latence2_" + gateway);
+    CHECK(c.run({"rejeu", dir.u8string(), "--sortie", l1.u8string(), "--latence", "n2k/35=0.05"}) == 0);
+    CHECK(c.said("latence du sondeur n2k/35 pour ce rejeu : 0.05 s (enregistrée : 0.20 s)"));
+    CHECK(c.said("  latences : n2k/35 0.05 s · sonde0183/SD 0.20 s · n2k (navigation) 0.05 s"));
+    std::vector<model::Sounding> l;
+    std::vector<cli::JournalFile> hl;
+    CHECK(cli::ReadSoundings(Glob(l1, ".hbj"), l, hl, e) && l.size() == b.size());
+    process::RecipeOptions o1 = so.recipe;
+    o1.sounderLatencyNs["n2k/35"] = 50000000;
+    CHECK(hb[0].recipe == service::DirectRecipeId(so.recipe) && hl[0].recipe == service::DirectRecipeId(o1));
+    int n2kStream = -1;
+    for (const auto& kv : hl[0].streams)
+      if (kv.second.find("Sondeur 35 ") == 0) n2kStream = kv.first;
+    CHECK(n2kStream > 0);
+    std::map<int, std::vector<int64_t>> tb, tl;  // heures par flux (ordre du journal dans chaque flux)
+    for (const auto& x : b) tb[x.stream].push_back(x.t_us);
+    for (const auto& x : l) tl[x.stream].push_back(x.t_us);
+    CHECK(tb.size() == tl.size());
+    size_t later = 0, same0183 = 0, n35 = 0;
+    for (const auto& kv : tb) {
+      const auto& v = tl[kv.first];
+      CHECK(v.size() == kv.second.size());
+      for (size_t i = 0; i < v.size(); ++i) {
+        if (kv.first == n2kStream) {
+          ++n35;
+          if (std::llabs(v[i] - kv.second[i] - 150000) <= 1) ++later;
+        } else if (v[i] == kv.second[i]) {
+          ++same0183;
+        }
+      }
+    }
+    std::printf("rejeu --latence n2k/35=0.05 : %zu / %zu sondes N2K 0,15 s plus tard, %zu / %zu NMEA 0183 inchangées\n",
+                later, n35, same0183, l.size() - n35);
+    CHECK(n35 > 0 && later == n35 && same0183 == l.size() - n35);
+    CHECK(c.run({"info", dir.u8string()}) == 0 &&
+          c.said("  latences : n2k/35 0.20 s · sonde0183/SD 0.20 s · n2k (navigation) 0.05 s"));
+    // connexion (virgule décimale acceptée) et latence remise à 0 : retirée de la recette
+    CHECK(c.run({"rejeu", dir.u8string(), "--sortie", l2.u8string(), "--latency", "n2k=0,1", "--latence",
+                 "sonde0183/SD=0"}) == 0);
+    CHECK(c.said("latence de n2k (navigation) pour ce rejeu : 0.10 s (enregistrée : 0.05 s)"));
+    CHECK(c.said("latence du sondeur sonde0183/SD pour ce rejeu : 0.00 s (enregistrée : 0.20 s)"));
+    CHECK(c.said("  latences : n2k/35 0.20 s · n2k (navigation) 0.10 s"));
+    process::RecipeOptions o2 = so.recipe;
+    o2.connectionLatencyNs["n2k"] = 100000000;
+    o2.sounderLatencyNs.erase("sonde0183/SD");
+    CHECK(cli::ReadSoundings(Glob(l2, ".hbj"), l, hl, e) && hl[0].recipe == service::DirectRecipeId(o2));
+    // refus : forme, nombre, bornes, adresse N2K, connexion
+    CHECK(c.run({"rejeu", dir.u8string(), "--sortie", l2.u8string(), "--latence", "n2k/35"}) == 2 &&
+          c.complained("<clé>=<secondes> attendu : n2k/35"));
+    CHECK(c.run({"rejeu", dir.u8string(), "--sortie", l2.u8string(), "--latence", "n2k/35=5.5"}) == 2 &&
+          c.complained("latence invalide : 5.5 (0 à 5 s)"));
+    CHECK(c.run({"rejeu", dir.u8string(), "--sortie", l2.u8string(), "--latence", "n2k/35=abc"}) == 2 &&
+          c.complained("latence invalide : abc"));
+    CHECK(c.run({"rejeu", dir.u8string(), "--sortie", l2.u8string(), "--latence", "n2k/035=0.1"}) == 2 &&
+          c.complained("sondeur invalide : n2k/035"));
+    CHECK(c.run({"rejeu", dir.u8string(), "--sortie", l2.u8string(), "--latence", "n2k/252=0.1"}) == 2 &&
+          c.complained("sondeur invalide : n2k/252"));
+    CHECK(c.run({"rejeu", dir.u8string(), "--sortie", l2.u8string(), "--latence", "centrale=0.1"}) == 2 &&
+          c.complained("connexion absente du brut : centrale (connexions : n2k, sonde0183)"));
   }
   std::printf("NMEA 2000 (%s) : rejeu de %zu sondes identique au direct, info : OK\n", gateway.c_str(), a.size());
   return 0;

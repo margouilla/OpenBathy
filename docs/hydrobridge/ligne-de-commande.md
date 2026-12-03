@@ -58,7 +58,11 @@ sans pilonnement, les messages NMEA 2000 lus (fast-packets incomplets, illisible
 écarté, phrases gardées dans le brut). Recette 0.4 (T10) : il montre l'**horloge** comme `info`, les **latences**
 enregistrées, et compte les sondes datées à l'heure de l'ordinateur (aucune heure GNSS), les mesures datées à leur
 réception (heure GNSS en désaccord avec l'horloge, pendant un saut) et les mesures écartées (instant antérieur à la
-précédente). Le modèle d'horloge est causal : le rejeu redonne exactement le direct (A-VALIDER Q37 d). Le résultat est un nouveau journal `.hbj`,
+précédente). Le modèle d'horloge est causal : le rejeu redonne exactement le direct (A-VALIDER Q37 d). Depuis
+T10b, il donne aussi l'**écart mesuré entre deux chemins** d'un même transducteur (par exemple
+`écart entre chemins : n2k/35 en avance de 0.18 s sur sonde0183/SD (mesuré à …)` : le DST810 reçu en NMEA 2000
+arrive 0,18 s plus tôt qu'en NMEA 0183 ; contrat C2 § 3 bis ; information seulement, à 0,04 s près environ). Le
+résultat est un nouveau journal `.hbj`,
 de même nom que celui du direct, dont les sondes portent la marque **« rejeu »** (données simulées : toujours
 marquées). Sur une session complète, ce sont les mêmes sondes que celles du direct ; c'est la base du
 post-traitement (autres recettes plus tard). Un journal de la même session déjà présent dans le dossier de sortie
@@ -75,6 +79,21 @@ cette connexion (`novatel`, `sbg` ou `sbg_wassp` : sens du pilonnement ; répét
 phrases `$PASHR` sont toujours dans le brut, même sans variante réglée pendant la sortie : comparer deux rejeux
 (`info`, ou BathyView) montre la variante qui annule la houle. Le journal rejoué porte la variante dans sa recette
 (identifiant différent de celui du direct si elle change). Valable aussi avec `--servir`.
+
+### Essayer une latence : `--latence`
+
+```powershell
+hydrobridge rejeu <dossier de session> --sortie <session>\rejeu_latence --latence n2k/35=0.05
+hydrobridge rejeu <dossier de session> --sortie <session>\rejeu_latence --latence n2k=0,1 --latence nmea/SD=0.2
+```
+
+`--latence <clé>=<secondes>` remplace, **pour ce rejeu seulement**, la latence enregistrée (A-VALIDER Q38 b) :
+clé d'un sondeur (`n2k/35`, `nmea/SD` : temps entre la mesure et sa réception) ou d'une connexion seule (`n2k` :
+cap, assiette, pilonnement et repères d'horloge de cette connexion, sauf ses sondeurs) ; de 0 à 5 s (virgule ou
+point) ; répétable, une clé à la fois. La ligne `latences` du résultat montre celles appliquées ; le journal rejoué
+les porte dans sa recette (identifiant différent de celui du direct) ; `info` montre toujours celles du brut. Utile
+pour régler une latence à partir de l'écart mesuré entre deux chemins, puis la reporter dans les réglages du
+sondeur pour les sorties suivantes. Valable aussi avec `--servir`.
 
 ### Revoir une sortie dans OpenCPN sans bateau : `--servir`
 

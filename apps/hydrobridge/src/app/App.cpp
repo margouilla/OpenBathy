@@ -338,6 +338,40 @@ struct App::Impl {
     navSrc("attitude", nv.attitude);
     navSrc("heave", nv.heave);
     w.key("pashr_variant_missing").value(nv.pashrVariantMissing).endObject();
+    // horloge de la recette, latences appliquées, écarts entre chemins (T10b, A-VALIDER Q37 b, c, e)
+    const process::RecipeClock ck = svc.recipeClock();
+    const std::vector<process::RecipeSource> rs = svc.recipeSources();
+    w.key("clock").beginObject().key("reference").value(ck.gnss ? "gnss" : "system").key("connection");
+    if (ck.gnss && ck.source >= 0 && ck.source < static_cast<int>(rs.size()))
+      w.value(rs[static_cast<size_t>(ck.source)].name);
+    else
+      w.null();
+    w.key("device").value(ck.gnss ? ck.device : std::string()).key("sentence").value(ck.gnss ? ck.sentence : "");
+    w.key("pc_minus_gnss_s");
+    if (ck.gnss) w.value(double(ck.pcMinusGnssNs) * 1e-9);
+    else w.null();
+    w.key("last_mark_age_s");
+    if (ck.gnss && ck.lastMarkAgeNs >= 0) w.value(double(ck.lastMarkAgeNs) * 1e-9);
+    else w.null();
+    w.key("marks").value(ck.marks).key("rejected").value(ck.rejected).key("system_time").value(rc.systemTime);
+    w.key("jumps").beginArray();
+    for (const auto& j : ck.jumps)
+      w.beginObject().key("utc_us").value(j.utcNs / 1000).key("step_s").value(double(j.stepNs) * 1e-9)
+          .key("source_changed").value(j.sourceChanged).endObject();
+    w.endArray().endObject();
+    const process::RecipeOptions ro = svc.recipeOptions();
+    w.key("latency_s").beginObject().key("sounders").beginObject();
+    for (const auto& kv : ro.sounderLatencyNs) w.key(kv.first).value(double(kv.second) * 1e-9);
+    w.endObject().key("connections").beginObject();
+    for (const auto& kv : ro.connectionLatencyNs) w.key(kv.first).value(double(kv.second) * 1e-9);
+    w.endObject().endObject();
+    w.key("path_offsets").beginArray();
+    for (const auto& po : svc.pathOffsets())
+      w.beginObject().key("ahead").value(po.ahead).key("behind").value(po.behind)
+          .key("offset_s").value(double(po.offsetNs) * 1e-9).key("at").value(po.atUtcNs / 1000)
+          .key("points").value(po.points).key("residual_m").value(po.residualM).key("signal_m").value(po.signalM)
+          .endObject();
+    w.endArray();
     const auto jf = svc.journalFiles();
     w.key("journal").value(jf.empty() ? std::string() : util::U8Path(jf.back()).filename().u8string());
     w.endObject();

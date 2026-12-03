@@ -22,16 +22,23 @@
 //    saut de l'horloge GNSS (mesures datées par leur réception, sondes dont l'heure recule refusées) ; latence d'une
 //    connexion pour un cap sans heure.
 // 3. Réglages : sounders[].latency_s, connections[].latency_s (bornes, écriture, recette).
+// 4. Recette 0.5 (A-VALIDER Q38 a) : écart d'interpolation de l'assiette selon la cadence de la source (1 Hz avec
+//    gigue : interpolée jusqu'à 1,5 × la médiane ; 10 Hz : 1 s gardée ; au plus 3 s).
+// 5. Écart entre deux chemins (consigne T10 point 4) : signal synthétique (houle et dunes, bruit, aberrantes), deux
+//    cadences, décalage connu retrouvé ; fond plat, fonds différents, fenêtre trop courte : rien ; par la recette.
 
 #include "app/Config.h"
 #include "process/Clock.h"
 #include "process/DirectRecipe.h"
+#include "process/PathOffset.h"
 
 #include "bathycore/model/Hbj.h"
 #include "bathycore/util/Json.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -335,8 +342,174 @@ int TestConfig() {
   return 0;
 }
 
+// ---------------------------------------------------------------- 4. recette 0.5 : écart d'interpolation
+// Positions GGA chaque seconde (heure du PC), roulis XDR de 10° aux instants `xdr` (ms), DPT aux instants `dpt` (ms) ;
+// sondeur décalé de 3 m sur tribord : le roulis change z de 3 × sin 10°. Rend le nombre de sondes sans assiette.
+int GapRun(const std::vector<int64_t>& xdr, const std::vector<int64_t>& dpt, bool rule05, uint64_t& noAttitude,
+           size_t& soundings) {
+  process::RecipeOptions o;
+  o.gnssClock = false;
+  o.transducerDepth["sonde/SD"] = 0.5;
+  o.offset["sonde/SD"] = {{0, 3, 0}};
+  o.pathOffsetEveryNs = 0;
+  if (!rule05) o.attitudeGapMaxNs = o.attitudeGapNs;  // règle de la recette 0.4 : 1 s
+  auto r = Make(o, kUtc0);
+  struct Ev {
+    int64_t t;
+    int src;
+    std::string s;
+  };
+  std::vector<Ev> ev;
+  for (int i = 0; i <= 40; ++i) {
+    char g[128];
+    std::snprintf(g, sizeof g, "GPGGA,1000%02d.00,4800.%04d,N,00400.0000,W,1,10,0.9,1.0,M,50.0,M,,", i % 60, i * 6);
+    ev.push_back({i * S, 0, Nmea(g)});
+  }
+  for (int64_t t : xdr) ev.push_back({t * MS, 0, Nmea("YXXDR,A,0.0,D,PTCH,A,10.0,D,ROLL")});
+  for (int64_t t : dpt) ev.push_back({t * MS, 1, Nmea("SDDPT,10.0,0.5")});
+  std::stable_sort(ev.begin(), ev.end(), [](const Ev& a, const Ev& b) { return a.t < b.t; });
+  std::vector<Sounding> out;
+  for (const auto& e : ev) {
+    r.onSentence(e.src, e.t, e.s);
+    r.poll(e.t, out);
+  }
+  r.poll(100 * S, out);
+  noAttitude = r.counters().noAttitude;
+  soundings = out.size();
+  for (const auto& x : out) {  // z = 10 + 0,5 + 3 sin 10° avec le roulis, 10,5 sans
+    const double withRoll = 10.5 + 3 * std::sin(10 * 3.14159265358979323846 / 180);
+    if (std::fabs(x.z - withRoll) > 1e-3 && std::fabs(x.z - 10.5) > 1e-3) return 1;
+  }
+  return 0;
+}
+
+int TestAttitudeGap() {
+  uint64_t na = 0;
+  size_t n = 0;
+  // assiette à 1 Hz avec gigue : intervalles 1,15 s et 0,85 s (médiane basse 0,85 s ⇒ écart permis 1,275 s)
+  std::vector<int64_t> x1, d1;
+  for (int k = 0; k < 30; ++k) x1.push_back(k * 1000 + (k % 2 ? 150 : 0));
+  for (int k = 12; k < 28; k += 2) d1.push_back(k * 1000 + 500);  // entre k et k + 1,15 s
+  CHECK(GapRun(x1, d1, true, na, n) == 0);
+  std::printf("assiette à 1 Hz (intervalles de 1,15 s) : recette 0.5 : %zu sondes, %llu sans assiette\n", n,
+              static_cast<unsigned long long>(na));
+  CHECK(n == d1.size() && na == 0);
+  CHECK(GapRun(x1, d1, false, na, n) == 0);
+  std::printf("  règle de 1 s (recette 0.4) : %llu sans assiette\n", static_cast<unsigned long long>(na));
+  CHECK(n == d1.size() && na == d1.size());
+  // 10 Hz avec un trou de 1,2 s : écart permis 1 s, la sonde du trou est sans assiette, les autres corrigées
+  std::vector<int64_t> x2, d2 = {13050, 15500, 17050};
+  for (int64_t t = 10000; t <= 20000; t += 100)
+    if (t <= 15000 || t >= 16200) x2.push_back(t);
+  CHECK(GapRun(x2, d2, true, na, n) == 0);
+  CHECK(n == 3 && na == 1);
+  // 0,4 Hz (2,5 s) : interpolée (écart permis 3 s, borne haute) ; 0,25 Hz (4 s) : jamais
+  std::vector<int64_t> x3, x4, d3 = {11000, 17000, 22000};  // jamais sur une mesure
+  for (int64_t t = 0; t <= 30000; t += 2500) x3.push_back(t);
+  for (int64_t t = 0; t <= 32000; t += 4000) x4.push_back(t);
+  CHECK(GapRun(x3, d3, true, na, n) == 0);
+  CHECK(n == 3 && na == 0);
+  CHECK(GapRun(x4, d3, true, na, n) == 0);
+  CHECK(n == 3 && na == 3);
+  std::printf("écart d'interpolation selon la cadence (recette 0.5) : OK\n");
+  return 0;
+}
+
+// ---------------------------------------------------------------- 5. écart entre deux chemins
+// Fond vu par le transducteur : houle (6 s) et dunes (20 s) ; bruit pseudo-aléatoire reproductible
+struct Rng {
+  uint64_t x = 88172645463325252ULL;
+  double uni() {
+    x ^= x << 13;
+    x ^= x >> 7;
+    x ^= x << 17;
+    return double(x >> 11) / 9007199254740992.0;
+  }
+  double gauss(double sigma) {  // somme de 12 uniformes
+    double v = -6;
+    for (int i = 0; i < 12; ++i) v += uni();
+    return v * sigma;
+  }
+};
+
+double Bottom(double t, bool flat, bool other) {
+  if (flat) return 12.0;
+  const double pi = 3.14159265358979323846;
+  return other ? 12 + 0.6 * std::sin(2 * pi * t / 7.3 + 1) + 0.9 * std::cos(2 * pi * t / 31)
+               : 12 + 0.5 * std::sin(2 * pi * t / 6.0) + 0.8 * std::sin(2 * pi * t / 20);
+}
+
+// Mesures reçues à `rateHz` avec la latence `lagS` (gigue `jitS`), bruit 0,04 m, une aberrante sur 50
+std::vector<process::DepthSample> Series(Rng& g, double rateHz, double lagS, double jitS, double seconds, bool flat,
+                                         bool other) {
+  std::vector<process::DepthSample> v;
+  const double step = 1 / rateHz;
+  for (int k = 1; k * step < seconds; ++k) {
+    const double recv = k * step + 0.013;
+    double z = Bottom(recv - lagS - g.gauss(jitS), flat, other) + g.gauss(0.04);
+    if (k % 50 == 7) z *= 2;  // double écho
+    v.push_back({static_cast<int64_t>(std::llround(recv * 1e9)), std::round(z * 100) / 100});
+  }
+  return v;
+}
+
+int TestPathOffset() {
+  Rng g;
+  process::PathOffsetOptions o;
+  process::PathOffsetResult r;
+  const auto a = Series(g, 2, 0.2, 0.01, 130, false, false);  // NMEA 0183 : 2 Hz, 0,2 s
+  const auto b = Series(g, 5, 0.05, 0.005, 130, false, false);  // NMEA 2000 : 5 Hz, 0,05 s
+  CHECK(process::EstimatePathOffset(a, b, 125 * S, o, r) && r.valid);
+  std::printf("écart entre chemins (synthétique, 0,15 s) : %.4f s, %d points, résiduel %.3f m, fond %.3f m\n",
+              double(r.lagNs) * 1e-9, r.points, r.residualM, r.signalM);
+  CHECK(std::llabs(r.lagNs - 150 * MS) <= 10 * MS);
+  CHECK(r.points >= 1000 && r.points <= 1200);
+  CHECK(process::EstimatePathOffset(b, a, 125 * S, o, r) && r.valid && std::llabs(r.lagNs + 150 * MS) <= 10 * MS);
+  // fond plat : aucune information ; fonds différents : résiduel trop grand ; 20 s : trop peu de points
+  const auto fa = Series(g, 2, 0.2, 0.01, 130, true, false), fb = Series(g, 5, 0.05, 0.005, 130, true, false);
+  CHECK(!process::EstimatePathOffset(fa, fb, 125 * S, o, r) || !r.valid);
+  const auto ob = Series(g, 5, 0.05, 0.005, 130, false, true);
+  CHECK(!process::EstimatePathOffset(a, ob, 125 * S, o, r) || !r.valid);
+  CHECK(!process::EstimatePathOffset(a, b, 20 * S, o, r) || !r.valid);
+  CHECK(!process::EstimatePathOffset({}, b, 125 * S, o, r));
+
+  // par la recette : deux sondeurs DPT (SD à 2 Hz, 0,2 s ; SE à 5 Hz, 0,05 s) sur la même connexion
+  process::RecipeOptions ro;
+  ro.gnssClock = false;
+  auto rc = Make(ro, kUtc0);
+  struct Ev {
+    int64_t t;
+    std::string s;
+  };
+  std::vector<Ev> ev;
+  char d[64];
+  for (const auto& x : a) {
+    std::snprintf(d, sizeof d, "SDDPT,%.2f,0.5", x.z);
+    ev.push_back({x.recv, Nmea(d)});
+  }
+  for (const auto& x : b) {
+    std::snprintf(d, sizeof d, "SEDPT,%.2f,0.5", x.z);
+    ev.push_back({x.recv, Nmea(d)});
+  }
+  std::stable_sort(ev.begin(), ev.end(), [](const Ev& p, const Ev& q) { return p.t < q.t; });
+  std::vector<Sounding> out;
+  CHECK(rc.pathOffsets().empty());
+  for (const auto& e : ev) {
+    rc.onSentence(1, e.t, e.s);
+    rc.poll(e.t, out);
+  }
+  const auto po = rc.pathOffsets();
+  CHECK(po.size() == 1);
+  std::printf("  par la recette : %s en avance de %.4f s sur %s (%d points)\n", po[0].ahead.c_str(),
+              double(po[0].offsetNs) * 1e-9, po[0].behind.c_str(), po[0].points);
+  CHECK(po[0].ahead == "sonde/SE" && po[0].behind == "sonde/SD" && std::llabs(po[0].offsetNs - 150 * MS) <= 10 * MS);
+  CHECK(po[0].atUtcNs == kUtc0 + 120 * S + 213 * MS);  // fenêtre finie à première phrase (0,213 s) + 120 s (heure du PC)
+  std::printf("écart entre deux chemins : OK\n");
+  return 0;
+}
+
 int Main() {
-  if (TestModel() || TestRecipe() || TestConfig()) return 1;
+  if (TestModel() || TestRecipe() || TestConfig() || TestAttitudeGap() || TestPathOffset()) return 1;
   std::printf("horloge et latences : tout est bon\n");
   return 0;
 }

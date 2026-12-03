@@ -74,7 +74,9 @@ add_library(hb_process STATIC
   src/process/Clock.h
   src/process/Clock.cpp
   src/process/DirectRecipe.h
-  src/process/DirectRecipe.cpp)
+  src/process/DirectRecipe.cpp
+  src/process/PathOffset.h
+  src/process/PathOffset.cpp)
 target_include_directories(hb_process PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(hb_process PUBLIC bathycore::model hb_decode)
 set_target_properties(hb_process PROPERTIES POSITION_INDEPENDENT_CODE ON
@@ -241,6 +243,17 @@ if(HB_BUILD_TESTS)
       --compteurs ${_hb_t10}/compteurs_${_gw}.txt)
     set_tests_properties(hydrobridge_recette_t10_${_gw} PROPERTIES FIXTURES_SETUP hb_t10_${_gw})
   endforeach()
+  # recette 0.5 (T10b, A-VALIDER Q38) : capture T10b (assiette 127257 à 1 Hz avec gigue, DST810 à 0,05 s en NMEA 2000
+  # et 0,2 s en NMEA 0183) : sondes comparées au calcul indépendant ; écart entre chemins écrit pour
+  # hydrobridge_t10b_compteurs
+  foreach(_gw yd ascii ngt1)
+    add_test(NAME hydrobridge_recette_t10b_${_gw} COMMAND test_recipe_capture
+      --capture ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_n2k_t10b.tsv
+      --expected ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_c2_attendu_t10b.tsv
+      --nav "PGN 127250,PGN 127257,PGN 127252" --gateway ${_gw} --horloge gnss --pc-decalage 2.1 --pc-derive 30
+      --compteurs ${_hb_t10}/compteurs_t10b_${_gw}.txt)
+    set_tests_properties(hydrobridge_recette_t10b_${_gw} PROPERTIES FIXTURES_SETUP hb_t10b_${_gw})
+  endforeach()
   # modèle d'horloge et latences (T10) : enveloppe basse, sauts, source, recette 0.4 sur des phrases fabriquées
   # (heure GNSS, rejeu = direct, heure du PC, $PASHR, saut), réglages latency_s
   add_executable(test_clock ${OPENBATHY_ROOT}/tests/hydrobridge/test_clock.cpp)
@@ -309,6 +322,19 @@ if(HB_BUILD_TESTS)
     add_test(NAME hydrobridge_verite_t10
       COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/t10_expected.py
               --verite ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_verite_t10.tsv)
+    # recette 0.5 (T10b) : sondes attendues reproduites ; horloge, compteurs et écart entre chemins de l'essai C++
+    # identiques au calcul indépendant ; vérité : travers corrigé avec l'assiette à 1 Hz, écart entre chemins mesuré
+    add_test(NAME hydrobridge_t10b_attendu
+      COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/t10_expected.py --cas t10b --check)
+    foreach(_gw yd ascii ngt1)
+      add_test(NAME hydrobridge_t10b_compteurs_${_gw}
+        COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/t10_expected.py --cas t10b
+                --compteurs ${_hb_t10}/compteurs_t10b_${_gw}.txt)
+      set_tests_properties(hydrobridge_t10b_compteurs_${_gw} PROPERTIES FIXTURES_REQUIRED hb_t10b_${_gw})
+    endforeach()
+    add_test(NAME hydrobridge_verite_t10b
+      COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/t10_expected.py --cas t10b
+              --verite ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_verite_t10b.tsv)
     add_test(NAME hydrobridge_verite_t08
       COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/c2_expected.py --cas t08
               --verite ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_verite_t08.tsv)
