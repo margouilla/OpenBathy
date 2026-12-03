@@ -292,7 +292,51 @@
                  numFmt(x.order_refused)]);
     l.append(kv(rows));
     if (st.live.nav) l.append(el('p', null, navLine(st.live.nav)));
+    // horloge, latences et écarts entre chemins (T10b, A-VALIDER Q37 a, b, e)
+    if (st.live.clock) {
+      const ck = st.live.clock;
+      l.append(el('p', { class: ck.reference === 'gnss' ? '' : 'warn' }, clockLine(ck)));
+    }
+    const lat = st.live.latency_s ? latencyLine(st.live.latency_s) : '';
+    if (lat) l.append(el('p', null, F(T('Latences : {0}'), lat)));
+    for (const po of st.live.path_offsets || [])
+      l.append(el('p', null, F(T('{0} en avance de {1} s sur {2}'), sounderName(po.ahead, true),
+                                fixedFmt(po.offset_s, 2), sounderName(po.behind, true))));
     renderLog();
+  }
+
+  // nombre à `digits` décimales fixes, signe toujours écrit si `signed` (« +2,1 », « −2,0 »)
+  function fixedFmt(v, digits, signed) {
+    return new Intl.NumberFormat(lang, { minimumFractionDigits: digits, maximumFractionDigits: digits,
+                                         signDisplay: signed ? 'always' : 'auto' }).format(v);
+  }
+  // « Horloge : GNSS (n2k, PGN 126992) — ordinateur +2,1 s — saut de −2,0 s à 10:03:20 » ; l'écart du PC n'est
+  // écrit qu'au-delà de 2 s (Q37 a) ; sans heure GNSS : « Horloge : ordinateur (aucune heure GNSS reçue) » (Q37 e)
+  function clockLine(ck) {
+    if (ck.reference !== 'gnss') return T('Horloge : ordinateur (aucune heure GNSS reçue)');
+    let t = F(T('Horloge : GNSS ({0}, {1})'), ck.connection || '?', ck.sentence);
+    if (ck.pc_minus_gnss_s !== null && Math.abs(ck.pc_minus_gnss_s) > 2)
+      t += ' — ' + F(T('ordinateur {0} s'), fixedFmt(ck.pc_minus_gnss_s, 1, true));
+    for (const j of ck.jumps)
+      t += ' — ' + F(j.source_changed ? T('source changée, saut de {0} s à {1}') : T('saut de {0} s à {1}'),
+                     fixedFmt(j.step_s, 1, true), dateFmt(j.utc_us, false));
+    return t;
+  }
+  // sondeur NMEA 2000 (connexion/adresse sur une connexion NMEA 2000) : « Sondeur 35 », « Sondeur 35 (N2K) »
+  // (Q37 b, e) ; NMEA 0183 : sa clé (« nmea/SD »)
+  function sounderName(key, bus) {
+    const i = key.lastIndexOf('/');
+    const c = config && i > 0 ? (config.connections || []).find((x) => x.name === key.slice(0, i)) : null;
+    if (!c || !isN2k(c)) return key;
+    return F(T('Sondeur {0}'), key.slice(i + 1)) + (bus ? ' (' + T('N2K') + ')' : '');
+  }
+  // « Sondeur 35 0,20 s · nmea/SD 0,20 s · n2k (navigation) 0,05 s » ; vide si aucune latence (comme `info`)
+  function latencyLine(lat) {
+    const parts = [];
+    for (const [k, v] of Object.entries(lat.sounders || {})) parts.push(sounderName(k, false) + ' ' + fixedFmt(v, 2) + ' s');
+    for (const [k, v] of Object.entries(lat.connections || {}))
+      parts.push(F(T('{0} (navigation) {1} s'), k, fixedFmt(v, 2)));
+    return parts.join(' · ');
   }
 
   function formatText(f) {
@@ -445,16 +489,18 @@
     if (m.sounders.length) {
       const rows = m.sounders.map((s, i) => {
         if (!Array.isArray(s.offset_m)) s.offset_m = [0, 0, 0];
+        if (s.latency_s === undefined) s.latency_s = 0;  // 0 par défaut (Q37 b), non écrit par le service
         return el('tr', null, el('td', null, input(s, 'key', { placeholder: 'nmea/SD, n2k/35' })),
           el('td', null, input(s, 'transducer_depth_m', { num: true })),
           el('td', null, input(s.offset_m, 0, { num: true })), el('td', null, input(s.offset_m, 1, { num: true })),
-          el('td', null, input(s.offset_m, 2, { num: true })),
+          el('td', null, input(s.offset_m, 2, { num: true })), el('td', null, input(s, 'latency_s', { num: true })),
           el('td', null, el('button', { type: 'button', class: 'danger', disabled: !canCommand(),
                                         onclick: () => { m.sounders.splice(i, 1); touch(); renderSettings(); } }, T('Supprimer'))));
       });
       snd.append(el('table', null,
         el('thead', null, el('tr', null, el('th', null, T('Connexion/émetteur')), el('th', null, T('Immersion (m)')),
-          el('th', null, T('Avant (m)')), el('th', null, T('Tribord (m)')), el('th', null, T('Dessous (m)')), el('th', null, ''))),
+          el('th', null, T('Avant (m)')), el('th', null, T('Tribord (m)')), el('th', null, T('Dessous (m)')),
+          el('th', null, T('Latence (s)')), el('th', null, ''))),
         el('tbody', null, rows)));
     }
     snd.append(el('button', { type: 'button', disabled: !canCommand(), onclick: () => {
@@ -570,8 +616,10 @@
                    lbl(T('Port'), input(c, 'port', { num: true, int: true })));
       }
       const pv = { pashr: c.pashr || '' };
+      if (c.latency_s === undefined) c.latency_s = 0;  // 0 par défaut (Q37 c), non écrit par le service
       parts.push(lbl(T('Délai de silence (s)'), input(c, 'silence_s', { num: true })),
-                 lbl(T('Nouvel essai (s)'), input(c, 'retry_s', { num: true })));
+                 lbl(T('Nouvel essai (s)'), input(c, 'retry_s', { num: true })),
+                 lbl(T('Latence (s)'), input(c, 'latency_s', { num: true })));
       if (!isN2k(c))  // variante de $PASHR : NMEA 0183 seulement (Q36 b)
         parts.push(lbl(T('Variante de $PASHR'), select(pv, 'pashr', [['', T('— non réglée —')],
           ['novatel', T('NovAtel / Trimble (pilonnement vers le haut)')],

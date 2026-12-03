@@ -2,6 +2,18 @@
 
 ## Non publié
 
+### 2026-12-03 — T10b-2 : horloge et latences sur la page web
+
+- **Carte *Direct*** (A-VALIDER Q37 a, b, e), sous la ligne Cap / Assiette / Pilonnement : « Horloge : GNSS (n2k,
+  PGN 126992) — ordinateur +2,1 s — saut de −2,0 s à 10:03:20 » (écart de l'ordinateur écrit au-delà de 2 s ;
+  sauts de l'horloge GNSS à l'heure locale du navigateur) ou « Horloge : ordinateur (aucune heure GNSS reçue) » en
+  couleur d'alerte ; « Latences : Sondeur 35 0,20 s · nmea/SD 0,20 s · n2k (navigation) 0,05 s » (absente si
+  aucune, comme `info`) ; une ligne par écart mesuré entre deux chemins (« Sondeur 35 (N2K) en avance de 0,15 s sur
+  nmea/SD »). Sondeur NMEA 2000 nommé « Sondeur <adresse> », sondeur NMEA 0183 par sa clé.
+- **Réglages** : colonne « Latence (s) » du tableau des sondeurs (Q37 b), champ « Latence (s) » de l'éditeur de
+  connexion (Q37 c) ; 0 par défaut.
+- 10 textes ajoutés à `LangEn.inc` (essai `hydrobridge_lang`).
+
 ### 2026-12-03 — T10b-1 : recette « direct » 0.5, écart entre deux chemins, `rejeu --latence`, état
 
 - **Recette « direct » 0.5** (contrat C2 v0.11 § 3 bis, A-VALIDER Q38 a) : cap, assiette et pilonnement interpolés
