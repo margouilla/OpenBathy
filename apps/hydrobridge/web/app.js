@@ -174,6 +174,7 @@
     if (m.type !== 'config') return;
     config = m.config;
     if (!dirty) { model = JSON.parse(JSON.stringify(config)); renderSettings(); }
+    renderStatus();  // l'état montre des alertes qui dépendent des sondeurs réglés
   }
 
   // ------------------------------------------------------------------ bandeau
@@ -254,6 +255,7 @@
         if (x.state === 'lost' && x.reason)
           body.push(el('tr', null, el('td', { colspan: 6, class: 'reason' }, F(T('motif : {0}'), x.reason) +
                                        (x.detail ? ' (' + x.detail + ')' : ''))));
+        if (x.n2k) body.push(el('tr', null, el('td', { colspan: 6, class: 'n2k' }, n2kBlock(x))));
       }
       s.append(el('table', null,
         el('thead', null, el('tr', null, el('th', null, T('Nom')), el('th', null, T('Transport')),
@@ -275,6 +277,12 @@
                                       numFmt(fw.send_errors) + (fw.last_error ? ' (' + fw.last_error + ')' : ''))]]));
     }
 
+    // connexions NMEA 2000 : jamais renvoyées (A-VALIDER Q36 d)
+    const notFwd = st.sources.filter((x) => x.forwarded === false).map((x) => x.name);
+    if (notFwd.length)
+      f.append(el('p', { class: 'muted' }, F(T('Non renvoyées (NMEA 2000) : {0} — OpenCPN se connecte lui-même à la passerelle'),
+                                             notFwd.join(', '))));
+
     const l = $('cardLive');
     l.replaceChildren(el('h2', null, T('Direct (BathyView)')));
     const rows = [[T('Appareils connectés'), numFmt(st.live.clients)], [T('Sondes produites'), numFmt(st.live.soundings)]];
@@ -287,7 +295,48 @@
     renderLog();
   }
 
-  // « Cap : HDT (nmea, 10 Hz) — Assiette : $PASHR SBG (nmea, 10 Hz) — Pilonnement : aucun » (Q34 f)
+  function formatText(f) {
+    return { nmea0183: T('NMEA 0183'), yd_raw: T('NMEA 2000 — Yacht Devices RAW'),
+             actisense_n2k_ascii: T('NMEA 2000 — Actisense ASCII'),
+             actisense_ngt1: T('NMEA 2000 — Actisense NGT-1 (binaire)') }[f] || f;
+  }
+  // appareil NMEA 2000 vu sur la dorsale : connexion et adresse (null si inconnu)
+  function n2kDevice(conn, address) {
+    if (!st || address === null || address === undefined) return null;
+    const x = st.sources.find((s) => s.name === conn);
+    return x && x.n2k ? x.n2k.devices.find((d) => d.address === address) || null : null;
+  }
+  // Connexion NMEA 2000 (T09b, A-VALIDER Q36 e) : compteurs, appareils vus (adresse, modèle, PGN reçus)
+  function n2kBlock(x) {
+    const n = x.n2k;
+    // ligne en couleur d'alerte s'il y a des fast-packets incomplets ou des unités illisibles
+    const parts = [el('div', { class: n.incomplete || n.unreadable ? 'warn' : '' },
+      el('b', null, formatText(x.format)), ' · ',
+      F(T('{0} messages · {1} fast-packets incomplets · {2} illisibles'), numFmt(n.messages), numFmt(n.incomplete),
+        numFmt(n.unreadable)))];
+    const keys = config ? (config.sounders || []).map((s) => s.key) : [];
+    if (!n.devices.length) {
+      parts.push(el('p', { class: 'muted' }, T('Aucun appareil vu sur la dorsale')));
+    } else {
+      const rows = n.devices.map((d) => el('tr', null,
+        el('td', { class: 'num' }, String(d.address)),
+        el('td', null, (d.model || T('modèle inconnu')) + (d.simulated ? ' [' + T('simulé') + ']' : '')),
+        el('td', { class: 'pgns' }, d.pgns.map((p) => p.pgn).join(', '))));
+      parts.push(el('table', { class: 'devs' },
+        el('thead', null, el('tr', null, el('th', { class: 'num' }, T('Adresse')), el('th', null, T('Modèle')),
+          el('th', null, T('PGN reçus')))),
+        el('tbody', null, rows)));
+    }
+    // adresse changée (Address Claim) alors qu'un sondeur est réglé à l'ancienne : réglages à reporter (Q36 c)
+    for (const d of n.devices)
+      if (d.moved_from !== null && d.moved_from !== undefined && keys.includes(x.name + '/' + d.moved_from))
+        parts.push(el('p', { class: 'warn' }, F(T('appareil {0} passé de {1} à {2} : réglages à reporter'),
+                                                 d.model || T('modèle inconnu'), d.moved_from, d.address)));
+    return parts;
+  }
+
+  // « Cap : HDT (nmea, 10 Hz) — Assiette : $PASHR SBG (nmea, 10 Hz) — Pilonnement : aucun » (Q34 f) ;
+  // NMEA 2000 : « Cap : PGN 127250 (n2k, HS75, 10 Hz) » (Q36 e)
   function navLine(n) {
     const variants = { novatel: 'NovAtel', sbg: 'SBG', sbg_wassp: 'SBG WASSP' };
     const one = (x, heave) => {
@@ -296,8 +345,9 @@
       if (name === 'COG') name = T('route fond');
       else if (name === 'HDG') name = T('HDG (magnétique corrigé)');
       else if (name === 'PASHR') name = '$PASHR' + (x.variant ? ' ' + (variants[x.variant] || x.variant) : '');
+      const dev = n2kDevice(x.connection, x.address);
       const where = x.sentence === 'COG' ? x.connection
-        : x.connection + ', ' + numFmt(x.rate_hz, 0) + ' ' + T('Hz');
+        : x.connection + (dev && dev.model ? ', ' + dev.model : '') + ', ' + numFmt(x.rate_hz, 0) + ' ' + T('Hz');
       return name + ' (' + where + ')';
     };
     return F(T('Cap : {0} — Assiette : {1} — Pilonnement : {2}'), one(n.heading, false), one(n.attitude, false),
@@ -348,6 +398,7 @@
     });
     return el('label', null, out);
   }
+  function isN2k(c) { return !!c.format && c.format !== 'nmea0183'; }
   function kindText(k) { return { serial: T('Série'), udp: T('UDP'), tcp: T('TCP') }[k] || k; }
   function connText(c) {
     if (c.kind === 'serial') return c.device + ' ' + c.baud;
@@ -369,7 +420,8 @@
     const conns = el('fieldset', null, el('legend', null, T('Connexions')));
     m.connections.forEach((c, i) => {
       conns.append(el('div', { class: 'row' },
-        el('span', { class: 'grow' }, el('b', null, c.name), ' · ', kindText(c.kind), ' · ', connText(c)),
+        el('span', { class: 'grow' }, el('b', null, c.name), ' · ', kindText(c.kind), ' · ', connText(c),
+           isN2k(c) ? ' · ' + formatText(c.format) : null),
         el('button', { type: 'button', disabled: !canCommand(), onclick: () => { editing = editing === i ? -1 : i; renderSettings(); } }, T('Modifier')),
         el('button', { type: 'button', class: 'danger', disabled: !canCommand(),
                        onclick: () => { m.connections.splice(i, 1); editing = -1; touch(); renderSettings(); } }, T('Supprimer'))));
@@ -386,11 +438,14 @@
 
     // sondeurs : immersion et position du transducteur par rapport au point de position GNSS (T08, Q34 f)
     const snd = el('fieldset', null, el('legend', null, T('Sondeurs')),
-      el('p', { class: 'muted' }, T('Position du transducteur par rapport au point de position GNSS (antenne ou centrale)')));
+      el('p', { class: 'muted' }, T('Position du transducteur par rapport au point de position GNSS (antenne ou centrale)')),
+      m.connections.some(isN2k)
+        ? el('p', { class: 'muted' }, T("NMEA 2000 : connexion/adresse de l'appareil, par exemple n2k/35 (adresses vues dans l'onglet État)"))
+        : null);
     if (m.sounders.length) {
       const rows = m.sounders.map((s, i) => {
         if (!Array.isArray(s.offset_m)) s.offset_m = [0, 0, 0];
-        return el('tr', null, el('td', null, input(s, 'key', { placeholder: 'nmea/SD' })),
+        return el('tr', null, el('td', null, input(s, 'key', { placeholder: 'nmea/SD, n2k/35' })),
           el('td', null, input(s, 'transducer_depth_m', { num: true })),
           el('td', null, input(s.offset_m, 0, { num: true })), el('td', null, input(s.offset_m, 1, { num: true })),
           el('td', null, input(s.offset_m, 2, { num: true })),
@@ -429,6 +484,11 @@
          lbl(input(fw, 'hbsim', { check: true }), T('Renvoyer $PHBSIM (marque de simulation)'))),
       el('h3', null, T('Par connexion')));
     for (const c of m.connections) {
+      if (isN2k(c)) {  // A-VALIDER Q36 d : jamais renvoyée, pas de choix
+        fwd.append(el('div', { class: 'row' }, el('b', null, c.name),
+          el('span', { class: 'muted' }, T('NMEA 2000 : jamais renvoyée (OpenCPN se connecte lui-même à la passerelle)'))));
+        continue;
+      }
       let f = fw.filters.find((x) => x.connection === c.name);
       const view = { select: f ? f.select : 'all', types: f && f.types ? f.types.join(', ') : '' };
       const apply = () => {
@@ -479,7 +539,27 @@
         else { delete c.device; delete c.baud; c.address = c.address || ''; c.port = c.port || 10110; }
         draw();
       });
-      const parts = [lbl(T('Nom'), input(c, 'name')), lbl(T('Type'), kind)];
+      // format (A-VALIDER Q36 b) : choisir une passerelle propose son transport habituel
+      const fv = { format: c.format || 'nmea0183' };
+      const format = select(fv, 'format', ['nmea0183', 'yd_raw', 'actisense_n2k_ascii', 'actisense_ngt1'].map(
+        (f) => [f, formatText(f)]), () => {
+        if (fv.format === 'nmea0183') delete c.format;
+        else c.format = fv.format;
+        if (isN2k(c)) {
+          delete c.pashr;
+          // pas de choix de phrases à renvoyer pour une connexion NMEA 2000
+          model.forward.filters = model.forward.filters.filter((x) => x.connection !== c.name);
+        }
+        const proposed = { yd_raw: ['udp', 1457], actisense_n2k_ascii: ['tcp', 60002], actisense_ngt1: ['serial', 115200] };
+        const p = proposed[fv.format];
+        if (p && p[0] === 'serial') {
+          c.kind = 'serial'; delete c.address; delete c.port; c.device = c.device || ''; c.baud = p[1];
+        } else if (p) {
+          c.kind = p[0]; delete c.device; delete c.baud; c.address = c.address || ''; c.port = p[1];
+        }
+        renderSettings();  // renvoi et sondeurs dépendent du format
+      });
+      const parts = [lbl(T('Nom'), input(c, 'name')), lbl(T('Format'), format), lbl(T('Type'), kind)];
       if (c.kind === 'serial') {
         parts.push(lbl(T('Port série'), input(c, 'device', { placeholder: 'COM3, /dev/ttyUSB0' })),
                    lbl(T('Débit'), select(c, 'baud', [4800, 9600, 19200, 38400, 57600, 115200].map((b) => [b, String(b)]),
@@ -491,13 +571,14 @@
       }
       const pv = { pashr: c.pashr || '' };
       parts.push(lbl(T('Délai de silence (s)'), input(c, 'silence_s', { num: true })),
-                 lbl(T('Nouvel essai (s)'), input(c, 'retry_s', { num: true })),
-                 lbl(T('Variante de $PASHR'), select(pv, 'pashr', [['', T('— non réglée —')],
-                   ['novatel', T('NovAtel / Trimble (pilonnement vers le haut)')],
-                   ['sbg', T('SBG Ellipse (pilonnement vers le bas)')],
-                   ['sbg_wassp', T('SBG, sortie WASSP (pilonnement vers le haut)')]],
-                   () => { if (pv.pashr) c.pashr = pv.pashr; else delete c.pashr; })),
-                 el('button', { type: 'button', onclick: () => { editing = -1; renderSettings(); } }, T('Valider')));
+                 lbl(T('Nouvel essai (s)'), input(c, 'retry_s', { num: true })));
+      if (!isN2k(c))  // variante de $PASHR : NMEA 0183 seulement (Q36 b)
+        parts.push(lbl(T('Variante de $PASHR'), select(pv, 'pashr', [['', T('— non réglée —')],
+          ['novatel', T('NovAtel / Trimble (pilonnement vers le haut)')],
+          ['sbg', T('SBG Ellipse (pilonnement vers le bas)')],
+          ['sbg_wassp', T('SBG, sortie WASSP (pilonnement vers le haut)')]],
+          () => { if (pv.pashr) c.pashr = pv.pashr; else delete c.pashr; })));
+      parts.push(el('button', { type: 'button', onclick: () => { editing = -1; renderSettings(); } }, T('Valider')));
       box.replaceChildren(...parts);
     };
     draw();

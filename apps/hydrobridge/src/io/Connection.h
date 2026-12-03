@@ -73,6 +73,10 @@ struct N2kDevice {
   std::string model;           // PGN 126996 (vide : pas encore reçu)
   bool simulated = false;      // produit HydroSim (126996)
   std::map<uint32_t, uint64_t> pgns;  // PGN reçus → nombre de messages
+  uint64_t name = 0;           // NAME du PGN 60928 (0 : pas encore reçu)
+  // Adresse précédente du même NAME pendant cette connexion (Address Claim à une autre adresse), -1 sinon :
+  // réglages d'un sondeur `<connexion>/<ancienne adresse>` à reporter (A-VALIDER Q36 c)
+  int movedFrom = -1;
 };
 
 // Vérifie les réglages ; false et `err` sinon

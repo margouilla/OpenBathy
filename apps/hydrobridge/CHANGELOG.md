@@ -2,6 +2,26 @@
 
 ## Non publié
 
+### 2026-12-03 — T09b : NMEA 2000 sur la page web et dans l'état
+
+- **Page web** (A-VALIDER Q36) : choix *Format* dans l'éditeur de connexion (NMEA 0183 par défaut, Yacht Devices
+  RAW, Actisense ASCII, Actisense NGT-1 ; transport habituel proposé : UDP 1457, TCP 60002, série 115 200) ;
+  variante de `$PASHR` masquée pour une connexion NMEA 2000 ; format rappelé dans la liste des connexions ;
+  sondeurs NMEA 2000 par `<connexion>/<adresse>` (ex. `n2k/35`, texte d'aide). Carte *Sources* : pour une
+  connexion NMEA 2000, messages, fast-packets incomplets, illisibles et appareils vus (adresse, modèle du PGN
+  126996, « simulé », PGN reçus) ; alerte « appareil … passé de 35 à 36 : réglages à reporter » quand un sondeur
+  est réglé à l'ancienne adresse. Ligne *Cap / Assiette / Pilonnement* avec le modèle : « PGN 127250 (n2k, HS75,
+  10 Hz) ». *Renvoi vers OpenCPN* : connexions NMEA 2000 montrées « jamais renvoyée », sans choix de phrases.
+  16 textes ajoutés à `LangEn.inc`.
+- **État** (`interface-commande.md`) : `sources[].format`, `forwarded`, `n2k` (`messages`, `incomplete`,
+  `unreadable`, `devices` : `address`, `model`, `simulated`, `moved_from`, `pgns`) ; `nav.*.address`. Ajouts
+  compatibles ; contrat C2 inchangé.
+- **Réglages refusés** : adresse de sondeur NMEA 2000 hors de 0 à 251 ; choix de phrases du renvoi pour une
+  connexion NMEA 2000.
+- **Appareil déplacé** : un même NAME (PGN 60928) reçu à une autre adresse est noté (`moved_from`, modèle repris).
+- **Essais** : `hydrobridge_app` (capture T09 YD RAW rejouée vers le service : compteurs, appareils, sources
+  « PGN 127250 / 127257 / 127252 », adresse changée, connexion non renvoyée ; réglages N2K acceptés et refusés).
+
 ### 2026-12-03 — T09a : NMEA 2000 par passerelle (recette « direct » 0.3)
 
 - **Connexions** : réglage `connections[].format` dans `hydrobridge.json` (`nmea0183` par défaut, `yd_raw`,
@@ -24,7 +44,6 @@
   valeurs décodées, trois passerelles identiques, défauts, découpage, connexions UDP / TCP et brut relu),
   `hydrobridge_recette_t09_yd`, `_ascii`, `_ngt1` (mêmes sondes que le calcul indépendant), `hydrobridge_n2k_attendu`,
   `hydrobridge_verite_t09`, `hydrobridge_cli` (session N2K par passerelle : rejeu = direct, `info`).
-- Reste pour T09b : réglage `format` et appareils vus sur la page web, état WebSocket.
 
 ### 2026-12-02 — `rejeu --pashr` : variante de `$PASHR` essayée après coup
 

@@ -252,6 +252,20 @@ bool Connection::n2k(std::string_view unit, int64_t mono, bool& ok) {
   for (const auto& m : msgs) {
     N2kDevice& d = st_.devices[m.source];
     ++d.pgns[m.pgn];
+    uint64_t name = 0;
+    if (decode::N2kAddressClaim(m, name) && name != d.name) {
+      // même NAME vu à une autre adresse : appareil déplacé, son modèle le suit
+      for (auto& kv : st_.devices) {
+        if (kv.first == m.source || kv.second.name != name) continue;
+        d.movedFrom = kv.first;
+        if (d.model.empty()) {
+          d.model = kv.second.model;
+          d.simulated = kv.second.simulated;
+        }
+        kv.second.name = 0;
+      }
+      d.name = name;
+    }
     decode::N2kProduct p;
     if (decode::N2kProductInfo(m, p)) {
       d.model = p.model;

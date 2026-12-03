@@ -101,6 +101,15 @@ bool CheckForwardConfig(const ForwardConfig& f, const std::vector<ConnectionConf
       err = Format(Tr("renvoi : connexion inconnue « {0} »"), {r.connection});
       return false;
     }
+    // A-VALIDER Q36 d : une connexion NMEA 2000 n'est jamais renvoyée, un choix de phrases n'y a pas de sens
+    const bool n2k = std::any_of(conns.begin(), conns.end(), [&](const ConnectionConfig& c) {
+      return c.name == r.connection && IsN2k(c.format);
+    });
+    if (n2k) {
+      err = Format(Tr("renvoi : la connexion NMEA 2000 « {0} » n'est jamais renvoyée (pas de choix de phrases)"),
+                   {r.connection});
+      return false;
+    }
     for (size_t k = 0; k < i; ++k)
       if (f.filters[k].connection == r.connection) {
         err = Format(Tr("renvoi : choix des phrases en double pour la connexion « {0} »"), {r.connection});

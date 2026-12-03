@@ -18,6 +18,7 @@
 #include "bathycore/util/JsonWriter.h"
 #include "bathycore/util/Text.h"
 
+#include <algorithm>
 #include <cmath>
 #include <initializer_list>
 #include <set>
@@ -431,6 +432,19 @@ bool CheckConfig(const AppConfig& c, std::vector<std::string>& errors) {
     const std::string conn = s.key.substr(0, s.key.find('/'));
     if (!names.count(conn))
       errors.push_back(Format(Tr("sondeur « {0} » : connexion inconnue « {1} »"), {s.key, conn}));
+    // NMEA 2000 (A-VALIDER Q36 c) : « <connexion>/<adresse source> », adresse écrite comme la recette la lit
+    bool n2k = false;
+    for (const auto& cc : c.connections)
+      if (cc.name == conn) n2k = io::IsN2k(cc.format);
+    if (n2k && s.key.size() > conn.size()) {
+      const std::string a = s.key.substr(conn.size() + 1);
+      const bool digits = !a.empty() && a.size() <= 3 && std::all_of(a.begin(), a.end(), [](char ch) {
+        return ch >= '0' && ch <= '9';
+      });
+      if (!digits || std::to_string(std::stoi(a)) != a || std::stoi(a) > 251)
+        errors.push_back(Format(Tr("sondeur « {0} » : adresse NMEA 2000 de 0 à 251 attendue après « {1}/ »"),
+                                {s.key, conn}));
+    }
     if (!keys.insert(s.key).second) errors.push_back(Format(Tr("sondeur en double « {0} »"), {s.key}));
   }
   if (errors.size() == before) {

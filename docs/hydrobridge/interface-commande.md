@@ -36,7 +36,7 @@ Toute requête peut porter `req` (entier) ; la réponse (ou l'`error`) le repren
 | `get_config` | — | `config` ; `data_dir` seulement pour une connexion autorisée (le chemin contient souvent le nom de l'utilisateur) |
 | `pair` | `code`, `name` (facultatif ; défaut « Appareil n ») | `paired` : `device` (UUID), `name`, `token` |
 | `auth` | `token` | `auth_ok` : `device`, `name` |
-| `set_config` | `config` : objet partiel (clés du fichier `hydrobridge.json` — depuis T09, `connections[].format` : `nmea0183` par défaut, `yd_raw`, `actisense_n2k_ascii`, `actisense_ngt1` —, `format` facultatif ; une clé absente garde sa valeur, une liste donnée remplace l'ancienne) | `config_ok` : `restarted` (nouvelle session ouverte, Q23), `recording`, `network_next_launch` |
+| `set_config` | `config` : objet partiel (clés du fichier `hydrobridge.json` — depuis T09, `connections[].format` : `nmea0183` par défaut, `yd_raw`, `actisense_n2k_ascii`, `actisense_ngt1` ; sondeur NMEA 2000 `sounders[].key` = `<connexion>/<adresse>` (0 à 251, ex. `n2k/35`) ou `<connexion>` (toutes les adresses) —, `format` facultatif ; une clé absente garde sa valeur, une liste donnée remplace l'ancienne) | `config_ok` : `restarted` (nouvelle session ouverte, Q23), `recording`, `network_next_launch` |
 | `record_start` / `record_stop` | — | `record_ok` : `recording`, `session` |
 | `devices` | — | `devices` : `self` (appareil de cette connexion), `devices` : [`id`, `name`, `added` (µs UTC)] |
 | `unpair` | `device` | `unpair_ok` : `device` |
@@ -44,10 +44,12 @@ Toute requête peut porter `req` (entier) ; la réponse (ou l'`error`) le repren
 
 `set_config` : réglages vérifiés en entier (comme au lancement) ; refusés ⇒ `error` `invalid` avec `errors` (liste
 de messages) et rien ne change. Acceptés ⇒ fichier réécrit d'un coup ; langue appliquée tout de suite ; adresse et
-port de la page au prochain lancement ; connexions (dont la variante de `$PASHR`), sondeurs (dont leur position
+port de la page au prochain lancement ; connexions (dont la variante de `$PASHR` et le format), sondeurs (dont leur position
 par rapport au GNSS), cap / assiette / pilonnement, renvoi, brut, lots, dossier des données ou session
 simulée changés pendant un enregistrement ⇒ session fermée et nouvelle session ouverte (Q23). Puis `config`
-(sans `data_dir`) aux abonnés de `config`.
+(sans `data_dir`) aux abonnés de `config`. Refusés aussi (T09, A-VALIDER Q36) : `pashr` sur une connexion NMEA 2000,
+adresse de sondeur NMEA 2000 hors de 0 à 251 (ou écrite autrement qu'en chiffres sans zéro devant), choix de phrases
+du renvoi (`forward.filters`) pour une connexion NMEA 2000 (jamais renvoyée).
 
 **`error`** (format du contrat C2) : `code` parmi `refused` (non appairé, code faux, autre site), `busy` (trop de
 codes faux), `invalid` (type inconnu, réglages refusés : `errors`), `failed` (commande acceptée mais impossible :
@@ -60,12 +62,19 @@ port occupé, disque…) ; `message` dans la langue du service.
   `session_start` (µs UTC), `now` (heure du service, µs UTC : durée juste même si l'horloge de l'appareil est fausse), `simulated`, `network_next_launch`, `error` (dernière erreur du service) ;
   `raw` : `files_closed`, `bytes` (dossier de la session), `free_bytes` (place libre, −1 inconnue) ;
   `sources` : `name`, `transport`, `state` (`waiting` | `active` | `lost`), `open`, `reason` (motif de la perte,
-  traduit), `detail`, `sentences`, `bytes`, `bad_checksum`, `discarded_bytes`, `cut`, `losses`, `gnss_marks` ;
+  traduit), `detail`, `sentences` (unités reçues : phrases, lignes ou trames de la passerelle), `bytes`,
+  `bad_checksum`, `discarded_bytes`, `cut`, `losses`, `gnss_marks`, depuis T09b `format` (`nmea0183`, `yd_raw`…) et
+  `forwarded` (`false` pour une connexion NMEA 2000 : jamais renvoyée vers OpenCPN, A-VALIDER Q36 d) ; connexion
+  NMEA 2000 seulement, `n2k` : `messages` (messages complets), `incomplete` (fast-packets écartés), `unreadable`
+  (unités illisibles, sommes NGT-1 fausses), `devices` (appareils vus sur la dorsale, par adresse croissante :
+  `address`, `model` (PGN 126996, vide s'il n'est pas encore reçu), `simulated`, `moved_from` (adresse précédente
+  du même NAME 60928 pendant la session, ou `null`), `pgns` : [`pgn`, `count`]) ;
   `forward` : `enabled`, `destination`, `open`, `sent`, `filtered`, `bad_checksum`, `dropped`, `send_errors`,
   `last_error` ; `live` : `clients`, `soundings`, `batches`, `streams` (`id`, `sensor`, `rate_hz`, `simulated`,
   `order_refused`), `journal` (fichier en cours), `nav` (T08, recette 0.2) : `heading`, `attitude`, `heave` —
   chacun `connection`, `sentence` (`HDT`, `THS`, `HDG`, `PASHR`, `XDR`, `COG` ; depuis T09 `PGN 127250`,
-  `PGN 127257`, `PGN 127252`), `variant`, `rate_hz`, ou `null` —
+  `PGN 127257`, `PGN 127252`), `variant`, `rate_hz`, `address` (T09b : adresse NMEA 2000 de l'appareil, `null` en
+  NMEA 0183), ou `null` —
   et `pashr_variant_missing`.
 - **`log`** (abonnés `state`) : `t` (µs UTC), `level` (`info` | `warning` | `error`), `text`.
 - **`config`** (abonnés `config`, après `set_config`) : `config` sans `data_dir`.

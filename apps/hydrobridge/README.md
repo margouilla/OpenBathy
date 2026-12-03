@@ -26,7 +26,10 @@ de commande (`info`, `rejeu`, `export` CSV), avec leurs essais (`tests/hydrobrid
 La **page web** (`http://localhost:10120/` sur la machine, `http://<adresse de la machine>:10120/` depuis une
 tablette ou un téléphone du bord) montre l'état des sources, du brut, du renvoi et du direct, et permet de régler
 HydroBridge, de commencer ou d'arrêter un enregistrement et de gérer les appareils appairés ; elle marche sans
-Internet.
+Internet. Une connexion lit du NMEA 0183 ou, par une passerelle, du NMEA 2000 (réglage *Format* : Yacht Devices
+RAW, Actisense ASCII, Actisense NGT-1) ; la page montre alors les appareils vus sur la dorsale (adresse, modèle, PGN
+reçus) et un sondeur NMEA 2000 se règle par `<connexion>/<adresse>` (ex. `n2k/35`). Les connexions NMEA 2000 ne
+sont pas renvoyées vers OpenCPN : il se connecte lui-même à la passerelle.
 
 Le service tourne dans sa console jusqu'à **Ctrl+C** (ou la fermeture de la console, ou `SIGTERM` sous Linux) ;
 l'enregistrement en cours est alors fermé proprement. Au lancement, il affiche l'adresse de la page
@@ -56,7 +59,8 @@ Le banc d'essai `test_ws --serve` (rejeu d'une capture HydroSim) reste disponibl
 
 ```powershell
 hydrobridge info   <dossier de session>             # brut et journal : fichiers, sources, événements, sondes
-hydrobridge rejeu  <dossier de session>             # sondes recalculées à partir du brut (<session>ejeu\)
+hydrobridge rejeu  <dossier de session>             # sondes recalculées à partir du brut (<session>
+ejeu\)
 hydrobridge rejeu  <dossier de session> --servir    # session revue dans BathyView et OpenCPN, sans bateau
 hydrobridge export <dossier de session>             # sondes en CSV (session simulée : …_SIMULATION.csv)
 ```
@@ -96,7 +100,10 @@ executable `hydrobridge` (settings file `hydrobridge.json` in `%APPDATA%\OpenBat
 `~/.config/hydrobridge/`, data in `Documents\HydroBridge\` or `~/HydroBridge/`, one folder per session; commands
 need the 6-digit pairing code shown at launch, except from the machine itself; stop with Ctrl+C) and its local web page (`http://<machine>:10120/`: status, settings, start / stop, paired
 devices; works offline), and its command line (`info`, `replay` [`--serve`], CSV `export`:
-[`../../docs/hydrobridge/command-line.md`](../../docs/hydrobridge/command-line.md)), with tests. For a serial link, an **opto-isolated USB – NMEA 0183 / RS-422
+[`../../docs/hydrobridge/command-line.md`](../../docs/hydrobridge/command-line.md)), with tests. NMEA 2000 is read
+through a gateway (connection *Format*: Yacht Devices RAW, Actisense ASCII, Actisense NGT-1); the page lists the
+devices seen on the backbone, an NMEA 2000 sounder is set as `<connection>/<address>` (e.g. `n2k/35`), and NMEA 2000
+connections are never forwarded to OpenCPN (it connects to the gateway itself). For a serial link, an **opto-isolated USB – NMEA 0183 / RS-422
 adapter** is recommended (no brand required); never wire a Raspberry Pi's 3.3 V UART pins directly. Design
 documents are in French.
 

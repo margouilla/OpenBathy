@@ -227,12 +227,12 @@ if(HB_BUILD_TESTS)
   endforeach()
   # service autonome (T05a) : configuration, identifiant d'installation, appairage, commandes, début / fin
   # d'enregistrement, pages HTTP, capture HydroSim (données simulées) rejouée ; puis l'exécutable lui-même (lancé,
-  # page et WebSocket, arrêt propre)
+  # page et WebSocket, arrêt propre) ; NMEA 2000 dans l'état (T09b : capture T09, sortie YD RAW)
   add_executable(test_app ${OPENBATHY_ROOT}/tests/hydrobridge/test_app.cpp)
   target_link_libraries(test_app PRIVATE hb_app)
   add_test(NAME hydrobridge_app COMMAND test_app --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_app
     --capture ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_nmea0183.tsv --web ${CMAKE_CURRENT_SOURCE_DIR}/web
-    --exe $<TARGET_FILE:hydrobridge>)
+    --n2k ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_n2k_t09.tsv --exe $<TARGET_FILE:hydrobridge>)
   set_tests_properties(hydrobridge_app PROPERTIES TIMEOUT 300)
 
   # ligne de commande (T06) : export d'un journal fabriqué (CSV attendu, relu aussi par l'essai de BathyView) ; session

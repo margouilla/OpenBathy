@@ -14,7 +14,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 // Usage : test_app --dir <dossier> --capture <hydrosim_nmea0183.tsv> --web <apps/hydrobridge/web>
-//                 [--exe <hydrobridge>]
+//                 [--exe <hydrobridge>] [--n2k <hydrosim_n2k_t09.tsv>]
 // 1. Briques : Format, fichiers remplacés d'un coup, lecture / écriture / refus de la configuration (messages
 //    traduits), appairage (code faux, blocage, jeton, révocation, nouveau code), en-tête Origin.
 // 2. Premier lancement : configuration, identifiant d'installation et code créés ; identifiant stable.
@@ -447,6 +447,30 @@ int TestBricks(const fs::path& dir) {
                        R"("offset_m":[1,2,60]}]})", "sounders[0].offset_m : 60 hors limites"));
   CHECK(refused(head + R"("attitude":{"heading":"oui"}})", "attitude.heading : « auto » ou « none » attendu"));
   CHECK(refused(head + R"("attitude":{"roulis":"auto"}})", "clé inconnue : attitude.roulis"));
+  // NMEA 2000 (T09b, A-VALIDER Q36) : format relu, sondeur « <connexion>/<adresse> », jamais de renvoi
+  {
+    const std::string n2k = head + R"("connections":[{"name":"n2k","port":1457,"format":"yd_raw"},)"
+                                   R"({"name":"nmea","port":10110}],)";
+    app::AppConfig x;
+    errs.clear();
+    CHECK(app::ParseConfig(n2k + R"("sounders":[{"key":"n2k/35","transducer_depth_m":0.4},)"
+                                 R"({"key":"n2k","transducer_depth_m":0.3}]})", x, errs));
+    CHECK(x.connections[0].format == io::ConnectionFormat::YdRaw &&
+          x.connections[1].format == io::ConnectionFormat::Nmea0183);
+    const std::string back = app::ConfigToJson(x, true);
+    CHECK(back.find("\"format\": \"yd_raw\"") != std::string::npos);
+    app::AppConfig y;
+    CHECK(app::ParseConfig(back, y, errs) && app::ConfigToJson(y, true) == back);
+    for (const char* k : {"n2k/252", "n2k/035", "n2k/SD", "n2k/", "n2k/-1"})
+      CHECK(refused(n2k + R"("sounders":[{"key":")" + k + R"(","transducer_depth_m":0.4}]})",
+                    "adresse NMEA 2000 de 0 à 251 attendue après « n2k/ »"));
+    CHECK(refused(n2k + R"("forward":{"enabled":true,"filters":[{"connection":"n2k","select":"all"}]}})",
+                  "la connexion NMEA 2000 « n2k » n'est jamais renvoyée"));
+    errs.clear();
+    CHECK(app::ParseConfig(n2k + R"("sounders":[{"key":"nmea/SD","transducer_depth_m":0.4}],)"
+                                 R"("forward":{"enabled":true,"filters":[{"connection":"nmea","select":"none"}]}})",
+                           x, errs));
+  }
 
   // appairage
   const fs::path pd = dir / "appairage";
@@ -529,6 +553,108 @@ int TestFirstLaunch(const fs::path& dir) {
   CHECK(ReadFile(conf / "hydrobridge.json") == bad);
   CHECK(Json::Parse(ReadFile(conf / "installation.json"), j, e) && j["install_id"].str() == id1);
   std::printf("premier lancement : OK\n");
+  return 0;
+}
+
+// ================================================================ 4. NMEA 2000 dans l'état (T09b)
+// Capture HydroSim T09 (sortie YD RAW, données simulées) rejouée vers une connexion UDP `yd_raw` : compteurs,
+// appareils vus (adresse, modèle 126996, simulé, PGN reçus), sources de la recette nommées par PGN, appareil qui
+// change d'adresse (Address Claim du DST810 rejoué à l'adresse 36), connexion jamais renvoyée.
+int TestN2kState(const fs::path& dir, const std::vector<Line>& cap) {
+  const fs::path conf = dir / "n2k" / "conf";
+  const fs::path data = dir / "n2k" / util::U8Path("données");
+  fs::create_directories(conf);
+  app::AppConfig c = TestConfig(data, 0);
+  c.connections.resize(1);
+  c.connections[0].name = "n2k";
+  c.connections[0].format = io::ConnectionFormat::YdRaw;
+  c.forward.enabled = true;  // activé, mais la connexion NMEA 2000 n'est pas proposée
+  c.forward.port = 9;        // port « discard » : rien n'est envoyé de toute façon
+  app::SounderSetting sd;
+  sd.key = "n2k/35";
+  sd.transducerDepthM = 0.5;
+  c.sounders = {sd};
+  const fs::path cpath = conf / "hydrobridge.json";
+  CHECK(WriteFile(cpath, app::ConfigToJson(c, true)));
+  app::AppOptions o;
+  o.configPath = cpath.u8string();
+  o.hbVersion = "0.0.0-essai";
+  o.stateEveryNs = S / 5;
+  o.print = [](const std::string&) {};
+  app::App a;
+  std::vector<std::string> errs;
+  CHECK(a.start(o, errs));
+  int port = 0;
+  CHECK(WaitFor([&] {
+    for (const auto& x : a.connections())
+      if (x.name == "n2k") port = x.localPort;
+    return port > 0;
+  }));
+  // une trame CAN par datagramme, comme une passerelle Yacht Devices en UDP ; 12 s simulées ×8
+  Sock udp = socket(AF_INET, SOCK_DGRAM, 0);
+  const sockaddr_in to = Loopback(port);
+  const auto sendLines = [&](const std::string& b) {
+    size_t p = 0;
+    while (p < b.size()) {
+      const size_t q = b.find('\n', p) + 1;
+      sendto(udp, b.data() + p, static_cast<int>(q - p), 0, reinterpret_cast<const sockaddr*>(&to), sizeof to);
+      p = q;
+    }
+  };
+  std::string claim35;
+  const int64_t t0 = MonoNs();
+  for (const Line& l : cap) {
+    if (l.output != "yd") continue;
+    if (l.t > 12) break;
+    if (l.bytes.find(" R 18EEFF23 ") != std::string::npos) claim35 = l.bytes;
+    const int64_t at = t0 + static_cast<int64_t>(l.t * 1e9 / 8);
+    while (MonoNs() < at) SleepMs(1);
+    sendLines(l.bytes);
+  }
+  CHECK(!claim35.empty());
+  RawClient P;
+  CHECK(P.connect(a.port()));
+  CHECK(P.hello({"state"}));
+  Json st;
+  CHECK(WaitFor([&] {
+    st = P.call("get_state");
+    return st["live"]["nav"]["heading"].has("sentence") && st["sources"].size() == 1 &&
+           st["sources"][size_t(0)]["n2k"]["devices"].size() == 2;
+  }));
+  const Json src = st["sources"][size_t(0)];  // copie : `st` est relu plus bas
+  CHECK(src["format"].str() == "yd_raw" && !src["forwarded"].boolean());
+  CHECK(src["n2k"]["messages"].integer() > 100 && src["n2k"]["incomplete"].integer() == 0 &&
+        src["n2k"]["unreadable"].integer() == 0);
+  const Json devs = src["n2k"]["devices"];
+  const auto hasPgn = [](const Json& d, int64_t pgn) {
+    for (size_t i = 0; i < d["pgns"].size(); ++i)
+      if (d["pgns"][i]["pgn"].integer() == pgn && d["pgns"][i]["count"].integer() > 0) return true;
+    return false;
+  };
+  CHECK(devs[size_t(0)]["address"].integer() == 10 && devs[size_t(0)]["model"].str() == "HS75" &&
+        devs[size_t(0)]["simulated"].boolean() && devs[size_t(0)]["moved_from"].isNull());
+  CHECK(hasPgn(devs[size_t(0)], 127250) && hasPgn(devs[size_t(0)], 129029) && hasPgn(devs[size_t(0)], 126996));
+  CHECK(devs[size_t(1)]["address"].integer() == 35 && hasPgn(devs[size_t(1)], 128267));
+  const Json& nav = st["live"]["nav"];
+  CHECK(nav["heading"]["sentence"].str() == "PGN 127250" && nav["heading"]["connection"].str() == "n2k" &&
+        nav["heading"]["address"].integer() == 10);
+  CHECK(nav["attitude"]["sentence"].str() == "PGN 127257" && nav["heave"]["sentence"].str() == "PGN 127252");
+  // le DST810 réclame l'adresse 36 (même NAME) : signalé « passé de 35 à 36 », modèle repris
+  std::string claim36 = claim35;
+  claim36.replace(claim36.find("18EEFF23"), 8, "18EEFF24");
+  sendLines(claim36);
+  CHECK(WaitFor([&] {
+    st = P.call("get_state");
+    const Json& d = st["sources"][size_t(0)]["n2k"]["devices"];
+    return d.size() == 3 && d[size_t(2)]["address"].integer() == 36 && !d[size_t(2)]["moved_from"].isNull();
+  }));
+  const Json& moved = st["sources"][size_t(0)]["n2k"]["devices"][size_t(2)];
+  CHECK(moved["moved_from"].integer() == 35 && moved["model"].str() == devs[size_t(1)]["model"].str());
+  CHECK(st["forward"]["enabled"].boolean() && st["forward"]["sent"].integer() == 0);
+  CloseSock(udp);
+  a.stop();
+  std::printf("NMEA 2000 dans l'état : %lld messages, 2 appareils, cap PGN 127250, adresse changée : OK\n",
+              static_cast<long long>(src["n2k"]["messages"].integer()));
   return 0;
 }
 
@@ -844,12 +970,13 @@ int TestExe(const fs::path& dir, const std::string& exe, const std::vector<Line>
 
 int Run(const std::vector<std::string>& args) {
   fs::path dir = fs::current_path() / "tmp_app";
-  std::string capture, exe, webDir;
+  std::string capture, exe, webDir, n2kCapture;
   for (size_t i = 1; i < args.size(); ++i) {
     if (args[i] == "--dir" && i + 1 < args.size()) dir = util::U8Path(args[++i]);
     else if (args[i] == "--capture" && i + 1 < args.size()) capture = args[++i];
     else if (args[i] == "--exe" && i + 1 < args.size()) exe = args[++i];
     else if (args[i] == "--web" && i + 1 < args.size()) webDir = args[++i];
+    else if (args[i] == "--n2k" && i + 1 < args.size()) n2kCapture = args[++i];
     else {
       std::printf("usage : test_app --dir <dossier> --capture <capture.tsv> --web <dossier web> "
                   "[--exe <hydrobridge>]\n");
@@ -880,6 +1007,14 @@ int Run(const std::vector<std::string>& args) {
   if (TestBricks(work)) return 1;
   if (TestFirstLaunch(work)) return 1;
   if (TestService(work, cap, webDir)) return 1;
+  if (!n2kCapture.empty()) {
+    std::vector<Line> n2k;
+    if (!LoadCapture(n2kCapture, n2k)) {
+      std::printf("capture illisible : %s\n", n2kCapture.c_str());
+      return 1;
+    }
+    if (TestN2kState(work, n2k)) return 1;
+  }
   if (!exe.empty() && TestExe(work, exe, cap)) return 1;
   if (exe.empty()) std::printf("exécutable : non essayé (--exe absent)\n");
   fs::remove_all(dir, ec);

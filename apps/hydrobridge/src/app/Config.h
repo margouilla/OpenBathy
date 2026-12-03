@@ -59,7 +59,7 @@ namespace hb::app {
 constexpr const char* kConfigFormat = "hydrobridge-config/1";
 
 struct SounderSetting {
-  std::string key;  // « connexion » ou « connexion/émetteur » (ex. « nmea/SD »)
+  std::string key;  // « connexion » ou « connexion/émetteur » (ex. « nmea/SD ») ; NMEA 2000 : « n2k/35 » (adresse)
   double transducerDepthM = 0;
   std::array<double, 3> offsetM{{0, 0, 0}};  // avant, tribord, bas (m), par rapport au point de position GNSS
 };

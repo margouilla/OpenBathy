@@ -18,6 +18,7 @@
 #include "app/Lang.h"
 #include "app/Platform.h"
 #include "app/WebFiles.h"
+#include "io/Connection.h"
 #include "io/Transport.h"
 #include "service/Service.h"
 
@@ -279,7 +280,27 @@ struct App::Impl {
       w.key("detail").value(s.detail);
       w.key("sentences").value(s.sentences).key("bytes").value(s.bytes).key("bad_checksum").value(s.badChecksum);
       w.key("discarded_bytes").value(s.discardedBytes).key("cut").value(s.cutSentences);
-      w.key("losses").value(s.losses).key("gnss_marks").value(s.gnssMarks).endObject();
+      w.key("losses").value(s.losses).key("gnss_marks").value(s.gnssMarks);
+      // T09b (A-VALIDER Q36) : format reçu ; NMEA 2000 : compteurs et appareils vus, jamais renvoyé à OpenCPN
+      io::ConnectionFormat fmt = io::ConnectionFormat::Nmea0183;
+      io::ParseFormatName(s.format, fmt);
+      w.key("format").value(s.format).key("forwarded").value(!io::IsN2k(fmt));
+      if (io::IsN2k(fmt)) {
+        w.key("n2k").beginObject().key("messages").value(s.n2kMessages).key("incomplete").value(s.n2kIncomplete);
+        w.key("unreadable").value(s.n2kUnreadable).key("devices").beginArray();
+        for (const auto& d : s.devices) {
+          w.beginObject().key("address").value(d.first).key("model").value(d.second.model);
+          w.key("simulated").value(d.second.simulated).key("moved_from");
+          if (d.second.movedFrom >= 0) w.value(d.second.movedFrom);
+          else w.null();
+          w.key("pgns").beginArray();
+          for (const auto& p : d.second.pgns)
+            w.beginObject().key("pgn").value(static_cast<uint64_t>(p.first)).key("count").value(p.second).endObject();
+          w.endArray().endObject();
+        }
+        w.endArray().endObject();
+      }
+      w.endObject();
     }
     w.endArray();
     const io::ForwardStatus f = svc.forwardStatus();
@@ -307,7 +328,10 @@ struct App::Impl {
       const std::string name =
           x.source >= 0 && x.source < static_cast<int>(conns.size()) ? conns[static_cast<size_t>(x.source)].name : "";
       w.beginObject().key("connection").value(name).key("sentence").value(x.sentence);
-      w.key("variant").value(x.variant).key("rate_hz").value(x.rateHz).endObject();
+      w.key("variant").value(x.variant).key("rate_hz").value(x.rateHz).key("address");
+      if (x.address >= 0) w.value(x.address);  // NMEA 2000 : adresse de l'appareil (T09b)
+      else w.null();
+      w.endObject();
     };
     w.key("nav").beginObject();
     navSrc("heading", nv.heading);
