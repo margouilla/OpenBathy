@@ -15,7 +15,10 @@
 
 // Connexion directe d'un instrument (consigne T04) : un fil lit son transport (série, UDP, TCP), découpe les
 // phrases (NmeaFramer), les écrit dans le canal /raw/<nom> de RawRecorder, et tire des phrases ZDA / RMC les repères
-// GNSS de /hb/clock. États : en attente (rien reçu encore) → active → perdue → active… ; la perte (silence plus
+// GNSS de /hb/clock. Passerelle NMEA 2000 (consigne T09, A-VALIDER Q36 : réglage `format`) : unités de transport
+// découpées par N2kFramer (lignes YD RAW / Actisense ASCII, trames BST du NGT-1), écrites telles quelles dans un canal
+// d'encodage `n2k-…` ; messages réassemblés (decode::N2kStream) pour les repères (PGN 126992 / 129029) et la liste
+// des appareils vus (adresse, modèle du PGN 126996, PGN reçus). Rien n'est jamais émis vers la passerelle. États : en attente (rien reçu encore) → active → perdue → active… ; la perte (silence plus
 // long que le délai, transport tombé) et le retour sont notés dans /hb/events (source_lost avec motif,
 // source_back). Le transport est rouvert périodiquement tant que la connexion tourne.
 // Réglages et valeurs par défaut : A-VALIDER Q11 (débit 4800, 8N1, délai de silence 5 s, nouvel essai toutes les
@@ -25,12 +28,17 @@
 #include <condition_variable>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
 #include <thread>
 #include <vector>
+
+namespace hb::decode {
+class N2kStream;
+}
 
 namespace hb::io {
 
@@ -39,15 +47,32 @@ class Transport;
 
 enum class ConnectionKind { Serial, Udp, Tcp };
 
+// Format reçu (A-VALIDER Q36 b) : NMEA 0183, ou NMEA 2000 par une passerelle
+enum class ConnectionFormat { Nmea0183, YdRaw, ActisenseAscii, Ngt1 };
+// Nom du réglage (« nmea0183 », « yd_raw », « actisense_n2k_ascii », « actisense_ngt1 ») et l'inverse
+const char* FormatName(ConnectionFormat f);
+bool ParseFormatName(const std::string& s, ConnectionFormat& f);
+// Encodage du canal du brut (note fichiers § 2.2) : nmea0183, n2k-ydraw, n2k-actisense-ascii, n2k-actisense-ngt1
+const char* FormatEncoding(ConnectionFormat f);
+inline bool IsN2k(ConnectionFormat f) { return f != ConnectionFormat::Nmea0183; }
+
 struct ConnectionConfig {
   std::string name;  // canal /raw/<name> : lettres, chiffres, « _ », « - », « . »
   ConnectionKind kind = ConnectionKind::Udp;
+  ConnectionFormat format = ConnectionFormat::Nmea0183;
   std::string device;   // série : « COM3 », « /dev/ttyUSB0 »
   int baud = 4800;      // série : 4800, 9600, 19200, 38400, 57600, 115200 ; 8N1 fixe
   std::string address;  // UDP : adresse d'écoute (vide : toutes les interfaces) ; TCP : hôte (obligatoire)
   int port = 10110;     // UDP, TCP ; 0 en UDP : port tiré par le système (essais)
   int64_t silenceNs = 5LL * 1000000000LL;  // rien reçu pendant ce délai : source perdue
   int64_t retryNs = 2LL * 1000000000LL;    // nouvel essai d'ouverture / de connexion
+};
+
+// Appareil vu sur une dorsale NMEA 2000 (état de la connexion)
+struct N2kDevice {
+  std::string model;           // PGN 126996 (vide : pas encore reçu)
+  bool simulated = false;      // produit HydroSim (126996)
+  std::map<uint32_t, uint64_t> pgns;  // PGN reçus → nombre de messages
 };
 
 // Vérifie les réglages ; false et `err` sinon
@@ -68,11 +93,17 @@ struct ConnectionStatus {
   bool open = false;   // transport ouvert (port série ouvert et réglé, port UDP écouté, TCP connecté)
   std::string reason;  // motif de la dernière perte
   std::string detail;  // message du système correspondant
-  uint64_t sentences = 0;       // messages écrits dans le brut
+  std::string format;           // « nmea0183 », « yd_raw »…
+  uint64_t sentences = 0;       // messages écrits dans le brut (phrases, lignes ou trames de la passerelle)
   uint64_t bytes = 0;           // octets reçus
   uint64_t badChecksum = 0;     // phrases à somme fausse ou absente (enregistrées quand même)
   uint64_t discardedBytes = 0;  // octets hors phrase
   uint64_t cutSentences = 0;    // phrases interrompues ou trop longues (enregistrées telles quelles)
+  // NMEA 2000
+  uint64_t n2kMessages = 0;     // messages complets
+  uint64_t n2kUnreadable = 0;   // lignes ou trames illisibles, sommes NGT-1 fausses (enregistrées quand même)
+  uint64_t n2kIncomplete = 0;   // fast-packets écartés (trame perdue)
+  std::map<int, N2kDevice> devices;  // adresse source → appareil
   uint64_t losses = 0;          // événements source_lost
   uint64_t gnssMarks = 0;       // repères GNSS écrits
   int localPort = 0;            // UDP : port réellement écouté
@@ -92,8 +123,11 @@ class Connection {
   ConnectionStatus status() const;
 
  private:
+  class Framer;
   void run();
   void emit(const char* data, size_t size);
+  // NMEA 2000 : messages de l'unité reçue (repères, appareils) ; false : unité illisible
+  bool n2k(std::string_view unit, int64_t mono, bool& ok);
   void lose(const std::string& reason, const std::string& detail);
   bool waitStop(int64_t ns);  // vrai si l'arrêt est demandé
 
@@ -109,6 +143,7 @@ class Connection {
   ConnectionStatus st_;
   int64_t lastData_ = 0;  // monotone, ns
   std::vector<char> buf_;
+  std::unique_ptr<decode::N2kStream> n2k_;  // fil de la connexion seulement
 };
 
 }  // namespace hb::io

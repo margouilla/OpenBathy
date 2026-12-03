@@ -44,12 +44,25 @@
 //  - grandeurs interpolées au temps de la sonde entre deux mesures espacées d'au plus `attitudeGapNs`, jamais
 //    extrapolées (la sonde attend la mesure suivante au plus `attitudeGapNs`) ; source choisie comme le GNSS :
 //    la première vue, remplacée par une source de meilleur rang ou si elle se tait (`gnssSilenceNs`).
-// Phrases à somme fausse ou absente : jamais utilisées (elles sont dans le brut).
+// Recette 0.3 (consigne T09, A-VALIDER Q36) : NMEA 2000 par passerelle. Une source N2K (encodage `n2k-…`) donne des
+// unités de transport, réassemblées en messages (decode::N2kStream, une par source) ; appareil = connexion × adresse
+// source, écrite en décimal à la place de l'émetteur (clé des réglages « n2k/35 ») :
+//  - sondeur N2K : chemin PGN 128267 (décalage positif = immersion, comme DPT) ; un sondeur 0183 et un sondeur N2K
+//    restent deux sondeurs (Q36 c1) ;
+//  - position : 129029 (qualité : méthode = code fix § 2 bis, satellites, HDOP) et 129025 entre deux 129029, avec la
+//    qualité du dernier 129029 du même appareil (129025 avant le premier 129029 : écarté) ; même interpolation ;
+//    route et vitesse fond : 129026 (référence vraie) rattaché à la dernière position, comme VTG ;
+//  - cap 127250 (vrai, ou magnétique + déviation + déclinaison) au rang de HDT ; assiette 127257 au rang de $PASHR ;
+//    pilonnement 127252 (positif vers le haut) ; une source par appareil × PGN (« PGN 127250 ») ;
+//  - simulé : PGN 126996 d'un produit HydroSim vu sur la connexion (comme $PHBSIM).
+// Phrases à somme fausse ou absente, unités N2K illisibles : jamais utilisées (elles sont dans le brut).
 // onSentence : fils des connexions ; poll et lectures d'état : fil du service. Toutes les méthodes sont sûres entre
 // fils.
 #pragma once
 
 #include "bathycore/model/Hbj.h"
+
+#include "decode/Nmea2000.h"
 
 #include <array>
 #include <cstdint>
@@ -91,14 +104,15 @@ bool PashrVariant(const std::string& v, bool* heaveDown = nullptr);
 struct RecipeSource {
   std::string name;       // nom de la connexion
   std::string transport;  // « UDP:0.0.0.0:10110 »…
+  std::string encoding = "nmea0183";  // encodage du canal du brut : nmea0183, n2k-ydraw, n2k-actisense-ascii…
 };
 
 struct RecipeStream {
   int id = 0;           // flux C2 (à partir de 1)
   std::string sensor;   // « Sondeur SD (DPT, UDP:0.0.0.0:10110) »
-  std::string path;     // « DPT » | « DBT »
+  std::string path;     // « DPT » | « DBT » | « PGN 128267 »
   int source = 0;       // indice de la connexion
-  std::string talker;
+  std::string talker;   // émetteur 0183 (« SD ») ou adresse N2K en décimal (« 35 »)
   bool simulated = false;
   bool active = true;   // faux : remplacé par un autre chemin du même sondeur
   uint64_t soundings = 0;
@@ -122,7 +136,8 @@ struct RecipeGnss {
 struct RecipeNavSource {
   bool known = false;
   int source = -1;       // connexion
-  std::string sentence;  // « HDT », « THS », « HDG », « PASHR », « XDR », « COG » (route fond)
+  std::string sentence;  // « HDT », « THS », « HDG », « PASHR », « XDR », « COG » (route fond), « PGN 127250 »…
+  int address = -1;      // NMEA 2000 : adresse source de l'appareil
   std::string variant;   // $PASHR : variante réglée
   double rateHz = 0;     // sur les 10 dernières secondes
 };
@@ -139,6 +154,9 @@ struct RecipeCounters {
   uint64_t noHeading = 0;       // décalage horizontal non nul non appliqué faute de cap
   uint64_t noAttitude = 0;      // décalage non nul sans correction d'assiette
   uint64_t noHeave = 0;         // sondes sans pilonnement alors qu'une source de pilonnement a été vue
+  uint64_t n2kMessages = 0;     // messages NMEA 2000 complets
+  uint64_t n2kIncomplete = 0;   // fast-packets écartés (trame perdue)
+  uint64_t n2kUnreadable = 0;   // unités N2K illisibles
 };
 
 class DirectRecipe {
@@ -180,6 +198,10 @@ class DirectRecipe {
     std::deque<Fix> fixes;
     int64_t lastMono = 0;
     int64_t drStart = -1;
+    // N2K : qualité du dernier 129029 (prise par les 129025 qui suivent)
+    bool n2kQuality = false;
+    int n2kFix = 0, n2kSats = -1;
+    double n2kHdop = -1;
   };
   struct Pending {
     int64_t mono = 0;
@@ -195,6 +217,7 @@ class DirectRecipe {
   enum Quantity { kHeading = 0, kAttitude = 1, kHeave = 2, kQuantities = 3 };
   struct Provider {
     int source = 0;
+    int address = -1;      // N2K
     std::string sentence;  // « HDT »…
     std::string variant;
     int rank[kQuantities] = {0, 0, 0};
@@ -202,17 +225,24 @@ class DirectRecipe {
     std::deque<Sample> heading, roll, pitch, heave;
     std::deque<int64_t> recent[kQuantities];
   };
-  using ProviderKey = std::pair<int, std::string>;  // connexion × adresse de la phrase
+  using ProviderKey = std::pair<int, std::string>;  // connexion × adresse de la phrase (N2K : « 10:127250 »)
   struct Sounder {
     int source = 0;
     std::string talker;
     int64_t firstMono = 0;
-    int path = 0;  // 0 pas encore choisi, 1 DPT, 2 DBT
+    int path = 0;  // 0 pas encore choisi, 1 DPT, 2 DBT, 3 PGN 128267
     std::vector<std::pair<int64_t, Pending>> dbtWait;  // DBT reçues avant le choix
     int stream = -1;  // indice dans streams_
   };
 
   void addStream(Sounder& s, int path);
+  // Position reçue (0183 ou N2K) : estime, positions gardées, récepteur choisi
+  void fixAdded(const std::pair<int, std::string>& key, Gnss& g, Fix& f, int64_t mono);
+  // Profondeur reçue d'un sondeur ; `path` : 1 DPT, 2 DBT, 3 PGN 128267
+  void onDepth(int source, const std::string& talker, int path, int64_t mono, double below, bool hasOffset,
+               double offset);
+  void onN2k(int source, int64_t mono, const decode::N2kMessage& m);
+  void addN2kSample(int source, const decode::N2kMessage& m, Quantity q, int64_t mono);
   bool resolve(const Pending& p, int64_t nowMono, bathycore::model::Sounding& out, bool& wait);
   int stateOf(const Fix& f, int64_t mono, bool& dr) const;
   double draft(int source, const std::string& talker, bool& known, std::array<double, 3>& offset) const;
@@ -234,7 +264,8 @@ class DirectRecipe {
   std::vector<std::deque<Pending>> pending_;  // par flux
   std::vector<int64_t> lastT_;                 // par flux, µs
   std::vector<std::deque<int64_t>> recent_;    // par flux : mono des sondes des 10 dernières s
-  std::vector<bool> simSource_;                // $PHBSIM vu sur la connexion
+  std::vector<bool> simSource_;                // $PHBSIM vu sur la connexion (N2K : produit HydroSim, 126996)
+  std::vector<std::unique_ptr<decode::N2kStream>> n2k_;  // par source ; nul pour NMEA 0183
   RecipeCounters cnt_;
   std::map<ProviderKey, Provider> providers_;
   ProviderKey sel_[kQuantities] = {{-1, std::string()}, {-1, std::string()}, {-1, std::string()}};

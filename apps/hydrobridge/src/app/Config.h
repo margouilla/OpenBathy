@@ -29,8 +29,11 @@
 //   "connections": [{"name": "nmea", "kind": "udp", "address": "", "port": 10110, "silence_s": 5, "retry_s": 2}],
 //                  série : "kind": "serial", "device": "COM3", "baud": 4800 ; TCP : "kind": "tcp", "address": hôte
 //                  facultatif : "pashr": "novatel" | "sbg" | "sbg_wassp" (variante de $PASHR, A-VALIDER Q34 e)
+//                  facultatif : "format": "nmea0183" (défaut) | "yd_raw" | "actisense_n2k_ascii" | "actisense_ngt1"
+//                  (passerelle NMEA 2000, A-VALIDER Q36 b ; "pashr" seulement en nmea0183)
 //   "sounders": [{"key": "nmea/SD", "transducer_depth_m": 0.5, "offset_m": [1.0, 0.3, 3.8]}],
-//                  clé : connexion ou connexion/émetteur ; offset_m : transducteur par rapport au point de position
+//                  clé : connexion, connexion/émetteur (NMEA 0183) ou connexion/adresse (NMEA 2000, ex. « n2k/35 ») ;
+//                  offset_m : transducteur par rapport au point de position
 //                  GNSS (avant, tribord, bas), facultatif (Q34 a, b)
 //   "attitude": {"heading": "auto", "attitude": "auto", "heave": "auto"},   auto | none (Q34 b)
 //   "forward": {"enabled": true, "address": "127.0.0.1", "port": 10111, "bad_checksum": false, "hbsim": true,

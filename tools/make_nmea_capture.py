@@ -25,6 +25,10 @@ des sorties en mémoire et sa fonction `monitor` reçoit chaque écriture.
 
 Lancer avec le Python de HydroSim (son environnement .venv).
 
+Sorties passerelles NMEA 2000 (T09 : yd_raw, actisense_n2k_ascii, actisense_ngt1) : une ligne par écriture de
+HydroSim (YD RAW : toutes les trames d'un message), colonnes somme et gnss_utc_ns à « - » ; octets binaires du NGT-1
+relus dans la sortie en mémoire (le moniteur de HydroSim n'en donne que la lecture en clair).
+
 Format (UTF-8, une ligne par écriture de HydroSim, champs séparés par une tabulation) :
   t_sim_s   sortie   somme   gnss_utc_ns   phrase
 - t_sim_s : temps simulé en secondes (3 décimales) ;
@@ -180,8 +184,13 @@ def capture(hydrosim: str, set_path: str = SET, session: str = SESSION, duration
 
     data = load(set_path)
     rows = []
+    gateways = {o["id"] for o in data.get("outputs", []) if o.get("network")}
+    holder = []
 
     def monitor(t, out_id, b):
+        out = holder[0].outputs[out_id] if holder else None
+        if out is not None and getattr(out.formatter, "binary", False):
+            b = out.transport.chunks[-1]  # octets écrits (le moniteur reçoit la lecture en clair)
         rows.append((t, out_id, bytes(b)))
 
     set_rel = os.path.relpath(set_path, ROOT).replace(os.sep, "/")
@@ -189,16 +198,21 @@ def capture(hydrosim: str, set_path: str = SET, session: str = SESSION, duration
     with tempfile.TemporaryDirectory() as tmp:
         start = datetime(2026, 11, 26, 10, 0, 0, tzinfo=timezone.utc)
         eng = Engine(data, out_dir=tmp, start_utc=start, monitor=monitor)
+        holder.append(eng)
         eng.session = session
         eng.run(duration_s=duration, fast=True)
         truth = reduce_truth(eng.run_dir, set_rel, session, version)  # avant la suppression du dossier
 
-    lines = ["# OpenBathy - capture NMEA 0183 de HydroSim (données SIMULÉES), tools/make_nmea_capture.py",
+    title = "NMEA 0183 et NMEA 2000" if gateways else "NMEA 0183"
+    lines = ["# OpenBathy - capture {} de HydroSim (données SIMULÉES), tools/make_nmea_capture.py".format(title),
              "# set {}, {:.0f} s, session HydroSim {}".format(set_rel, duration, session)]
     if os.path.abspath(set_path) != os.path.abspath(SET):  # capture de T04 : entête inchangé (--check)
         lines.append("# HydroSim {}".format(version))
     lines.append("# t_sim_s\tsortie\tsomme\tgnss_utc_ns\tphrase")
     for t, out_id, b in rows:
+        if out_id in gateways:
+            lines.append("{:.3f}	{}	-	-	{}".format(t, out_id, escape(b)))
+            continue
         g = gnss_utc_ns(b)
         lines.append("{:.3f}\t{}\t{}\t{}\t{}".format(t, out_id, 1 if checksum_ok(b) else 0,
                                                       "-" if g is None else g, escape(b)))

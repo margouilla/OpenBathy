@@ -23,7 +23,9 @@ find_package(Threads REQUIRED)
 # ---- hb_decode : décodeurs par encodage (NMEA 0183 : heures ZDA / RMC, profondeurs DPT / DBT, positions RMC / GGA)
 add_library(hb_decode STATIC
   src/decode/Nmea0183.h
-  src/decode/Nmea0183.cpp)
+  src/decode/Nmea0183.cpp
+  src/decode/Nmea2000.h
+  src/decode/Nmea2000.cpp)
 target_include_directories(hb_decode PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(hb_decode PRIVATE bathycore::util)
 set_target_properties(hb_decode PROPERTIES POSITION_INDEPENDENT_CODE ON
@@ -40,6 +42,8 @@ add_library(hb_io STATIC
   src/io/RawReader.cpp
   src/io/NmeaFramer.h
   src/io/NmeaFramer.cpp
+  src/io/N2kFramer.h
+  src/io/N2kFramer.cpp
   src/io/Transport.h
   src/io/Transport.cpp
   src/io/Connection.h
@@ -168,6 +172,16 @@ if(HB_BUILD_TESTS)
   add_test(NAME hydrobridge_nmea COMMAND test_nmea ${_hb_nmea_args})
   set_tests_properties(hydrobridge_nmea PROPERTIES TIMEOUT 600)
 
+  # NMEA 2000 par passerelle (T09) : lecture (CAN, YD RAW, Actisense ASCII, NGT-1, PGN), valeurs de la capture HydroSim
+  # (données simulées) comparées au calcul indépendant (tools/n2k_expected.py), trois passerelles identiques, défauts,
+  # découpage, connexions UDP / TCP → brut relu, repères d'horloge, appareils vus
+  add_executable(test_n2k ${OPENBATHY_ROOT}/tests/hydrobridge/test_n2k.cpp)
+  target_link_libraries(test_n2k PRIVATE hb_io)
+  add_test(NAME hydrobridge_n2k COMMAND test_n2k --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_n2k
+    --capture ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_n2k_t09.tsv
+    --decode ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_n2k_decode_t09.tsv)
+  set_tests_properties(hydrobridge_n2k PROPERTIES TIMEOUT 300)
+
   # renvoi de la navigation vers OpenCPN (T04b) : réglages et boucles, renvoi seul (filtres, file pleine), capture
   # HydroSim (données simulées) rejouée en UDP → acquisition → socket d'essai (octet pour octet, dans l'ordre),
   # boucle volontaire refusée, destination absente sans effet sur le brut
@@ -202,6 +216,15 @@ if(HB_BUILD_TESTS)
   add_test(NAME hydrobridge_recette_t08_xdr COMMAND test_recipe_capture
     --capture ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_nmea0183_t08_xdr.tsv
     --expected ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_c2_attendu_t08_xdr.tsv --nav THS,XDR,-)
+  # NMEA 2000 par passerelle (T09) : capture HydroSim (données simulées) d'une dorsale lue par chacune des trois
+  # passerelles (YD RAW, Actisense ASCII, NGT-1) ; recette 0.3, mêmes sondes attendues par les trois chemins
+  # (calcul indépendant : tools/n2k_expected.py)
+  foreach(_gw yd ascii ngt1)
+    add_test(NAME hydrobridge_recette_t09_${_gw} COMMAND test_recipe_capture
+      --capture ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_n2k_t09.tsv
+      --expected ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_c2_attendu_t09.tsv
+      --nav "PGN 127250,PGN 127257,PGN 127252" --gateway ${_gw})
+  endforeach()
   # service autonome (T05a) : configuration, identifiant d'installation, appairage, commandes, début / fin
   # d'enregistrement, pages HTTP, capture HydroSim (données simulées) rejouée ; puis l'exécutable lui-même (lancé,
   # page et WebSocket, arrêt propre)
@@ -221,7 +244,8 @@ if(HB_BUILD_TESTS)
   add_test(NAME hydrobridge_cli COMMAND test_cli --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_cli
     --capture ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_nmea0183.tsv
     --expected-csv ${OPENBATHY_ROOT}/tests/hydrobridge/data/export_attendu.csv --fixture ${_hb_cli_fixture}
-    --capture-t08 ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_nmea0183_t08.tsv)
+    --capture-t08 ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_nmea0183_t08.tsv
+    --capture-t09 ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_n2k_t09.tsv)
   set_tests_properties(hydrobridge_cli PROPERTIES TIMEOUT 300 FIXTURES_SETUP hb_cli_csv)
 
   # page web : syntaxe du JavaScript (Node.js, s'il est là ; présent sur les machines de la CI)
@@ -243,6 +267,13 @@ if(HB_BUILD_TESTS)
       add_test(NAME hydrobridge_c2_attendu_${_cas}
         COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/c2_expected.py --cas ${_cas} --check)
     endforeach()
+    # NMEA 2000 (T09) : messages des trois passerelles identiques, sondes et valeurs décodées attendues reproduites ;
+    # flux PGN 128267 comparé à la vérité de HydroSim (seuils de T08)
+    add_test(NAME hydrobridge_n2k_attendu
+      COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/n2k_expected.py --check)
+    add_test(NAME hydrobridge_verite_t09
+      COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/n2k_expected.py
+              --verite ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_verite_t09.tsv)
     add_test(NAME hydrobridge_verite_t08
       COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/c2_expected.py --cas t08
               --verite ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_verite_t08.tsv)

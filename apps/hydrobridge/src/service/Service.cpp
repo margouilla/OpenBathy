@@ -59,9 +59,12 @@ int64_t MonoNs() {
 std::string DirectRecipeJson(const process::RecipeOptions& o) {
   bathycore::util::JsonWriter j;
   j.beginObject().key("name").value("direct").key("version").value(kDirectRecipeVersion);
-  j.key("paths").beginArray().value("DPT").value("DBT").endArray();
+  j.key("paths").beginArray().value("PGN 128267").value("DPT").value("DBT").endArray();
   j.key("path_window_s").value(double(o.pathWindowNs) * 1e-9);
   j.key("position").value("interpolation");
+  // recette 0.3 : NMEA 2000 (consigne T09) ; 129025 entre deux 129029, avec la qualité du dernier 129029
+  j.key("position_sources").beginArray().value("PGN 129029").value("PGN 129025").value("GGA").value("RMC").endArray();
+  j.key("course_sources").beginArray().value("PGN 129026").value("RMC").value("VTG").endArray();
   j.key("position_wait_s").value(double(o.positionWaitNs) * 1e-9);
   j.key("max_fix_gap_s").value(double(o.maxFixGapNs) * 1e-9);
   j.key("dr_max_s").value(double(o.drMaxNs) * 1e-9);
@@ -79,14 +82,14 @@ std::string DirectRecipeJson(const process::RecipeOptions& o) {
   j.endObject();
   j.key("footprint").value("vertical");
   j.key("heading").beginArray();
-  if (o.useHeading) j.value("HDT").value("THS").value("PASHR").value("HDG").value("COG");
+  if (o.useHeading) j.value("PGN 127250").value("HDT").value("THS").value("PASHR").value("HDG").value("COG");
   j.endArray();
   j.key("cog_min_speed_mps").value(o.cogMinSpeedMs).key("heading_hold_s").value(double(o.headingHoldNs) * 1e-9);
   j.key("attitude").beginArray();
-  if (o.useAttitude) j.value("PASHR").value("XDR");
+  if (o.useAttitude) j.value("PGN 127257").value("PASHR").value("XDR");
   j.endArray();
   j.key("heave").beginArray();
-  if (o.useHeave) j.value("PASHR");
+  if (o.useHeave) j.value("PGN 127252").value("PASHR");
   j.endArray();
   j.key("attitude_max_gap_s").value(double(o.attitudeGapNs) * 1e-9);
   j.key("pashr").beginObject();
@@ -539,7 +542,8 @@ struct Service::Impl {
       r->sources = ro.replay->sources;
       r->recipe = std::make_unique<process::DirectRecipe>(r->o.recipe, r->sources, [](int64_t t) { return t; });
     } else {
-      for (const auto& c : ro.connections) r->sources.push_back({c.name, io::TransportText(c)});
+      for (const auto& c : ro.connections)
+        r->sources.push_back({c.name, io::TransportText(c), io::FormatEncoding(c.format)});
       io::Acquisition& acq = r->acq;
       r->recipe = std::make_unique<process::DirectRecipe>(
           r->o.recipe, r->sources, [&acq](int64_t mono) { return acq.recorder().utcNs(mono); });

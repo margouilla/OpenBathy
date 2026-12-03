@@ -365,6 +365,13 @@ void PrintRaw(const CliContext& c, const RawSessionInfo& s, const RawScan& sc) {
                     Format(Tr("{0} messages"), {std::to_string(ch.messages)});
     if (ch.firstNs >= 0) l += ", " + TextUtcNs(ch.firstNs) + " → " + TextUtcNs(ch.lastNs);
     c.out(l);
+    if (!ch.n2k) continue;
+    c.out(Format(Tr("      NMEA 2000 ({0}) : {1} messages, {2} fast-packets incomplets, {3} illisibles"),
+                 {ch.encoding, std::to_string(ch.n2kMessages), std::to_string(ch.n2kIncomplete),
+                  std::to_string(ch.n2kUnreadable)}));
+    for (const auto& d : ch.devices)
+      c.out(Format(Tr("      appareil {0} : {1}"),
+                   {std::to_string(d.first), d.second.empty() ? Tr("modèle inconnu (PGN 126996 non reçu)") : d.second}));
   }
   const auto m2 = [](double v) {
     char b[32];
@@ -409,8 +416,22 @@ void JsonRaw(JsonWriter& w, const RawSessionInfo& s, const RawScan& sc) {
         .key("complete").value(f.complete).key("problems").value(f.problems).endObject();
   w.endArray().key("connections").beginArray();
   for (const auto& ch : sc.channels)
-    w.beginObject().key("name").value(ch.topic.substr(5)).key("transport").value(ch.transport).key("messages")
-        .value(ch.messages).key("first_ns").value(ch.firstNs).key("last_ns").value(ch.lastNs).endObject();
+  {
+    w.beginObject().key("name").value(ch.topic.substr(5)).key("transport").value(ch.transport).key("encoding")
+        .value(ch.encoding).key("messages").value(ch.messages).key("first_ns").value(ch.firstNs).key("last_ns")
+        .value(ch.lastNs);
+    if (ch.n2k) {
+      w.key("n2k").beginObject().key("messages").value(ch.n2kMessages).key("incomplete").value(ch.n2kIncomplete)
+          .key("unreadable").value(ch.n2kUnreadable).key("devices").beginArray();
+      for (const auto& d : ch.devices) {
+        w.beginObject().key("address").value(static_cast<int64_t>(d.first)).key("model");
+        if (d.second.empty()) w.null(); else w.value(d.second);
+        w.endObject();
+      }
+      w.endArray().endObject();
+    }
+    w.endObject();
+  }
   w.endArray().key("transducer_depth_m").beginObject();
   for (const auto& sd : s.config.sounders) w.key(sd.key).value(sd.transducerDepthM);
   w.endObject().key("offset_m").beginObject();
@@ -591,6 +612,10 @@ int CmdReplayOffline(const Parsed& p, const CliContext& c, const RawSessionInfo&
     c.out(Format(Tr("  flux {0} « {1} » : {2} sondes{3}"),
                  {std::to_string(st.id), st.sensor, std::to_string(st.soundings),
                   st.active ? std::string() : Tr(" (chemin remplacé)")}));
+  if (r.counters.n2kMessages || r.counters.n2kUnreadable)
+    c.out(Format(Tr("  NMEA 2000 : {0} messages, {1} fast-packets incomplets, {2} illisibles"),
+                 {std::to_string(r.counters.n2kMessages), std::to_string(r.counters.n2kIncomplete),
+                  std::to_string(r.counters.n2kUnreadable)}));
   if (r.counters.noPosition)
     c.out(Format(Tr("  {0} sondes écartées faute de position"), {std::to_string(r.counters.noPosition)}));
   if (r.counters.noHeading)

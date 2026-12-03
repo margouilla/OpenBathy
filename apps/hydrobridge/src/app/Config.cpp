@@ -184,9 +184,19 @@ bool ReadConfig(const Json& j, const AppConfig& base, AppConfig& out, std::vecto
       for (size_t i = 0; i < a.size(); ++i) {
         Reader x(a[i], "connections[" + std::to_string(i) + "]", errors);
         if (!x.object()) continue;
-        x.only({"name", "kind", "device", "baud", "address", "port", "silence_s", "retry_s", "pashr"});
+        x.only({"name", "kind", "format", "device", "baud", "address", "port", "silence_s", "retry_s", "pashr"});
         io::ConnectionConfig cc;
         x.str("name", cc.name);
+        if (x.has("format")) {  // A-VALIDER Q36 b ; défaut nmea0183
+          std::string f;
+          x.str("format", f);
+          if (!io::ParseFormatName(f, cc.format))
+            errors.push_back(Format(
+                Tr("{0} : « nmea0183 », « yd_raw », « actisense_n2k_ascii » ou « actisense_ngt1 » attendu"),
+                {x.sub("format")}));
+        }
+        if (x.has("pashr") && io::IsN2k(cc.format))
+          errors.push_back(Format(Tr("{0} : variante de $PASHR réservée aux connexions NMEA 0183"), {x.sub("pashr")}));
         if (x.has("pashr")) {
           std::string v;
           x.str("pashr", v);
@@ -440,6 +450,7 @@ std::string ConfigToJson(const AppConfig& c, bool pretty, bool withDataDir, bool
   w.key("connections").beginArray();
   for (const auto& cc : c.connections) {
     w.beginObject().key("name").value(cc.name).key("kind").value(KindText(cc.kind));
+    if (io::IsN2k(cc.format)) w.key("format").value(io::FormatName(cc.format));
     if (cc.kind == io::ConnectionKind::Serial) w.key("device").value(cc.device).key("baud").value(cc.baud);
     else w.key("address").value(cc.address).key("port").value(cc.port);
     w.key("silence_s").value(double(cc.silenceNs) * 1e-9).key("retry_s").value(double(cc.retryNs) * 1e-9);

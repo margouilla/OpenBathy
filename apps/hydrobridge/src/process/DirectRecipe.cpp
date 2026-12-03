@@ -93,7 +93,12 @@ bool PashrVariant(const std::string& v, bool* heaveDown) {
 
 DirectRecipe::DirectRecipe(const RecipeOptions& o, std::vector<RecipeSource> sources,
                            std::function<int64_t(int64_t)> utcNs)
-    : o_(o), src_(std::move(sources)), utc_(std::move(utcNs)), simSource_(src_.size(), false) {}
+    : o_(o), src_(std::move(sources)), utc_(std::move(utcNs)), simSource_(src_.size(), false) {
+  for (const auto& sc : src_) {
+    decode::N2kFormat f = decode::N2kFormat::YdRaw;
+    n2k_.push_back(decode::N2kFormatOfEncoding(sc.encoding, f) ? std::make_unique<decode::N2kStream>(f) : nullptr);
+  }
+}
 
 double DirectRecipe::draft(int source, const std::string& talker, bool& known, std::array<double, 3>& offset) const {
   known = false;
@@ -236,7 +241,7 @@ int DirectRecipe::heading(int64_t t, int64_t now, const Fix* a, const Fix* b, do
 void DirectRecipe::addStream(Sounder& s, int path) {
   RecipeStream r;
   r.id = static_cast<int>(streams_.size()) + 1;
-  r.path = path == 1 ? "DPT" : "DBT";
+  r.path = path == 1 ? "DPT" : path == 2 ? "DBT" : "PGN 128267";
   r.source = s.source;
   r.talker = s.talker;
   const std::string tr = s.source < static_cast<int>(src_.size()) ? src_[s.source].transport : std::string();
@@ -250,10 +255,199 @@ void DirectRecipe::addStream(Sounder& s, int path) {
   changed_ = true;
 }
 
+void DirectRecipe::fixAdded(const std::pair<int, std::string>& key, Gnss& g, Fix& f, int64_t mono) {
+  if (f.fix == 6) {
+    if (g.drStart < 0) g.drStart = f.mono;
+  } else {
+    g.drStart = -1;
+  }
+  f.drStart = f.fix == 6 ? g.drStart : -1;
+  g.lastMono = mono;
+  while (!g.fixes.empty() && mono - g.fixes.front().mono > kKeepFixesNs) g.fixes.pop_front();
+  if (primary_.first < 0) {
+    primary_ = key;
+    changed_ = true;
+  } else if (key != primary_) {
+    auto it = gnss_.find(primary_);
+    if (it == gnss_.end() || mono - it->second.lastMono > o_.gnssSilenceNs) {
+      primary_ = key;  // récepteur choisi muet : celui-ci le remplace
+      changed_ = true;
+    }
+  }
+}
+
+void DirectRecipe::onDepth(int source, const std::string& talker, int path, int64_t mono, double below,
+                           bool hasOffset, double offset) {
+  ++cnt_.depthSentences;
+  const auto key = std::make_pair(source, talker);
+  auto it = sounders_.find(key);
+  if (it == sounders_.end()) {
+    Sounder sd;
+    sd.source = source;
+    sd.talker = talker;
+    sd.firstMono = mono;
+    it = sounders_.emplace(key, sd).first;
+  }
+  Sounder& sd = it->second;
+  Pending p;
+  p.mono = mono;
+  bool known = false;
+  const double dr = draft(source, talker, known, p.offset);
+  if (known) {
+    p.z = below + dr;
+  } else if (path != 2 && hasOffset && offset > 0) {
+    p.z = below + offset;
+  } else {
+    p.z = below;
+    p.doubtful = true;  // sous le transducteur : immersion inconnue (A-VALIDER Q16 b)
+  }
+  if (path == 3) {  // sondeur NMEA 2000 : un seul chemin
+    if (sd.path != 3) addStream(sd, 3);
+    pending_[sd.stream].push_back(p);
+  } else if (path == 1) {
+    if (sd.path != 1) {
+      if (sd.path == 2) streams_[sd.stream].active = false;  // DBT remplacé par DPT, définitivement
+      cnt_.otherPath += sd.dbtWait.size();
+      sd.dbtWait.clear();
+      addStream(sd, 1);
+    }
+    pending_[sd.stream].push_back(p);
+  } else if (sd.path == 2) {
+    pending_[sd.stream].push_back(p);
+  } else if (sd.path == 1) {
+    ++cnt_.otherPath;
+  } else {
+    sd.dbtWait.emplace_back(mono, p);
+  }
+}
+
+void DirectRecipe::addN2kSample(int source, const decode::N2kMessage& m, Quantity q, int64_t mono) {
+  const ProviderKey key(source, std::to_string(m.source) + ":" + std::to_string(m.pgn));
+  Provider& p = providers_[key];
+  p.source = source;
+  p.address = m.source;
+  p.sentence = "PGN " + std::to_string(m.pgn);
+  addSample(key, q, 0, mono);
+}
+
+void DirectRecipe::onN2k(int source, int64_t mono, const decode::N2kMessage& m) {
+  const std::string addr = std::to_string(m.source);
+  const auto key = std::make_pair(source, addr);
+  switch (m.pgn) {
+    case 126996: {
+      decode::N2kProduct pr;
+      if (decode::N2kProductInfo(m, pr) && decode::N2kProductSimulated(pr)) {
+        if (!simSource_[static_cast<size_t>(source)]) changed_ = true;
+        simSource_[static_cast<size_t>(source)] = true;
+      }
+      return;
+    }
+    case 129029: {
+      decode::N2kGnssPosition gp;
+      if (!decode::N2kGnss(m, gp)) return;
+      Gnss& g = gnss_[key];
+      g.n2kQuality = true;
+      g.n2kFix = gp.method;
+      g.n2kSats = gp.satellites;
+      g.n2kHdop = gp.hdop;
+      if (!gp.hasPosition) return;
+      g.fixes.emplace_back();
+      Fix& f = g.fixes.back();
+      f.mono = mono;
+      f.lat = gp.lat;
+      f.lon = gp.lon;
+      f.fix = gp.method;
+      f.fromGga = true;
+      f.sats = gp.satellites;
+      f.hdop = gp.hdop;
+      fixAdded(key, g, f, mono);
+      return;
+    }
+    case 129025: {
+      double lat = 0, lon = 0;
+      if (!decode::N2kRapidPosition(m, lat, lon)) return;
+      auto it = gnss_.find(key);
+      if (it == gnss_.end() || !it->second.n2kQuality) return;  // qualité encore inconnue
+      Gnss& g = it->second;
+      g.fixes.emplace_back();
+      Fix& f = g.fixes.back();
+      f.mono = mono;
+      f.lat = lat;
+      f.lon = lon;
+      f.fix = g.n2kFix;
+      f.fromGga = true;
+      f.sats = g.n2kSats;
+      f.hdop = g.n2kHdop;
+      fixAdded(key, g, f, mono);
+      return;
+    }
+    case 129026: {  // rattachée à la dernière position du même appareil, comme VTG
+      double cog = 0, sog = 0;
+      if (!decode::N2kCogSog(m, cog, sog)) return;
+      auto it = gnss_.find(key);
+      if (it != gnss_.end() && !it->second.fixes.empty()) {
+        Fix& f = it->second.fixes.back();
+        if (f.cog < 0 && mono - f.mono < 1000000000LL) {
+          f.cog = cog;
+          f.sog = sog;
+        }
+      }
+      return;
+    }
+    case 128267: {
+      double below = 0, offset = 0;
+      bool hasOffset = false;
+      if (decode::N2kDepth(m, below, hasOffset, offset)) onDepth(source, addr, 3, mono, below, hasOffset, offset);
+      return;
+    }
+    default:
+      break;
+  }
+  if (o_.useHeading && m.pgn == 127250) {
+    double h = 0;
+    if (!decode::N2kHeading(m, h)) return;
+    const ProviderKey pk(source, addr + ":127250");
+    providers_[pk].heading.push_back({mono, h});
+    addN2kSample(source, m, kHeading, mono);
+  } else if (o_.useAttitude && m.pgn == 127257) {
+    bool hr = false, hp = false;
+    double r = 0, pt = 0;
+    if (!decode::N2kAttitude(m, hr, r, hp, pt)) return;
+    Provider& p = providers_[ProviderKey(source, addr + ":127257")];
+    if (hr) p.roll.push_back({mono, r});
+    if (hp) p.pitch.push_back({mono, pt});
+    addN2kSample(source, m, kAttitude, mono);
+  } else if (o_.useHeave && m.pgn == 127252) {
+    double hv = 0;
+    if (!decode::N2kHeave(m, hv)) return;
+    providers_[ProviderKey(source, addr + ":127252")].heave.push_back({mono, hv});
+    heaveSeen_ = true;
+    addN2kSample(source, m, kHeave, mono);
+  } else {
+    return;
+  }
+  Provider& p = providers_[ProviderKey(source, addr + ":" + std::to_string(m.pgn))];
+  for (auto* d : {&p.heading, &p.roll, &p.pitch, &p.heave})
+    while (!d->empty() && mono - d->front().mono > kKeepFixesNs) d->pop_front();
+}
+
 void DirectRecipe::onSentence(int source, int64_t mono, std::string_view s) {
   if (source < 0 || source >= static_cast<int>(src_.size())) return;
   std::lock_guard<std::mutex> lk(m_);
   lastMono_ = std::max(lastMono_, mono);
+  if (decode::N2kStream* ns = n2k_[static_cast<size_t>(source)].get()) {
+    std::vector<decode::N2kMessage> msgs;
+    ns->push(s, msgs);
+    for (const auto& m : msgs) onN2k(source, mono, m);
+    cnt_.n2kMessages = cnt_.n2kIncomplete = cnt_.n2kUnreadable = 0;
+    for (const auto& x : n2k_)
+      if (x) {
+        cnt_.n2kMessages += x->messages();
+        cnt_.n2kIncomplete += x->incomplete();
+        cnt_.n2kUnreadable += x->unreadable();
+      }
+    return;
+  }
   if (s.size() > 8 && s.compare(0, 8, "$PHBSIM,") == 0 && decode::NmeaChecksumOk(s)) {
     if (!simSource_[source]) changed_ = true;
     simSource_[source] = true;
@@ -288,24 +482,7 @@ void DirectRecipe::onSentence(int source, int64_t mono, std::string_view s) {
         f->sog = pos.sogMs;
       }
     }
-    if (f->fix == 6) {
-      if (g.drStart < 0) g.drStart = f->mono;
-    } else {
-      g.drStart = -1;
-    }
-    f->drStart = f->fix == 6 ? g.drStart : -1;
-    g.lastMono = mono;
-    while (!g.fixes.empty() && mono - g.fixes.front().mono > kKeepFixesNs) g.fixes.pop_front();
-    if (primary_.first < 0) {
-      primary_ = key;
-      changed_ = true;
-    } else if (key != primary_) {
-      auto it = gnss_.find(primary_);
-      if (it == gnss_.end() || mono - it->second.lastMono > o_.gnssSilenceNs) {
-        primary_ = key;  // récepteur choisi muet : celui-ci le remplace
-        changed_ = true;
-      }
-    }
+    fixAdded(key, g, *f, mono);
     return;
   }
   double cog = 0, sog = 0;
@@ -325,44 +502,8 @@ void DirectRecipe::onSentence(int source, int64_t mono, std::string_view s) {
     onAttitude(source, mono, s);
     return;
   }
-  ++cnt_.depthSentences;
-  const auto key = std::make_pair(source, d.talker);
-  auto it = sounders_.find(key);
-  if (it == sounders_.end()) {
-    Sounder sd;
-    sd.source = source;
-    sd.talker = d.talker;
-    sd.firstMono = mono;
-    it = sounders_.emplace(key, sd).first;
-  }
-  Sounder& sd = it->second;
-  Pending p;
-  p.mono = mono;
-  bool known = false;
-  const double dr = draft(source, d.talker, known, p.offset);
-  if (known) {
-    p.z = d.belowTransducer + dr;
-  } else if (d.kind == decode::DepthSentence::Dpt && d.hasOffset && d.offset > 0) {
-    p.z = d.belowTransducer + d.offset;
-  } else {
-    p.z = d.belowTransducer;
-    p.doubtful = true;  // sous le transducteur : immersion inconnue (A-VALIDER Q16 b)
-  }
-  if (d.kind == decode::DepthSentence::Dpt) {
-    if (sd.path != 1) {
-      if (sd.path == 2) streams_[sd.stream].active = false;  // DBT remplacé par DPT, définitivement
-      cnt_.otherPath += sd.dbtWait.size();
-      sd.dbtWait.clear();
-      addStream(sd, 1);
-    }
-    pending_[sd.stream].push_back(p);
-  } else if (sd.path == 2) {
-    pending_[sd.stream].push_back(p);
-  } else if (sd.path == 1) {
-    ++cnt_.otherPath;
-  } else {
-    sd.dbtWait.emplace_back(mono, p);
-  }
+  onDepth(source, d.talker, d.kind == decode::DepthSentence::Dpt ? 1 : 2, mono, d.belowTransducer, d.hasOffset,
+          d.offset);
 }
 
 int DirectRecipe::stateOf(const Fix& f, int64_t mono, bool& dr) const {
@@ -576,6 +717,7 @@ RecipeNavSource DirectRecipe::navSource(Quantity q) const {
   if (it != providers_.end() && lastMono_ - it->second.last[q] <= o_.gnssSilenceNs) {
     r.known = true;
     r.source = it->second.source;
+    r.address = it->second.address;
     r.sentence = it->second.sentence;
     if (q == kHeave) r.variant = it->second.variant;
     std::deque<int64_t> rec = it->second.recent[q];

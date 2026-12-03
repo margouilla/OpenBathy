@@ -2,6 +2,30 @@
 
 ## Non publié
 
+### 2026-12-03 — T09a : NMEA 2000 par passerelle (recette « direct » 0.3)
+
+- **Connexions** : réglage `connections[].format` dans `hydrobridge.json` (`nmea0183` par défaut, `yd_raw`,
+  `actisense_n2k_ascii`, `actisense_ngt1` ; A-VALIDER Q36 a, b) ; découpage en lignes ou en trames BST
+  (`io/N2kFramer`) ; brut : une unité du transport par message, encodages `n2k-ydraw`, `n2k-actisense-ascii`,
+  `n2k-actisense-ngt1` ; compteurs (messages, fast-packets incomplets, illisibles) et appareils vus (adresse,
+  modèle du PGN 126996, PGN reçus) ; repères d'horloge des PGN 126992 et 129029. HydroBridge n'émet rien sur la
+  dorsale. Connexions NMEA 2000 jamais renvoyées vers OpenCPN (Q36 d). `pashr` refusé sur une connexion N2K.
+- **Décodage** (`decode/Nmea2000`) : YD RAW, Actisense ASCII, NGT-1 (octets doublés, somme) ; fast-packet
+  réassemblé par source × PGN (trame perdue ⇒ message écarté, compté) ; PGN 129029, 129025, 129026, 126992,
+  128267, 127250, 127257, 127252, 126996, 60928 selon canboat (valeurs absente et « erreur » écartées).
+- **Recette « direct » 0.3** (contrat C2 v0.9) : sondeur N2K = connexion × adresse (clé `n2k/35`, Q36 c), chemin
+  PGN 128267 ; positions 129029 / 129025, route fond 129026 ; cap 127250, assiette 127257, pilonnement 127252 ;
+  brut 0183 seul : sondes de la 0.2. Identifiant `direct-0.3-<empreinte>`.
+- **Rejeu, info** : passerelles relues dans le brut selon l'encodage du canal ; `info` (texte et `--json`) montre
+  l'encodage, les messages, les fast-packets incomplets, les illisibles et les appareils vus ; `rejeu` compte les
+  messages NMEA 2000. 6 textes ajoutés à `LangEn.inc`.
+- **Essais** (HydroSim v0.9.2 rejoué, données simulées) : set `set_t09.json` et capture à trois passerelles
+  (`tools/make_nmea_capture.py`), calcul indépendant `tools/n2k_expected.py` ; `hydrobridge_n2k` (lecture, champs,
+  valeurs décodées, trois passerelles identiques, défauts, découpage, connexions UDP / TCP et brut relu),
+  `hydrobridge_recette_t09_yd`, `_ascii`, `_ngt1` (mêmes sondes que le calcul indépendant), `hydrobridge_n2k_attendu`,
+  `hydrobridge_verite_t09`, `hydrobridge_cli` (session N2K par passerelle : rejeu = direct, `info`).
+- Reste pour T09b : réglage `format` et appareils vus sur la page web, état WebSocket.
+
 ### 2026-12-02 — `rejeu --pashr` : variante de `$PASHR` essayée après coup
 
 - `hydrobridge rejeu <session> --pashr <connexion>=<variante>` (A-VALIDER Q35 a) : variante de `$PASHR`

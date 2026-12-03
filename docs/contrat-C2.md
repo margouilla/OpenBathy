@@ -1,12 +1,18 @@
-# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.8)
+# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.9)
 
-Statut : **v0.8 du 2026-12-02** (T08 : corrections navire). Protocole **2.0** inchangé pour BathyView ; les commandes
+Statut : **v0.9 du 2026-12-03** (T09 : NMEA 2000 par passerelle). Protocole **2.0** inchangé pour BathyView ; les commandes
 de la page web (types ajoutés, `proto` 2.1) sont décrites à part : [`hydrobridge/interface-commande.md`](hydrobridge/interface-commande.md).
 Implémenté :
 `hello`, `status`, `soundings`, `journal`, `session_end`, `fetch` (sondes), `fetch_end`, `error` — messages dans
 `libs/c2` (une seule implémentation pour les deux produits), transport WebSocket dans `libs/net` (CivetWeb 1.16),
 service dans `apps/hydrobridge/src/service/`, client du direct dans BathyView. `tiles` et `contacts` : pas encore
 (un `fetch` de tuiles ou de contacts reçoit seulement `fetch_end`).
+
+Changements de la v0.9 depuis la v0.8 (T09, A-VALIDER Q36 ; aucun changement de format des messages) :
+- Recette « direct » **0.3** (§ 3 bis) : NMEA 2000 lu par passerelle (Yacht Devices RAW, Actisense N2K ASCII,
+  Actisense NGT-1) ; sondeur N2K = connexion × adresse source ; identifiant `direct-0.3-<empreinte>`. Brut 0183
+  seul : mêmes sondes qu'en 0.2.
+- `status.nav` (§ 4.3) : `sentence` peut valoir `PGN 127250`, `PGN 127257`, `PGN 127252`.
 
 Changements de la v0.8 depuis la v0.7 (T08, A-VALIDER Q34 ; ajout compatible, champ ignoré par BathyView) :
 - Recette « direct » **0.2** (§ 3 bis) : corrections navire — décalage du transducteur par rapport au point de
@@ -247,6 +253,23 @@ rejeu les relit) :
 - non corrigés en 0.2 : latences des appareils (modèles d'horloge), enfoncement dynamique, angles de montage des
   capteurs (supposés alignés sur le navire).
 
+**Recette « direct » 0.3** (v0.9, consigne T09, A-VALIDER Q36 ; identifiant `direct-0.3-<empreinte>`) : la 0.2 plus
+NMEA 2000 reçu par une passerelle (réglage `format` de la connexion : `yd_raw`, `actisense_n2k_ascii`,
+`actisense_ngt1` ; HydroBridge écoute seulement, rien n'est émis sur la dorsale) :
+- messages : fast-packets réassemblés par source × PGN (trame perdue ⇒ message écarté, compté) ; champs selon
+  canboat ; valeur absente (tous les bits à 1, ou plus grand positif si signé) **et valeur « erreur »** (la
+  suivante) : jamais prises pour une mesure ;
+- **sondeur = connexion × adresse source** (clé de réglage `<connexion>/<adresse>`, par exemple `n2k/35`) ; chemin
+  **PGN 128267** (profondeur sous le transducteur, décalage comme `DPT`), sinon `DPT`, sinon `DBT` ; un sondeur 0183
+  et un sondeur N2K restent deux flux ;
+- position : **129029** (méthode → code `fix` du § 2 bis, satellites, HDOP) et **129025** entre deux 129029 (qualité
+  du dernier 129029 ; 129025 reçus avant le premier 129029 : écartés), même interpolation que GGA / RMC ; route
+  et vitesse fond : **129026** (référence vraie) au rang de RMC / VTG ;
+- cap **127250** (vrai, ou magnétique + déviation + déclinaison ; magnétique sans déclinaison : écarté) au rang de
+  `HDT` ; assiette **127257** au rang de `$PASHR` ; pilonnement **127252** (positif vers le haut, comme le § 1) ;
+- source marquée simulée si son PGN 126996 vient de HydroSim ; repères d'horloge : 126992 (source GPS / GLONASS)
+  et 129029.
+
 ## 4. Échanges HydroBridge → BathyView (protocole 2.0)
 
 ### Canaux
@@ -314,8 +337,8 @@ hausse de `order_refused`, au plus une fois toutes les 5 s).
         "pashr_variant_missing":false},             // $PASHR reçue sans variante réglée : pilonnement écarté
  "journal":{"name":"2026-11-28_0930_3f2a.hbj","records":12345}}   // nom seul : le fichier reste chez HydroBridge
 ```
-- `nav` (v0.8, recette 0.2) : source de chaque correction (connexion, phrase `HDT` / `THS` / `HDG` / `PASHR` /
-  `XDR` / `COG` pour la route fond, variante de `$PASHR`, cadence sur 10 s) ; `null` si la grandeur n'est pas
+- `nav` (v0.8, recette 0.2 ; PGN en v0.9) : source de chaque correction (connexion, phrase `HDT` / `THS` / `HDG` /
+  `PASHR` / `XDR` / `COG` pour la route fond, ou PGN `PGN 127250` / `PGN 127257` / `PGN 127252`, variante de `$PASHR`, cadence sur 10 s) ; `null` si la grandeur n'est pas
   disponible. Ajout compatible : BathyView l'ignore.
 
 **`soundings`** : lot de sondes en colonnes ; mêmes champs et mêmes règles que la v0.4.

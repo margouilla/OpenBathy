@@ -427,15 +427,15 @@ int TestRecipeVessel() {
     r.poll(10 * S, out);
     CHECK(out.size() == 1 && std::fabs(out[0].z - 12.6f) < 1e-5 && !r.nav().heave.known && !r.nav().pashrVariantMissing);
   }
-  {  // identifiant de la recette : version 0.2, réglages du navire dans la description
+  {  // identifiant de la recette : version 0.3 (T09), réglages du navire dans la description
     process::RecipeOptions o2 = o;
     o2.offset["sonde/SD"] = {{1.0, 0.3, 3.8}};
     o2.pashrVariant["gnss"] = "sbg";
     const std::string js = service::DirectRecipeJson(o2);
-    CHECK(js.find("\"version\":\"0.2\"") != std::string::npos);
+    CHECK(js.find("\"version\":\"0.3\"") != std::string::npos);
     CHECK(js.find("\"offset_m\":{\"sonde/SD\":[1,0.3,3.8]}") != std::string::npos);
     CHECK(js.find("\"pashr\":{\"gnss\":\"sbg\"}") != std::string::npos);
-    CHECK(service::DirectRecipeId(o2).compare(0, 11, "direct-0.2-") == 0);
+    CHECK(service::DirectRecipeId(o2).compare(0, 11, "direct-0.3-") == 0);
     CHECK(service::DirectRecipeId(o2) != service::DirectRecipeId(o));
   }
   std::printf("recette « direct » 0.2 (corrections navire) : OK\n");
@@ -964,7 +964,7 @@ int TestService(const fs::path& base, const std::vector<Line>& capture, const Ex
   bathycore::model::HbjReader rd;
   CHECK(rd.open(files[0], err));
   CHECK(rd.count() == sa.size() && rd.header().simulated && !rd.header().zrefDatum);
-  CHECK(rd.header().json.find("\"recipe\":\"direct-0.2-") != std::string::npos);
+  CHECK(rd.header().json.find("\"recipe\":\"direct-0.3-") != std::string::npos);
   CHECK(rd.header().json.find("\"streams\":[{\"id\":1,\"sensor\":\"Sondeur SD (DPT, UDP:127.0.0.1:0)\"") !=
         std::string::npos);
   std::vector<Sounding> hs;

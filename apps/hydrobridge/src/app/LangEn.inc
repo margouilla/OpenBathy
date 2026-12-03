@@ -357,3 +357,11 @@
     {"  $PASHR reçue sans variante réglée : pilonnement écarté (les phrases restent dans le brut)", "  $PASHR received without a variant set: heave ignored (the sentences stay in the raw file)"},
     {"réglages enregistrés dans le brut illisibles : {0}", "settings recorded in the raw file unreadable: {0}"},
     {"ko", "kB"},
+
+// ---- NMEA 2000 par passerelle (T09)
+    {"{0} : « nmea0183 », « yd_raw », « actisense_n2k_ascii » ou « actisense_ngt1 » attendu", "{0}: 'nmea0183', 'yd_raw', 'actisense_n2k_ascii' or 'actisense_ngt1' expected"},
+    {"{0} : variante de $PASHR réservée aux connexions NMEA 0183", "{0}: $PASHR variant only applies to NMEA 0183 connections"},
+    {"      NMEA 2000 ({0}) : {1} messages, {2} fast-packets incomplets, {3} illisibles", "      NMEA 2000 ({0}): {1} messages, {2} incomplete fast-packets, {3} unreadable"},
+    {"      appareil {0} : {1}", "      device {0}: {1}"},
+    {"modèle inconnu (PGN 126996 non reçu)", "unknown model (PGN 126996 not received)"},
+    {"  NMEA 2000 : {0} messages, {1} fast-packets incomplets, {2} illisibles", "  NMEA 2000: {0} messages, {1} incomplete fast-packets, {2} unreadable"},

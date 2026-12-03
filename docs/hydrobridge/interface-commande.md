@@ -36,7 +36,7 @@ Toute requête peut porter `req` (entier) ; la réponse (ou l'`error`) le repren
 | `get_config` | — | `config` ; `data_dir` seulement pour une connexion autorisée (le chemin contient souvent le nom de l'utilisateur) |
 | `pair` | `code`, `name` (facultatif ; défaut « Appareil n ») | `paired` : `device` (UUID), `name`, `token` |
 | `auth` | `token` | `auth_ok` : `device`, `name` |
-| `set_config` | `config` : objet partiel (clés du fichier `hydrobridge.json`, `format` facultatif ; une clé absente garde sa valeur, une liste donnée remplace l'ancienne) | `config_ok` : `restarted` (nouvelle session ouverte, Q23), `recording`, `network_next_launch` |
+| `set_config` | `config` : objet partiel (clés du fichier `hydrobridge.json` — depuis T09, `connections[].format` : `nmea0183` par défaut, `yd_raw`, `actisense_n2k_ascii`, `actisense_ngt1` —, `format` facultatif ; une clé absente garde sa valeur, une liste donnée remplace l'ancienne) | `config_ok` : `restarted` (nouvelle session ouverte, Q23), `recording`, `network_next_launch` |
 | `record_start` / `record_stop` | — | `record_ok` : `recording`, `session` |
 | `devices` | — | `devices` : `self` (appareil de cette connexion), `devices` : [`id`, `name`, `added` (µs UTC)] |
 | `unpair` | `device` | `unpair_ok` : `device` |
@@ -64,7 +64,8 @@ port occupé, disque…) ; `message` dans la langue du service.
   `forward` : `enabled`, `destination`, `open`, `sent`, `filtered`, `bad_checksum`, `dropped`, `send_errors`,
   `last_error` ; `live` : `clients`, `soundings`, `batches`, `streams` (`id`, `sensor`, `rate_hz`, `simulated`,
   `order_refused`), `journal` (fichier en cours), `nav` (T08, recette 0.2) : `heading`, `attitude`, `heave` —
-  chacun `connection`, `sentence` (`HDT`, `THS`, `HDG`, `PASHR`, `XDR`, `COG`), `variant`, `rate_hz`, ou `null` —
+  chacun `connection`, `sentence` (`HDT`, `THS`, `HDG`, `PASHR`, `XDR`, `COG` ; depuis T09 `PGN 127250`,
+  `PGN 127257`, `PGN 127252`), `variant`, `rate_hz`, ou `null` —
   et `pashr_variant_missing`.
 - **`log`** (abonnés `state`) : `t` (µs UTC), `level` (`info` | `warning` | `error`), `text`.
 - **`config`** (abonnés `config`, après `set_config`) : `config` sans `data_dir`.

@@ -16,6 +16,8 @@
 #include "io/Connection.h"
 
 #include "decode/Nmea0183.h"
+#include "decode/Nmea2000.h"
+#include "io/N2kFramer.h"
 #include "io/NmeaFramer.h"
 #include "io/RawRecorder.h"
 #include "io/Transport.h"
@@ -43,6 +45,36 @@ int64_t MonoNs() {
 }
 
 }  // namespace
+
+const char* FormatName(ConnectionFormat f) {
+  switch (f) {
+    case ConnectionFormat::Nmea0183: return "nmea0183";
+    case ConnectionFormat::YdRaw: return "yd_raw";
+    case ConnectionFormat::ActisenseAscii: return "actisense_n2k_ascii";
+    case ConnectionFormat::Ngt1: break;
+  }
+  return "actisense_ngt1";
+}
+
+bool ParseFormatName(const std::string& s, ConnectionFormat& f) {
+  for (ConnectionFormat x : {ConnectionFormat::Nmea0183, ConnectionFormat::YdRaw, ConnectionFormat::ActisenseAscii,
+                             ConnectionFormat::Ngt1})
+    if (s == FormatName(x)) {
+      f = x;
+      return true;
+    }
+  return false;
+}
+
+const char* FormatEncoding(ConnectionFormat f) {
+  switch (f) {
+    case ConnectionFormat::Nmea0183: return "nmea0183";
+    case ConnectionFormat::YdRaw: return decode::N2kEncoding(decode::N2kFormat::YdRaw);
+    case ConnectionFormat::ActisenseAscii: return decode::N2kEncoding(decode::N2kFormat::ActisenseAscii);
+    case ConnectionFormat::Ngt1: break;
+  }
+  return decode::N2kEncoding(decode::N2kFormat::Ngt1);
+}
 
 bool CheckConnectionConfig(const ConnectionConfig& c, std::string& err) {
   if (c.silenceNs <= 0 || c.retryNs <= 0) {
@@ -97,6 +129,12 @@ std::string TransportText(const ConnectionConfig& c) {
 Connection::Connection(RawRecorder& rec, int id, const ConnectionConfig& cfg, SentenceSink sink)
     : rec_(rec), id_(id), cfg_(cfg), sink_(std::move(sink)), buf_(65536) {
   st_.name = cfg.name;
+  st_.format = FormatName(cfg.format);
+  if (IsN2k(cfg.format)) {
+    decode::N2kFormat f = decode::N2kFormat::YdRaw;
+    decode::N2kFormatOfEncoding(FormatEncoding(cfg.format), f);
+    n2k_ = std::make_unique<decode::N2kStream>(f);
+  }
   switch (cfg.kind) {
     case ConnectionKind::Serial:
       t_ = MakeSerial(cfg.device, cfg.baud);
@@ -169,6 +207,15 @@ void Connection::emit(const char* data, size_t size) {
   int64_t mono = 0;
   ok = rec_.write(id_, data, size, &mono) && ok;
   const std::string_view s(data, size);
+  if (n2k_) {
+    n2k(s, mono, ok);
+    if (sink_) sink_(id_, mono, s);
+    lastData_ = MonoNs();
+    std::lock_guard<std::mutex> lk(m_);
+    ++st_.sentences;
+    if (!ok) st_.recordError = true;
+    return;
+  }
   const bool sumOk = decode::NmeaChecksumOk(s);
   int64_t utc = 0;
   std::string kind;
@@ -186,13 +233,62 @@ void Connection::emit(const char* data, size_t size) {
   if (!ok) st_.recordError = true;
 }
 
+bool Connection::n2k(std::string_view unit, int64_t mono, bool& ok) {
+  std::vector<decode::N2kMessage> msgs;
+  const bool readable = n2k_->push(unit, msgs);
+  uint64_t marks = 0;
+  for (const auto& m : msgs) {
+    int64_t utc = 0;
+    if (decode::N2kGnssTime(m, utc)) {
+      ok = rec_.gnssClock(id_, mono, utc, "PGN" + std::to_string(m.pgn)) && ok;
+      ++marks;
+    }
+  }
+  std::lock_guard<std::mutex> lk(m_);
+  st_.gnssMarks += marks;
+  st_.n2kMessages = n2k_->messages();
+  st_.n2kUnreadable = n2k_->unreadable();
+  st_.n2kIncomplete = n2k_->incomplete();
+  for (const auto& m : msgs) {
+    N2kDevice& d = st_.devices[m.source];
+    ++d.pgns[m.pgn];
+    decode::N2kProduct p;
+    if (decode::N2kProductInfo(m, p)) {
+      d.model = p.model;
+      d.simulated = decode::N2kProductSimulated(p);
+    }
+  }
+  return readable;
+}
+
+// Découpage selon le format : phrases NMEA 0183, ou unités de transport d'une passerelle NMEA 2000
+class Connection::Framer {
+ public:
+  explicit Framer(ConnectionFormat f) : n2k_(f == ConnectionFormat::Ngt1), isN2k_(IsN2k(f)) {}
+  void push(const char* d, size_t n, const NmeaFramer::Sink& out) {
+    if (isN2k_) n2k_.push(d, n, out);
+    else nmea_.push(d, n, out);
+  }
+  void flush(const NmeaFramer::Sink& out) {
+    if (isN2k_) n2k_.flush(out);
+    else nmea_.flush(out);
+  }
+  uint64_t discarded() const { return isN2k_ ? n2k_.discardedBytes() : nmea_.discardedBytes(); }
+  uint64_t cut() const { return isN2k_ ? n2k_.cutMessages() : nmea_.cutSentences(); }
+
+ private:
+  NmeaFramer nmea_;
+  N2kFramer n2k_;
+  bool isN2k_;
+};
+
 void Connection::run() {
-  NmeaFramer framer;
+  Framer framer(cfg_.format);
   const auto out = [this](const char* d, size_t n) { emit(d, n); };
   const auto counters = [&] {
     std::lock_guard<std::mutex> lk(m_);
-    st_.discardedBytes = framer.discardedBytes();
-    st_.cutSentences = framer.cutSentences();
+    st_.discardedBytes = framer.discarded();
+    st_.cutSentences = framer.cut();
   };
   bool opened = false;
   lastData_ = MonoNs();

@@ -14,9 +14,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 // Acquisition directe (conception § 4.3, consigne T04) : ouvre la session RawRecorder, déclare un canal
-// /raw/<connexion> (`nmea0183`, `via = direct`) par connexion, démarre un fil par connexion, et arrête tout dans
-// l'ordre (connexions d'abord, puis renvoi, puis session). Chaque phrase reçue est aussi offerte au renvoi vers
-// OpenCPN (NavForwarder, consigne T04b), avant le `sink` de l'appelant. Les connexions sont décrites par l'appelant ; la configuration par
+// /raw/<connexion> (`nmea0183` ou `n2k-…` selon le format, `via = direct`) par connexion, démarre un fil par connexion, et arrête tout dans
+// l'ordre (connexions d'abord, puis renvoi, puis session). Chaque phrase NMEA 0183 reçue est aussi offerte au renvoi
+// vers OpenCPN (NavForwarder, consigne T04b), avant le `sink` de l'appelant ; les connexions NMEA 2000 ne sont pas
+// renvoyées (A-VALIDER Q36 d). Les connexions sont décrites par l'appelant ; la configuration par
 // fichier et par la page web viendra avec le service (T05).
 #pragma once
 

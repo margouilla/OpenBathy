@@ -44,7 +44,7 @@ bool Acquisition::start(const RawSessionOptions& session, const std::vector<Conn
   for (const auto& c : connections) {
     RawConnection rc;
     rc.name = c.name;
-    rc.encoding = "nmea0183";
+    rc.encoding = FormatEncoding(c.format);
     rc.transport = TransportText(c);
     rc.via = "direct";
     rc.simulated = session.simulated;
@@ -60,9 +60,11 @@ bool Acquisition::start(const RawSessionOptions& session, const std::vector<Conn
   NavForwarder* fwd = fc.enabled ? &fwd_ : nullptr;
   for (size_t i = 0; i < connections.size(); ++i) {
     SentenceSink s;
-    if (sink || fwd) {
+    // connexion NMEA 2000 : jamais renvoyée vers OpenCPN, qui se connecte lui-même à la passerelle (A-VALIDER Q36 d)
+    NavForwarder* f = IsN2k(connections[i].format) ? nullptr : fwd;
+    if (sink || f) {
       const int index = static_cast<int>(i);
-      s = [sink, fwd, index](int, int64_t mono, std::string_view sentence) {
+      s = [sink, fwd = f, index](int, int64_t mono, std::string_view sentence) {
         if (fwd) fwd->offer(index, sentence);  // ne bloque jamais (file bornée)
         if (sink) sink(index, mono, sentence);
       };

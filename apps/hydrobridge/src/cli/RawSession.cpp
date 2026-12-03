@@ -15,6 +15,7 @@
 
 #include "cli/RawSession.h"
 
+#include "decode/Nmea2000.h"
 #include "io/RawReader.h"
 
 #include "bathycore/util/FileOpen.h"
@@ -120,7 +121,7 @@ bool OpenRawSession(const std::vector<std::string>& files, RawSessionInfo& out, 
     std::sort(ch.begin(), ch.end(), [](const io::RawChannelInfo& a, const io::RawChannelInfo& b) { return a.id < b.id; });
     for (const auto& c : ch) {
       if (c.topic.compare(0, kRaw.size(), kRaw) != 0 || !seen.insert(c.topic).second) continue;
-      out.sources.push_back({c.topic.substr(kRaw.size()), Meta(c.metadata, "transport")});
+      out.sources.push_back({c.topic.substr(kRaw.size()), Meta(c.metadata, "transport"), c.encoding});
     }
     std::vector<std::string> reg;
     if (!rs.file(i).attachments("registry.json", reg)) {
@@ -179,7 +180,9 @@ service::ReplayFeed MakeReplayFeed(const RawSessionInfo& s, const std::atomic<bo
         return false;
       }
       auto it = index.find(m.channel->topic);
-      if (it == index.end() || m.channel->encoding != "nmea0183") return true;
+      decode::N2kFormat nf = decode::N2kFormat::YdRaw;
+      if (it == index.end() || (m.channel->encoding != "nmea0183" && !decode::N2kFormatOfEncoding(m.channel->encoding, nf)))
+        return true;
       const std::string_view text(reinterpret_cast<const char*>(m.data), static_cast<size_t>(m.size));
       if (!sink(it->second, static_cast<int64_t>(m.logTime), text)) {
         ended = true;
@@ -208,6 +211,8 @@ bool ScanRawSession(const std::vector<std::string>& files, RawScan& out, std::st
     return false;
   }
   std::map<std::string, size_t> chan;
+  std::vector<std::unique_ptr<decode::N2kStream>> n2k;  // par connexion NMEA 2000
+  std::vector<decode::N2kMessage> msgs;
   for (size_t i = 0; i < rs.size(); ++i) {
     io::RawReader& r = rs.file(i);
     RawFileScan f;
@@ -224,7 +229,11 @@ bool ScanRawSession(const std::vector<std::string>& files, RawScan& out, std::st
         RawChannelScan x;
         x.topic = c.topic;
         x.transport = Meta(c.metadata, "transport");
+        x.encoding = c.encoding;
+        decode::N2kFormat nf = decode::N2kFormat::YdRaw;
+        x.n2k = decode::N2kFormatOfEncoding(c.encoding, nf);
         out.channels.push_back(x);
+        n2k.push_back(x.n2k ? std::make_unique<decode::N2kStream>(nf) : nullptr);
       }
   }
   const bool ok = rs.forEach([&](const io::RawMessage& m) {
@@ -238,6 +247,18 @@ bool ScanRawSession(const std::vector<std::string>& files, RawScan& out, std::st
       ++c.messages;
       if (c.firstNs < 0) c.firstNs = t;
       c.lastNs = t;
+      if (decode::N2kStream* ns = n2k[it->second].get()) {
+        msgs.clear();
+        ns->push(std::string_view(reinterpret_cast<const char*>(m.data), static_cast<size_t>(m.size)), msgs);
+        for (const auto& x : msgs) {
+          decode::N2kProduct pr;
+          std::string& model = c.devices[x.source];
+          if (decode::N2kProductInfo(x, pr)) model = pr.model;
+        }
+        c.n2kMessages = ns->messages();
+        c.n2kIncomplete = ns->incomplete();
+        c.n2kUnreadable = ns->unreadable();
+      }
     } else if (topic == "/hb/clock") {
       ++out.clockMarks;
     } else if (topic == "/hb/events") {

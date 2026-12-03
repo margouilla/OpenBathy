@@ -50,14 +50,19 @@ struct RawSessionInfo {
 // ou dossier d'une seule session. false et `err` (message traduit) sinon.
 bool FindSessionFiles(const std::string& path, std::vector<std::string>& files, std::string& err);
 bool OpenRawSession(const std::vector<std::string>& files, RawSessionInfo& out, std::string& err);
-// Phrases des connexions dans l'ordre de réception ; `stop` (facultatif) arrête la lecture (err « interrompu »)
+// Messages des connexions (phrases NMEA 0183, unités des passerelles NMEA 2000) dans l'ordre de réception ; `stop` (facultatif) arrête la lecture (err « interrompu »)
 service::ReplayFeed MakeReplayFeed(const RawSessionInfo& s, const std::atomic<bool>* stop);
 
 // Inspection (hydrobridge info)
 struct RawChannelScan {
-  std::string topic, transport;
+  std::string topic, transport, encoding;
   uint64_t messages = 0;
   int64_t firstNs = -1, lastNs = -1;
+  // NMEA 2000 (encodage n2k-…, consigne T09) : messages réassemblés, fast-packets incomplets, unités illisibles,
+  // appareils vus (adresse source → modèle du PGN 126996, vide s'il n'a pas été reçu)
+  bool n2k = false;
+  uint64_t n2kMessages = 0, n2kIncomplete = 0, n2kUnreadable = 0;
+  std::map<int, std::string> devices;
 };
 struct RawEventScan {
   int64_t tNs = 0;

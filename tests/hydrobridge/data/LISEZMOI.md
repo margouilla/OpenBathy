@@ -86,3 +86,44 @@ HydroSim, 0,05 m, non corrigés en V1).
 py -3 tools\c2_expected.py --cas t08                                               # écrit (--check : vérifie)
 py -3 tools\c2_expected.py --cas t08 --verite tests\hydrobridge\data\hydrosim_verite_t08.tsv
 ```
+
+## `set_t09.json` : set HydroSim de T09 (NMEA 2000 par passerelle)
+
+Le set de `set_t08_xdr.json` sur une dorsale NMEA 2000 (`networks` : `n2k`), lue par **trois passerelles** qui
+portent les mêmes mesures : sorties `yd` (Yacht Devices RAW), `ascii` (Actisense N2K ASCII), `ngt1` (Actisense
+NGT-1, binaire), plus la sortie NMEA 0183 `sonde0183`.
+
+| Appareil (adresse) | PGN |
+|---|---|
+| HS75 (10) | 129029, 126992, 127257 à 1 Hz ; 129026 à 4 Hz ; 129025, 127250, 127252 à 10 Hz ; 60928, 126996 ; latence 0,05 s. 127252 (pilonnement) : complément d'essai, le HS75 réel n'en a pas |
+| DST810 (35) | 128267 à 5 Hz ; 60928, 126996 ; et `SDDPT` / `SDDBT` à 2 Hz sur `sonde0183` |
+
+Défaut : estime du GNSS (`gnss_dr`) de 60 s à 90 s.
+
+## `hydrosim_n2k_t09.tsv`, `hydrosim_verite_t09.tsv`
+
+Capture de ce set, 120 s, session figée `T09` (HydroSim v0.9.2) : 5044 écritures par passerelle (mêmes messages
+par les trois : 5044), 601 phrases `sonde0183`. Colonnes `somme` et `gnss_utc_ns` : « - » pour les passerelles.
+Sortie `ngt1` : octets binaires échappés (`\xNN`). `hydrosim_verite_t09.tsv` : vérité terrain (comme T08).
+
+```powershell
+$py = "..\HydroSim\.venv\Scripts\python.exe"; $d = "tests\hydrobridge\data"
+& $py tools\make_nmea_capture.py --hydrosim ..\HydroSim --set $d\set_t09.json --session T09 --duree 120 `
+  --out $d\hydrosim_n2k_t09.tsv --verite $d\hydrosim_verite_t09.tsv               # écrit (--check : vérifie)
+```
+
+## `hydrosim_c2_attendu_t09.tsv`, `hydrosim_n2k_decode_t09.tsv` : recette 0.3 et valeurs décodées attendues
+
+Calculés par `tools/n2k_expected.py`, indépendamment du code C++ (lecture des trois passerelles, réassemblage
+fast-packet, champs canboat, recette 0.3 : règles en tête du script). `hydrosim_c2_attendu_t09.tsv` : 840 sondes
+(600 PGN 128267 du sondeur `n2k/35`, 240 `DPT` de `sonde0183/SD`), 7e colonne = sondeur ; ligne `# reglages` relue
+par les essais C++ `hydrobridge_recette_t09_yd`, `_ascii`, `_ngt1` (mêmes sondes par les trois passerelles).
+`hydrosim_n2k_decode_t09.tsv` : valeurs décodées des 30 premières secondes de la passerelle `yd`, comparées une à
+une par `hydrobridge_n2k`. Essais Python : `hydrobridge_n2k_attendu` (trois passerelles identiques, fichiers
+reproduits) et `hydrobridge_verite_t09` (écarts à la vérité, moyenne quadratique / maximum : horizontal 0,18 /
+0,27 m, travers 0,03 / 0,09 m, vertical 0,06 / 0,14 m).
+
+```powershell
+py -3 tools\n2k_expected.py                                                        # écrit (--check : vérifie)
+py -3 tools\n2k_expected.py --verite tests\hydrobridge\data\hydrosim_verite_t09.tsv
+```

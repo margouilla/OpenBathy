@@ -79,6 +79,14 @@ robotique. L'essai de compilation (MSVC x86 avec la `msvcp140.dll` d'OpenCPN, Li
 On garde le **niveau transport** : les trames N2K ne sont pas réassemblées (fast-packet) dans le brut ; le
 réassemblage est un traitement (L0 → L1). Les décodeurs se branchent sur l'encodage.
 
+Écrits depuis T09 (réglage `format` de la connexion) : `n2k-ydraw` (une ligne, `
+` compris, telle que reçue),
+`n2k-actisense-ascii` (une ligne), `n2k-actisense-ngt1` (une trame BST, de DLE STX à DLE ETX, octets 0x10 encore
+doublés). Une ligne coupée en fin de datagramme est enregistrée telle quelle, sans `
+` : le décodeur la compte
+illisible. Les octets hors trame (avant DLE STX, fins de ligne isolées) ne sont pas enregistrés ; ils sont comptés.
+`n2k-socketcan`, `n2k-ocpn`, `signalk-delta` : pas encore écrits.
+
 ### 2.3 Temps des messages
 - `log_time` : heure de réception en **ns UTC**, calculée à partir de l'horloge monotone (§ 3) ; elle ne recule
   jamais et ne saute pas.
@@ -159,7 +167,8 @@ Connexions NMEA 0183 directes : `hb::io::Acquisition`, `Connection`, `NmeaFramer
   `via` = `direct`. Métadonnée `transport` : `COM3 4800 8N1` (série), `UDP:0.0.0.0:10110` (adresse d'écoute et
   port), `TCP:192.168.4.1:10110` (hôte et port).
 - **Découpage** d'un message `nmea0183` : de `$` ou `!` jusqu'au `
-` compris, octets tels que reçus (`` s'il
+` compris, octets tels que reçus (`
+` s'il
   est là, somme fausse comprise). Une phrase interrompue (nouveau `$` / `!` avant le `
 `, fin d'un datagramme
   UDP, transport fermé) ou trop longue (1024 octets) est enregistrée telle quelle ; les octets hors phrase sont
