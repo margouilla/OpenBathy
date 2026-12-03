@@ -1136,3 +1136,6 @@ informations pour une session enregistrée.
 
 - **Recommandation** : a 1 ; b 1 ; c 1 ; d 1 ; e comme montré ; T10 en une session après cette réponse, avec le
   repli T10a (horloge, recette 0.4, latences dans `hydrobridge.json`) / T10b (page, mesure relative).
+- **Réponse** (2026-12-03) : **comme recommandé** — a 1 (heure GNSS) ; b 1 (réglage par sondeur, écart entre
+  deux chemins affiché seulement) ; c 1 (réglage par connexion) ; d 1 (même modèle causal, rejeu = direct) ;
+  e comme montré ; T10 dans une nouvelle session Claude Code, repli T10a / T10b.
