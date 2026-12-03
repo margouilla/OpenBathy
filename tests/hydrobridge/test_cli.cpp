@@ -272,6 +272,7 @@ int TestFixedExport(const fs::path& base, const std::string& expectedCsv, bool r
 struct Line {
   double t = 0;
   std::string output, bytes;
+  bool checksumOk = false;  // colonne « somme » de la capture (lue par HydroSim, indépendamment de HydroBridge)
 };
 
 bool Unescape(const std::string& s, std::string& out) {
@@ -317,6 +318,7 @@ bool LoadCapture(const std::string& path, std::vector<Line>& lines) {
     Line l;
     l.t = std::strtod(c[0].c_str(), nullptr);
     l.output = c[1];
+    l.checksumOk = c[2] == "1";
     if (!Unescape(c[4], l.bytes)) return false;
     lines.push_back(l);
   }
@@ -497,6 +499,9 @@ int TestSession(const fs::path& base, const std::vector<Line>& capture, const fs
   CHECK(rx != kNoSock);
   sockaddr_in any = Loopback(0);
   CHECK(bind(rx, reinterpret_cast<const sockaddr*>(&any), sizeof any) == 0);
+  // tampon de réception agrandi : le rejeu ×20 envoie en rafales, le tampon par défaut de macOS en perd quelques-uns
+  int rcvbuf = 1 << 20;
+  setsockopt(rx, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&rcvbuf), sizeof rcvbuf);
   socklen_t alen = sizeof any;
   CHECK(getsockname(rx, reinterpret_cast<sockaddr*>(&any), &alen) == 0);
   const int fwdPort = ntohs(any.sin_port);
@@ -584,12 +589,18 @@ int TestSession(const fs::path& base, const std::vector<Line>& capture, const fs
   }
   CHECK(sdiff == 0);
   CHECK(s.said("rejeu servi terminé"));
-  // navigation : toutes les phrases relues renvoyées (perte UDP tolérée à 2 %)
+  // navigation : HydroBridge renvoie exactement les phrases à somme juste de la capture (renvoi par défaut : sommes
+  // fausses écartées, $PHBSIM renvoyées) ; la livraison UDP relève du système : réception contrôlée à 90 % près
+  // (bon port, aucun doublon)
   uint64_t sentences = 0;
-  for (const auto& l : capture) sentences += l.bytes.empty() ? 0 : 1;
-  std::printf("rejeu servi : %zu sondes, %llu / %llu phrases reçues par la socket d'essai\n", ls.size(),
-              static_cast<unsigned long long>(datagrams.load()), static_cast<unsigned long long>(sentences));
-  CHECK(datagrams.load() * 100 >= sentences * 98 && datagrams.load() <= sentences);
+  for (const auto& l : capture) sentences += !l.bytes.empty() && l.checksumOk ? 1 : 0;
+  std::printf("rejeu servi : %zu sondes, %llu phrases à renvoyer, %llu reçues par la socket d'essai\n", ls.size(),
+              static_cast<unsigned long long>(sentences), static_cast<unsigned long long>(datagrams.load()));
+  if (!s.said(", " + std::to_string(sentences) + " phrases renvoyées vers OpenCPN")) {
+    s.dump();
+    CHECK(false);
+  }
+  CHECK(datagrams.load() * 100 >= sentences * 90 && datagrams.load() <= sentences);
   std::printf("rejeu servi : OK\n");
   return 0;
 }

@@ -13,6 +13,8 @@
 - **Réglages** : colonne « Latence (s) » du tableau des sondeurs (Q37 b), champ « Latence (s) » de l'éditeur de
   connexion (Q37 c) ; 0 par défaut.
 - 10 textes ajoutés à `LangEn.inc` (essai `hydrobridge_lang`).
+- **Essai `rejeu --servir`** (instable sur macOS) : contrôle exact des phrases renvoyées par HydroBridge (phrases
+  à somme juste de la capture), tampon de réception de la socket d'essai agrandi, réception contrôlée à 90 % près.
 
 ### 2026-12-03 — T10b-1 : recette « direct » 0.5, écart entre deux chemins, `rejeu --latence`, état
 
