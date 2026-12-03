@@ -1233,3 +1233,7 @@ par code `fix`, périodes d'estime (récepteur, HydroBridge), positions écarté
 
 - **Recommandation** : a 1 ; b 1 ; c 1 ; d 1 ; e 1 ; f comme montré ; T11 en une session après cette réponse, avec le
   repli T11a (estime, choix du récepteur, contrôles, recette 0.6) / T11b (`thu` et format, page, état, `info`).
+- **Réponse** (2026-12-04) : **comme recommandé** — a 1 (estime de HydroBridge) ; b 1 (douteux 10 s puis rejeté,
+  `k` = 0,05, réglages dans `hydrobridge.json` seulement) ; c 1 (meilleur fix) ; d 1 (saut, position figée, HDOP
+  > 5 ou moins de 4 satellites) ; e 1 (`thu` seulement, `tvu` plus tard) ; f comme montré ; T11 en une session,
+  repli T11a / T11b.
