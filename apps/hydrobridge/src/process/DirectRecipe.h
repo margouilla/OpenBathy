@@ -55,6 +55,20 @@
 //  - cap 127250 (vrai, ou magnétique + déviation + déclinaison) au rang de HDT ; assiette 127257 au rang de $PASHR ;
 //    pilonnement 127252 (positif vers le haut) ; une source par appareil × PGN (« PGN 127250 ») ;
 //  - simulé : PGN 126996 d'un produit HydroSim vu sur la connexion (comme $PHBSIM).
+// Recette 0.4 (consigne T10, A-VALIDER Q37) : temps des mesures et heure GNSS. L'axe des interpolations reste l'heure
+// de la recette (monotone en direct, heure de réception enregistrée en rejeu) ; chaque mesure y est placée à l'instant
+// où elle a été faite :
+//  - message qui porte l'heure de sa mesure (GGA, RMC, 129029, $PASHR) : heure GNSS ramenée par le modèle d'horloge
+//    (process/Clock) si elle s'accorde avec lui (à `clock.toleranceNs` près), sinon réception − latence de la
+//    connexion (comptée) ; 129025 : réception − retard du dernier 129029 du même appareil ;
+//  - message sans heure : sondeur (DPT, DBT, 128267) à réception − `sounderLatencyNs` (Q37 b), cap, assiette,
+//    pilonnement (HDT, THS, HDG, XDR, 127250, 127257, 127252) à réception − `connectionLatencyNs` (Q37 c) ;
+//  - repères de l'horloge : ZDA, RMC, 126992, 129029 (mêmes fonctions que /hb/clock), latence de la connexion
+//    ajoutée à l'heure lue ;
+//  - heure d'une sonde = heure GNSS de son instant, par le modèle connu à sa réception (repères reçus avant elle) ;
+//    au début de la session (`kClockStartNs`), une sonde reçue avant le premier repère l'attend au plus
+//    `positionWaitNs` ; sans heure GNSS : heure du PC (comptée, Q37 a) ;
+//  - mesure dont l'instant recule par rapport à la précédente de la même source : écartée (comptée).
 // Phrases à somme fausse ou absente, unités N2K illisibles : jamais utilisées (elles sont dans le brut).
 // onSentence : fils des connexions ; poll et lectures d'état : fil du service. Toutes les méthodes sont sûres entre
 // fils.
@@ -63,6 +77,7 @@
 #include "bathycore/model/Hbj.h"
 
 #include "decode/Nmea2000.h"
+#include "process/Clock.h"
 
 #include <array>
 #include <cstdint>
@@ -95,6 +110,13 @@ struct RecipeOptions {
   double cogMinSpeedMs = 0.5;              // route fond prise comme cap au-delà (Q34 c)
   int64_t headingHoldNs = 30000000000LL;   // dernier cap connu gardé
   int64_t attitudeGapNs = 1000000000LL;    // mesures plus espacées, ou capteur muet : pas de correction (Q34 d)
+  // recette 0.4 (Q37) : heure GNSS (faux : heure du PC, essais seulement : sondes de la recette 0.3)
+  bool gnssClock = true;
+  ClockOptions clock;
+  // latence d'un sondeur (ns, mesure → réception), même clé que l'immersion (Q37 b)
+  std::map<std::string, int64_t> sounderLatencyNs;
+  // latence des messages sans heure d'une connexion, sauf les sondeurs (ns, Q37 c) ; aussi celle de ses repères
+  std::map<std::string, int64_t> connectionLatencyNs;
 };
 
 // Variante de $PASHR connue ; `heaveDown` : pilonnement de la phrase positif vers le bas
@@ -157,6 +179,26 @@ struct RecipeCounters {
   uint64_t n2kMessages = 0;     // messages NMEA 2000 complets
   uint64_t n2kIncomplete = 0;   // fast-packets écartés (trame perdue)
   uint64_t n2kUnreadable = 0;   // unités N2K illisibles
+  uint64_t systemTime = 0;      // sondes datées à l'heure du PC (aucune heure GNSS, recette 0.4)
+  uint64_t clockFallback = 0;   // mesures datées par leur réception : heure en désaccord avec l'horloge
+  uint64_t timeBackwards = 0;   // mesures écartées : instant antérieur à la précédente de la même source
+};
+
+// Horloge de la recette (état visible, info, rejeu)
+struct RecipeClockJump {
+  int64_t utcNs = 0;   // heure GNSS du saut
+  int64_t stepNs = 0;  // + : l'heure GNSS avance
+  bool sourceChanged = false;
+};
+struct RecipeClock {
+  bool gnss = false;            // heure GNSS (sinon heure du PC)
+  int source = -1;              // connexion de la source
+  std::string device;           // émetteur NMEA 0183 (« GP ») ou adresse NMEA 2000 (« 10 »)
+  std::string sentence;         // dernier repère : « GPZDA », « PGN 126992 »…
+  int64_t pcMinusGnssNs = 0;    // écart de l'horloge du PC (valable si gnss)
+  int64_t lastMarkAgeNs = -1;   // âge du dernier repère de la source
+  uint64_t marks = 0, rejected = 0;
+  std::vector<RecipeClockJump> jumps;
 };
 
 class DirectRecipe {
@@ -173,6 +215,7 @@ class DirectRecipe {
   RecipeGnss gnss() const;
   RecipeCounters counters() const;
   RecipeNav nav() const;
+  RecipeClock clock() const;
   // Vrai si une source qui sert à la recette est simulée
   bool simulated() const;
   // Connexion simulée (session simulée ou $PHBSIM vu)
@@ -192,6 +235,8 @@ class DirectRecipe {
     double hdop = -1;
     int64_t drStart = -1;  // mono du début de l'estime en cours (fix 6), -1 sinon
     double cog = -1;       // route fond vraie (°), -1 inconnue
+    int64_t recv = 0;      // réception de la position
+    int64_t cogRecv = 0;   // réception de la route fond
     double sog = -1;       // vitesse fond (m/s), -1 inconnue
   };
   struct Gnss {
@@ -202,9 +247,11 @@ class DirectRecipe {
     bool n2kQuality = false;
     int n2kFix = 0, n2kSats = -1;
     double n2kHdop = -1;
+    int64_t lag29 = -1;  // réception − instant du dernier 129029 (pris par les 129025)
   };
   struct Pending {
-    int64_t mono = 0;
+    int64_t mono = 0;  // instant de la mesure (heure de la recette)
+    int64_t recv = 0;  // réception
     double z = 0;
     bool doubtful = false;  // immersion inconnue
     std::array<double, 3> offset{{0, 0, 0}};
@@ -243,20 +290,33 @@ class DirectRecipe {
                double offset);
   void onN2k(int source, int64_t mono, const decode::N2kMessage& m);
   void addN2kSample(int source, const decode::N2kMessage& m, Quantity q, int64_t mono);
-  bool resolve(const Pending& p, int64_t nowMono, bathycore::model::Sounding& out, bool& wait);
+  bool resolve(const Pending& p, int64_t nowMono, bathycore::model::Sounding& out, bool& wait, bool& system);
+  int64_t connLatency(int source) const;
+  int64_t sounderLatency(int source, const std::string& talker) const;
+  // Repère d'horloge (heure GNSS lue dans le message reçu à `recv`)
+  void clockMark(int source, const std::string& device, const std::string& sentence, int64_t recv, int64_t gnssNs);
+  // Instant d'une mesure datée `gnssNs` (heure du jour si `tod`, -1 : sans heure) reçue à `recv` sur `source`
+  int64_t measureTime(int source, int64_t recv, int64_t gnssNs, bool tod);
+  // Heure UTC (ns) d'une sonde : 1 ; 0 : attendre le premier repère ; `system` : heure du PC
+  int soundingTime(const Pending& p, int64_t now, int64_t& utcNs, bool& system) const;
+  // Heure UTC (ns) d'un instant, par le modèle connu à `asOf` (sinon heure du PC)
+  int64_t utcAt(int64_t mono, int64_t asOf) const;
   int stateOf(const Fix& f, int64_t mono, bool& dr) const;
   double draft(int source, const std::string& talker, bool& known, std::array<double, 3>& offset) const;
   void onAttitude(int source, int64_t mono, std::string_view s);
   void addSample(const ProviderKey& key, Quantity q, int rank, int64_t mono);
   // 1 : valeur ; 0 : absente ; -1 : attendre la mesure suivante
   int interp(const std::deque<Sample>& s, int64_t t, int64_t now, bool angle, double& v) const;
-  int heading(int64_t t, int64_t now, const Fix* a, const Fix* b, double w, double& deg) const;
+  // `solved` : route fond prise seulement si reçue au plus tard à cet instant (même résultat en direct et en rejeu)
+  int heading(int64_t t, int64_t now, const Fix* a, const Fix* b, double w, int64_t solved, double& deg) const;
   RecipeNavSource navSource(Quantity q) const;
 
   const RecipeOptions o_;
   const std::vector<RecipeSource> src_;
   const std::function<int64_t(int64_t)> utc_;
   mutable std::mutex m_;
+  ClockModel clock_;
+  int64_t firstRecv_;  // première phrase reçue
   std::map<std::pair<int, std::string>, Gnss> gnss_;
   std::pair<int, std::string> primary_{-1, std::string()};
   std::map<std::pair<int, std::string>, Sounder> sounders_;
@@ -272,7 +332,7 @@ class DirectRecipe {
   bool heaveSeen_ = false;
   bool pashrVariantMissing_ = false;
   int64_t lastMono_ = 0;     // dernière phrase reçue
-  std::string lastNavSig_;   // sources de cap / assiette / pilonnement au dernier poll
+  std::string lastNavSig_;   // sources de cap / assiette / pilonnement, horloge, au dernier poll
   bool changed_ = true;
   int lastFix_ = -2;
   bool lastDr_ = false;

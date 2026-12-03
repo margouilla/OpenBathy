@@ -68,7 +68,23 @@ std::string DirectRecipeJson(const process::RecipeOptions& o) {
   j.key("position_wait_s").value(double(o.positionWaitNs) * 1e-9);
   j.key("max_fix_gap_s").value(double(o.maxFixGapNs) * 1e-9);
   j.key("dr_max_s").value(double(o.drMaxNs) * 1e-9);
-  j.key("time").value("reception");
+  // recette 0.4 (consigne T10, A-VALIDER Q37) : instant de la mesure, heure GNSS par le modèle d'horloge
+  j.key("time").value("measurement");
+  j.key("clock").beginObject().key("reference").value(o.gnssClock ? "gnss" : "system");
+  if (o.gnssClock) {
+    j.key("marks").beginArray().value("ZDA").value("RMC").value("PGN 126992").value("PGN 129029").endArray();
+    j.key("model").value("causal-lower-envelope");
+    j.key("window_s").value(double(o.clock.windowNs) * 1e-9);
+    j.key("tolerance_s").value(double(o.clock.toleranceNs) * 1e-9);
+    j.key("confirm_marks").value(o.clock.confirmMarks);
+    j.key("silence_s").value(double(o.clock.silenceNs) * 1e-9);
+  }
+  j.endObject();
+  j.key("latency_s").beginObject().key("sounders").beginObject();
+  for (const auto& kv : o.sounderLatencyNs) j.key(kv.first).value(double(kv.second) * 1e-9);
+  j.endObject().key("connections").beginObject();
+  for (const auto& kv : o.connectionLatencyNs) j.key(kv.first).value(double(kv.second) * 1e-9);
+  j.endObject().endObject();
   j.key("zref").value("surface");
   j.key("transducer_depth_m").beginObject();
   for (const auto& kv : o.transducerDepth) j.key(kv.first).value(kv.second);
@@ -868,6 +884,7 @@ bool ReplayToJournal(const ReplayFeed& feed, const process::RecipeOptions& recip
   result.streams = r.streams();
   result.simulated = store.simulated || r.simulated();
   result.pashrVariantMissing = r.nav().pashrVariantMissing;
+  result.clock = r.clock();
   if (!read) {
     err = e;
     return false;

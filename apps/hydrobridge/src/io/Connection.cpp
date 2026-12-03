@@ -240,7 +240,7 @@ bool Connection::n2k(std::string_view unit, int64_t mono, bool& ok) {
   for (const auto& m : msgs) {
     int64_t utc = 0;
     if (decode::N2kGnssTime(m, utc)) {
-      ok = rec_.gnssClock(id_, mono, utc, "PGN" + std::to_string(m.pgn)) && ok;
+      ok = rec_.gnssClock(id_, mono, utc, "PGN" + std::to_string(m.pgn), m.source) && ok;
       ++marks;
     }
   }

@@ -29,7 +29,10 @@ hydrobridge info …\2026-11-30_1828_213f4876.hbj --json         # un journal, s
   début, fin et durée, fichiers (taille, *complet* ou *coupé (arrêt brutal)*), connexions (transport, nombre de
   messages, première et dernière heure), navire enregistré (immersion et position de chaque sondeur par rapport
   au GNSS ; cap, assiette et pilonnement « automatique » ou « ne pas corriger » ; variante de `$PASHR` des
-  connexions), repères d'horloge, événements (début et fin de session, pertes et retours de source, réglages
+  connexions), repères d'horloge, **horloge** (T10 : `GNSS (n2k, PGN126992) — ordinateur +2.10 s — saut de -2.00 s
+  à …`, repères de `/hb/clock` passés dans le modèle de la recette 0.4, ou `ordinateur (aucune heure GNSS reçue)`),
+  **latences** réglées (`n2k/35 0.20 s · sonde0183/SD 0.20 s · n2k (navigation) 0.05 s`), événements (début et fin
+  de session, pertes et retours de source, réglages
   changés, notes). Connexion NMEA 2000 (T09) : encodage (`n2k-ydraw`, `n2k-actisense-ascii`, `n2k-actisense-ngt1`),
   messages complets, fast-packets incomplets, unités illisibles, et **appareils vus** (adresse, modèle donné par
   le PGN 126996, « simulé », PGN reçus et leur nombre).
@@ -52,7 +55,10 @@ service) avec les **réglages du navire enregistrés dans le brut** (immersion e
 assiette, pilonnement, variante de `$PASHR` : corrections navire, recette 0.2) ; un brut enregistré avant ces
 réglages est rejoué sans décalage ni assiette. Le résultat affiche aussi les sondes sans cap, sans assiette ou
 sans pilonnement, les messages NMEA 2000 lus (fast-packets incomplets, illisibles), et prévient si des `$PASHR` sont arrivées d'une connexion sans variante réglée (pilonnement
-écarté, phrases gardées dans le brut). Le résultat est un nouveau journal `.hbj`,
+écarté, phrases gardées dans le brut). Recette 0.4 (T10) : il montre l'**horloge** comme `info`, les **latences**
+enregistrées, et compte les sondes datées à l'heure de l'ordinateur (aucune heure GNSS), les mesures datées à leur
+réception (heure GNSS en désaccord avec l'horloge, pendant un saut) et les mesures écartées (instant antérieur à la
+précédente). Le modèle d'horloge est causal : le rejeu redonne exactement le direct (A-VALIDER Q37 d). Le résultat est un nouveau journal `.hbj`,
 de même nom que celui du direct, dont les sondes portent la marque **« rejeu »** (données simulées : toujours
 marquées). Sur une session complète, ce sont les mêmes sondes que celles du direct ; c'est la base du
 post-traitement (autres recettes plus tard). Un journal de la même session déjà présent dans le dossier de sortie

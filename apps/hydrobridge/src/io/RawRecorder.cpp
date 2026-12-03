@@ -199,7 +199,7 @@ struct RawRecorder::Impl {
 
   bool clockMark() {
     int64_t mono = 0;
-    const int64_t sys = SystemNs();
+    const int64_t sys = SystemNs() + o.systemOffsetNsForTests;
     const uint64_t t = now(&mono);
     JsonWriter j;
     j.beginObject().key("mono_ns").value(static_cast<int64_t>(mono)).key("system_utc_ns").value(sys).endObject();
@@ -427,7 +427,7 @@ bool RawRecorder::open(const RawSessionOptions& options) {
   }
   d.session = u.str();
   d.registry = d.o.registryJson;
-  d.offsetNs = SystemNs() - MonoNs();  // fixé pour toute la session
+  d.offsetNs = SystemNs() + d.o.systemOffsetNsForTests - MonoNs();  // fixé pour toute la session
   if (!d.openFile(1)) return false;
   if (!d.event(
           "session_start",
@@ -510,7 +510,7 @@ bool RawRecorder::write(int conn, const void* data, size_t size, int64_t* monoNs
   return !d.failed;
 }
 
-bool RawRecorder::gnssClock(int conn, int64_t monoNs, int64_t gnssUtcNs, const std::string& sentence) {
+bool RawRecorder::gnssClock(int conn, int64_t monoNs, int64_t gnssUtcNs, const std::string& sentence, int address) {
   std::lock_guard<std::mutex> lk(d_->m);
   Impl& d = *d_;
   if (!d.open || d.failed) return d.fail("session fermée");
@@ -520,8 +520,9 @@ bool RawRecorder::gnssClock(int conn, int64_t monoNs, int64_t gnssUtcNs, const s
       .key("mono_ns").value(monoNs)
       .key("gnss_utc_ns").value(gnssUtcNs)
       .key("source").value(d.conns[static_cast<size_t>(conn)].c.name)
-      .key("sentence").value(sentence)
-      .endObject();
+      .key("sentence").value(sentence);
+  if (address >= 0) j.key("address").value(static_cast<int64_t>(address));
+  j.endObject();
   const uint64_t t = d.now();
   return d.put(d.chClock, ++d.seqClock, t, j.str().data(), j.str().size());
 }

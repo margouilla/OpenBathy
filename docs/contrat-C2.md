@@ -1,12 +1,19 @@
-# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.9)
+# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.10)
 
-Statut : **v0.9 du 2026-12-03** (T09 : NMEA 2000 par passerelle). Protocole **2.0** inchangé pour BathyView ; les commandes
+Statut : **v0.10 du 2026-12-03** (T10 : modèle d'horloge et latences). Protocole **2.0** inchangé pour BathyView ; les commandes
 de la page web (types ajoutés, `proto` 2.1) sont décrites à part : [`hydrobridge/interface-commande.md`](hydrobridge/interface-commande.md).
 Implémenté :
 `hello`, `status`, `soundings`, `journal`, `session_end`, `fetch` (sondes), `fetch_end`, `error` — messages dans
 `libs/c2` (une seule implémentation pour les deux produits), transport WebSocket dans `libs/net` (CivetWeb 1.16),
 service dans `apps/hydrobridge/src/service/`, client du direct dans BathyView. `tiles` et `contacts` : pas encore
 (un `fetch` de tuiles ou de contacts reçoit seulement `fetch_end`).
+
+Changements de la v0.10 depuis la v0.9 (T10, A-VALIDER Q37 ; aucun changement de format des messages) :
+- Recette « direct » **0.4** (§ 3 bis) : chaque mesure placée à l'**instant où elle a été faite** (heure du fix,
+  heure de `$PASHR`, réception − latence réglée) ; `t` des sondes = **heure GNSS** de la mesure, par un modèle
+  d'horloge ajusté sur les repères GNSS (sans heure GNSS : heure de l'ordinateur) ; réglages `latency_s` des
+  sondeurs et des connexions ; identifiant `direct-0.4-<empreinte>`. Latences nulles et heure de l'ordinateur :
+  mêmes sondes qu'en 0.3.
 
 Changements de la v0.9 depuis la v0.8 (T09, A-VALIDER Q36 ; aucun changement de format des messages) :
 - Recette « direct » **0.3** (§ 3 bis) : NMEA 2000 lu par passerelle (Yacht Devices RAW, Actisense N2K ASCII,
@@ -112,7 +119,7 @@ Temps, capteur, canal (primaire, secondaire, downscan, latéral bâbord / tribor
 ### Sonde (produit final du traitement)
 | Champ | Contenu |
 |---|---|
-| t | temps corrigé de l'émission |
+| t | temps corrigé de l'émission (recette « direct » 0.4 : heure GNSS de la mesure, § 3 bis) |
 | lat, lon | position de l'empreinte (bras de levier et attitude appliqués) |
 | z | profondeur (m, positive vers le bas) |
 | zref | `surface` (sous la surface instantanée, toutes corrections navire appliquées) ou `datum` (réduite à un zéro, nommé dans `datum`) |
@@ -269,6 +276,39 @@ NMEA 2000 reçu par une passerelle (réglage `format` de la connexion : `yd_raw`
   `HDT` ; assiette **127257** au rang de `$PASHR` ; pilonnement **127252** (positif vers le haut, comme le § 1) ;
 - source marquée simulée si son PGN 126996 vient de HydroSim ; repères d'horloge : 126992 (source GPS / GLONASS)
   et 129029.
+
+**Recette « direct » 0.4** (v0.10, consigne T10, A-VALIDER Q37 ; identifiant `direct-0.4-<empreinte>`) : la 0.3 plus
+le temps des mesures. Les interpolations se font toujours sur l'heure de la recette (monotone en direct, heure de
+réception enregistrée en rejeu) ; chaque mesure y est placée à l'instant où elle a été faite :
+- **modèle d'horloge** (une seule implémentation, `process/Clock`) : repères = heure GNSS lue dans `ZDA`, `RMC`
+  (statut A), PGN 126992 et 129029 (mêmes fonctions que les repères `/hb/clock` du brut), plus la latence de leur
+  connexion ; écart d = réception − heure GNSS ; **une source** (connexion × émetteur NMEA 0183 ou adresse NMEA
+  2000) : la première vue, remplacée si elle se tait 3 s ; **enveloppe basse** (une latence ne fait que retarder) :
+  plus petit écart des repères reçus dans les 30 s qui finissent au dernier repère ; **causal** : repères passés
+  seulement, donc rejeu = direct (Q37 d) ; repère à plus de 0,5 s du modèle écarté ; 3 repères concordants de suite
+  ouvrent un nouveau segment (**saut de l'horloge GNSS**, noté) ; GNSS muet : dernier modèle gardé ;
+- **messages qui portent l'heure de leur mesure** (`GGA`, `RMC`, 129029, `$PASHR`) : heure GNSS ramenée par le
+  modèle, si elle s'accorde avec lui à 0,5 s près, sinon réception − latence de la connexion (comptée : pendant
+  la confirmation d'un saut) ; **129025** : réception − retard du dernier 129029 du même appareil ;
+- **messages sans heure** : sondeurs (`DPT`, `DBT`, 128267) à réception − `sounders[].latency_s` (Q37 b) ; cap,
+  assiette, pilonnement (`HDT`, `THS`, `HDG`, `XDR`, 127250, 127257, 127252) à réception −
+  `connections[].latency_s` (Q37 c ; sur une connexion NMEA 2000, pour tous ses appareils sauf les sondeurs). La
+  latence d'une connexion vaut aussi pour ses repères d'horloge : l'heure GNSS écrite dans un message est celle du
+  fix, émis ensuite. Réglages de 0 à 5 s, 0 par défaut, enregistrés dans le brut ;
+- **heure d'une sonde** (`t`) = heure GNSS de son instant, par le modèle connu juste avant sa réception ; dans les
+  10 premières secondes de la session, une sonde reçue avant le premier repère l'attend au plus 3 s ; **sans heure
+  GNSS datée : heure de l'ordinateur** (Q37 a ; sondes comptées) ; après un saut de l'horloge GNSS vers le passé,
+  les sondes dont l'heure reculerait dans leur flux sont refusées (ordre G5) ;
+- une mesure dont l'instant précède celui de la précédente de la même source est écartée (comptée) ; une route
+  fond rattachée à une position ne sert qu'aux sondes résolues après sa réception (même résultat en direct et en
+  rejeu) ;
+- description JSON de la recette : `time` = `measurement`, `clock` (référence `gnss` ou `system`, repères, fenêtre,
+  tolérance, repères de confirmation), `latency_s` (sondeurs, connexions). La source de l'horloge, l'écart PC − GNSS
+  et les sauts mesurés sont donnés par `info` et `rejeu` (et la page, T10b), pas dans la description : elle est
+  fixée à l'ouverture du journal et son empreinte identifie la recette ;
+- non corrigés en 0.4 : latence du repère d'horloge au-delà de la latence réglée (l'enveloppe basse prend le
+  repère le moins retardé), gigue des latences, PPS ; latence relative de deux chemins d'un même transducteur :
+  mesurée et affichée seulement (T10b).
 
 ## 4. Échanges HydroBridge → BathyView (protocole 2.0)
 

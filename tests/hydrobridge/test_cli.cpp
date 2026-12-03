@@ -612,7 +612,7 @@ int TestVesselSession(const fs::path& base, const std::vector<Line>& capture) {
   std::string e;
   CHECK(cli::ReadSoundings(live, a, ha, e));
   CHECK(a.size() > 80);
-  CHECK(ha[0].recipe.compare(0, 11, "direct-0.3-") == 0);
+  CHECK(ha[0].recipe.compare(0, 11, "direct-0.4-") == 0);
   Cli c;
   CHECK(c.run({"rejeu", dir.u8string()}) == 0);
   // En direct, chaque connexion a son fil : au tout début, une sonde peut être reçue avant la première mesure de
@@ -662,7 +662,7 @@ int TestVesselSession(const fs::path& base, const std::vector<Line>& capture) {
   for (size_t i = 0; i < b.size(); ++i) CHECK(SameSounding(s1[i], b[i]));
   CHECK(c.run({"replay", dir.u8string(), "--output", other.u8string(), "--pashr", "gnss=novatel"}) == 0);
   CHECK(cli::ReadSoundings(Glob(other, ".hbj"), s2, h2, e) && s2.size() == b.size());
-  CHECK(h2[0].recipe != hb[0].recipe && h2[0].recipe.compare(0, 11, "direct-0.3-") == 0);
+  CHECK(h2[0].recipe != hb[0].recipe && h2[0].recipe.compare(0, 11, "direct-0.4-") == 0);
   size_t heaveChanged = 0;
   for (size_t i = 0; i < b.size(); ++i) {
     CHECK(s2[i].t_us == b[i].t_us && s2[i].lat == b[i].lat && s2[i].lon == b[i].lon);
@@ -682,16 +682,23 @@ int TestVesselSession(const fs::path& base, const std::vector<Line>& capture) {
 }
 
 // Session NMEA 2000 (T09) : passerelle `gateway` de la capture (yd, ascii, ngt1) en UDP vers la connexion « n2k »,
-// sortie sonde0183 vers la connexion du même nom ; YD RAW : une trame par datagramme
-int TestN2kSession(const fs::path& base, const std::vector<Line>& capture, const std::string& gateway) {
-  const fs::path dir = base / ("session_n2k_" + gateway);
+// sortie sonde0183 vers la connexion du même nom ; YD RAW : une trame par datagramme. `t10` (consigne T10) : capture
+// T10 au rythme réel (20 premières secondes : l'heure GNSS doit avancer comme celle du PC), latences réglées,
+// horloge du PC de l'enregistreur décalée pour lire « début de la capture + 2,1 s » ; sondes datées à l'heure GNSS,
+// rejeu = direct, info : horloge GNSS, ordinateur ≈ +1,85 s (2,1 s − décalage de l'horloge du HS75, 0,25 s)
+int TestN2kSession(const fs::path& base, const std::vector<Line>& capture, const std::string& gateway,
+                   bool t10 = false) {
+  const fs::path dir = base / ((t10 ? "session_t10_" : "session_n2k_") + gateway);
   fs::create_directories(dir);
   const std::map<std::string, std::string> formats = {
       {"yd", "yd_raw"}, {"ascii", "actisense_n2k_ascii"}, {"ngt1", "actisense_ngt1"}};
+  const std::string lat = t10 ? R"(,"latency_s":0.2)" : "";
   const std::string registry =
       R"({"format":"hydrobridge-config/1","connections":[{"name":"n2k","port":1457,"format":")" + formats.at(gateway) +
-      R"("},{"name":"sonde0183","port":10112}],"sounders":[{"key":"n2k/35","transducer_depth_m":0.6,)"
-      R"("offset_m":[1.0,0.3,3.8]},{"key":"sonde0183/SD","transducer_depth_m":0.6,"offset_m":[1.0,0.3,3.8]}]})";
+      (t10 ? R"(","latency_s":0.05)" : R"(")") +
+      R"(},{"name":"sonde0183","port":10112}],"sounders":[{"key":"n2k/35","transducer_depth_m":0.6,)"
+      R"("offset_m":[1.0,0.3,3.8])" + lat + R"(},{"key":"sonde0183/SD","transducer_depth_m":0.6,"offset_m":[1.0,0.3,3.8])" +
+      lat + "}]}";
   app::AppConfig rc;
   bool isConfig = false;
   std::vector<std::string> errs;
@@ -700,9 +707,18 @@ int TestN2kSession(const fs::path& base, const std::vector<Line>& capture, const
   so.raw.dir = dir.u8string();
   so.raw.hbVersion = "0.0.0-essai";
   so.raw.simulated = true;
-  so.raw.hydrosimSession = "T09";
+  so.raw.hydrosimSession = t10 ? "T10" : "T09";
   so.raw.registryJson = registry;
   so.recipe = app::RecipeFromConfig(rc);
+  if (t10) CHECK(so.recipe.connectionLatencyNs.at("n2k") == 50000000 && so.recipe.sounderLatencyNs.size() == 2);
+  const double speed = t10 ? 1.0 : 20.0;
+  const int64_t t0 = MonoNs() + 400000000;  // envoi de la première ligne
+  constexpr int64_t kCaptureStartNs = 1795687200LL * 1000000000LL;  // 2026-11-26T10:00:00Z
+  if (t10) {
+    const int64_t sysNow = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                               std::chrono::system_clock::now().time_since_epoch()).count();
+    so.raw.systemOffsetNsForTests = kCaptureStartNs + 2100000000LL - (sysNow + (t0 - MonoNs()));
+  }
   for (auto c : rc.connections) {
     c.kind = io::ConnectionKind::Udp;
     c.address = "127.0.0.1";
@@ -729,10 +745,9 @@ int TestN2kSession(const fs::path& base, const std::vector<Line>& capture, const
   const auto send = [&](const sockaddr_in& to, const char* d, size_t n) {
     sendto(udp, d, static_cast<int>(n), 0, reinterpret_cast<const sockaddr*>(&to), sizeof to);
   };
-  const double speed = 20.0;
-  const int64_t t0 = MonoNs() + 200000000;
   for (const Line& l : capture) {
     if (l.output != gateway && l.output != "sonde0183") continue;
+    if (t10 && l.t >= 20.0) break;
     const int64_t wait = t0 + static_cast<int64_t>(l.t * 1e9 / speed) - MonoNs();
     if (wait > 0) std::this_thread::sleep_for(std::chrono::nanoseconds(wait));
     if (l.output == "sonde0183") {
@@ -750,7 +765,7 @@ int TestN2kSession(const fs::path& base, const std::vector<Line>& capture, const
   CloseSock(udp);
   SleepMs(500);
   for (const auto& c : svc.connections())
-    if (c.name == "n2k") CHECK(c.n2kMessages > 5000 && c.n2kUnreadable == 0 && c.devices.size() == 2);
+    if (c.name == "n2k") CHECK(c.n2kMessages > (t10 ? 1000u : 5000u) && c.n2kUnreadable == 0 && c.devices.size() == 2);
   const auto nv = svc.recipeNav();
   CHECK(nv.heading.sentence == "PGN 127250" && nv.attitude.sentence == "PGN 127257" &&
         nv.heave.sentence == "PGN 127252" && nv.heading.address == 10);
@@ -762,8 +777,15 @@ int TestN2kSession(const fs::path& base, const std::vector<Line>& capture, const
   std::vector<cli::JournalFile> ha, hb;
   std::string e;
   CHECK(cli::ReadSoundings(live, a, ha, e));
-  CHECK(ha[0].recipe.compare(0, 11, "direct-0.3-") == 0);
-  CHECK(a.size() > 700);  // ≈ 600 sondes PGN 128267 + 240 DPT
+  CHECK(ha[0].recipe.compare(0, 11, "direct-0.4-") == 0);
+  CHECK(a.size() > (t10 ? 120u : 700u));  // T09 : ≈ 600 sondes PGN 128267 + 240 DPT ; T10 : 20 s
+  if (t10) {  // heure GNSS : première mesure à ≈ 0,25 s (horloge du HS75) ; heure du PC : ≥ 2 s
+    const int64_t first = std::min_element(a.begin(), a.end(), [](const model::Sounding& x, const model::Sounding& y) {
+                            return x.t_us < y.t_us;
+                          })->t_us - kCaptureStartNs / 1000;
+    std::printf("T10 : première sonde à %+.3f s du début de la capture (heure GNSS)\n", double(first) * 1e-6);
+    CHECK(first > -500000 && first < 1000000);
+  }
   Cli c;
   CHECK(c.run({"rejeu", dir.u8string()}) == 0);
   CHECK(c.said("NMEA 2000 : ") && c.said(" 0 fast-packets incomplets, 0 illisibles"));
@@ -786,6 +808,14 @@ int TestN2kSession(const fs::path& base, const std::vector<Line>& capture, const
   const std::string enc = gateway == "yd" ? "n2k-ydraw" : gateway == "ascii" ? "n2k-actisense-ascii" : "n2k-actisense-ngt1";
   CHECK(c.said("NMEA 2000 (" + enc + ") : ") && c.said("appareil 10 : HS75") && c.said("appareil 35 : DST810"));
   CHECK(c.run({"info", dir.u8string(), "--json"}) == 0 && c.said("\"encoding\":\"" + enc + "\""));
+  if (t10) {
+    CHECK(c.run({"info", dir.u8string()}) == 0);
+    CHECK(c.said("  horloge : GNSS (n2k, PGN126992) — ordinateur +1.") || c.said("  horloge : GNSS (n2k, PGN129029) — ordinateur +1."));
+    CHECK(c.said("  latences : n2k/35 0.20 s · sonde0183/SD 0.20 s · n2k (navigation) 0.05 s"));
+    CHECK(c.run({"info", dir.u8string(), "--json"}) == 0 && c.said("\"reference\":\"gnss\",\"connection\":\"n2k\""));
+    CHECK(c.said("\"latency_s\":{\"sounders\":{\"n2k/35\":0.2,\"sonde0183/SD\":0.2},\"connections\":{\"n2k\":0.05}}"));
+    CHECK(c.run({"rejeu", dir.u8string(), "--remplacer"}) == 0 && c.said("  horloge : GNSS (n2k, PGN "));
+  }
   std::printf("NMEA 2000 (%s) : rejeu de %zu sondes identique au direct, info : OK\n", gateway.c_str(), a.size());
   return 0;
 }
@@ -794,25 +824,30 @@ int Run(const std::vector<std::string>& args) {
   app::SetLanguage(app::Language::Fr);
   bathycore::util::SetTranslator(&app::Translate);
   fs::path dir = fs::current_path() / "hb_test_cli", fixture;
-  std::string capturePath, captureT08Path, captureT09Path, expectedCsv;
+  std::string capturePath, captureT08Path, captureT09Path, captureT10Path, expectedCsv;
   bool regenerate = false;
   for (size_t i = 1; i < args.size(); ++i) {
     if (args[i] == "--dir" && i + 1 < args.size()) dir = fs::u8path(args[++i]);
     else if (args[i] == "--capture" && i + 1 < args.size()) capturePath = args[++i];
     else if (args[i] == "--capture-t08" && i + 1 < args.size()) captureT08Path = args[++i];
     else if (args[i] == "--capture-t09" && i + 1 < args.size()) captureT09Path = args[++i];
+    else if (args[i] == "--capture-t10" && i + 1 < args.size()) captureT10Path = args[++i];
     else if (args[i] == "--expected-csv" && i + 1 < args.size()) expectedCsv = args[++i];
     else if (args[i] == "--fixture" && i + 1 < args.size()) fixture = fs::u8path(args[++i]);
     else if (args[i] == "--regenerate") regenerate = true;
     else {
       std::printf("usage : test_cli --capture <capture.tsv> --expected-csv <export_attendu.csv> [--dir <dossier>] "
-                  "[--fixture <dossier>] [--capture-t08 <capture.tsv>] [--capture-t09 <capture.tsv>] [--regenerate]\n");
+                  "[--fixture <dossier>] [--capture-t08 <capture.tsv>] [--capture-t09 <capture.tsv>] [--capture-t10 <capture.tsv>] [--regenerate]\n");
       return 2;
     }
   }
-  std::vector<Line> capture, captureT08, captureT09;
+  std::vector<Line> capture, captureT08, captureT09, captureT10;
   if (!captureT09Path.empty() && !LoadCapture(captureT09Path, captureT09)) {
     std::printf("capture HydroSim illisible : %s\n", captureT09Path.c_str());
+    return 1;
+  }
+  if (!captureT10Path.empty() && !LoadCapture(captureT10Path, captureT10)) {
+    std::printf("capture HydroSim illisible : %s\n", captureT10Path.c_str());
     return 1;
   }
   if (capturePath.empty() || !LoadCapture(capturePath, capture)) {
@@ -840,6 +875,7 @@ int Run(const std::vector<std::string>& args) {
   if (!fail && !captureT08.empty()) fail = TestVesselSession(dir, captureT08);
   for (const char* g : {"yd", "ascii", "ngt1"})
     if (!fail && !captureT09.empty()) fail = TestN2kSession(dir, captureT09, g);
+  if (!fail && !captureT10.empty()) fail = TestN2kSession(dir, captureT10, "yd", true);
   if (fail) {
     std::printf("ÉCHEC : fichiers gardés dans %s\n", dir.u8string().c_str());
     return 1;

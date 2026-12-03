@@ -46,6 +46,7 @@ struct RawSessionOptions {
   uint64_t maxFileBytes = 500ull * 1000 * 1000;       // 500 Mo
   int64_t chunkIntervalNs = 1000000000LL;             // bloc fermé et écrit chaque seconde
   int64_t clockIntervalNs = 10LL * 1000000000LL;      // repère /hb/clock toutes les 10 s
+  int64_t systemOffsetNsForTests = 0;  // essais (T10) : horloge du PC décalée d'autant
 };
 
 // Connexion d'un instrument : canal /raw/<name>
@@ -89,8 +90,9 @@ class RawRecorder {
   // l'heure monotone de cet horodatage (pour un repère GNSS tiré du même message).
   bool write(int conn, const void* data, size_t size, int64_t* monoNs = nullptr);
   // Repère GNSS (/hb/clock, note fichiers § 3) : heure UTC lue dans un message de `conn` horodaté à `monoNs`
-  // (rendu par write) ; `sentence` : adresse de la phrase (« GPZDA »…)
-  bool gnssClock(int conn, int64_t monoNs, int64_t gnssUtcNs, const std::string& sentence);
+  // (rendu par write) ; `sentence` : adresse de la phrase (« GPZDA »…) ; `address` : adresse source NMEA 2000 (champ
+  // « address », T10), -1 : aucune
+  bool gnssClock(int conn, int64_t monoNs, int64_t gnssUtcNs, const std::string& sentence, int address = -1);
 
   // Événements (/hb/events)
   bool lineStart(int64_t line);

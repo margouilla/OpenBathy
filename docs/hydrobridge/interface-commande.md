@@ -44,8 +44,9 @@ Toute requête peut porter `req` (entier) ; la réponse (ou l'`error`) le repren
 
 `set_config` : réglages vérifiés en entier (comme au lancement) ; refusés ⇒ `error` `invalid` avec `errors` (liste
 de messages) et rien ne change. Acceptés ⇒ fichier réécrit d'un coup ; langue appliquée tout de suite ; adresse et
-port de la page au prochain lancement ; connexions (dont la variante de `$PASHR` et le format), sondeurs (dont leur position
-par rapport au GNSS), cap / assiette / pilonnement, renvoi, brut, lots, dossier des données ou session
+port de la page au prochain lancement ; connexions (dont la variante de `$PASHR`, le format et la latence
+`latency_s`), sondeurs (dont leur position par rapport au GNSS et leur latence `latency_s`, T10 : 0 à 5 s, refusée
+au-delà), cap / assiette / pilonnement, renvoi, brut, lots, dossier des données ou session
 simulée changés pendant un enregistrement ⇒ session fermée et nouvelle session ouverte (Q23). Puis `config`
 (sans `data_dir`) aux abonnés de `config`. Refusés aussi (T09, A-VALIDER Q36) : `pashr` sur une connexion NMEA 2000,
 adresse de sondeur NMEA 2000 hors de 0 à 251 (ou écrite autrement qu'en chiffres sans zéro devant), choix de phrases

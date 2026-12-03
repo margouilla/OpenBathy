@@ -127,3 +127,32 @@ reproduits) et `hydrobridge_verite_t09` (écarts à la vérité, moyenne quadrat
 py -3 tools\n2k_expected.py                                                        # écrit (--check : vérifie)
 py -3 tools\n2k_expected.py --verite tests\hydrobridge\data\hydrosim_verite_t09.tsv
 ```
+
+## `set_t10.json` : set HydroSim de T10 (horloge et latences)
+
+Celui de T09 avec, pour éprouver le modèle d'horloge et les latences (recette « direct » 0.4) : gigue de latence
+(`lag_jitter_s` : DST810 0,2 ± 0,02 s en NMEA 2000 et en NMEA 0183, HS75 0,05 ± 0,005 s) ; horloge du HS75 décalée
+de +0,25 s et dérivant de 50 ppm (`clock` : heure écrite dans 129029 et 126992) ; **saut de −2 s** de cette horloge
+à 110 s (`clock_shift`) ; HS75 coupé de 30 à 36 s (`device_off` : GNSS absent puis revenu) ; estime de 60 à 90 s.
+127257 (assiette) à 10 Hz au lieu de 1 Hz : complément d'essai (avec la gigue, deux mesures à 1 Hz sont souvent
+espacées de plus de 1 s et ne sont pas interpolées, règle de la recette 0.2 ; le roulis ne serait pas corrigé).
+
+## `hydrosim_n2k_t10.tsv`, `hydrosim_verite_t10.tsv`, `hydrosim_c2_attendu_t10.tsv`
+
+Capture de ce set, 150 s, session figée `T10` (HydroSim v0.9.2), et sa vérité terrain ; sondes attendues de la
+recette 0.4 calculées par `tools/t10_expected.py`, indépendamment du code C++ (règles en tête du script ; horloge du
+PC de l'essai à +2,1 s et 30 ppm ; latences réglées : sondeurs 0,2 s, connexion `n2k` 0,05 s). Temps des sondes au
+µs, à l'heure GNSS. Essais : `hydrobridge_recette_t10_yd`, `_ascii`, `_ngt1` (C++ = calcul indépendant par les trois
+passerelles), `hydrobridge_t10_compteurs_*` (horloge, saut, écart PC − GNSS et compteurs identiques),
+`hydrobridge_t10_attendu` (reproduit), `hydrobridge_verite_t10` (avant / après : le long de la route 0,46 → 0,08 m,
+heure 2,9 → 0,02 s par rapport à l'heure GNSS vraie de la mesure ; seuils et raisons : `THRESHOLDS` du script),
+`hydrobridge_cli` (20 premières secondes au rythme réel par le service, horloge du PC décalée : sondes à l'heure GNSS,
+rejeu = direct, `info`).
+
+```powershell
+$py = "..\HydroSim\.venv\Scripts\python.exe"; $d = "tests\hydrobridge\data"
+& $py tools\make_nmea_capture.py --hydrosim ..\HydroSim --set $d\set_t10.json --session T10 --duree 150 `
+  --out $d\hydrosim_n2k_t10.tsv --verite $d\hydrosim_verite_t10.tsv               # écrit (--check : vérifie)
+py -3 tools\t10_expected.py                                                        # écrit (--check : vérifie)
+py -3 tools\t10_expected.py --verite $d\hydrosim_verite_t10.tsv
+```

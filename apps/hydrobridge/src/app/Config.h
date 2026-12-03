@@ -31,10 +31,13 @@
 //                  facultatif : "pashr": "novatel" | "sbg" | "sbg_wassp" (variante de $PASHR, A-VALIDER Q34 e)
 //                  facultatif : "format": "nmea0183" (défaut) | "yd_raw" | "actisense_n2k_ascii" | "actisense_ngt1"
 //                  (passerelle NMEA 2000, A-VALIDER Q36 b ; "pashr" seulement en nmea0183)
+//                  facultatif : "latency_s": 0 à 5 (messages sans heure : cap, assiette, pilonnement ; NMEA 2000 :
+//                  tous ses appareils sauf les sondeurs ; aussi ses repères d'horloge, A-VALIDER Q37 c)
 //   "sounders": [{"key": "nmea/SD", "transducer_depth_m": 0.5, "offset_m": [1.0, 0.3, 3.8]}],
 //                  clé : connexion, connexion/émetteur (NMEA 0183) ou connexion/adresse (NMEA 2000, ex. « n2k/35 ») ;
 //                  offset_m : transducteur par rapport au point de position
-//                  GNSS (avant, tribord, bas), facultatif (Q34 a, b)
+//                  GNSS (avant, tribord, bas), facultatif (Q34 a, b) ; latency_s : 0 à 5, mesure → émission,
+//                  facultatif (A-VALIDER Q37 b)
 //   "attitude": {"heading": "auto", "attitude": "auto", "heave": "auto"},   auto | none (Q34 b)
 //   "forward": {"enabled": true, "address": "127.0.0.1", "port": 10111, "bad_checksum": false, "hbsim": true,
 //               "filters": [{"connection": "nmea", "select": "types", "types": ["RMC", "GGA"]}]},  all | none | types
@@ -62,6 +65,7 @@ struct SounderSetting {
   std::string key;  // « connexion » ou « connexion/émetteur » (ex. « nmea/SD ») ; NMEA 2000 : « n2k/35 » (adresse)
   double transducerDepthM = 0;
   std::array<double, 3> offsetM{{0, 0, 0}};  // avant, tribord, bas (m), par rapport au point de position GNSS
+  double latencyS = 0;                       // latence du sondeur (s, 0 à 5)
 };
 
 struct AppConfig {
@@ -73,6 +77,7 @@ struct AppConfig {
   int netPort = 10120;     // 0 : tiré par le système (essais)
   std::vector<io::ConnectionConfig> connections;
   std::map<std::string, std::string> pashrVariant;  // connexion → novatel | sbg | sbg_wassp
+  std::map<std::string, double> connectionLatencyS;  // connexion → latence (s, 0 à 5) ; absente : 0
   std::vector<SounderSetting> sounders;
   bool useHeading = true, useAttitude = true, useHeave = true;  // « attitude » : auto / none
   io::ForwardConfig forward;

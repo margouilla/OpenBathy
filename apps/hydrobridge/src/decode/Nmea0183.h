@@ -93,6 +93,7 @@ struct NmeaAttitudeReading {
   double rollDeg = 0, pitchDeg = 0;
   bool hasHeave = false;
   double heaveSentenceM = 0;  // $PASHR champ 6, signe de la phrase
+  int64_t todNs = -1;         // $PASHR : heure de la mesure (ns depuis minuit UTC), -1 inconnue
 };
 // HDT,x.x,T ; THS,x.x,mode (A autonome ou E estimé ; autres modes : false) ; HDG,cap,dév,E/W,décl,E/W (sans
 // déclinaison : false) ; XDR par groupes type,valeur,unité,nom (type A, unité D, noms PTCH / PITCH / ROLL ; sans

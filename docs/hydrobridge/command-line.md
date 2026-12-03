@@ -28,7 +28,10 @@ hydrobridge info …\2026-11-30_1828_213f4876.hbj --json         # a journal, JS
 Raw files: session, HydroBridge version, anonymous installation id, **SIMULATION** if so, start, end and
 duration, files (size, *complete* or *cut (abrupt stop)*), connections (transport, messages, first and last time),
 recorded vessel settings (depth and position of each sounder relative to the GNSS; heading, attitude and heave
-'automatic' or 'do not correct'; `$PASHR` variant of the connections), clock marks, events. NMEA 2000
+'automatic' or 'do not correct'; `$PASHR` variant of the connections), clock marks, **clock** (T10:
+`GNSS (n2k, PGN126992) — computer +2.10 s — jump of -2.00 s at …`, the `/hb/clock` marks run through the clock
+model of recipe 0.4, or `computer (no GNSS time received)`), **latencies** set (`n2k/35 0.20 s · sonde0183/SD 0.20 s ·
+n2k (navigation) 0.05 s`), events. NMEA 2000
 connections (T09): encoding, complete messages, incomplete fast-packets, unreadable units, and **devices seen**
 (address, model from PGN 126996, simulated, PGNs received). Journals: format, depth reference, recipe, soundings by state,
 dead-reckoned, replayed, soundings per stream, extent. A damaged raw file (wrong checksum) is **refused**; a raw
@@ -47,7 +50,11 @@ Raw sentences (NMEA 0183, and NMEA 2000 from gateways: recipe 0.3) go, at their 
 variant: vessel corrections, recipe 0.2); raw files recorded before these settings are replayed without offset or
 attitude. The output also counts soundings without heading, attitude or heave, NMEA 2000 messages read (incomplete
 fast-packets, unreadable), and warns when `$PASHR` arrived
-from a connection with no variant set (heave left out, sentences kept in the raw files). The result is a new
+from a connection with no variant set (heave left out, sentences kept in the raw files). Recipe 0.4 (T10): it
+shows the **clock** as `info` does, the recorded **latencies**, and counts soundings dated with the computer time
+(no GNSS time), measurements dated at reception (GNSS time disagreeing with the clock, during a jump) and
+measurements discarded (instant earlier than the previous one). The clock model is causal: the replay gives
+exactly the live soundings. The result is a new
 `.hbj` journal, same name as the live one,
 whose soundings carry the **'replay'** flag (simulated data stay flagged). On a complete session these are the
 same soundings as the live ones.

@@ -219,6 +219,52 @@ std::string Duration(int64_t ns) {
 
 std::string FileName(const std::string& p) { return bathycore::util::U8Path(p).filename().u8string(); }
 
+std::string Seconds(double s, bool sign) {
+  char b[32];
+  std::snprintf(b, sizeof b, sign ? "%+.2f" : "%.2f", s);
+  return b;
+}
+
+// Horloge de la recette (consigne T10, A-VALIDER Q37 e) : « GNSS (n2k, PGN126992) — ordinateur +2.10 s — saut de
+// -2.00 s à … », ou « ordinateur (aucune heure GNSS reçue) »
+std::string ClockText(const process::RecipeClock& k, const std::vector<process::RecipeSource>& sources) {
+  if (!k.gnss) return Tr("ordinateur (aucune heure GNSS reçue)");
+  const std::string conn = k.source >= 0 && k.source < static_cast<int>(sources.size())
+                               ? sources[static_cast<size_t>(k.source)].name
+                               : std::string("?");
+  std::string t = Format(Tr("GNSS ({0}, {1}) — ordinateur {2} s"),
+                         {conn, k.sentence, Seconds(double(k.pcMinusGnssNs) * 1e-9, true)});
+  for (const auto& j : k.jumps)
+    t += Format(j.sourceChanged ? Tr(" — source changée, saut de {0} s à {1}") : Tr(" — saut de {0} s à {1}"),
+                {Seconds(double(j.stepNs) * 1e-9, true), TextUtcNs(j.utcNs)});
+  return t;
+}
+
+// Latences réglées (Q37 b, c) : « n2k/35 0.20 s · nmea/SD 0.20 s · n2k (navigation) 0.05 s » ; vide : aucune
+std::string LatencyText(const process::RecipeOptions& o) {
+  std::string t;
+  const auto add = [&](const std::string& x) { t += (t.empty() ? "" : " · ") + x; };
+  for (const auto& kv : o.sounderLatencyNs) add(kv.first + " " + Seconds(double(kv.second) * 1e-9, false) + " s");
+  for (const auto& kv : o.connectionLatencyNs)
+    add(Format(Tr("{0} (navigation) {1} s"), {kv.first, Seconds(double(kv.second) * 1e-9, false)}));
+  return t;
+}
+
+void JsonClock(JsonWriter& w, const process::RecipeClock& k, const std::vector<process::RecipeSource>& sources) {
+  w.key("clock").beginObject().key("reference").value(k.gnss ? "gnss" : "system").key("connection");
+  if (k.gnss && k.source >= 0 && k.source < static_cast<int>(sources.size()))
+    w.value(sources[static_cast<size_t>(k.source)].name);
+  else
+    w.null();
+  w.key("device").value(k.device).key("sentence").value(k.sentence).key("pc_minus_gnss_s");
+  if (k.gnss) w.value(double(k.pcMinusGnssNs) * 1e-9); else w.null();
+  w.key("marks").value(k.marks).key("rejected").value(k.rejected).key("jumps").beginArray();
+  for (const auto& j : k.jumps)
+    w.beginObject().key("utc_ns").value(j.utcNs).key("step_s").value(double(j.stepNs) * 1e-9).key("source_changed")
+        .value(j.sourceChanged).endObject();
+  w.endArray().endObject();
+}
+
 std::string EventText(const RawEventScan& e) {
   if (e.type == "session_start") return Tr("début de session");
   if (e.type == "session_end") return Tr("fin de session");
@@ -392,6 +438,10 @@ void PrintRaw(const CliContext& c, const RawSessionInfo& s, const RawScan& sc) {
       c.out(Format(Tr("  variante de $PASHR de {0} : {1}"), {kv.first, kv.second}));
   }
   c.out(Format(Tr("  repères d'horloge : {0}"), {std::to_string(sc.clockMarks)}));
+  const process::RecipeClock k = RawClock(s, sc);
+  c.out(Format(Tr("  horloge : {0}"), {ClockText(k, s.sources)}));
+  const std::string lat = LatencyText(s.recipe);
+  if (!lat.empty()) c.out(Format(Tr("  latences : {0}"), {lat}));
   c.out(Format(Tr("  événements : {0}"), {std::to_string(sc.events.size())}));
   constexpr size_t kMaxEvents = 30;
   size_t shown = 0;
@@ -447,7 +497,14 @@ void JsonRaw(JsonWriter& w, const RawSessionInfo& s, const RawScan& sc) {
     for (const auto& kv : s.config.pashrVariant) w.key(kv.first).value(kv.second);
     w.endObject().endObject();
   }
-  w.key("clock_marks").value(sc.clockMarks).key("events").beginArray();
+  w.key("clock_marks").value(sc.clockMarks);
+  JsonClock(w, RawClock(s, sc), s.sources);
+  w.key("latency_s").beginObject().key("sounders").beginObject();
+  for (const auto& kv : s.recipe.sounderLatencyNs) w.key(kv.first).value(double(kv.second) * 1e-9);
+  w.endObject().key("connections").beginObject();
+  for (const auto& kv : s.recipe.connectionLatencyNs) w.key(kv.first).value(double(kv.second) * 1e-9);
+  w.endObject().endObject();
+  w.key("events").beginArray();
   for (const auto& e : sc.events) {
     w.beginObject().key("t_ns").value(e.tNs).key("type").value(e.type);
     if (!e.connection.empty()) w.key("connection").value(e.connection);
@@ -627,6 +684,18 @@ int CmdReplayOffline(const Parsed& p, const CliContext& c, const RawSessionInfo&
     c.out(Format(Tr("  {0} sondes sans pilonnement"), {std::to_string(r.counters.noHeave)}));
   if (r.pashrVariantMissing)
     c.out(Tr("  $PASHR reçue sans variante réglée : pilonnement écarté (les phrases restent dans le brut)"));
+  c.out(Format(Tr("  horloge : {0}"), {ClockText(r.clock, s.sources)}));
+  const std::string lat = LatencyText(ro);
+  if (!lat.empty()) c.out(Format(Tr("  latences : {0}"), {lat}));
+  if (r.counters.systemTime)
+    c.out(Format(Tr("  {0} sondes datées à l'heure de l'ordinateur (aucune heure GNSS)"),
+                 {std::to_string(r.counters.systemTime)}));
+  if (r.counters.clockFallback)
+    c.out(Format(Tr("  {0} mesures datées à leur réception (heure GNSS en désaccord avec l'horloge)"),
+                 {std::to_string(r.counters.clockFallback)}));
+  if (r.counters.timeBackwards)
+    c.out(Format(Tr("  {0} mesures écartées (instant antérieur à la précédente)"),
+                 {std::to_string(r.counters.timeBackwards)}));
   for (const auto& f : r.files) c.out(Format(Tr("journal : {0}"), {f}));
   if (r.simulated) c.out(Tr("SIMULATION : données simulées (HydroSim)"));
   return kOk;

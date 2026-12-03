@@ -26,6 +26,11 @@
 // (passerelle) lue par la connexion NMEA 2000 du réglage (format réglé en conséquence), découpée par N2kFramer comme
 // par une connexion ; les deux autres passerelles sont ignorées. Fichier attendu à 7 colonnes (sondeur : adresse ou
 // émetteur) : sondes comparées par sondeur, dans l'ordre du temps. Mêmes sondes attendues par les trois passerelles.
+// Recette 0.4 (consigne T10) : --horloge pc (heure du PC : latences nulles ⇒ sondes de la recette 0.3, fichiers
+// attendus de T08 et T09) ou gnss (défaut : modèle d'horloge) ; horloge du PC décalée (--pc-decalage <s>) et dérivant
+// (--pc-derive <ppm entiers>) : heure monotone = temps simulé + (temps simulé / 10⁶) × dérive, heure du PC = début +
+// décalage + heure monotone. Temps attendus au µs (colonne 1 en secondes, jusqu'à 6 décimales). --compteurs
+// <fichier> : écrit les compteurs de la recette et l'horloge (comparés par tools/t10_expected.py --compteurs).
 
 #include "app/Config.h"
 #include "io/N2kFramer.h"
@@ -75,7 +80,7 @@ struct Line {
 };
 
 struct Expected {
-  int64_t ms = 0;  // temps simulé (ms)
+  int64_t us = 0;  // temps (µs depuis le début de la capture)
   double z = 0, lat = 0, lon = 0;
   int q = 0, fix = 0;
   std::string sounder;  // 7e colonne (T09) ; vide sinon
@@ -93,6 +98,7 @@ std::vector<std::string> Split(const std::string& row) {
 }
 
 int64_t Ms(const std::string& s) { return std::llround(std::strtod(s.c_str(), nullptr) * 1000.0); }
+int64_t Us(const std::string& s) { return std::llround(std::strtod(s.c_str(), nullptr) * 1000000.0); }
 
 bool Unescape(const std::string& s, std::string& out) {
   out.clear();
@@ -136,19 +142,23 @@ bool LoadCapture(const std::string& path, std::vector<Line>& lines) {
   return !lines.empty();
 }
 
-bool LoadExpected(const std::string& path, std::string& settings, std::vector<Expected>& out) {
+bool LoadExpected(const std::string& path, std::string& settings, std::vector<Expected>& out, uint64_t& noHeading) {
   std::ifstream f;
   bathycore::util::OpenIn(f, path, std::ios::in | std::ios::binary);
   if (!f) return false;
   std::string row;
-  const std::string key = "# reglages\t";
+  const std::string key = "# reglages\t", keyHeading = "# sans_cap\t";
+  noHeading = 0;
   while (std::getline(f, row)) {
     if (row.compare(0, key.size(), key) == 0) settings = row.substr(key.size());
+    // sondes sans cap attendues (T10 : la première DPT, mesurée avant le premier cap)
+    if (row.compare(0, keyHeading.size(), keyHeading) == 0)
+      noHeading = std::strtoull(row.substr(keyHeading.size()).c_str(), nullptr, 10);
     if (row.empty() || row[0] == '#') continue;
     const auto c = Split(row);
     if (c.size() < 6) return false;
     Expected e;
-    e.ms = Ms(c[0]);
+    e.us = Us(c[0]);
     e.z = std::strtod(c[1].c_str(), nullptr);
     e.lat = std::strtod(c[2].c_str(), nullptr);
     e.lon = std::strtod(c[3].c_str(), nullptr);
@@ -163,12 +173,18 @@ bool LoadExpected(const std::string& path, std::string& settings, std::vector<Ex
 std::string NavText(const process::RecipeNavSource& s) { return s.known ? s.sentence : std::string("-"); }
 
 int Run(const std::vector<std::string>& args) {
-  std::string capturePath, expectedPath, navWanted, gateway;
+  std::string capturePath, expectedPath, navWanted, gateway, clockMode = "gnss", countersPath;
+  double pcOffsetS = 0;
+  int64_t pcDriftPpm = 0;
   for (size_t i = 1; i + 1 < args.size(); i += 2) {
     if (args[i] == "--capture") capturePath = args[i + 1];
     else if (args[i] == "--expected") expectedPath = args[i + 1];
     else if (args[i] == "--nav") navWanted = args[i + 1];
     else if (args[i] == "--gateway") gateway = args[i + 1];
+    else if (args[i] == "--horloge") clockMode = args[i + 1];
+    else if (args[i] == "--pc-decalage") pcOffsetS = std::strtod(args[i + 1].c_str(), nullptr);
+    else if (args[i] == "--pc-derive") pcDriftPpm = std::strtoll(args[i + 1].c_str(), nullptr, 10);
+    else if (args[i] == "--compteurs") countersPath = args[i + 1];
   }
   if (capturePath.empty() || expectedPath.empty() || navWanted.empty()) {
     std::printf("usage : test_recipe_capture --capture <capture.tsv> --expected <attendu.tsv> --nav <c>,<a>,<p>\n");
@@ -178,7 +194,8 @@ int Run(const std::vector<std::string>& args) {
   std::vector<Expected> expected;
   std::string settings;
   CHECK(LoadCapture(capturePath, lines));
-  CHECK(LoadExpected(expectedPath, settings, expected));
+  uint64_t noHeadingWanted = 0;
+  CHECK(LoadExpected(expectedPath, settings, expected, noHeadingWanted));
 
   // réglages : fragment de hydrobridge.json, lu comme par le service
   Json j;
@@ -189,8 +206,13 @@ int Run(const std::vector<std::string>& args) {
   const bool read = app::ConfigFromJson(j, app::DefaultConfig("essai", "fr"), cfg, errs);
   for (const auto& e : errs) std::printf("réglages : %s\n", e.c_str());
   CHECK(read);
-  const process::RecipeOptions opts = app::RecipeFromConfig(cfg);
+  process::RecipeOptions opts = app::RecipeFromConfig(cfg);
   CHECK(!opts.offset.empty());
+  CHECK(clockMode == "gnss" || clockMode == "pc");
+  opts.gnssClock = clockMode == "gnss";
+  const int64_t pcOffsetNs = std::llround(pcOffsetS * 1e9);
+  // heure monotone de la machine (même formule entière que tools/t10_expected.py)
+  const auto mono = [pcDriftPpm](int64_t simNs) { return simNs + simNs / 1000000 * pcDriftPpm; };
   // passerelle lue par la connexion NMEA 2000 du réglage
   const std::map<std::string, io::ConnectionFormat> gateways = {
       {"yd", io::ConnectionFormat::YdRaw}, {"ascii", io::ConnectionFormat::ActisenseAscii},
@@ -210,22 +232,23 @@ int Run(const std::vector<std::string>& args) {
   CHECK(gateway.empty() || n2kSource >= 0);
   io::N2kFramer framer(gateway == "ngt1");
 
-  process::DirectRecipe r(opts, sources, [](int64_t mono) { return kStartUtcNs + mono; });
+  process::DirectRecipe r(opts, sources, [pcOffsetNs](int64_t m) { return kStartUtcNs + pcOffsetNs + m; });
   std::vector<Sounding> got;
   int64_t last = 0;
   for (const Line& l : lines) {
     if (gateways.count(l.output) && l.output != gateway) continue;  // autre passerelle
     auto it = index.find(l.output);
     CHECK(it != index.end());
+    const int64_t m = mono(l.mono);
     if (it->second == n2kSource) {
       framer.push(l.bytes.data(), l.bytes.size(),
-                  [&](const char* d, size_t n) { r.onSentence(n2kSource, l.mono, std::string_view(d, n)); });
+                  [&](const char* d, size_t n) { r.onSentence(n2kSource, m, std::string_view(d, n)); });
       framer.flush([](const char*, size_t) {});
     } else {
-      r.onSentence(it->second, l.mono, l.bytes);
+      r.onSentence(it->second, m, l.bytes);
     }
-    r.poll(l.mono, got);
-    last = l.mono;
+    r.poll(m, got);
+    last = m;
   }
   if (n2kSource >= 0) CHECK(framer.cutMessages() == 0 && framer.discardedBytes() == 0);
   r.poll(last + 3600LL * 1000000000LL, got);
@@ -239,7 +262,7 @@ int Run(const std::vector<std::string>& args) {
               static_cast<unsigned long long>(n.noHeading), static_cast<unsigned long long>(n.noAttitude),
               static_cast<unsigned long long>(n.noHeave), static_cast<unsigned long long>(n.noPosition));
   CHECK(navGot == navWanted);
-  CHECK(n.noHeading == 0);
+  CHECK(n.noHeading == noHeadingWanted);
   CHECK(got.size() == expected.size());
   if (n2kSource >= 0) {  // par sondeur (adresse ou émetteur), dans l'ordre du temps
     std::map<int, std::string> talker;
@@ -257,17 +280,39 @@ int Run(const std::vector<std::string>& args) {
   for (size_t i = 0; i < got.size(); ++i) {
     const Sounding& s = got[i];
     const Expected& e = expected[i];
-    const bool same = s.t_us == kStartUtcNs / 1000 + e.ms * 1000 && std::fabs(double(s.z) - e.z) < 1e-4 &&
+    const bool same = s.t_us == kStartUtcNs / 1000 + e.us && std::fabs(double(s.z) - e.z) < 1e-4 &&
                       std::fabs(s.lat - e.lat) < 1e-8 && std::fabs(s.lon - e.lon) < 1e-8 &&
                       static_cast<int>(s.state) == e.q && static_cast<int>(s.fix) == e.fix && s.simulated;
     if (!same && bad++ < 20)
       std::printf("sonde %zu : t %lld / %lld µs  z %.4f / %.4f  lat %.9f / %.9f  lon %.9f / %.9f  état %d / %d  "
                   "fix %d / %d  simulée %d\n",
-                  i, static_cast<long long>(s.t_us), static_cast<long long>(kStartUtcNs / 1000 + e.ms * 1000),
+                  i, static_cast<long long>(s.t_us), static_cast<long long>(kStartUtcNs / 1000 + e.us),
                   double(s.z), e.z, s.lat, e.lat, s.lon, e.lon, static_cast<int>(s.state), e.q,
                   static_cast<int>(s.fix), e.fix, s.simulated ? 1 : 0);
   }
   CHECK(bad == 0);
+  const process::RecipeClock ck = r.clock();
+  std::printf("horloge : %s, source %d/%s (%s), PC - GNSS %+.6f s, %llu repères, %llu écartés, %zu sauts ; "
+              "sondes à l'heure du PC %llu, mesures datées par leur réception %llu, écartées (instant qui recule) "
+              "%llu\n",
+              ck.gnss ? "GNSS" : "PC", ck.source, ck.device.c_str(), ck.sentence.c_str(),
+              double(ck.pcMinusGnssNs) * 1e-9, static_cast<unsigned long long>(ck.marks),
+              static_cast<unsigned long long>(ck.rejected), ck.jumps.size(),
+              static_cast<unsigned long long>(n.systemTime), static_cast<unsigned long long>(n.clockFallback),
+              static_cast<unsigned long long>(n.timeBackwards));
+  for (const auto& j : ck.jumps)
+    std::printf("  saut %+.6f s à %.6f s (heure GNSS depuis le début)%s\n", double(j.stepNs) * 1e-9,
+                double(j.utcNs - kStartUtcNs) * 1e-9, j.sourceChanged ? ", source changée" : "");
+  if (!countersPath.empty()) {  // comparé par tools/t10_expected.py --compteurs
+    std::ofstream f;
+    bathycore::util::OpenOut(f, countersPath, std::ios::out | std::ios::binary | std::ios::trunc);
+    CHECK(f.good());
+    f << "gnss\t" << (ck.gnss ? 1 : 0) << "\nmarks\t" << ck.marks << "\nrejected\t" << ck.rejected
+      << "\npc_minus_gnss_ns\t" << ck.pcMinusGnssNs << "\nsystem_time\t" << n.systemTime << "\nclock_fallback\t"
+      << n.clockFallback << "\ntime_backwards\t" << n.timeBackwards << "\njumps\t" << ck.jumps.size() << "\n";
+    for (const auto& j : ck.jumps) f << "jump\t" << j.utcNs - kStartUtcNs << "\t" << j.stepNs << "\n";
+    CHECK(f.good());
+  }
   std::printf("recette sur la capture : sondes identiques au calcul indépendant\n");
   return 0;
 }

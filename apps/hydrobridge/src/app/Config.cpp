@@ -182,10 +182,12 @@ bool ReadConfig(const Json& j, const AppConfig& base, AppConfig& out, std::vecto
     } else {
       c.connections.clear();
       c.pashrVariant.clear();
+      c.connectionLatencyS.clear();
       for (size_t i = 0; i < a.size(); ++i) {
         Reader x(a[i], "connections[" + std::to_string(i) + "]", errors);
         if (!x.object()) continue;
-        x.only({"name", "kind", "format", "device", "baud", "address", "port", "silence_s", "retry_s", "pashr"});
+        x.only({"name", "kind", "format", "device", "baud", "address", "port", "silence_s", "retry_s", "pashr",
+                "latency_s"});
         io::ConnectionConfig cc;
         x.str("name", cc.name);
         if (x.has("format")) {  // A-VALIDER Q36 b ; défaut nmea0183
@@ -219,6 +221,9 @@ bool ReadConfig(const Json& j, const AppConfig& base, AppConfig& out, std::vecto
         x.number("retry_s", retry, 0.5, 3600);
         cc.silenceNs = static_cast<int64_t>(std::llround(silence * 1e9));
         cc.retryNs = static_cast<int64_t>(std::llround(retry * 1e9));
+        double latency = 0;
+        x.number("latency_s", latency, 0, 5);  // A-VALIDER Q37 c
+        if (latency > 0) c.connectionLatencyS[cc.name] = latency;
         c.connections.push_back(cc);
       }
     }
@@ -232,7 +237,7 @@ bool ReadConfig(const Json& j, const AppConfig& base, AppConfig& out, std::vecto
       for (size_t i = 0; i < a.size(); ++i) {
         Reader x(a[i], "sounders[" + std::to_string(i) + "]", errors);
         if (!x.object()) continue;
-        x.only({"key", "transducer_depth_m", "offset_m"});
+        x.only({"key", "transducer_depth_m", "offset_m", "latency_s"});
         SounderSetting s;
         x.str("key", s.key);
         if (x.has("offset_m")) {
@@ -251,6 +256,7 @@ bool ReadConfig(const Json& j, const AppConfig& base, AppConfig& out, std::vecto
             }
           }
         }
+        x.number("latency_s", s.latencyS, 0, 5);  // A-VALIDER Q37 b
         s.transducerDepthM = -1;
         x.number("transducer_depth_m", s.transducerDepthM, 0, 50);
         if (s.transducerDepthM < 0) {
@@ -375,7 +381,10 @@ process::RecipeOptions RecipeFromConfig(const AppConfig& c) {
   for (const auto& s : c.sounders) {
     o.transducerDepth[s.key] = s.transducerDepthM;
     if (s.offsetM[0] != 0 || s.offsetM[1] != 0 || s.offsetM[2] != 0) o.offset[s.key] = s.offsetM;
+    if (s.latencyS > 0) o.sounderLatencyNs[s.key] = static_cast<int64_t>(std::llround(s.latencyS * 1e9));
   }
+  for (const auto& kv : c.connectionLatencyS)
+    if (kv.second > 0) o.connectionLatencyNs[kv.first] = static_cast<int64_t>(std::llround(kv.second * 1e9));
   o.useHeading = c.useHeading;
   o.useAttitude = c.useAttitude;
   o.useHeave = c.useHeave;
@@ -470,6 +479,8 @@ std::string ConfigToJson(const AppConfig& c, bool pretty, bool withDataDir, bool
     w.key("silence_s").value(double(cc.silenceNs) * 1e-9).key("retry_s").value(double(cc.retryNs) * 1e-9);
     auto pv = c.pashrVariant.find(cc.name);
     if (pv != c.pashrVariant.end()) w.key("pashr").value(pv->second);
+    auto lt = c.connectionLatencyS.find(cc.name);
+    if (lt != c.connectionLatencyS.end() && lt->second > 0) w.key("latency_s").value(lt->second);
     w.endObject();
   }
   w.endArray();
@@ -477,6 +488,7 @@ std::string ConfigToJson(const AppConfig& c, bool pretty, bool withDataDir, bool
   for (const auto& s : c.sounders) {
     w.beginObject().key("key").value(s.key).key("transducer_depth_m").value(s.transducerDepthM);
     w.key("offset_m").beginArray().value(s.offsetM[0]).value(s.offsetM[1]).value(s.offsetM[2]).endArray();
+    if (s.latencyS > 0) w.key("latency_s").value(s.latencyS);
     w.endObject();
   }
   w.endArray();

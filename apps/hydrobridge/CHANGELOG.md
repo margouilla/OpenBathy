@@ -2,6 +2,35 @@
 
 ## Non publié
 
+### 2026-12-03 — T10a : modèle d'horloge et latences (recette « direct » 0.4)
+
+- **Recette « direct » 0.4** (contrat C2 v0.10 § 3 bis, A-VALIDER Q37 a à d) : chaque mesure est placée à l'instant
+  où elle a été faite. Positions `GGA`, `RMC`, 129029 et attitude `$PASHR` à l'heure écrite par l'appareil, ramenée
+  par un **modèle d'horloge** (`process/Clock`) ajusté sur les repères GNSS (`ZDA`, `RMC`, PGN 126992, 129029 :
+  enveloppe basse sur 30 s, causal, saut de l'horloge GNSS confirmé par 3 repères et noté, source remplacée si elle
+  se tait) ; 129025 au retard de son 129029 ; sondes (`DPT`, `DBT`, 128267) à réception − latence du sondeur ; cap,
+  assiette, pilonnement sans heure à réception − latence de la connexion. **Sondes datées à l'heure GNSS** ; sans
+  heure GNSS datée : heure de l'ordinateur (comptée). Même modèle en direct et en rejeu (rejeu = direct).
+  Identifiant `direct-0.4-<empreinte>` ; description JSON : `time` `measurement`, `clock`, `latency_s`.
+- **Réglages** (`hydrobridge.json`, enregistrés dans le brut) : `sounders[].latency_s` et `connections[].latency_s`
+  (0 par défaut, 0 à 5 s ; sur une connexion NMEA 2000, pour tous ses appareils sauf les sondeurs ; aussi pour les
+  repères d'horloge de la connexion). Page web : T10b.
+- **`info`** : ligne « horloge : GNSS (n2k, PGN126992) — ordinateur +2.10 s — saut de -2.00 s à … » (repères de
+  `/hb/clock` passés dans le même modèle) ou « ordinateur (aucune heure GNSS reçue) », ligne « latences » ; `--json` :
+  `clock`, `latency_s`. **`rejeu`** : mêmes lignes, sondes datées à l'heure de l'ordinateur, mesures datées par
+  leur réception, mesures écartées. 10 textes ajoutés à `LangEn.inc`.
+- **Brut** : repères `/hb/clock` des passerelles NMEA 2000 avec l'adresse source (`address`, ajout compatible).
+- **Corrigé** : une route fond servait au cap d'une sonde selon qu'elle était reçue avant ou après la résolution
+  de la sonde (le direct et le rejeu pouvaient différer) ; elle ne sert plus que si elle est reçue au plus tard
+  avec la position qui suit la sonde.
+- **Essais** (HydroSim v0.9.2 rejoué, données simulées) : set `set_t10.json` (gigue de latence, horloge du GNSS
+  décalée, dérivante, saut de −2 s, GNSS coupé 6 s), capture et vérité ; calcul indépendant `tools/t10_expected.py`
+  ; `hydrobridge_recette_t10_yd`, `_ascii`, `_ngt1` (horloge du PC +2,1 s et 30 ppm : sondes identiques au calcul
+  indépendant), `hydrobridge_t10_compteurs_*`, `hydrobridge_t10_attendu`, `hydrobridge_verite_t10` (le long de la
+  route 0,46 → 0,08 m, heure 2,9 → 0,02 s), `hydrobridge_clock` (modèle, recette sur phrases fabriquées, réglages),
+  `hydrobridge_cli` (session T10 au rythme réel avec horloge du PC décalée : sondes à l'heure GNSS, rejeu = direct,
+  `info`). T08 et T09 rejoués à l'heure de l'ordinateur sans latence : sondes de la 0.3.
+
 ### 2026-12-03 — T09b : NMEA 2000 sur la page web et dans l'état
 
 - **Page web** (A-VALIDER Q36) : choix *Format* dans l'éditeur de connexion (NMEA 0183 par défaut, Yacht Devices

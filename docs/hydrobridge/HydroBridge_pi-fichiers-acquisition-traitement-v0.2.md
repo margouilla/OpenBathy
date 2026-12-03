@@ -199,6 +199,12 @@ Connexions NMEA 0183 directes : `hb::io::Acquisition`, `Connection`, `NmeaFramer
   l'horloge du PC est corrigée en cours de route.
 - Le traitement reconstruit l'UTC à partir des repères GNSS (ajustement linéaire par morceaux) et en déduit les
   latences. HydroSim teste ce cas avec ses défauts « décaler une horloge » et « latence ».
+- **Implémenté en T10** (2026-12-03, recette « direct » 0.4, contrat C2 v0.10 § 3 bis) : modèle causal par segments
+  (enveloppe basse des écarts réception − heure GNSS sur 30 s, repère hors modèle écarté, saut confirmé par 3
+  repères), latences réglées par sondeur et par connexion (aussi celle des repères). Les repères d'une passerelle
+  NMEA 2000 portent en plus l'adresse source de l'appareil (`address`, ajout compatible) ; `hydrobridge info`
+  passe les repères de `/hb/clock` dans le même modèle (source, écart PC − GNSS, sauts). Le modèle lissé sur toute
+  la session (non causal) viendra avec le module de post-traitement.
 
 ## 4. Projet de traitement (`.hbp`, SQLite)
 

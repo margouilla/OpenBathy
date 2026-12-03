@@ -31,6 +31,11 @@ constexpr int64_t kKeepFixesNs = 120LL * 1000000000LL;  // positions gardées po
 constexpr int64_t kRateWindowNs = 10LL * 1000000000LL;
 constexpr int64_t kNoTime = std::numeric_limits<int64_t>::min();
 constexpr double kDeg = 3.14159265358979323846 / 180.0;
+constexpr int64_t kDayNs = 86400LL * 1000000000LL;
+// début de session : une sonde reçue avant le premier repère d'horloge l'attend (recette 0.4)
+constexpr int64_t kClockStartNs = 10LL * 1000000000LL;
+
+int64_t Abs64(int64_t v) { return v < 0 ? -v : v; }
 
 // b − a ramené dans [−180, 180)
 double AngleDiff(double b, double a) {
@@ -93,7 +98,12 @@ bool PashrVariant(const std::string& v, bool* heaveDown) {
 
 DirectRecipe::DirectRecipe(const RecipeOptions& o, std::vector<RecipeSource> sources,
                            std::function<int64_t(int64_t)> utcNs)
-    : o_(o), src_(std::move(sources)), utc_(std::move(utcNs)), simSource_(src_.size(), false) {
+    : o_(o),
+      src_(std::move(sources)),
+      utc_(std::move(utcNs)),
+      clock_(o.clock),
+      firstRecv_(kNoTime),
+      simSource_(src_.size(), false) {
   for (const auto& sc : src_) {
     decode::N2kFormat f = decode::N2kFormat::YdRaw;
     n2k_.push_back(decode::N2kFormatOfEncoding(sc.encoding, f) ? std::make_unique<decode::N2kStream>(f) : nullptr);
@@ -115,6 +125,79 @@ double DirectRecipe::draft(int source, const std::string& talker, bool& known, s
   auto ot = o_.offset.find(key);
   if (ot != o_.offset.end()) offset = ot->second;
   return it->second;
+}
+
+int64_t DirectRecipe::connLatency(int source) const {
+  if (source < 0 || source >= static_cast<int>(src_.size())) return 0;
+  auto it = o_.connectionLatencyNs.find(src_[static_cast<size_t>(source)].name);
+  return it == o_.connectionLatencyNs.end() ? 0 : it->second;
+}
+
+int64_t DirectRecipe::sounderLatency(int source, const std::string& talker) const {
+  if (source < 0 || source >= static_cast<int>(src_.size())) return 0;
+  const std::string& name = src_[static_cast<size_t>(source)].name;
+  auto it = o_.sounderLatencyNs.find(name + "/" + talker);
+  if (it == o_.sounderLatencyNs.end()) it = o_.sounderLatencyNs.find(name);
+  return it == o_.sounderLatencyNs.end() ? 0 : it->second;
+}
+
+void DirectRecipe::clockMark(int source, const std::string& device, const std::string& sentence, int64_t recv,
+                             int64_t gnssNs) {
+  if (!o_.gnssClock) return;
+  // latence de la connexion : le message a été émis après l'instant qu'il date
+  clock_.mark(source, device, sentence, recv, gnssNs + connLatency(source));
+}
+
+int64_t DirectRecipe::measureTime(int source, int64_t recv, int64_t gnssNs, bool tod) {
+  const int64_t lat = connLatency(source);
+  int64_t d = 0;
+  if (gnssNs < 0 || !o_.gnssClock || !clock_.offsetAt(recv, d)) return recv - lat;
+  int64_t t = gnssNs;
+  if (tod) {  // heure du jour : jour le plus proche de l'heure GNSS de la réception
+    const int64_t now = recv - d;
+    const int64_t day = (now >= 0 ? now / kDayNs : -((-now + kDayNs - 1) / kDayNs)) * kDayNs;
+    t = day + gnssNs;
+    if (t - now > kDayNs / 2) t -= kDayNs;
+    else if (now - t > kDayNs / 2) t += kDayNs;
+  }
+  const int64_t tau = t + d;
+  if (Abs64(recv - lat - tau) > o_.clock.toleranceNs) {  // heure en désaccord (saut de l'horloge GNSS en cours)
+    ++cnt_.clockFallback;
+    return recv - lat;
+  }
+  return tau;
+}
+
+int64_t DirectRecipe::utcAt(int64_t mono, int64_t asOf) const {
+  int64_t d = 0;
+  if (o_.gnssClock && clock_.offsetAt(asOf, d)) return mono - d;
+  return utc_(mono);
+}
+
+int DirectRecipe::soundingTime(const Pending& p, int64_t now, int64_t& utcNs, bool& system) const {
+  system = false;
+  int64_t d = 0;
+  if (o_.gnssClock) {
+    // repères reçus avant la sonde seulement (pas ceux de son instant : même résultat en direct et en rejeu)
+    if (clock_.offsetAt(p.recv - 1, d)) {
+      utcNs = p.mono - d;
+      return 1;
+    }
+    if (firstRecv_ != kNoTime && p.recv - firstRecv_ < kClockStartNs) {  // début de session : premier repère
+      int64_t start = 0;
+      if (clock_.first(start, d)) {
+        if (start <= p.recv + o_.positionWaitNs) {
+          utcNs = p.mono - d;
+          return 1;
+        }
+      } else if (now - p.recv < o_.positionWaitNs) {
+        return 0;
+      }
+    }
+  }
+  system = true;
+  utcNs = utc_(p.mono);
+  return 1;
 }
 
 void DirectRecipe::addSample(const ProviderKey& key, Quantity q, int rank, int64_t mono) {
@@ -144,17 +227,25 @@ void DirectRecipe::onAttitude(int source, int64_t mono, std::string_view s) {
   p.source = source;
   p.sentence = SentenceText(r.kind);
   const bool pashr = r.kind == decode::AttitudeSentence::Pashr;
+  // instant de la mesure : heure de $PASHR, sinon réception − latence de la connexion (recette 0.4)
+  const int64_t recv = mono;
+  mono = pashr && r.todNs >= 0 ? measureTime(source, recv, r.todNs, true) : recv - connLatency(source);
+  for (const auto* d : {&p.heading, &p.roll, &p.pitch, &p.heave})
+    if (!d->empty() && mono < d->back().mono) {
+      ++cnt_.timeBackwards;
+      return;
+    }
   if (r.hasHeading && o_.useHeading) {
     const int rank = (r.kind == decode::AttitudeSentence::Hdt || r.kind == decode::AttitudeSentence::Ths) ? 0
                      : pashr                                                                              ? 1
                                                                                                            : 2;
     p.heading.push_back({mono, r.headingDeg});
-    addSample(key, kHeading, rank, mono);
+    addSample(key, kHeading, rank, recv);
   }
   if ((r.hasRoll || r.hasPitch) && o_.useAttitude) {
     if (r.hasRoll) p.roll.push_back({mono, r.rollDeg});
     if (r.hasPitch) p.pitch.push_back({mono, r.pitchDeg});
-    addSample(key, kAttitude, pashr ? 0 : 1, mono);
+    addSample(key, kAttitude, pashr ? 0 : 1, recv);
   }
   if (pashr && r.hasHeave && o_.useHeave) {
     auto vt = o_.pashrVariant.find(src_[static_cast<size_t>(source)].name);
@@ -166,7 +257,7 @@ void DirectRecipe::onAttitude(int source, int64_t mono, std::string_view s) {
       p.variant = vt->second;
       p.heave.push_back({mono, down ? -r.heaveSentenceM : r.heaveSentenceM});
       heaveSeen_ = true;
-      addSample(key, kHeave, 0, mono);
+      addSample(key, kHeave, 0, recv);
     }
   }
   for (auto* d : {&p.heading, &p.roll, &p.pitch, &p.heave})
@@ -195,7 +286,8 @@ int DirectRecipe::interp(const std::deque<Sample>& s, int64_t t, int64_t now, bo
   return 0;  // sonde antérieure à toute mesure
 }
 
-int DirectRecipe::heading(int64_t t, int64_t now, const Fix* a, const Fix* b, double w, double& deg) const {
+int DirectRecipe::heading(int64_t t, int64_t now, const Fix* a, const Fix* b, double w, int64_t solved,
+                          double& deg) const {
   if (!o_.useHeading) return 0;
   const Provider* comp = nullptr;
   if (sel_[kHeading].first >= 0) {
@@ -207,7 +299,8 @@ int DirectRecipe::heading(int64_t t, int64_t now, const Fix* a, const Fix* b, do
     if (r != 0) return r;
   }
   // route fond des positions qui encadrent la sonde, au-delà de la vitesse minimale
-  if (a && b && a->cog >= 0 && b->cog >= 0 && a->sog >= o_.cogMinSpeedMs && b->sog >= o_.cogMinSpeedMs) {
+  const auto cogOk = [&](const Fix& f) { return f.cog >= 0 && f.cogRecv <= solved && f.sog >= o_.cogMinSpeedMs; };
+  if (a && b && cogOk(*a) && cogOk(*b)) {
     deg = Wrap360(a->cog + w * AngleDiff(b->cog, a->cog));
     return 1;
   }
@@ -226,7 +319,7 @@ int DirectRecipe::heading(int64_t t, int64_t now, const Fix* a, const Fix* b, do
     const auto& fx = git->second.fixes;
     for (auto it = fx.rbegin(); it != fx.rend(); ++it) {
       if (it->mono > t) continue;
-      if (it->cog >= 0 && it->sog >= o_.cogMinSpeedMs) {
+      if (cogOk(*it)) {
         if (it->mono > best) {
           best = it->mono;
           deg = it->cog;
@@ -290,7 +383,8 @@ void DirectRecipe::onDepth(int source, const std::string& talker, int path, int6
   }
   Sounder& sd = it->second;
   Pending p;
-  p.mono = mono;
+  p.recv = mono;
+  p.mono = mono - sounderLatency(source, talker);  // instant de la mesure (Q37 b)
   bool known = false;
   const double dr = draft(source, talker, known, p.offset);
   if (known) {
@@ -333,6 +427,9 @@ void DirectRecipe::addN2kSample(int source, const decode::N2kMessage& m, Quantit
 void DirectRecipe::onN2k(int source, int64_t mono, const decode::N2kMessage& m) {
   const std::string addr = std::to_string(m.source);
   const auto key = std::make_pair(source, addr);
+  int64_t gnssUtc = -1;
+  if (decode::N2kGnssTime(m, gnssUtc)) clockMark(source, addr, "PGN " + std::to_string(m.pgn), mono, gnssUtc);
+  else gnssUtc = -1;
   switch (m.pgn) {
     case 126996: {
       decode::N2kProduct pr;
@@ -350,10 +447,17 @@ void DirectRecipe::onN2k(int source, int64_t mono, const decode::N2kMessage& m) 
       g.n2kFix = gp.method;
       g.n2kSats = gp.satellites;
       g.n2kHdop = gp.hdop;
+      const int64_t tau = measureTime(source, mono, gnssUtc, false);  // heure du fix
+      g.lag29 = mono - tau;
       if (!gp.hasPosition) return;
+      if (!g.fixes.empty() && tau < g.fixes.back().mono) {
+        ++cnt_.timeBackwards;
+        return;
+      }
       g.fixes.emplace_back();
       Fix& f = g.fixes.back();
-      f.mono = mono;
+      f.mono = tau;
+      f.recv = mono;
       f.lat = gp.lat;
       f.lon = gp.lon;
       f.fix = gp.method;
@@ -369,9 +473,15 @@ void DirectRecipe::onN2k(int source, int64_t mono, const decode::N2kMessage& m) 
       auto it = gnss_.find(key);
       if (it == gnss_.end() || !it->second.n2kQuality) return;  // qualité encore inconnue
       Gnss& g = it->second;
+      const int64_t tau = mono - (g.lag29 >= 0 ? g.lag29 : connLatency(source));  // retard de son 129029
+      if (!g.fixes.empty() && tau < g.fixes.back().mono) {
+        ++cnt_.timeBackwards;
+        return;
+      }
       g.fixes.emplace_back();
       Fix& f = g.fixes.back();
-      f.mono = mono;
+      f.mono = tau;
+      f.recv = mono;
       f.lat = lat;
       f.lon = lon;
       f.fix = g.n2kFix;
@@ -390,6 +500,7 @@ void DirectRecipe::onN2k(int source, int64_t mono, const decode::N2kMessage& m) 
         if (f.cog < 0 && mono - f.mono < 1000000000LL) {
           f.cog = cog;
           f.sog = sog;
+          f.cogRecv = mono;
         }
       }
       return;
@@ -403,24 +514,35 @@ void DirectRecipe::onN2k(int source, int64_t mono, const decode::N2kMessage& m) 
     default:
       break;
   }
+  // instant de la mesure : réception − latence de la connexion (Q37 c) ; jamais avant la précédente
+  const int64_t tau = mono - connLatency(source);
+  const auto later = [&](const std::deque<Sample>& d) {
+    if (d.empty() || tau >= d.back().mono) return true;
+    ++cnt_.timeBackwards;
+    return false;
+  };
   if (o_.useHeading && m.pgn == 127250) {
     double h = 0;
     if (!decode::N2kHeading(m, h)) return;
-    const ProviderKey pk(source, addr + ":127250");
-    providers_[pk].heading.push_back({mono, h});
+    auto& d = providers_[ProviderKey(source, addr + ":127250")].heading;
+    if (!later(d)) return;
+    d.push_back({tau, h});
     addN2kSample(source, m, kHeading, mono);
   } else if (o_.useAttitude && m.pgn == 127257) {
     bool hr = false, hp = false;
     double r = 0, pt = 0;
     if (!decode::N2kAttitude(m, hr, r, hp, pt)) return;
     Provider& p = providers_[ProviderKey(source, addr + ":127257")];
-    if (hr) p.roll.push_back({mono, r});
-    if (hp) p.pitch.push_back({mono, pt});
+    if (!later(p.roll) || !later(p.pitch)) return;
+    if (hr) p.roll.push_back({tau, r});
+    if (hp) p.pitch.push_back({tau, pt});
     addN2kSample(source, m, kAttitude, mono);
   } else if (o_.useHeave && m.pgn == 127252) {
     double hv = 0;
     if (!decode::N2kHeave(m, hv)) return;
-    providers_[ProviderKey(source, addr + ":127252")].heave.push_back({mono, hv});
+    auto& d = providers_[ProviderKey(source, addr + ":127252")].heave;
+    if (!later(d)) return;
+    d.push_back({tau, hv});
     heaveSeen_ = true;
     addN2kSample(source, m, kHeave, mono);
   } else {
@@ -435,6 +557,7 @@ void DirectRecipe::onSentence(int source, int64_t mono, std::string_view s) {
   if (source < 0 || source >= static_cast<int>(src_.size())) return;
   std::lock_guard<std::mutex> lk(m_);
   lastMono_ = std::max(lastMono_, mono);
+  if (firstRecv_ == kNoTime) firstRecv_ = mono;
   if (decode::N2kStream* ns = n2k_[static_cast<size_t>(source)].get()) {
     std::vector<decode::N2kMessage> msgs;
     ns->push(s, msgs);
@@ -453,6 +576,9 @@ void DirectRecipe::onSentence(int source, int64_t mono, std::string_view s) {
     simSource_[source] = true;
     return;
   }
+  int64_t gnssUtc = 0;
+  std::string kind;
+  if (decode::NmeaGnssTime(s, gnssUtc, &kind)) clockMark(source, kind.substr(0, 2), kind, mono, gnssUtc);
   decode::NmeaPositionReading pos;
   if (decode::NmeaPosition(s, pos)) {
     const auto key = std::make_pair(source, pos.talker);
@@ -461,9 +587,15 @@ void DirectRecipe::onSentence(int source, int64_t mono, std::string_view s) {
     if (!g.fixes.empty() && pos.todNs >= 0 && g.fixes.back().tod == pos.todNs) {
       f = &g.fixes.back();  // même seconde : RMC et GGA fusionnées (position de la première)
     } else {
+      const int64_t tau = measureTime(source, mono, pos.todNs, true);  // heure du fix (recette 0.4)
+      if (!g.fixes.empty() && tau < g.fixes.back().mono) {
+        ++cnt_.timeBackwards;
+        return;
+      }
       g.fixes.emplace_back();
       f = &g.fixes.back();
-      f->mono = mono;
+      f->mono = tau;
+      f->recv = mono;
       f->tod = pos.todNs;
       f->lat = pos.lat;
       f->lon = pos.lon;
@@ -478,6 +610,7 @@ void DirectRecipe::onSentence(int source, int64_t mono, std::string_view s) {
       if (!f->fromGga) f->fix = pos.fix;
       f->rmcV = !pos.statusValid;
       if (pos.cogDeg >= 0 && pos.sogMs >= 0) {
+        f->cogRecv = mono;
         f->cog = pos.cogDeg;
         f->sog = pos.sogMs;
       }
@@ -493,6 +626,7 @@ void DirectRecipe::onSentence(int source, int64_t mono, std::string_view s) {
       if (f.cog < 0 && mono - f.mono < 1000000000LL) {
         f.cog = cog;
         f.sog = sog;
+        f.cogRecv = mono;
       }
     }
     return;
@@ -518,8 +652,13 @@ int DirectRecipe::stateOf(const Fix& f, int64_t mono, bool& dr) const {
   return st;
 }
 
-bool DirectRecipe::resolve(const Pending& p, int64_t now, Sounding& out, bool& wait) {
+bool DirectRecipe::resolve(const Pending& p, int64_t now, Sounding& out, bool& wait, bool& system) {
   wait = false;
+  int64_t tUtc = 0;
+  if (soundingTime(p, now, tUtc, system) == 0) {
+    wait = true;  // premier repère d'horloge attendu (début de session)
+    return false;
+  }
   auto git = gnss_.find(primary_);
   if (git == gnss_.end() || git->second.fixes.empty()) {
     wait = now - p.mono < o_.positionWaitNs;
@@ -575,7 +714,10 @@ bool DirectRecipe::resolve(const Pending& p, int64_t now, Sounding& out, bool& w
   const std::array<double, 3>& off = p.offset;
   const bool any = off[0] != 0 || off[1] != 0 || off[2] != 0;
   double hdg = 0, roll = 0, pitch = 0, heave = 0;
-  const int rh = any ? heading(p.mono, now, a, b, w, hdg) : 0;
+  // instant de la résolution, indépendant du rythme des appels : sonde et position suivante reçues, sinon fin de
+  // l'attente de la position
+  const int64_t solved = std::max(p.recv, f2 ? f2->recv : p.mono + o_.positionWaitNs);
+  const int rh = any ? heading(p.mono, now, a, b, w, solved, hdg) : 0;
   int ra = 0;
   if (any && o_.useAttitude && sel_[kAttitude].first >= 0) {
     auto it = providers_.find(sel_[kAttitude]);
@@ -622,7 +764,7 @@ bool DirectRecipe::resolve(const Pending& p, int64_t now, Sounding& out, bool& w
   out.fix = static_cast<uint8_t>(worst.fix);
   out.deadReckoning = dr;
   out.z = static_cast<float>(z);
-  out.t_us = utc_(p.mono) / 1000;
+  out.t_us = tUtc / 1000;
   const bool gnssSim = primary_.first >= 0 && simSource_[primary_.first];
   out.simulated = o_.sessionSimulated || gnssSim || a->fix == 8 || b->fix == 8;
   return true;
@@ -642,8 +784,8 @@ void DirectRecipe::poll(int64_t now, std::vector<Sounding>& out) {
     auto& q = pending_[i];
     while (!q.empty()) {
       Sounding s;
-      bool wait = false;
-      if (!resolve(q.front(), now, s, wait)) {
+      bool wait = false, system = false;
+      if (!resolve(q.front(), now, s, wait, system)) {
         if (wait) break;
         ++cnt_.noPosition;
         q.pop_front();
@@ -658,6 +800,7 @@ void DirectRecipe::poll(int64_t now, std::vector<Sounding>& out) {
         out.push_back(s);
         ++rs.soundings;
         ++cnt_.produced;
+        if (system) ++cnt_.systemTime;
         recent_[i].push_back(q.front().mono);
       }
       q.pop_front();
@@ -672,6 +815,9 @@ void DirectRecipe::poll(int64_t now, std::vector<Sounding>& out) {
     const RecipeNavSource ns = navSource(static_cast<Quantity>(q));
     sig += ns.known ? std::to_string(ns.source) + ns.sentence + ns.variant + ";" : std::string("-;");
   }
+  // horloge : GNSS ou PC, source, sauts
+  sig += std::to_string(o_.gnssClock && clock_.known()) + ";" + std::to_string(clock_.source()) + clock_.device() +
+         ";" + std::to_string(clock_.jumps().size());
   if (sig != lastNavSig_) changed_ = true;
   lastNavSig_ = sig;
   // état GNSS visible (fix, estime) : status à renvoyer
@@ -706,7 +852,7 @@ RecipeGnss DirectRecipe::gnss() const {
   g.valid = !f.rmcV && f.fix > 0;
   g.satsUsed = f.sats;
   g.hdop = f.hdop;
-  g.drSinceUs = f.drStart >= 0 ? utc_(f.drStart) / 1000 : -1;
+  g.drSinceUs = f.drStart >= 0 ? utcAt(f.drStart, lastMono_) / 1000 : -1;
   g.simulated = o_.sessionSimulated || simSource_[static_cast<size_t>(primary_.first)] || f.fix == 8;
   return g;
 }
@@ -747,6 +893,24 @@ RecipeNav DirectRecipe::nav() const {
   n.heave = navSource(kHeave);
   n.pashrVariantMissing = pashrVariantMissing_;
   return n;
+}
+
+RecipeClock DirectRecipe::clock() const {
+  std::lock_guard<std::mutex> lk(m_);
+  RecipeClock c;
+  c.source = clock_.source();
+  c.device = clock_.device();
+  c.sentence = clock_.sentence();
+  c.marks = clock_.marks();
+  c.rejected = clock_.rejected();
+  int64_t d = 0;
+  if (o_.gnssClock && clock_.offsetAt(lastMono_, d)) {
+    c.gnss = true;
+    c.pcMinusGnssNs = utc_(lastMono_) - (lastMono_ - d);
+    c.lastMarkAgeNs = lastMono_ - clock_.lastRecv();
+  }
+  for (const auto& j : clock_.jumps()) c.jumps.push_back({j.gnssNs, j.stepNs, j.sourceChanged});
+  return c;
 }
 
 RecipeCounters DirectRecipe::counters() const {

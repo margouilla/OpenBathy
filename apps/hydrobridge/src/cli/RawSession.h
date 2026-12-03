@@ -76,13 +76,27 @@ struct RawFileScan {
   bool complete = false;
   uint64_t problems = 0;  // anomalies tolérées en fin de fichier coupé
 };
+// Repère GNSS de /hb/clock (note fichiers § 3)
+struct RawClockMark {
+  int64_t monoNs = 0, gnssUtcNs = 0;
+  std::string connection, sentence;  // « nmea », « GPZDA » / « PGN126992 »
+  int address = -1;                  // NMEA 2000 (T10) ; -1 : absente
+};
 struct RawScan {
   std::vector<RawFileScan> files;
   std::vector<RawChannelScan> channels;  // /raw/ seulement
   std::vector<RawEventScan> events;
   uint64_t clockMarks = 0;  // repères /hb/clock
+  std::vector<RawClockMark> gnssMarks;
+  int64_t monoToLogNs = 0;  // log_time − mono_ns d'un repère système (décalage de l'enregistreur)
+  bool monoToLogKnown = false;
   int64_t firstNs = -1, lastNs = -1;
 };
 bool ScanRawSession(const std::vector<std::string>& files, RawScan& out, std::string& err);
+
+// Horloge d'une session enregistrée (info, consigne T10) : repères GNSS de /hb/clock passés dans le modèle d'horloge
+// de la recette (process::ClockModel, réglages et latences des connexions de `s.recipe`), sur l'heure de réception
+// enregistrée (heure du PC). Source : connexion × adresse NMEA 2000, sinon émetteur de la phrase.
+process::RecipeClock RawClock(const RawSessionInfo& s, const RawScan& sc);
 
 }  // namespace hb::cli

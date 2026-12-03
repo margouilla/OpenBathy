@@ -364,6 +364,8 @@ bool NmeaAttitude(std::string_view data, NmeaAttitudeReading& out) {
   // $PASHR,hhmmss.ss[s],cap,T,±roulis,±tangage,±pilonnement,précisions…,qualité,statut
   out.kind = AttitudeSentence::Pashr;
   if (f.size() < 6) return false;
+  int64_t tod = 0;
+  if (TimeOfDay(f[0], tod)) out.todNs = tod;  // heure de la mesure (recette 0.4)
   if (f[2] == "T" && HeadingField(f[1], out.headingDeg)) out.hasHeading = true;
   if (Real(f[3], out.rollDeg) && std::fabs(out.rollDeg) <= 180) out.hasRoll = true;
   if (Real(f[4], out.pitchDeg) && std::fabs(out.pitchDeg) <= 90) out.hasPitch = true;

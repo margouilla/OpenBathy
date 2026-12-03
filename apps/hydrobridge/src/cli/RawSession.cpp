@@ -261,6 +261,22 @@ bool ScanRawSession(const std::vector<std::string>& files, RawScan& out, std::st
       }
     } else if (topic == "/hb/clock") {
       ++out.clockMarks;
+      Json j;
+      std::string je;
+      if (Json::Parse(m.text(), j, je) && j.isObject()) {
+        if (j.has("gnss_utc_ns")) {
+          RawClockMark c;
+          c.monoNs = j["mono_ns"].integer(0);
+          c.gnssUtcNs = j["gnss_utc_ns"].integer(0);
+          c.connection = j["source"].str();
+          c.sentence = j["sentence"].str();
+          c.address = static_cast<int>(j["address"].integer(-1));
+          out.gnssMarks.push_back(c);
+        } else if (j.has("system_utc_ns") && !out.monoToLogKnown) {
+          out.monoToLogNs = t - j["mono_ns"].integer(0);  // même instant que log_time (pris ensemble)
+          out.monoToLogKnown = true;
+        }
+      }
     } else if (topic == "/hb/events") {
       Json j;
       std::string je;
@@ -285,6 +301,38 @@ bool ScanRawSession(const std::vector<std::string>& files, RawScan& out, std::st
   }
   for (size_t i = 0; i < rs.size(); ++i) out.files[i].problems = rs.file(i).problems();
   return true;
+}
+
+process::RecipeClock RawClock(const RawSessionInfo& s, const RawScan& sc) {
+  process::RecipeClock c;
+  if (!sc.monoToLogKnown) return c;
+  process::ClockModel m(s.recipe.clock);
+  std::map<std::string, int> index;
+  for (size_t i = 0; i < s.sources.size(); ++i) index[s.sources[i].name] = static_cast<int>(i);
+  int64_t last = 0;
+  for (const auto& k : sc.gnssMarks) {
+    auto it = index.find(k.connection);
+    if (it == index.end()) continue;
+    auto lt = s.recipe.connectionLatencyNs.find(k.connection);
+    const int64_t lat = lt == s.recipe.connectionLatencyNs.end() ? 0 : lt->second;
+    const std::string device = k.address >= 0 ? std::to_string(k.address) : k.sentence.substr(0, 2);
+    const int64_t recv = k.monoNs + sc.monoToLogNs;
+    m.mark(it->second, device, k.sentence, recv, k.gnssUtcNs + lat);
+    last = std::max(last, recv);
+  }
+  c.source = m.source();
+  c.device = m.device();
+  c.sentence = m.sentence();
+  c.marks = m.marks();
+  c.rejected = m.rejected();
+  int64_t d = 0;
+  if (m.offsetAt(last, d)) {
+    c.gnss = true;
+    c.pcMinusGnssNs = d;  // réception enregistrée = heure du PC
+    c.lastMarkAgeNs = 0;
+  }
+  for (const auto& j : m.jumps()) c.jumps.push_back({j.gnssNs, j.stepNs, j.sourceChanged});
+  return c;
 }
 
 }  // namespace hb::cli

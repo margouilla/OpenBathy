@@ -71,6 +71,8 @@ set_target_properties(hb_io PROPERTIES POSITION_INDEPENDENT_CODE ON
 
 # ---- hb_process : traitements ; recette « direct » (sondes à partir des phrases NMEA 0183, contrat C2 § 2 bis)
 add_library(hb_process STATIC
+  src/process/Clock.h
+  src/process/Clock.cpp
   src/process/DirectRecipe.h
   src/process/DirectRecipe.cpp)
 target_include_directories(hb_process PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -212,10 +214,10 @@ if(HB_BUILD_TESTS)
   target_link_libraries(test_recipe_capture PRIVATE hb_app)
   add_test(NAME hydrobridge_recette_t08 COMMAND test_recipe_capture
     --capture ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_nmea0183_t08.tsv
-    --expected ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_c2_attendu_t08.tsv --nav HDT,PASHR,PASHR)
+    --expected ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_c2_attendu_t08.tsv --nav HDT,PASHR,PASHR --horloge pc)
   add_test(NAME hydrobridge_recette_t08_xdr COMMAND test_recipe_capture
     --capture ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_nmea0183_t08_xdr.tsv
-    --expected ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_c2_attendu_t08_xdr.tsv --nav THS,XDR,-)
+    --expected ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_c2_attendu_t08_xdr.tsv --nav THS,XDR,- --horloge pc)
   # NMEA 2000 par passerelle (T09) : capture HydroSim (données simulées) d'une dorsale lue par chacune des trois
   # passerelles (YD RAW, Actisense ASCII, NGT-1) ; recette 0.3, mêmes sondes attendues par les trois chemins
   # (calcul indépendant : tools/n2k_expected.py)
@@ -223,8 +225,27 @@ if(HB_BUILD_TESTS)
     add_test(NAME hydrobridge_recette_t09_${_gw} COMMAND test_recipe_capture
       --capture ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_n2k_t09.tsv
       --expected ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_c2_attendu_t09.tsv
-      --nav "PGN 127250,PGN 127257,PGN 127252" --gateway ${_gw})
+      --nav "PGN 127250,PGN 127257,PGN 127252" --gateway ${_gw} --horloge pc)
   endforeach()
+  # horloge et latences (T10) : capture HydroSim (données simulées) avec gigue de latence, horloge du GNSS décalée,
+  # dérivant et sautant de -2 s, GNSS coupé 6 s ; horloge du PC de l'essai à +2,1 s et 30 ppm ; recette 0.4 (modèle
+  # d'horloge, latences réglées) par les trois passerelles, sondes comparées au calcul indépendant
+  # (tools/t10_expected.py) ; horloge et compteurs écrits pour hydrobridge_t10_compteurs
+  set(_hb_t10 ${CMAKE_CURRENT_BINARY_DIR}/t10)
+  file(MAKE_DIRECTORY ${_hb_t10})
+  foreach(_gw yd ascii ngt1)
+    add_test(NAME hydrobridge_recette_t10_${_gw} COMMAND test_recipe_capture
+      --capture ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_n2k_t10.tsv
+      --expected ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_c2_attendu_t10.tsv
+      --nav "PGN 127250,PGN 127257,PGN 127252" --gateway ${_gw} --horloge gnss --pc-decalage 2.1 --pc-derive 30
+      --compteurs ${_hb_t10}/compteurs_${_gw}.txt)
+    set_tests_properties(hydrobridge_recette_t10_${_gw} PROPERTIES FIXTURES_SETUP hb_t10_${_gw})
+  endforeach()
+  # modèle d'horloge et latences (T10) : enveloppe basse, sauts, source, recette 0.4 sur des phrases fabriquées
+  # (heure GNSS, rejeu = direct, heure du PC, $PASHR, saut), réglages latency_s
+  add_executable(test_clock ${OPENBATHY_ROOT}/tests/hydrobridge/test_clock.cpp)
+  target_link_libraries(test_clock PRIVATE hb_app)
+  add_test(NAME hydrobridge_clock COMMAND test_clock)
   # service autonome (T05a) : configuration, identifiant d'installation, appairage, commandes, début / fin
   # d'enregistrement, pages HTTP, capture HydroSim (données simulées) rejouée ; puis l'exécutable lui-même (lancé,
   # page et WebSocket, arrêt propre) ; NMEA 2000 dans l'état (T09b : capture T09, sortie YD RAW)
@@ -245,7 +266,8 @@ if(HB_BUILD_TESTS)
     --capture ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_nmea0183.tsv
     --expected-csv ${OPENBATHY_ROOT}/tests/hydrobridge/data/export_attendu.csv --fixture ${_hb_cli_fixture}
     --capture-t08 ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_nmea0183_t08.tsv
-    --capture-t09 ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_n2k_t09.tsv)
+    --capture-t09 ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_n2k_t09.tsv
+    --capture-t10 ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_n2k_t10.tsv)
   set_tests_properties(hydrobridge_cli PROPERTIES TIMEOUT 300 FIXTURES_SETUP hb_cli_csv)
 
   # page web : syntaxe du JavaScript (Node.js, s'il est là ; présent sur les machines de la CI)
@@ -274,6 +296,19 @@ if(HB_BUILD_TESTS)
     add_test(NAME hydrobridge_verite_t09
       COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/n2k_expected.py
               --verite ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_verite_t09.tsv)
+    # horloge et latences (T10) : sondes attendues reproduites ; horloge et compteurs de l'essai C++ (trois
+    # passerelles) identiques au calcul indépendant ; comparaison à la vérité avant (0.3) / après (0.4)
+    add_test(NAME hydrobridge_t10_attendu
+      COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/t10_expected.py --check)
+    foreach(_gw yd ascii ngt1)
+      add_test(NAME hydrobridge_t10_compteurs_${_gw}
+        COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/t10_expected.py
+                --compteurs ${_hb_t10}/compteurs_${_gw}.txt)
+      set_tests_properties(hydrobridge_t10_compteurs_${_gw} PROPERTIES FIXTURES_REQUIRED hb_t10_${_gw})
+    endforeach()
+    add_test(NAME hydrobridge_verite_t10
+      COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/t10_expected.py
+              --verite ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_verite_t10.tsv)
     add_test(NAME hydrobridge_verite_t08
       COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/c2_expected.py --cas t08
               --verite ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_verite_t08.tsv)
