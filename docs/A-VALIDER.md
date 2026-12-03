@@ -1139,3 +1139,34 @@ informations pour une session enregistrée.
 - **Réponse** (2026-12-03) : **comme recommandé** — a 1 (heure GNSS) ; b 1 (réglage par sondeur, écart entre
   deux chemins affiché seulement) ; c 1 (réglage par connexion) ; d 1 (même modèle causal, rejeu = direct) ;
   e comme montré ; T10 dans une nouvelle session Claude Code, repli T10a / T10b.
+
+## Q38 — 2026-12-03 — T10 : assiette à 1 Hz, latence essayée au rejeu (§ 6.2, points 1 et 4)
+
+Constat de T10a (essai HydroSim T10, données simulées) : le HS75 envoie son assiette (PGN 127257) à **1 Hz** (cadence
+du manuel). La recette n'interpole cap, assiette et pilonnement qu'entre deux mesures espacées d'**au plus 1 s**
+(Q34 d). Avec la moindre gigue de latence, deux mesures à 1 Hz sont espacées de 1,005 s une fois sur deux : le
+**roulis n'est alors pas corrigé** (0,15 m d'écart en travers en moyenne quadratique pour un roulis de 3° et un bras
+de levier de 3,8 m, au lieu de 0,03 m). L'essai T10 a contourné le problème en passant 127257 à 10 Hz ; un vrai HS75
+l'aurait. Le roulis varie en quelques secondes (période 6 à 8 s) : à 1 Hz, l'interpolation reste grossière mais
+vaut mieux que rien.
+
+**a) Écart maximal entre deux mesures interpolées** (compromis visible) :
+  1. **Selon la cadence de la source** : écart permis = 1,5 × l'intervalle habituel de la source (médiane des
+     10 dernières secondes), au moins 1 s, au plus 3 s. Une source à 10 Hz garde la règle d'aujourd'hui (1 s) ; une
+     source à 1 Hz est interpolée jusqu'à 1,5 s. La sonde attend la mesure suivante au plus autant. Les sondes des
+     recettes 0.2 à 0.4 en 10 Hz ne changent pas ; recette 0.5.
+  2. Garder 1 s et **signaler** sur la page « assiette à 1 Hz : roulis non corrigé une fois sur deux » : simple, mais
+     la correction reste perdue avec un HS75.
+  3. Réglage `attitude.max_gap_s` dans `hydrobridge.json` (1 s par défaut) : laissé à l'utilisateur, qui ne
+     connaît généralement pas la cadence de son appareil.
+
+**b) `rejeu --latence`** (point 5 de la consigne T10, non tranché par Q37) : essayer après coup une latence de
+sondeur ou de connexion sans changer le brut, comme `--pashr` (Q35 a) :
+  1. **`hydrobridge rejeu <session> --latence <clé>=<s>`**, répétable ; clé = celle d'un sondeur (`n2k/35`,
+     `nmea/SD`) ou une connexion (`n2k`) ; 0 à 5 s ; remplace la latence enregistrée pour ce rejeu seulement ; le
+     journal rejoué porte la latence dans sa recette ; `info` montre toujours celle du brut. Utile pour régler une
+     latence à partir de l'écart mesuré entre deux chemins (T10b).
+  2. Pas d'option : changer la latence dans `hydrobridge.json` vaut seulement pour les sessions suivantes.
+
+- **Recommandation** : a 1 (recette 0.5, dans T10b) ; b 1 (dans T10b).
+- **Réponse** : _à remplir_
