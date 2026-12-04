@@ -89,7 +89,9 @@ struct Expected {
   double z = 0, lat = 0, lon = 0;
   int q = 0, fix = 0;
   std::string sounder;  // 7e colonne (T09) ; vide sinon
-  int dr = -1;          // 8e colonne (T11) : estime 0, 1 (récepteur), 2 (HydroBridge) ; -1 absente
+  int dr = -1;          // colonne « estime » (T11) : 0, 1 (récepteur), 2 (HydroBridge) ; -1 absente
+  bool hasThu = false;  // colonne « thu_m » (recette 0.7) ; « - » : inconnue (NaN)
+  double thu = 0;
 };
 
 std::vector<std::string> Split(const std::string& row) {
@@ -155,7 +157,14 @@ bool LoadExpected(const std::string& path, std::string& settings, std::vector<Ex
   std::string row;
   const std::string key = "# reglages\t", keyHeading = "# sans_cap\t";
   noHeading = 0;
+  int thuCol = -1, drCol = -1;  // colonnes « thu_m » et « estime » de la ligne des noms de colonnes (« # t_s… »)
   while (std::getline(f, row)) {
+    if (row.compare(0, 3, "# t") == 0) {
+      const auto names = Split(row.substr(2));
+      for (size_t i = 0; i < names.size(); ++i)
+        if (names[i] == "thu_m") thuCol = static_cast<int>(i);
+        else if (names[i] == "estime") drCol = static_cast<int>(i);
+    }
     if (row.compare(0, key.size(), key) == 0) settings = row.substr(key.size());
     // sondes sans cap attendues (T10 : la première DPT, mesurée avant le premier cap)
     if (row.compare(0, keyHeading.size(), keyHeading) == 0)
@@ -171,7 +180,12 @@ bool LoadExpected(const std::string& path, std::string& settings, std::vector<Ex
     e.q = std::atoi(c[4].c_str());
     e.fix = std::atoi(c[5].c_str());
     if (c.size() >= 7) e.sounder = c[6];
-    if (c.size() >= 8) e.dr = std::atoi(c[7].c_str());
+    if (drCol >= 0 && static_cast<size_t>(drCol) < c.size()) e.dr = std::atoi(c[static_cast<size_t>(drCol)].c_str());
+    if (thuCol >= 0 && static_cast<size_t>(thuCol) < c.size()) {
+      e.hasThu = true;
+      const std::string& u = c[static_cast<size_t>(thuCol)];
+      e.thu = u == "-" ? std::nan("") : std::strtod(u.c_str(), nullptr);
+    }
     out.push_back(e);
   }
   return !settings.empty() && !out.empty();
@@ -284,21 +298,32 @@ int Run(const std::vector<std::string>& args) {
     CHECK(n.n2kMessages > 5000 && n.n2kIncomplete == 0 && n.n2kUnreadable == 0);
   }
   int bad = 0;
+  size_t thuKnown = 0, thuWanted = 0;  // thu connues (C++), colonne thu_m présente (attendu)
   for (size_t i = 0; i < got.size(); ++i) {
     const Sounding& s = got[i];
     const Expected& e = expected[i];
+    thuKnown += !std::isnan(s.thu);
+    thuWanted += e.hasThu;
+    const bool thuSame = std::isnan(e.thu) ? std::isnan(s.thu)
+                                           : !std::isnan(s.thu) && std::fabs(double(s.thu) - e.thu) < 2e-4;
     const bool same = s.t_us == kStartUtcNs / 1000 + e.us && std::fabs(double(s.z) - e.z) < 1e-4 &&
                       std::fabs(s.lat - e.lat) < 1e-8 && std::fabs(s.lon - e.lon) < 1e-8 &&
                       static_cast<int>(s.state) == e.q && static_cast<int>(s.fix) == e.fix && s.simulated &&
-                      (e.dr < 0 || s.deadReckoning == (e.dr != 0));
+                      (e.dr < 0 || s.deadReckoning == (e.dr != 0)) &&
+                      (!e.hasThu || thuSame);
     if (!same && bad++ < 20)
       std::printf("sonde %zu : t %lld / %lld µs  z %.4f / %.4f  lat %.9f / %.9f  lon %.9f / %.9f  état %d / %d  "
-                  "fix %d / %d  estime %d / %d  simulée %d\n",
+                  "fix %d / %d  estime %d / %d  thu %.4f / %.4f  simulée %d\n",
                   i, static_cast<long long>(s.t_us), static_cast<long long>(kStartUtcNs / 1000 + e.us),
                   double(s.z), e.z, s.lat, e.lat, s.lon, e.lon, static_cast<int>(s.state), e.q,
-                  static_cast<int>(s.fix), e.fix, s.deadReckoning ? 1 : 0, e.dr, s.simulated ? 1 : 0);
+                  static_cast<int>(s.fix), e.fix, s.deadReckoning ? 1 : 0, e.dr, double(s.thu), e.thu,
+                  s.simulated ? 1 : 0);
   }
   CHECK(bad == 0);
+  // recette 0.7 : thu comparée à chaque sonde (colonne thu_m de tous les fichiers attendus)
+  std::printf("thu : %zu sondes de thu connue sur %zu, comparées à %zu valeurs attendues\n", thuKnown, got.size(),
+              thuWanted);
+  CHECK(thuWanted == got.size() && thuKnown > got.size() / 2);
   const process::RecipeClock ck = r.clock();
   std::printf("horloge : %s, source %d/%s (%s), PC - GNSS %+.6f s, %llu repères, %llu écartés, %zu sauts ; "
               "sondes à l'heure du PC %llu, mesures datées par leur réception %llu, écartées (instant qui recule) "
@@ -328,6 +353,16 @@ int Run(const std::vector<std::string>& args) {
       << "\nweak_geometry\t" << n.weakGeometry << "\n";
     for (const auto& sw : r.gnssSwitches())
       f << "switch\t" << sw.utcNs - kStartUtcNs << "\t" << sw.from << "\t" << sw.to << "\n";
+    // résumé GNSS (recette 0.7 : info, rejeu) : durée par code fix (s), périodes d'estime (1 : HydroBridge)
+    const process::RecipeGnssSummary gsum = r.gnssSummary();
+    char line[256];
+    for (const auto& kv : gsum.fixSeconds) {
+      std::snprintf(line, sizeof line, "fix_s\t%d\t%.6f\n", kv.first, kv.second);
+      f << line;
+    }
+    for (const auto& d : gsum.drPeriods)
+      f << "dr\t" << (d.hb ? 1 : 0) << "\t" << d.receiver << "\t" << d.startUtcNs - kStartUtcNs << "\t"
+        << d.endUtcNs - kStartUtcNs << "\n";
     for (const auto& po : r.pathOffsets())
       f << "path_offset\t" << po.ahead << "\t" << po.behind << "\t" << po.offsetNs << "\t" << po.points << "\t"
         << po.atUtcNs - kStartUtcNs << "\n";

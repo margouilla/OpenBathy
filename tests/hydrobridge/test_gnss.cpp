@@ -1,4 +1,4 @@
-// OpenBathy - HydroBridge : essais de la qualité GNSS et de l'estime (consigne T11, recette « direct » 0.6)
+// OpenBathy - HydroBridge : essais de la qualité GNSS et de l'estime (consigne T11, recettes « direct » 0.6 et 0.7)
 // Copyright (C) 2026 Marcaurelio Franzetti <marcaurelio.franzetti@gmail.com>
 //
 // This program is free software; you can redistribute it and/or modify

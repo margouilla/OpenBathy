@@ -26,6 +26,7 @@
 #include "bathycore/c2/Messages.h"
 
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -63,6 +64,7 @@ struct LiveSounding {
   uint8_t flags = 0;     // bits 0–1 état (0 valide, 1 douteux, 2 rejeté, 3 interpolé), bit 2 simulé, bit 3 estime
   uint8_t fix = 255;     // code § 2 bis, 255 inconnu
   uint16_t stream = 0;
+  float thu = std::numeric_limits<float>::quiet_NaN();  // incertitude horizontale (m, 95 %), NaN inconnue (C2 v0.13)
   int state() const { return flags & 3; }
   bool simulated() const { return (flags & 4) != 0; }
   bool deadReckoning() const { return (flags & 8) != 0; }

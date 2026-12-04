@@ -13,7 +13,7 @@
 # GNU General Public License for more details.
 #
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Journal de session .hbj (contrat C2 v0.4, § 6) — implémentation Python de référence.
+"""Journal de session .hbj (contrat C2 v0.13, § 6) — implémentation Python de référence.
 
 Écrite d'après le contrat seul, indépendamment du code C++ de bathycore/model, pour servir de
 lecture croisée. Python >= 3.10, bibliothèque standard seule.
@@ -44,17 +44,20 @@ VERSION = 1
 FIXED_HEADER = 40          # octets avant le bloc JSON
 BASE_RECORD = 36           # enregistrement sans extension
 EXT_RECORD = 52            # avec les attributs de fond
+THU_RECORD = 56            # avec thu (contrat C2 v0.13)
 
 # masque des champs présents (§ 6.3)
-M_TVU, M_FIX, M_BI, M_E1, M_E2, M_FKHZ, M_CHAN = (1 << i for i in range(7))
+M_TVU, M_FIX, M_BI, M_E1, M_E2, M_FKHZ, M_CHAN, M_THU = (1 << i for i in range(8))
 M_EXTENSION = M_BI | M_E1 | M_E2 | M_FKHZ | M_CHAN
-M_KNOWN = 0x7F
+M_KNOWN = 0xFF
+M_KNOWN_V012 = 0x7F        # champs connus jusqu'au contrat v0.12 (sans thu)
 
 # qualité (§ 6.4)
 VALID, DOUBTFUL, REJECTED, INTERPOLATED = 0, 1, 2, 3
 
-CSV_FIELDS = ["t_us", "lat", "lon", "z", "tvu", "state", "simulated", "dr", "replay", "edited",
-              "stream", "fix", "bi", "e1", "e2", "f_khz", "chan"]
+CSV_FIELDS_V012 = ["t_us", "lat", "lon", "z", "tvu", "state", "simulated", "dr", "replay", "edited",
+                   "stream", "fix", "bi", "e1", "e2", "f_khz", "chan"]
+CSV_FIELDS = CSV_FIELDS_V012 + ["thu"]   # colonne thu facultative à la lecture (CSV d'avant v0.13)
 
 
 class HbjError(Exception):
@@ -80,6 +83,7 @@ class Sounding:
     e2: float | None = None
     f_khz: int | None = None
     chan: int | None = None
+    thu: float | None = None
 
 
 @dataclass
@@ -143,6 +147,8 @@ def encode_record(s: Sounding, mask: int, record_size: int, fill: int = 0) -> by
         fk = (s.f_khz or 0) if mask & M_FKHZ else 0
         ch = (255 if s.chan is None else s.chan) if mask & M_CHAN else 255
         rec += struct.pack("<fffHBB", bi, e1, e2, fk, ch, 0)
+    if record_size >= THU_RECORD and mask & M_THU:   # sans le bit : octets de remplissage (fichier d'avant thu)
+        rec += struct.pack("<f", _absent_f(s.thu))
     if record_size < len(rec):           # seulement pour fabriquer des fichiers invalides
         return rec[:record_size]
     return rec + bytes([fill]) * (record_size - len(rec))
@@ -160,7 +166,7 @@ class Writer:
 
     def __init__(self, path: str, h: Header, fill: int = 0):
         if h.record_size == 0:
-            h.record_size = EXT_RECORD if h.mask & M_EXTENSION else BASE_RECORD
+            h.record_size = THU_RECORD if h.mask & M_THU else EXT_RECORD if h.mask & M_EXTENSION else BASE_RECORD
         self.h, self.fill = h, fill
         self.last: dict[int, int] = {}
         self.fh = open(path, "wb")
@@ -236,6 +242,9 @@ def decode_record(b: bytes, h: Header) -> Sounding:
         s.bi, s.e1, s.e2 = opt(bi, M_BI), opt(e1, M_E1), opt(e2, M_E2)
         s.f_khz = fk if (m & M_FKHZ) and fk != 0 else None
         s.chan = ch if (m & M_CHAN) and ch != 255 else None
+    if h.record_size >= THU_RECORD:     # octets au-delà de 56 : inconnus, ignorés
+        (thu,) = struct.unpack_from("<f", b, 52)
+        s.thu = opt(thu, M_THU)
     return s
 
 
@@ -263,11 +272,11 @@ def _fmt(v) -> str:
     return str(v)
 
 
-def soundings_to_csv(soundings: list[Sounding], out) -> None:
+def soundings_to_csv(soundings: list[Sounding], out, fields: list[str] = CSV_FIELDS) -> None:
     w = csv.writer(out, lineterminator="\n")
-    w.writerow(CSV_FIELDS)
+    w.writerow(fields)
     for s in soundings:
-        w.writerow([_fmt(getattr(s, k)) for k in CSV_FIELDS])
+        w.writerow([_fmt(getattr(s, k)) for k in fields])
 
 
 def soundings_from_csv(path: str) -> list[Sounding]:
@@ -278,7 +287,7 @@ def soundings_from_csv(path: str) -> list[Sounding]:
         for row in csv.DictReader(fh):
             kw = {}
             for k in CSV_FIELDS:
-                v = row[k]
+                v = row.get(k) or ""
                 if v == "":
                     kw[k] = None
                 elif k in ints:
@@ -297,7 +306,7 @@ def soundings_from_csv(path: str) -> list[Sounding]:
 
 def same(a: Sounding, b: Sounding) -> bool:
     """Égalité au bit près ; les flottants 32 bits sont comparés après arrondi float32."""
-    single = {"z", "tvu", "bi", "e1", "e2"}
+    single = {"z", "tvu", "bi", "e1", "e2", "thu"}
     for k in CSV_FIELDS:
         x, y = getattr(a, k), getattr(b, k)
         if k in single and x is not None and y is not None:
@@ -354,7 +363,7 @@ def utf8_console() -> None:
 
 def main(argv: list[str] | None = None) -> int:
     utf8_console()
-    p = argparse.ArgumentParser(description="journal de session .hbj (contrat C2 v0.4, § 6)")
+    p = argparse.ArgumentParser(description="journal de session .hbj (contrat C2 v0.13, § 6)")
     sub = p.add_subparsers(dest="cmd", required=True)
     d = sub.add_parser("dump")
     d.add_argument("hbj")

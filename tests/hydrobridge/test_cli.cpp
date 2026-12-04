@@ -392,7 +392,8 @@ int RecordSession(const fs::path& dir, const std::vector<Line>& capture, double 
 
 bool SameSounding(const model::Sounding& a, const model::Sounding& b) {
   return a.t_us == b.t_us && a.lat == b.lat && a.lon == b.lon && a.z == b.z && a.state == b.state &&
-         a.simulated == b.simulated && a.deadReckoning == b.deadReckoning && a.stream == b.stream && a.fix == b.fix;
+         a.simulated == b.simulated && a.deadReckoning == b.deadReckoning && a.stream == b.stream && a.fix == b.fix &&
+         (a.thu == b.thu || (std::isnan(a.thu) && std::isnan(b.thu)));  // thu : recette 0.7
 }
 
 std::vector<std::string> Glob(const fs::path& dir, const std::string& ext) {
@@ -626,7 +627,7 @@ int TestVesselSession(const fs::path& base, const std::vector<Line>& capture) {
   std::string e;
   CHECK(cli::ReadSoundings(live, a, ha, e));
   CHECK(a.size() > 80);
-  CHECK(ha[0].recipe.compare(0, 11, "direct-0.6-") == 0);
+  CHECK(ha[0].recipe.compare(0, 11, "direct-0.7-") == 0);
   Cli c;
   CHECK(c.run({"rejeu", dir.u8string()}) == 0);
   // En direct, chaque connexion a son fil : au tout début, une sonde peut être reçue avant la première mesure de
@@ -676,7 +677,7 @@ int TestVesselSession(const fs::path& base, const std::vector<Line>& capture) {
   for (size_t i = 0; i < b.size(); ++i) CHECK(SameSounding(s1[i], b[i]));
   CHECK(c.run({"replay", dir.u8string(), "--output", other.u8string(), "--pashr", "gnss=novatel"}) == 0);
   CHECK(cli::ReadSoundings(Glob(other, ".hbj"), s2, h2, e) && s2.size() == b.size());
-  CHECK(h2[0].recipe != hb[0].recipe && h2[0].recipe.compare(0, 11, "direct-0.6-") == 0);
+  CHECK(h2[0].recipe != hb[0].recipe && h2[0].recipe.compare(0, 11, "direct-0.7-") == 0);
   size_t heaveChanged = 0;
   for (size_t i = 0; i < b.size(); ++i) {
     CHECK(s2[i].t_us == b[i].t_us && s2[i].lat == b[i].lat && s2[i].lon == b[i].lon);
@@ -791,7 +792,7 @@ int TestN2kSession(const fs::path& base, const std::vector<Line>& capture, const
   std::vector<cli::JournalFile> ha, hb;
   std::string e;
   CHECK(cli::ReadSoundings(live, a, ha, e));
-  CHECK(ha[0].recipe.compare(0, 11, "direct-0.6-") == 0);
+  CHECK(ha[0].recipe.compare(0, 11, "direct-0.7-") == 0);
   CHECK(a.size() > (t10 ? 120u : 700u));  // T09 : ≈ 600 sondes PGN 128267 + 240 DPT ; T10 : 20 s
   if (t10) {  // heure GNSS : première mesure à ≈ 0,25 s (horloge du HS75) ; heure du PC : ≥ 2 s
     const int64_t first = std::min_element(a.begin(), a.end(), [](const model::Sounding& x, const model::Sounding& y) {
@@ -992,7 +993,42 @@ int TestGnssSession(const fs::path& base, const std::vector<Line>& capture) {
       std::printf("sonde %zu : direct lat=%.9f estime %d, rejeu lat=%.9f estime %d\n", i, a[i].lat,
                   a[i].deadReckoning ? 1 : 0, b[i].lat, b[i].deadReckoning ? 1 : 0);
   CHECK(diff == 0);
-  std::printf("qualité GNSS (T11) : rejeu de %zu sondes (%zu à l'estime) identique au direct : OK\n", a.size(), dr);
+  // résumé GNSS (A-VALIDER Q39 f) : rejeu et info rejouent le même brut hors ligne, lignes identiques ; seule leur
+  // présence est contrôlée (le brut reçu à ×20 dépend de la vitesse de la machine ; nombres et durées contrôlés sur la
+  // capture par hydrobridge_t11_compteurs)
+  const auto gnssLines = [](const std::vector<std::string>& o) {
+    std::vector<std::string> v;
+    bool in = false;
+    for (const auto& l : o) {
+      if (l.rfind("  GNSS : ", 0) == 0) in = true;
+      else if (in && l.rfind("    ", 0) != 0 && l.rfind("  positions écartées", 0) != 0 &&
+               l.rfind("  changements de récepteur", 0) != 0)
+        in = false;
+      if (in) v.push_back(l);
+    }
+    return v;
+  };
+  const std::vector<std::string> gr = gnssLines(c.out);
+  const auto has = [&](const char* k) {
+    return std::any_of(gr.begin(), gr.end(), [&](const std::string& l) { return l.find(k) != std::string::npos; });
+  };
+  // sondes à l'estime (dr > 0) : au moins une période d'estime, du récepteur ou de HydroBridge selon le rythme reçu
+  if (!has("RTK fixe") || !has("    estime ") || !has("positions écartées : ") || !has("changements de récepteur : ")) {
+    c.dump();
+    return 1;
+  }
+  CHECK(c.run({"info", dir.u8string()}) == 0);
+  const std::vector<std::string> gi = gnssLines(c.out);
+  if (gi != gr) {
+    c.dump();
+    return 1;
+  }
+  CHECK(c.run({"info", dir.u8string(), "--json"}) == 0 && !c.out.empty());
+  CHECK(c.out.back().find("\"gnss\":{\"fix_s\":{") != std::string::npos);
+  CHECK(c.out.back().find("\"by\":\"hydrobridge\"") != std::string::npos);
+  std::printf("qualité GNSS (T11) : rejeu de %zu sondes (%zu à l'estime) identique au direct, thu comprise ; "
+              "résumé GNSS de rejeu et info identique (%zu lignes) : OK\n", a.size(), dr, gr.size());
+  for (const auto& l : gr) std::printf("  | %s\n", l.c_str());
   return 0;
 }
 

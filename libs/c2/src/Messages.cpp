@@ -206,6 +206,7 @@ std::string Encode(const Soundings& m) {
   IntColumn(w, "q", m.q);
   IntColumn(w, "fix", m.fix);
   RealColumn(w, "tvu", m.tvu, 1e3);
+  RealColumn(w, "thu", m.thu, 1e3);
   RealColumn(w, "bi", m.bi, 1e2);
   RealColumn(w, "e1", m.e1, 1e4);
   RealColumn(w, "e2", m.e2, 1e4);
@@ -427,7 +428,7 @@ bool Decode(const Json& j, Soundings& m, std::string& err) {
   struct OptR {
     const char* name;
     std::vector<double>* v;
-  } orr[] = {{"tvu", &m.tvu}, {"bi", &m.bi}, {"e1", &m.e1}, {"e2", &m.e2}};
+  } orr[] = {{"tvu", &m.tvu}, {"thu", &m.thu}, {"bi", &m.bi}, {"e1", &m.e1}, {"e2", &m.e2}};
   for (const auto& o : orr) {
     if (!j.has(o.name)) continue;
     if (!ReadReals(j[o.name], o.name, *o.v, true, err)) return false;
@@ -513,6 +514,7 @@ void ToSoundings(const Soundings& m, std::vector<model::Sounding>& out) {
     if (!m.fix.empty() && m.fix[i] >= 0 && m.fix[i] <= model::kFixMax) s.fix = static_cast<uint8_t>(m.fix[i]);
     s.deadReckoning = s.fix == 6;
     if (!m.tvu.empty()) s.tvu = static_cast<float>(m.tvu[i]);
+    if (!m.thu.empty()) s.thu = static_cast<float>(m.thu[i]);
     if (!m.bi.empty()) s.bi = static_cast<float>(m.bi[i]);
     if (!m.e1.empty()) s.e1 = static_cast<float>(m.e1[i]);
     if (!m.e2.empty()) s.e2 = static_cast<float>(m.e2[i]);
@@ -523,7 +525,7 @@ void ToSoundings(const Soundings& m, std::vector<model::Sounding>& out) {
 
 void FromSoundings(const model::Sounding* s, size_t n, uint32_t fieldMask, Soundings& m) {
   m.dt.clear(); m.lat.clear(); m.lon.clear(); m.z.clear(); m.q.clear();
-  m.fix.clear(); m.tvu.clear(); m.bi.clear(); m.e1.clear(); m.e2.clear(); m.chan.clear(); m.fkhz.clear();
+  m.fix.clear(); m.tvu.clear(); m.thu.clear(); m.bi.clear(); m.e1.clear(); m.e2.clear(); m.chan.clear(); m.fkhz.clear();
   if (n == 0) return;
   m.t0 = s[0].t_us;
   m.stream = s[0].stream;
@@ -538,6 +540,7 @@ void FromSoundings(const model::Sounding* s, size_t n, uint32_t fieldMask, Sound
     m.q.push_back(static_cast<int>(x.state));
     if (fieldMask & model::mask::kFix) m.fix.push_back(x.fix == model::kFixUnknown ? -1 : x.fix);
     if (fieldMask & model::mask::kTvu) m.tvu.push_back(static_cast<double>(x.tvu));
+    if (fieldMask & model::mask::kThu) m.thu.push_back(static_cast<double>(x.thu));
     if (fieldMask & model::mask::kBi) m.bi.push_back(static_cast<double>(x.bi));
     if (fieldMask & model::mask::kE1) m.e1.push_back(static_cast<double>(x.e1));
     if (fieldMask & model::mask::kE2) m.e2.push_back(static_cast<double>(x.e2));

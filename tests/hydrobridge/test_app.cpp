@@ -653,6 +653,13 @@ int TestN2kState(const fs::path& dir, const std::vector<Line>& cap) {
   const Json& lat = st["live"]["latency_s"];
   CHECK(std::fabs(lat["sounders"]["n2k/35"].num() - 0.2) < 1e-9 && std::fabs(lat["connections"]["n2k"].num() - 0.05) < 1e-9);
   CHECK(st["live"]["path_offsets"].isArray() && st["live"]["path_offsets"].size() == 0);
+  // T11 (A-VALIDER Q39 f) : récepteur suivi, modèle (PGN 126996), fix, estime, positions écartées
+  const Json& gn = st["live"]["gnss"];
+  CHECK(gn["receiver"].str() == "n2k/10" && gn["connection"].str() == "n2k" && gn["device"].str() == "10" &&
+        gn["model"].str() == "HS75" && gn["sentence"].str().compare(0, 4, "PGN ") == 0);
+  CHECK(gn["fix"].integer() >= 1 && gn["fix"].integer() <= 8 && gn["receivers"].integer() == 1 &&
+        gn.has("satellites") && gn.has("hdop") && gn.has("dr") && std::fabs(gn["dr_max_s"].num() - 10) < 1e-9);
+  CHECK(gn["discarded"].has("jumps") && gn["discarded"].has("frozen") && gn.has("switches"));
   // le DST810 réclame l'adresse 36 (même NAME) : signalé « passé de 35 à 36 », modèle repris
   std::string claim36 = claim35;
   claim36.replace(claim36.find("18EEFF23"), 8, "18EEFF24");

@@ -154,6 +154,7 @@ struct Client::Impl {
       l.flags = static_cast<uint8_t>(static_cast<int>(x.state) | (x.simulated ? 4 : 0) | (x.deadReckoning ? 8 : 0));
       l.fix = x.fix;
       l.stream = x.stream;
+      l.thu = x.thu;
       data.push_back(l);
     }
     v.received += s.size();

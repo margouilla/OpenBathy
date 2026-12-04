@@ -322,6 +322,68 @@ std::string LatencyText(const process::RecipeOptions& o) {
   return t;
 }
 
+// Nom d'un code fix (contrat C2 § 2 bis)
+std::string FixName(int fix) {
+  switch (fix) {
+    case 0: return Tr("aucun fix");
+    case 1: return Tr("autonome");
+    case 2: return Tr("DGNSS");
+    case 3: return Tr("précis");
+    case 4: return Tr("RTK fixe");
+    case 5: return Tr("RTK flottant");
+    case 6: return Tr("estime");
+    case 7: return Tr("manuel");
+    case 8: return Tr("simulateur");
+    default: return Format(Tr("code {0}"), {std::to_string(fix)});
+  }
+}
+
+std::string Span(double s) {  // durée lisible : « 12 s », « 3 min 05 s », « 1 h 02 min »
+  const long long n = static_cast<long long>(s + 0.5);
+  char b[64];
+  if (n < 60) std::snprintf(b, sizeof b, "%lld s", n);
+  else if (n < 3600) std::snprintf(b, sizeof b, "%lld min %02lld s", n / 60, n % 60);
+  else std::snprintf(b, sizeof b, "%lld h %02lld min", n / 3600, n / 60 % 60);
+  return b;
+}
+
+// Qualité GNSS (T11, A-VALIDER Q39 f) : temps par code fix, périodes d'estime, positions écartées, changements
+void PrintGnss(const CliContext& c, const process::RecipeGnssSummary& g) {
+  std::string t;
+  for (const auto& kv : g.fixSeconds)
+    t += (t.empty() ? "" : ", ") + FixName(kv.first) + " " + Span(kv.second);
+  c.out(Format(Tr("  GNSS : {0}"), {t.empty() ? Tr("aucune position") : t}));
+  for (const auto& d : g.drPeriods)
+    c.out(Format(d.hb ? Tr("    estime de HydroBridge (depuis {0}) : {1} → {2} ({3})")
+                      : Tr("    estime du récepteur {0} : {1} → {2} ({3})"),
+                 {d.receiver, TextUtcNs(d.startUtcNs), TextUtcNs(d.endUtcNs),
+                  Span(double(d.endUtcNs - d.startUtcNs) * 1e-9)}));
+  const auto count = [](uint64_t n, const char* one, const char* many) {
+    return Format(Tr(n > 1 ? many : one), {std::to_string(n)});
+  };
+  c.out(Format(Tr("  positions écartées : {0}, {1}"),
+               {count(g.jumps, "{0} saut", "{0} sauts"),
+                count(g.frozen, "{0} position figée", "{0} positions figées")}));
+  c.out(Format(Tr("  changements de récepteur : {0}"), {std::to_string(g.switches.size())}));
+  for (const auto& sw : g.switches)
+    c.out("    " + TextUtcNs(sw.utcNs) + "  " +
+          (sw.from.empty() ? Format(Tr("premier récepteur {0}"), {sw.to}) : sw.from + " → " + sw.to));
+}
+
+void JsonGnss(JsonWriter& w, const process::RecipeGnssSummary& g) {
+  w.key("gnss").beginObject().key("fix_s").beginObject();
+  for (const auto& kv : g.fixSeconds) w.key(std::to_string(kv.first)).value(kv.second);
+  w.endObject().key("dead_reckoning").beginArray();
+  for (const auto& d : g.drPeriods)
+    w.beginObject().key("by").value(d.hb ? "hydrobridge" : "receiver").key("receiver").value(d.receiver)
+        .key("start_ns").value(d.startUtcNs).key("end_ns").value(d.endUtcNs).endObject();
+  w.endArray().key("discarded").beginObject().key("jumps").value(g.jumps).key("frozen").value(g.frozen);
+  w.endObject().key("switches").beginArray();
+  for (const auto& sw : g.switches)
+    w.beginObject().key("t_ns").value(sw.utcNs).key("from").value(sw.from).key("to").value(sw.to).endObject();
+  w.endArray().endObject();
+}
+
 void JsonClock(JsonWriter& w, const process::RecipeClock& k, const std::vector<process::RecipeSource>& sources) {
   w.key("clock").beginObject().key("reference").value(k.gnss ? "gnss" : "system").key("connection");
   if (k.gnss && k.source >= 0 && k.source < static_cast<int>(sources.size()))
@@ -461,7 +523,7 @@ void JsonJournal(JsonWriter& w, const JournalStats& st) {
   w.endObject();
 }
 
-void PrintRaw(const CliContext& c, const RawSessionInfo& s, const RawScan& sc) {
+void PrintRaw(const CliContext& c, const RawSessionInfo& s, const RawScan& sc, const process::RecipeGnssSummary& g) {
   c.out(Format(Tr("brut : session {0}"), {s.sessionId}));
   if (s.simulated) c.out(Tr("  SIMULATION : données simulées (HydroSim)"));
   c.out(Format(Tr("  HydroBridge {0} ; installation {1}"),
@@ -514,6 +576,7 @@ void PrintRaw(const CliContext& c, const RawSessionInfo& s, const RawScan& sc) {
   c.out(Format(Tr("  horloge : {0}"), {ClockText(k, s.sources)}));
   const std::string lat = LatencyText(s.recipe);
   if (!lat.empty()) c.out(Format(Tr("  latences : {0}"), {lat}));
+  PrintGnss(c, g);
   c.out(Format(Tr("  événements : {0}"), {std::to_string(sc.events.size())}));
   constexpr size_t kMaxEvents = 30;
   size_t shown = 0;
@@ -527,7 +590,7 @@ void PrintRaw(const CliContext& c, const RawSessionInfo& s, const RawScan& sc) {
   }
 }
 
-void JsonRaw(JsonWriter& w, const RawSessionInfo& s, const RawScan& sc) {
+void JsonRaw(JsonWriter& w, const RawSessionInfo& s, const RawScan& sc, const process::RecipeGnssSummary& g) {
   w.beginObject().key("kind").value("raw").key("session").value(s.sessionId).key("simulated").value(s.simulated);
   w.key("hb_version").value(s.hbVersion).key("host_id").value(s.hostId);
   w.key("hydrosim_session");
@@ -571,6 +634,7 @@ void JsonRaw(JsonWriter& w, const RawSessionInfo& s, const RawScan& sc) {
   }
   w.key("clock_marks").value(sc.clockMarks);
   JsonClock(w, RawClock(s, sc), s.sources);
+  JsonGnss(w, g);
   w.key("latency_s").beginObject().key("sounders").beginObject();
   for (const auto& kv : s.recipe.sounderLatencyNs) w.key(kv.first).value(double(kv.second) * 1e-9);
   w.endObject().key("connections").beginObject();
@@ -627,7 +691,12 @@ int CmdInfo(const Parsed& p, const CliContext& c) {
         c.err(err);
         return kFail;
       }
-      if (json) JsonRaw(w, s, sc); else PrintRaw(c, s, sc);
+      process::RecipeGnssSummary g;  // qualité GNSS : la recette de la session rejoue le brut (sans journal)
+      if (!service::ReplayGnssSummary(MakeReplayFeed(s, c.stop), s.recipe, g, err)) {
+        c.err(err);
+        return kFail;
+      }
+      if (json) JsonRaw(w, s, sc, g); else PrintRaw(c, s, sc, g);
       any = true;
     }
   }
@@ -762,6 +831,7 @@ int CmdReplayOffline(const Parsed& p, const CliContext& c, const RawSessionInfo&
   for (const auto& po : r.pathOffsets)  // T10b : information, jamais appliquée
     c.out(Format(Tr("  écart entre chemins : {0} en avance de {1} s sur {2} (mesuré à {3})"),
                  {po.ahead, Seconds(double(po.offsetNs) * 1e-9, false), po.behind, TextUtcNs(po.atUtcNs)}));
+  PrintGnss(c, r.gnss);
   if (r.counters.systemTime)
     c.out(Format(Tr("  {0} sondes datées à l'heure de l'ordinateur (aucune heure GNSS)"),
                  {std::to_string(r.counters.systemTime)}));
@@ -863,6 +933,10 @@ int CmdReplayServe(const Parsed& p, const CliContext& c, const RawSessionInfo& s
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
   }
   const std::string rerr = svc.replayError();
+  // phrases encore en file du renvoi : envoyées avant le bilan (au plus 2 s ; sinon le compte dépendrait de la
+  // charge de la machine)
+  for (int i = 0; i < 200 && !interrupted && svc.forwardStatus().pending > 0; ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
   svc.stopRecording();
   const auto rc = svc.recipeCounters();
   const auto fw = svc.forwardStatus();

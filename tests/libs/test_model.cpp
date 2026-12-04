@@ -65,19 +65,22 @@ bool Same(const Sounding& a, const Sounding& b) {
          SameF(a.tvu, b.tvu) && a.state == b.state && a.simulated == b.simulated &&
          a.deadReckoning == b.deadReckoning && a.replay == b.replay && a.edited == b.edited &&
          a.stream == b.stream && a.fix == b.fix && SameF(a.bi, b.bi) && SameF(a.e1, b.e1) &&
-         SameF(a.e2, b.e2) && a.f_khz == b.f_khz && a.chan == b.chan;
+         SameF(a.e2, b.e2) && a.f_khz == b.f_khz && a.chan == b.chan && SameF(a.thu, b.thu);
 }
 void Print(const char* what, const Sounding& s) {
   std::printf("  %s : t %lld lat %.9f lon %.9f z %.9g tvu %.9g état %d sim %d estime %d rejeu %d édité %d "
-              "flux %u fix %u bi %.9g e1 %.9g e2 %.9g f_khz %u voie %u\n",
+              "flux %u fix %u bi %.9g e1 %.9g e2 %.9g f_khz %u voie %u thu %.9g\n",
               what, static_cast<long long>(s.t_us), s.lat, s.lon, s.z, s.tvu, static_cast<int>(s.state),
               s.simulated, s.deadReckoning, s.replay, s.edited, s.stream, s.fix, s.bi, s.e1, s.e2, s.f_khz,
-              s.chan);
+              s.chan, s.thu);
 }
 
-// ---- CSV des sondes (format de tools/hbj.py : colonnes fixes, champ vide = absent)
+// ---- CSV des sondes (format de tools/hbj.py : colonnes fixes, champ vide = absent ; « thu » en 18e colonne depuis
+// le contrat C2 v0.13, absente des CSV d'avant)
 const char* const kCsvFields[] = {"t_us", "lat", "lon", "z", "tvu", "state", "simulated", "dr", "replay",
-                                  "edited", "stream", "fix", "bi", "e1", "e2", "f_khz", "chan"};
+                                  "edited", "stream", "fix", "bi", "e1", "e2", "f_khz", "chan", "thu"};
+// masque complet d'avant thu (fichiers de référence du contrat v0.12)
+constexpr uint32_t kMaskV012 = mask::kAll & ~mask::kThu;
 
 std::vector<std::string> Split(const std::string& line) {
   std::vector<std::string> v;
@@ -97,13 +100,14 @@ bool ReadCsv(const std::string& path, std::vector<Sounding>& out, std::string& e
   std::string line;
   std::getline(in, line);
   const auto head = Split(line);
-  if (head.size() != 17) { err = "entête CSV inattendu : " + path; return false; }
-  for (size_t i = 0; i < 17; ++i)
+  const size_t cols = head.size();
+  if (cols != 17 && cols != 18) { err = "entête CSV inattendu : " + path; return false; }
+  for (size_t i = 0; i < cols; ++i)
     if (head[i] != kCsvFields[i]) { err = "colonne CSV inattendue : " + head[i]; return false; }
   while (std::getline(in, line)) {
     if (line.empty() || line == "\r") continue;
     const auto f = Split(line);
-    if (f.size() != 17) { err = "ligne CSV de " + std::to_string(f.size()) + " champs"; return false; }
+    if (f.size() != cols) { err = "ligne CSV de " + std::to_string(f.size()) + " champs"; return false; }
     auto F = [&](int i) { return f[i].empty() ? kNoValue : static_cast<float>(std::strtod(f[i].c_str(), nullptr)); };
     auto U = [&](int i, unsigned long absent) {
       return f[i].empty() ? absent : std::strtoul(f[i].c_str(), nullptr, 10);
@@ -126,6 +130,7 @@ bool ReadCsv(const std::string& path, std::vector<Sounding>& out, std::string& e
     s.e2 = F(14);
     s.f_khz = static_cast<uint16_t>(U(15, kFkhzUnknown));
     s.chan = static_cast<uint8_t>(U(16, kChanUnknown));
+    if (cols == 18) s.thu = F(17);
     out.push_back(s);
   }
   return true;
@@ -186,6 +191,7 @@ Sounding Sample(int i) {
   s.e2 = 25.0f + 0.5f * static_cast<float>(i);
   s.f_khz = static_cast<uint16_t>(50 + i);
   s.chan = static_cast<uint8_t>(i % 3);
+  s.thu = 0.3f + 0.01f * static_cast<float>(i);
   return s;
 }
 
@@ -208,6 +214,7 @@ Sounding Expected(Sounding s, uint32_t m) {
   if (!(m & mask::kE2)) s.e2 = kNoValue;
   if (!(m & mask::kFkhz)) s.f_khz = kFkhzUnknown;
   if (!(m & mask::kChan)) s.chan = kChanUnknown;
+  if (!(m & mask::kThu)) s.thu = kNoValue;
   return s;
 }
 
@@ -307,7 +314,23 @@ int TestBytes() {
   // enregistrement de 36 octets : pas d'extension
   DecodeRecord(rec, mask::kAll, 36, back);
   CHECK(std::isnan(back.bi) && back.f_khz == kFkhzUnknown && back.chan == kChanUnknown && back.fix == 9);
-  std::printf("octets du format (petit-boutien, bits de qualité, fix dans le flux) : OK\n");
+  CHECK(std::isnan(back.thu));
+  // thu (contrat C2 v0.13) : octets 52 à 55, enregistrement de 56 octets
+  s.thu = 0.25f;  // 0x3E800000
+  uint8_t rec56[56];
+  EncodeRecord(s, mask::kAll, 56, rec56);
+  const uint8_t wantThu[4] = {0x00, 0x00, 0x80, 0x3E};
+  CHECK(std::memcmp(rec56 + 52, wantThu, 4) == 0);
+  DecodeRecord(rec56, mask::kAll, 56, back);
+  CHECK(back.thu == 0.25f);
+  DecodeRecord(rec56, kMaskV012, 56, back);  // bit thu à 0 : inconnue malgré les octets
+  CHECK(std::isnan(back.thu));
+  DecodeRecord(rec56, mask::kAll, 52, back);  // enregistrement de 52 octets : pas de thu
+  CHECK(std::isnan(back.thu));
+  EncodeRecord(s, kMaskV012, 56, rec56);
+  const uint8_t nanThu[4] = {0x00, 0x00, 0xC0, 0x7F};
+  CHECK(std::memcmp(rec56 + 52, nanThu, 4) == 0);
+  std::printf("octets du format (petit-boutien, bits de qualité, fix dans le flux, thu) : OK\n");
   return 0;
 }
 
@@ -316,7 +339,7 @@ int TestLimits(const fs::path& dir) {
   const std::string f = U8(dir / "limites.hbj");
   std::string err;
   HbjWriter w;
-  CHECK(!w.create(f, SampleHeader(0x80), err) && !err.empty());  // bit réservé du masque
+  CHECK(!w.create(f, SampleHeader(0x100), err) && !err.empty());  // bit réservé du masque
   CHECK(w.create(f, SampleHeader(mask::kFix), err));
   CHECK(w.header().recordSize == 36);
   Sounding ok = Sample(1), bad = Sample(2);
@@ -411,10 +434,11 @@ int TestRefused(const fs::path& dir) {
 int TestReference(const fs::path& dir) {
   struct Ref { const char* hbj; const char* csv; uint16_t rs; uint32_t m; uint64_t n; };
   const Ref refs[] = {{"ref_36.hbj", "ref_36.csv", 36, 0, 300},
-                      {"ref_52.hbj", "ref_52.csv", 52, mask::kAll, 300},
+                      {"ref_52.hbj", "ref_52.csv", 52, kMaskV012, 300},
                       {"ref_tronque.hbj", "ref_tronque.csv", 36, 0, 39},
-                      {"ref_60.hbj", "ref_60.csv", 60, mask::kAll, 40},
-                      {"ref_masque.hbj", "ref_masque.csv", 52, mask::kAll & ~mask::kTvu, 40}};
+                      {"ref_60.hbj", "ref_60.csv", 60, kMaskV012, 40},
+                      {"ref_masque.hbj", "ref_masque.csv", 52, kMaskV012 & ~mask::kTvu, 40},
+                      {"ref_56.hbj", "ref_56.csv", 56, mask::kAll, 300}};
   std::string err;
   for (const Ref& x : refs) {
     HbjReader r;
@@ -426,7 +450,7 @@ int TestReference(const fs::path& dir) {
     CHECK(CompareFile(Data(x.hbj), Data(x.csv), false) == 0);
   }
   // le C++ écrit les mêmes octets que tools/hbj.py pour le même contenu
-  for (const Ref& x : {refs[0], refs[1]}) {
+  for (const Ref& x : {refs[0], refs[1], refs[5]}) {
     HbjReader r;
     CHECK(r.open(Data(x.hbj), err));
     std::vector<Sounding> ss;
@@ -448,7 +472,7 @@ int TestReference(const fs::path& dir) {
     simulated += s.simulated;
   }
   CHECK(simulated == 300 && doubtful == 5);
-  std::printf("fichiers de référence Python (36, 52, tronqué, 60 octets, masque partiel) : OK ; "
+  std::printf("fichiers de référence Python (36, 52, tronqué, 60 octets, masque partiel, 56 avec thu) : OK ; "
               "octets identiques à l'écriture\n");
   return 0;
 }
@@ -576,6 +600,7 @@ int TestAbsent(const fs::path& dir) {
   r.close();
   CHECK(r.open(f, err) && r.read(0, got, err));
   CHECK(std::isnan(got.tvu) && std::isnan(got.bi) && std::isnan(got.e1) && std::isnan(got.e2));
+  CHECK(std::isnan(got.thu));
   CHECK(got.f_khz == 0 && got.fix == 255 && got.chan == 255);
   std::printf("champ absent (fix et chan à 255 quels que soient les octets) : OK\n");
   return 0;
@@ -655,8 +680,10 @@ int Run(const std::vector<std::string>& args) {
   int fail = TestBytes();
   if (!fail) fail = TestRoundTrip(dir, 0, 36, "rt_36.hbj");
   if (!fail) fail = TestRoundTrip(dir, mask::kTvu | mask::kFix, 36, "rt_36_tvu_fix.hbj");
-  if (!fail) fail = TestRoundTrip(dir, mask::kAll, 52, "rt_52.hbj");
+  if (!fail) fail = TestRoundTrip(dir, kMaskV012, 52, "rt_52.hbj");
   if (!fail) fail = TestRoundTrip(dir, mask::kBi | mask::kChan, 52, "rt_52_partiel.hbj");
+  if (!fail) fail = TestRoundTrip(dir, mask::kAll, 56, "rt_56.hbj");
+  if (!fail) fail = TestRoundTrip(dir, mask::kFix | mask::kThu, 56, "rt_56_thu_fix.hbj");
   if (!fail) fail = TestLimits(dir);
   if (!fail) fail = TestRefused(dir);
   if (!fail) fail = TestReference(dir);

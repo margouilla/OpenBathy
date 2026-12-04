@@ -99,6 +99,14 @@
 //    du récepteur, fix perdu) a moins de `drStartMaxAgeNs` d'écart (la coupure commence moins de 3 s après elle) et
 //    jusqu'à `drHoldNs` (au-delà : sonde écartée) ; sonde marquée estime, fix 6, « douteuse » `drMaxNs` après la
 //    position de départ puis « rejetée » (même règle que l'estime du récepteur).
+// Recette 0.7 (consigne T11b, A-VALIDER Q39 e) : incertitude horizontale `thu` (m, 95 %, S-44) de chaque sonde :
+//  - position de code 1 à 5 ou 8 : précision du fix (autonome 5 m, DGNSS 2 m, précis 1 m, RTK fixe 0,05 m, RTK
+//    flottant 0,5 m ; × HDOP s'il dépasse 1, sauf RTK) ; estime du récepteur (code 6) : précision de la dernière
+//    position valide du récepteur avant l'estime + `drK` × chemin parcouru depuis elle ; autres codes : inconnue ;
+//  - sonde interpolée : la plus grande des deux positions ; estime de HydroBridge : position de départ + `drK` ×
+//    distance de l'estime ; position la plus proche faute de position encadrante : inconnue ;
+//  - plus le bras de levier horizontal × 1° (`headingErrDeg`) quand il est appliqué avec un cap, sa longueur entière
+//    quand il ne l'est pas.
 // Phrases à somme fausse ou absente, unités N2K illisibles : jamais utilisées (elles sont dans le brut).
 // onSentence : fils des connexions ; poll et lectures d'état : fil du service. Toutes les méthodes sont sûres entre
 // fils.
@@ -136,6 +144,7 @@ struct RecipeOptions {
   int64_t drStartMaxAgeNs = 3000000000LL;   // estime : dernière position valide de moins de 3 s au début de la coupure
   int64_t drHoldNs = 60000000000LL;         // estime de HydroBridge : au-delà, sondes écartées
   double drK = 0.05;                        // thu de l'estime : k × distance parcourue (dr_max_s, k : § 8 point 9)
+  double headingErrDeg = 1.0;               // recette 0.7 : thu += bras de levier horizontal × cette erreur de cap
   double jumpMinM = 10.0, jumpFactor = 3.0;
   int jumpConfirm = 3;
   int freezeRepeats = 3;
@@ -206,12 +215,31 @@ struct RecipeGnss {
   bool hbDr = false;
   double drCogDeg = -1, drSpeedMs = -1;
   int receivers = 0;  // récepteurs vus
+  // recette 0.7 (état visible, A-VALIDER Q39 f) : récepteur suivi (« n2k/10 »), dernier message de position
+  // (« PGN 129029 », « GGA »…), âge de l'estime en cours (ns, -1 sans estime ; heure de la recette)
+  std::string receiver, sentence;
+  int64_t drAgeNs = -1;
 };
 
 // Changement de récepteur (recette 0.6, information)
 struct RecipeGnssSwitch {
   int64_t utcNs = 0;
   std::string from, to;  // « n2k/10 », « gnss0183/GP » (connexion/émetteur ou adresse) ; from vide : premier
+};
+
+// Période d'estime (recette 0.7, info et rejeu) : estime annoncée par le récepteur suivi (code 6), ou estime de
+// HydroBridge (de la dernière position valide à la dernière sonde placée à l'estime)
+struct RecipeDrPeriod {
+  bool hb = false;
+  std::string receiver;  // récepteur (estime du récepteur) ou celui de la position de départ
+  int64_t startUtcNs = 0, endUtcNs = 0;
+};
+// Résumé de la qualité GNSS d'une session (A-VALIDER Q39 f)
+struct RecipeGnssSummary {
+  std::map<int, double> fixSeconds;  // code fix → durée (s) des positions du récepteur suivi (écart ≤ 3 s)
+  std::vector<RecipeDrPeriod> drPeriods;  // dans l'ordre du début
+  uint64_t jumps = 0, frozen = 0;          // positions écartées : sauts, périodes de position figée
+  std::vector<RecipeGnssSwitch> switches;  // changements de récepteur
 };
 
 // Source d'une correction (état visible, message status « nav »)
@@ -285,7 +313,7 @@ class DirectRecipe {
 
   void onSentence(int source, int64_t monoNs, std::string_view sentence);
   // Sondes prêtes jusqu'à `nowMono` (position connue ou attente dépassée), ajoutées à `out`, dans l'ordre de chaque
-  // flux. Champs : t, lat, lon, z, état, simulé, estime, flux, fix (masque model::mask::kFix).
+  // flux. Champs : t, lat, lon, z, état, simulé, estime, flux, fix, thu (masque model::mask::kFix | kThu).
   void poll(int64_t nowMono, std::vector<bathycore::model::Sounding>& out);
 
   std::vector<RecipeStream> streams() const;
@@ -295,6 +323,8 @@ class DirectRecipe {
   RecipeClock clock() const;
   // Changements de récepteur GNSS (recette 0.6)
   std::vector<RecipeGnssSwitch> gnssSwitches() const;
+  // Résumé de la qualité GNSS depuis le début (recette 0.7 : info, rejeu)
+  RecipeGnssSummary gnssSummary() const;
   // Dernier écart valable de chaque paire de sondeurs (information seulement)
   std::vector<RecipePathOffset> pathOffsets() const;
   // Options de la recette (latences appliquées : état visible)
@@ -317,6 +347,9 @@ class DirectRecipe {
     int sats = -1;
     double hdop = -1;
     int64_t drStart = -1;  // mono du début de l'estime en cours (fix 6), -1 sinon
+    // recette 0.7 : estime du récepteur (fix 6) : précision de la dernière position valide avant elle (-1 :
+    // inconnue) et chemin parcouru depuis (m)
+    double drBase = -1, drDist = 0;
     double cog = -1;       // route fond vraie (°), -1 inconnue
     int64_t recv = 0;      // réception de la position
     int64_t cogRecv = 0;   // réception de la route fond
@@ -326,6 +359,7 @@ class DirectRecipe {
   struct Gnss {
     int id = 0;            // ordre d'apparition
     std::string name;      // « n2k/10 »
+    std::string sentence;  // dernier message de position (« PGN 129029 », « GGA », « RMC »)
     std::deque<Fix> fixes;
     int64_t lastMono = 0;
     int64_t lastRecv = 0;  // réception de la dernière position acceptée
@@ -413,9 +447,14 @@ class DirectRecipe {
   // Estime de HydroBridge à l'instant `t` : `end` = nombre de points de la piste antérieurs à `t`
   struct DrPos {
     double lat = 0, lon = 0, cog = 0, speed = 0;
+    double dist = 0;  // distance parcourue depuis la position de départ (m)
     size_t from = 0;  // indice de la position de départ dans la piste
   };
   bool deadReckon(size_t end, int64_t t, DrPos& out) const;
+  // Recette 0.7 : estime du récepteur de `x` d'après la position acceptée `prev` du même récepteur (nul : aucune)
+  static void drChain(const Fix* prev, Fix& x);
+  // thu d'une position (m), négative si inconnue
+  double fixThu(const Fix& f) const;
   RecipeGnss gnssState() const;
   int64_t connLatency(int source) const;
   int64_t sounderLatency(int source, const std::string& talker) const;
@@ -454,6 +493,17 @@ class DirectRecipe {
   std::pair<int, std::string> better_{-1, std::string()};  // récepteur meilleur que le suivi, depuis betterSince_
   int64_t betterSince_ = 0;
   std::vector<RecipeGnssSwitch> switches_;
+  // résumé de la qualité GNSS (recette 0.7) : durées par code fix, périodes d'estime (heure de la recette)
+  struct DrSpan {
+    bool hb = false;
+    std::string receiver;
+    int64_t start = 0, end = 0;
+  };
+  std::map<int, double> fixSeconds_;
+  std::vector<DrSpan> drSpans_;
+  bool rxSpanOpen_ = false;                 // estime du récepteur en cours (dernier élément de drSpans_)
+  std::map<int64_t, size_t> hbSpans_;       // position de départ → estime de HydroBridge dans drSpans_
+  void trackAppended(const Fix& f);
   std::deque<Sample> stw_;  // vitesse surface (VHW, 128259)
   std::string lastGnssSig_;
   std::map<std::pair<int, std::string>, Sounder> sounders_;

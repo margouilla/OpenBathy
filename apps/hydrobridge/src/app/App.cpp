@@ -360,6 +360,42 @@ struct App::Impl {
           .key("source_changed").value(j.sourceChanged).endObject();
     w.endArray().endObject();
     const process::RecipeOptions ro = svc.recipeOptions();
+    // GNSS (T11, A-VALIDER Q39 f) : récepteur suivi, fix, estime en cours, positions écartées ; null sans position
+    const process::RecipeGnss gs = svc.recipeGnss();
+    const process::RecipeGnssSummary gsum = svc.recipeGnssSummary();
+    w.key("gnss");
+    if (!gs.known) {
+      w.null();
+    } else {
+      const bool inConns = gs.source >= 0 && gs.source < static_cast<int>(conns.size());
+      std::string model;  // NMEA 2000 : modèle de l'appareil (PGN 126996), vide sinon
+      if (inConns) {
+        const auto& c = conns[static_cast<size_t>(gs.source)];
+        for (const auto& d : c.devices)
+          if (std::to_string(d.first) == gs.talker) model = d.second.model;
+      }
+      w.beginObject().key("receiver").value(gs.receiver).key("connection")
+          .value(inConns ? conns[static_cast<size_t>(gs.source)].name : std::string());
+      w.key("device").value(gs.talker).key("model").value(model).key("sentence").value(gs.sentence);
+      w.key("fix").value(gs.fix).key("valid").value(gs.valid).key("satellites");
+      if (gs.satsUsed >= 0) w.value(gs.satsUsed);
+      else w.null();
+      w.key("hdop");
+      if (gs.hdop >= 0) w.value(gs.hdop);
+      else w.null();
+      w.key("receivers").value(gs.receivers).key("dr");
+      if (gs.drSinceUs < 0) {
+        w.null();
+      } else {
+        w.beginObject().key("by").value(gs.hbDr ? "hydrobridge" : "receiver").key("since").value(gs.drSinceUs);
+        w.key("age_s").value(double(std::max<int64_t>(0, gs.drAgeNs)) * 1e-9);
+        if (gs.hbDr) w.key("cog_deg").value(gs.drCogDeg).key("speed_ms").value(gs.drSpeedMs);
+        w.endObject();
+      }
+      w.key("dr_max_s").value(double(ro.drMaxNs) * 1e-9);
+      w.key("discarded").beginObject().key("jumps").value(gsum.jumps).key("frozen").value(gsum.frozen).endObject();
+      w.key("switches").value(static_cast<uint64_t>(gsum.switches.size())).endObject();
+    }
     w.key("latency_s").beginObject().key("sounders").beginObject();
     for (const auto& kv : ro.sounderLatencyNs) w.key(kv.first).value(double(kv.second) * 1e-9);
     w.endObject().key("connections").beginObject();

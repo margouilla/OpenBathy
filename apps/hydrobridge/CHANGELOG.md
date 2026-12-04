@@ -2,6 +2,29 @@
 
 ## Non publié
 
+### 2026-12-04 — T11b : recette « direct » 0.7, incertitude horizontale `thu`, état GNSS
+
+- **Recette « direct » 0.7** (contrat C2 v0.13, A-VALIDER Q39 e ; identifiant `direct-0.7-<empreinte>`) : `thu` de
+  chaque sonde (m, 95 %, S-44) — précision du fix (autonome 5 m, DGNSS 2 m, précis 1 m × HDOP au-delà de 1, RTK fixe
+  0,05 m, flottant 0,5 m), + `k` × distance parcourue depuis le début de l'estime (récepteur ou HydroBridge), + bras
+  de levier × 1° d'erreur de cap (tout le bras sans cap). Mêmes positions et états qu'en 0.6. Description JSON :
+  objet `thu`.
+- `thu` dans le `.hbj` (enregistrements de 56 octets, bit 7 du masque) et dans la colonne `thu` des messages
+  `soundings` (direct et `fetch`).
+- **État** `live.gnss` (interface de commande) : récepteur suivi, modèle, message, fix, satellites, HDOP, récepteurs
+  vus, estime en cours (récepteur ou HydroBridge, depuis, route et vitesse), positions écartées, changements.
+- **Page** (carte *Direct*, A-VALIDER Q39 f) : ligne GNSS sous « Horloge », en couleur d'alerte pendant une
+  estime ; « Positions écartées : … » s'il y en a.
+- **`info` et `rejeu`** : qualité GNSS — temps par code `fix`, périodes d'estime (récepteur, HydroBridge),
+  positions écartées, changements de récepteur (`info` rejoue le brut avec la recette de la session, sans journal ;
+  `info --json` : objet `gnss`).
+- **Essais** : `thu` calculée indépendamment (`tools/gnss_rules.py`, tous les calculs attendus T04 à T11) et
+  comparée au C++ ; résumé GNSS comparé au calcul indépendant ; erreur au-delà de `thu` ≤ 5 % contrôlée pour le RTK
+  flottant, le Garmin et l'estime du récepteur (RTK fixe 34 % et estime de HydroBridge 7 % : A-VALIDER Q40) ;
+  rejeu = direct `thu` comprise ; T04 à T11 inchangés en position et état.
+- **Correction** : `rejeu --servir` comptait parfois quelques phrases renvoyées de moins sur une machine chargée
+  (bilan écrit avant l'envoi des dernières phrases en file) ; il attend désormais la fin de la file.
+
 ### 2026-12-04 — T11a : recette « direct » 0.6, qualité GNSS et estime
 
 - **Recette « direct » 0.6** (contrat C2 v0.12 § 2 bis et § 3 bis, A-VALIDER Q39 a à d ; identifiant

@@ -2,6 +2,14 @@
 
 ## Non publié
 
+### 2026-12-04 — `model`, `c2` : incertitude horizontale `thu` (T11b)
+
+- `model` : `Sounding::thu`, bit 7 du masque (`mask::kThu`), enregistrement de 56 octets (`thu` en float32 à
+  l'octet 52, contrat C2 v0.13 § 6) ; les fichiers de 36, 52 et 60 octets restent lus ; nouveau fichier de
+  référence `tests/libs/data/ref_56.hbj`, relu aussi par `tools/hbj.py` (essai croisé).
+- `c2` : colonne facultative `thu` du message `soundings` (m, au mm ; `null` = inconnue), lue et écrite ;
+  `LiveSounding::thu` ; `SessionFetch` demande `thu` dans le `.hbj` reconstitué. Protocole 2.0 inchangé.
+
 ### 2026-12-02 — `c2` : sources des corrections navire dans `status` (T08)
 
 - `c2` : `Status::nav` (`StatusNav`, `StatusNavSource`) — champ `nav` du message `status` (contrat C2 v0.8 § 4.3) :

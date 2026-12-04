@@ -132,7 +132,16 @@ std::string DirectRecipeJson(const process::RecipeOptions& o) {
   j.key("dead_reckoning").beginObject().key("velocity").beginArray().value("COG/SOG").value("heading/STW").endArray();
   j.key("start_max_age_s").value(double(o.drStartMaxAgeNs) * 1e-9);
   j.key("hold_s").value(double(o.drHoldNs) * 1e-9).key("k").value(o.drK).endObject();
-  j.endObject().endObject();
+  j.endObject();
+  // recette 0.7 (consigne T11b, A-VALIDER Q39 e) : incertitude horizontale de chaque sonde (95 %, S-44)
+  j.key("thu").beginObject().key("confidence").value(0.95).key("position").value("gnss.accuracy_m");
+  j.key("receiver_dead_reckoning").value("accuracy of last valid fix + k * path length");
+  j.key("hb_dead_reckoning").value("start fix + k * distance");
+  j.key("interpolation").value("max of both fixes").key("nearest_fix").value("unknown");
+  j.key("heading_error_deg").value(o.headingErrDeg).key("lever_arm").value("horizontal * heading error");
+  j.key("lever_arm_without_heading").value("horizontal length");
+  j.key("tvu").value("unknown").endObject();
+  j.endObject();
   return j.str();
 }
 
@@ -831,6 +840,16 @@ process::RecipeClock Service::recipeClock() const {
   return d_->rec ? d_->rec->recipe->clock() : process::RecipeClock();
 }
 
+process::RecipeGnss Service::recipeGnss() const {
+  std::lock_guard<std::mutex> lk(d_->recM);
+  return d_->rec ? d_->rec->recipe->gnss() : process::RecipeGnss();
+}
+
+process::RecipeGnssSummary Service::recipeGnssSummary() const {
+  std::lock_guard<std::mutex> lk(d_->recM);
+  return d_->rec ? d_->rec->recipe->gnssSummary() : process::RecipeGnssSummary();
+}
+
 std::vector<process::RecipePathOffset> Service::pathOffsets() const {
   std::lock_guard<std::mutex> lk(d_->recM);
   return d_->rec ? d_->rec->recipe->pathOffsets() : std::vector<process::RecipePathOffset>();
@@ -876,6 +895,32 @@ bool Service::simulated() const {
 ServiceStats Service::stats() const {
   std::lock_guard<std::mutex> lk(d_->m);
   return d_->st;
+}
+
+bool ReplayGnssSummary(const ReplayFeed& feed, const process::RecipeOptions& recipe,
+                       process::RecipeGnssSummary& out, std::string& err) {
+  out = process::RecipeGnssSummary();
+  err.clear();
+  process::DirectRecipe r(recipe, feed.sources, [](int64_t t) { return t; });
+  std::vector<Sounding> s;
+  int64_t last = feed.startUtcNs;
+  std::string e;
+  const bool read = feed.forEach(
+      [&](int conn, int64_t utc, std::string_view sentence) {
+        r.onSentence(conn, utc, sentence);
+        last = std::max(last, utc);
+        s.clear();
+        r.poll(last, s);  // sondes résolues au même instant que dans ReplayToJournal : mêmes périodes d'estime
+        return true;
+      },
+      e);
+  if (read) {
+    s.clear();
+    r.poll(last + (int64_t(1) << 50), s);
+  }
+  out = r.gnssSummary();
+  if (!read) err = e;
+  return read;
 }
 
 bool ReplayToJournal(const ReplayFeed& feed, const process::RecipeOptions& recipe, const StoreOptions& store,
@@ -928,6 +973,7 @@ bool ReplayToJournal(const ReplayFeed& feed, const process::RecipeOptions& recip
   result.pashrVariantMissing = r.nav().pashrVariantMissing;
   result.clock = r.clock();
   result.pathOffsets = r.pathOffsets();
+  result.gnss = r.gnssSummary();
   if (!read) {
     err = e;
     return false;

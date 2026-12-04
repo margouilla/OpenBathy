@@ -31,7 +31,11 @@ recorded vessel settings (depth and position of each sounder relative to the GNS
 'automatic' or 'do not correct'; `$PASHR` variant of the connections), clock marks, **clock** (T10:
 `GNSS (n2k, PGN126992) — computer +2.10 s — jump of -2.00 s at …`, the `/hb/clock` marks run through the clock
 model of recipe 0.4, or `computer (no GNSS time received)`), **latencies** set (`n2k/35 0.20 s · sonde0183/SD 0.20 s ·
-n2k (navigation) 0.05 s`), events. NMEA 2000
+n2k (navigation) 0.05 s`), **GNSS quality** (T11b, A-VALIDER Q39 f; the session's recipe replays the raw files
+without writing a journal): time per `fix` code (`GNSS: autonomous 38 s, RTK fixed 2 min 47 s, RTK float 10 s, dead
+reckoning 10 s`), dead-reckoning periods (`receiver dead reckoning gnss0183/GP: … → … (9 s)`, `HydroBridge dead
+reckoning (from n2k/10): … → … (6 s)`), discarded positions (`1 jump, 1 frozen position`) and receiver changes
+(time, from → to), events. NMEA 2000
 connections (T09): encoding, complete messages, incomplete fast-packets, unreadable units, and **devices seen**
 (address, model from PGN 126996, simulated, PGNs received). Journals: format, depth reference, recipe, soundings by state,
 dead-reckoned, replayed, soundings per stream, extent. A damaged raw file (wrong checksum) is **refused**; a raw
@@ -59,7 +63,11 @@ transducer (for example `offset between paths: n2k/35 ahead of sonde0183/SD by 0
 received over NMEA 2000 arrives 0.18 s earlier than over NMEA 0183; C2 contract § 3 bis; information only, to about
 0.04 s). Recipe 0.6 (T11): the dead-reckoning settings (`gnss.dr_max_s`, `gnss.k` in `hydrobridge.json`) are read
 back from the raw files; receiver choice, position checks (jump, frozen position, weak geometry) and HydroBridge's
-own dead reckoning give exactly the live soundings (C2 contract § 2 bis). The result is a new
+own dead reckoning give exactly the live soundings (C2 contract § 2 bis). Recipe 0.7 (T11b): `thu` of each
+sounding (C2 contract § 2 bis), and the **GNSS quality** as `info` shows it (time per `fix` code, dead-reckoning
+periods, discarded positions, receiver changes). `info --json`: object `gnss` (`fix_s`: code → s;
+`dead_reckoning`: `by`, `receiver`, `start_ns`, `end_ns`; `discarded`: `jumps`, `frozen`; `switches`: `t_ns`, `from`,
+`to`). The CSV export has no `thu` column (A-VALIDER Q40). The result is a new
 `.hbj` journal, same name as the live one,
 whose soundings carry the **'replay'** flag (simulated data stay flagged). On a complete session these are the
 same soundings as the live ones.

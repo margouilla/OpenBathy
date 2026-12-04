@@ -81,16 +81,18 @@ def main() -> int:
          run([sys.executable, "-I", "-B", os.path.join(HERE, "make_refdata.py"), "--check"]))
 
     # 2. C++ -> Python
-    for name, m in (("ref_36", "0"), ("ref_52", "0x7f")):
+    for name, m in (("ref_36", "0"), ("ref_52", "0x7f"), ("ref_56", "0xff")):
         out = tmp(f"cpp_{name}.hbj")
         code = run([args.exe, "--write", ref(f"{name}.csv"), out, "--mask", m, "--simulated"])
         if code == 0:
             code = run([sys.executable, "-I", "-B", os.path.join(HERE, "hbj.py"), "compare", out, ref(f"{name}.csv")])
         step(f"C++ écrit {name}, Python relit", code)
 
-    # 3. Python -> C++ (masque complet, puis partiel : tvu + bi + voie)
-    src = hbj.soundings_from_csv(ref("ref_52.csv"))
-    for title, m in (("masque complet", hbj.M_KNOWN), ("masque partiel 0x45", hbj.M_TVU | hbj.M_BI | hbj.M_CHAN)):
+    # 3. Python -> C++ (masque complet avec thu, masque d'avant thu, partiels : tvu + bi + voie ; thu + fix)
+    src = hbj.soundings_from_csv(ref("ref_56.csv"))
+    for title, m in (("masque complet", hbj.M_KNOWN), ("masque d'avant thu 0x7f", hbj.M_KNOWN_V012),
+                     ("masque partiel 0x45", hbj.M_TVU | hbj.M_BI | hbj.M_CHAN),
+                     ("masque partiel 0x82", hbj.M_THU | hbj.M_FIX)):
         out = tmp(f"py_{m:02x}.hbj")
         h = hbj.Header(mask=m, record_size=0, simulated=True, json_text='{"hb_version":"cross_check"}')
         hbj.write_hbj(out, src, h)

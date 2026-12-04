@@ -118,7 +118,7 @@ struct Soundings {
   std::vector<int> q;  // 0 valide, 1 douteux, 2 rejeté, 3 interpolé
   // colonnes facultatives : vide = absente
   std::vector<int> fix;
-  std::vector<double> tvu, bi, e1, e2;
+  std::vector<double> tvu, thu, bi, e1, e2;  // thu : contrat C2 v0.13 (recette « direct » 0.7)
   std::vector<int> chan, fkhz;
 
   size_t size() const { return z.size(); }

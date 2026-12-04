@@ -31,7 +31,11 @@ hydrobridge info …\2026-11-30_1828_213f4876.hbj --json         # un journal, s
   au GNSS ; cap, assiette et pilonnement « automatique » ou « ne pas corriger » ; variante de `$PASHR` des
   connexions), repères d'horloge, **horloge** (T10 : `GNSS (n2k, PGN126992) — ordinateur +2.10 s — saut de -2.00 s
   à …`, repères de `/hb/clock` passés dans le modèle de la recette 0.4, ou `ordinateur (aucune heure GNSS reçue)`),
-  **latences** réglées (`n2k/35 0.20 s · sonde0183/SD 0.20 s · n2k (navigation) 0.05 s`), événements (début et fin
+  **latences** réglées (`n2k/35 0.20 s · sonde0183/SD 0.20 s · n2k (navigation) 0.05 s`), **qualité GNSS** (T11b,
+  A-VALIDER Q39 f ; la recette de la session rejoue le brut, sans écrire de journal) : temps passé par code `fix`
+  (`GNSS : autonome 38 s, RTK fixe 2 min 47 s, RTK flottant 10 s, estime 10 s`), périodes d'estime
+  (`estime du récepteur gnss0183/GP : … → … (9 s)`, `estime de HydroBridge (depuis n2k/10) : … → … (6 s)`),
+  positions écartées (`1 saut, 1 position figée`) et changements de récepteur (heure, de → vers), événements (début et fin
   de session, pertes et retours de source, réglages
   changés, notes). Connexion NMEA 2000 (T09) : encodage (`n2k-ydraw`, `n2k-actisense-ascii`, `n2k-actisense-ngt1`),
   messages complets, fast-packets incomplets, unités illisibles, et **appareils vus** (adresse, modèle donné par
@@ -64,7 +68,10 @@ T10b, il donne aussi l'**écart mesuré entre deux chemins** d'un même transduc
 arrive 0,18 s plus tôt qu'en NMEA 0183 ; contrat C2 § 3 bis ; information seulement, à 0,04 s près environ). Recette 0.6 (T11) : les réglages de l'estime
 (`gnss.dr_max_s`, `gnss.k` de `hydrobridge.json`) sont relus dans le brut ; choix du récepteur, contrôles des
 positions (saut, position figée, géométrie faible) et estime de HydroBridge redonnent exactement le direct (contrat
-C2 § 2 bis). Le
+C2 § 2 bis). Recette 0.7 (T11b) : `thu` de chaque sonde (contrat C2 § 2 bis), et la **qualité GNSS** comme `info`
+(temps par code `fix`, périodes d'estime, positions écartées, changements de récepteur). `info --json` : objet
+`gnss` (`fix_s` : code → s ; `dead_reckoning` : `by`, `receiver`, `start_ns`, `end_ns` ; `discarded` : `jumps`,
+`frozen` ; `switches` : `t_ns`, `from`, `to`). L'export CSV n'a pas de colonne `thu` (A-VALIDER Q40). Le
 résultat est un nouveau journal `.hbj`,
 de même nom que celui du direct, dont les sondes portent la marque **« rejeu »** (données simulées : toujours
 marquées). Sur une session complète, ce sont les mêmes sondes que celles du direct ; c'est la base du

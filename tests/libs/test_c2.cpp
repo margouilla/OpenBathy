@@ -120,6 +120,30 @@ int TestMessages() {
   CHECK(std::isnan(r.tvu[1]) && std::isnan(r.bi[2]) && r.e1.empty() && r.e2.empty());
   // texte court : pas de chiffres inutiles
   CHECK(text.find("\"z\":[12,12.01,12.02]") != std::string::npos);
+  // sans thu (protocole 2.0 d'avant la v0.13) : colonne absente, inconnue pour tout le lot
+  CHECK(text.find("\"thu\"") == std::string::npos && r.thu.empty());
+
+  // avec thu (contrat C2 v0.13) : colonne facultative au mm, null = inconnue pour cette sonde
+  {
+    Soundings bt = b;
+    bt.thu = {0.0683, std::nan(""), 1.25};
+    const std::string tt = Encode(bt);
+    CHECK(tt.find("\"thu\":[0.068,null,1.25]") != std::string::npos);
+    Soundings rt;
+    CHECK(ParseEnvelope(tt, j, type, major, err) && Decode(j, rt, err));
+    CHECK(rt.thu.size() == 3 && std::fabs(rt.thu[0] - 0.068) < 1e-12 && std::isnan(rt.thu[1]) && rt.thu[2] == 1.25);
+    std::vector<model::Sounding> st;
+    ToSoundings(rt, st);
+    CHECK(st[0].thu == 0.068f && std::isnan(st[1].thu) && st[2].thu == 1.25f);
+    Soundings bk;
+    FromSoundings(st.data(), st.size(), model::mask::kFix | model::mask::kThu, bk);
+    CHECK(bk.thu.size() == 3 && std::isnan(bk.thu[1]) && bk.tvu.empty());
+    // colonne de longueur différente : lot refusé
+    Soundings bad = bt;
+    bad.thu.pop_back();
+    CHECK(ParseEnvelope(Encode(bad), j, type, major, err));
+    CHECK(!Decode(j, rt, err));
+  }
 
   // modèle de sonde
   std::vector<model::Sounding> s;
@@ -129,6 +153,7 @@ int TestMessages() {
   Soundings back;
   FromSoundings(s.data(), s.size(), model::mask::kFix | model::mask::kTvu, back);
   CHECK(back.t0 == b.t0 && back.dt == b.dt && back.fix == b.fix && back.simulated && back.chan.empty());
+  CHECK(back.thu.empty() && std::isnan(s[0].thu));  // lot sans thu : inconnue
 
   // refus
   {

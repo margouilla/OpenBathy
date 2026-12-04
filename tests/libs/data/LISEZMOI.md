@@ -27,13 +27,15 @@ contrat, sans le code C++) ; `make_refdata.py --check` vérifie qu'ils sont repr
 | `ref_52.hbj` / `.csv` | mêmes sondes, masque complet (0x7F), 52 octets ; valeurs **inventées** (index *i* de la sonde) : `tvu = 0,05 + 0,01·z`, `fix = 8` (simulateur), `bi = −20 − 0,5·z`, `e1 = 100 + (i mod 50)`, `e2 = 0,25·e1`, `f_khz` = 200 (`dst810`) ou 83 (`hds`), `chan` = 0 | 300 sondes |
 | `ref_tronque.hbj` / `.csv` | 40 premières sondes de `ref_36`, 17 octets coupés (arrêt brutal au milieu d'un enregistrement) | 39 sondes |
 | `ref_60.hbj` / `.csv` | 40 premières sondes de `ref_52`, enregistrements de **60** octets (extension future : 8 octets `0xA5` à sauter) | 40 sondes, comme `ref_52` |
+| `ref_56.hbj` / `.csv` | mêmes sondes que `ref_52`, masque complet (0xFF : bit 7 `thu`, contrat C2 v0.13), **56** octets ; `thu = 0,05 + 0,01·(i mod 200)` (inventée) | 300 sondes |
 | `ref_masque.hbj` / `.csv` | 40 premières sondes de `ref_52`, bit `tvu` du masque mis à 0 alors que les octets portent une valeur | 40 sondes, `tvu` absent |
 | `ref_32.hbj` | entête de `ref_36` avec une taille d'enregistrement de 32 | refusé (< 36) |
 | `ref_v2.hbj` | entête de `ref_36` avec la version de format 2 | refusé (G3) |
 
 Identifiant de session de tous les fichiers : `3f2a0000-0000-4000-8000-0000000000b1`.
 
-CSV : colonnes `t_us,lat,lon,z,tvu,state,simulated,dr,replay,edited,stream,fix,bi,e1,e2,f_khz,chan` ; champ vide =
+CSV : colonnes `t_us,lat,lon,z,tvu,state,simulated,dr,replay,edited,stream,fix,bi,e1,e2,f_khz,chan`, plus `thu` pour
+`ref_56.csv` seulement (les autres CSV sont ceux d'avant la v0.13, inchangés) ; champ vide =
 valeur absente ; flottants écrits exactement (`repr` de Python), comparés au bit près.
 
 ## Archives de `bathycore::util` (`archives/`)

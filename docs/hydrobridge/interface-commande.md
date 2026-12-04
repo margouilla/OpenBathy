@@ -1,7 +1,7 @@
 # HydroBridge — interface de commande (protocole 2.1)
 
 Statut : **v0.2 du 2026-11-30** (T05a ; T05b : `whoami`, `state.now`, page web ; T10b du 2026-12-03 : horloge,
-latences et écarts entre chemins dans `state.live`). Complète le [contrat C2](../contrat-C2.md), qui ne décrit que ce dont
+latences et écarts entre chemins dans `state.live` ; T11b du 2026-12-04 : `state.live.gnss`). Complète le [contrat C2](../contrat-C2.md), qui ne décrit que ce dont
 BathyView a besoin. Même WebSocket (`ws://<hôte>:10120/v2`), même enveloppe (`{"type":…,"proto":…}`), même
 `hello`. Les types ajoutés ici portent `"proto":"2.1"` ; un client 2.0 (BathyView) les ignore (contrat § 4.1).
 Implémentation : `apps/hydrobridge/src/app/App.cpp` ; essai : `tests/hydrobridge/test_app.cpp`.
@@ -96,7 +96,17 @@ port occupé, disque…) ; `message` dans la langue du service.
   `path_offsets` (écart mesuré entre deux sondeurs, contrat C2 § 3 bis ; information, jamais appliqué ; liste vide
   tant que rien n'est sûr) : `ahead`, `behind` (clés des sondeurs : `ahead` reçoit une même profondeur `offset_s`
   avant `behind`), `offset_s` (≥ 0), `at` (µs UTC de la mesure, fin de sa fenêtre de 120 s), `points` (points de
-  grille de 0,1 s comparés), `residual_m` (écart résiduel), `signal_m` (variation du fond dans la fenêtre).
+  grille de 0,1 s comparés), `residual_m` (écart résiduel), `signal_m` (variation du fond dans la fenêtre) ;
+  depuis T11b (A-VALIDER Q39 f), dans `live` :
+  `gnss` (récepteur suivi par la recette, `null` tant qu'aucune position n'est reçue) : `receiver` (« n2k/10 »,
+  « gnss0183/GP » : connexion/adresse ou émetteur), `connection`, `device` (adresse NMEA 2000 ou émetteur NMEA 0183),
+  `model` (modèle de l'appareil NMEA 2000 par le PGN 126996, vide sinon), `sentence` (dernier message de position :
+  `PGN 129029`, `PGN 129025`, `GGA`, `RMC`), `fix` (code du contrat C2 § 2 bis ; 6 pendant une estime), `valid`,
+  `satellites` (utilisés, `null` inconnu), `hdop` (`null` inconnu), `receivers` (récepteurs vus), `dr` (`null` sans
+  estime, sinon `by` : `receiver` | `hydrobridge`, `since` : µs UTC du début, `age_s` ; estime de HydroBridge
+  seulement : `cog_deg`, `speed_ms`), `dr_max_s` (estime au-delà de laquelle les sondes sont rejetées),
+  `discarded` (positions écartées depuis le début de la session : `jumps` sauts, `frozen` périodes de position figée),
+  `switches` (changements de récepteur).
 - **`log`** (abonnés `state`) : `t` (µs UTC), `level` (`info` | `warning` | `error`), `text`.
 - **`config`** (abonnés `config`, après `set_config`) : `config` sans `data_dir`.
 
@@ -113,5 +123,9 @@ Servie sur la même adresse : `GET /` (ou `/index.html`), `/style.css`, `/app.js
 anglais}}` : la table du service ; clé `contexte|texte` quand un même mot a deux traductions). Autre chemin : 404 ;
 autre méthode que `GET` / `HEAD` : 405. En-têtes : `Content-Security-Policy` (rien d'extérieur : scripts, styles
 et connexions vers HydroBridge seulement ; aucun cadre), `Referrer-Policy: no-referrer`, `Cache-Control: no-store`,
-`X-Content-Type-Options: nosniff`. Onglet ouvert par l'adresse : `#status`, `#settings`, `#devices`. Le jeton
+`X-Content-Type-Options: nosniff`. Carte *Direct* (T11b, A-VALIDER Q39 f), sous la ligne « Horloge » : une ligne
+GNSS (« GNSS : HS75 (n2k, PGN 129029) — RTK fixe, 18 satellites, HDOP 0,7 — 2 récepteurs » ; à l'estime :
+« GNSS : HS75 (n2k) — à l'estime du récepteur depuis 12 s (sondes rejetées après 10 s) » ou « GNSS : aucun fix
+depuis 4 s — estime de HydroBridge (route 87°, 3,1 m/s) », en couleur d'alerte), puis « Positions écartées : 2 sauts,
+1 position figée » seulement s'il y en a. Onglet ouvert par l'adresse : `#status`, `#settings`, `#devices`. Le jeton
 d'appairage est gardé dans le stockage local du navigateur (propre à l'adresse de HydroBridge).

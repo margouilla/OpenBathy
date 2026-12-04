@@ -199,7 +199,7 @@ HDOP de HydroSim est constant par appareil : le HDOP > 5 et les satellites < 4 s
 ## `hydrosim_n2k_t11.tsv`, `hydrosim_verite_t11.tsv`, `hydrosim_defauts_t11.tsv`, `hydrosim_c2_attendu_t11.tsv`
 
 Capture de ce set, 240 s, session figée `T11` (HydroSim v0.9.2), sa vérité terrain et ses défauts injectés
-(`faults.csv` réduit) ; sondes attendues de la recette 0.6 calculées par `tools/t11_expected.py` (réglages de T10b
+(`faults.csv` réduit) ; sondes attendues de la recette 0.7 calculées par `tools/t11_expected.py` (réglages de T10b
 et connexion `gnss0183`, latence 0,1 s ; 8e colonne : estime 0 / 1 du récepteur / 2 de HydroBridge ; lignes
 `# gnss` : compteurs, `# changement` : changements de récepteur). Essais : `hydrobridge_recette_t11_yd`, `_ascii`,
 `_ngt1` (C++ = calcul indépendant, drapeau estime compris), `hydrobridge_t11_compteurs_*` (horloge, positions
@@ -208,6 +208,15 @@ et connexion `gnss0183`, latence 0,1 s ; 8e colonne : estime 0 / 1 du récepteur
 0,48 m, Garmin 2,6 / 4,3 m, estime du Garmin 2,1 / 2,8 m, estime de HydroBridge 0,14 / 0,26 m ; sondes à l'estime
 exactement sur les périodes sans fix déduites des défauts ; un saut et une position figée écartés ; seuils et
 raisons : `THRESHOLDS` du script) ; `hydrobridge_cli` (rejeu = direct de la capture rejouée en UDP).
+
+Recette 0.7 (T11b, A-VALIDER Q39 e) : tous les fichiers `hydrosim_c2_attendu*.tsv` ont une dernière colonne `thu_m`
+(incertitude horizontale à 95 %, m, `-` = inconnue) calculée par `tools/gnss_rules.py`, comparée au C++ à 0,2 mm
+près (`hydrobridge_recette_*` ; `hydrobridge_ws` : colonne facultative `thu` de `sondes.tsv`) ; les autres colonnes
+sont inchangées depuis la recette 0.6. `hydrobridge_t11_compteurs_*` compare aussi le résumé GNSS de `info` et
+`rejeu` (temps par code `fix` à 1 ms près, périodes d'estime). `hydrobridge_verite_t11` compte, par période, les
+sondes dont l'erreur horizontale dépasse `thu` (au plus 5 % demandé) : contrôlé pour le RTK flottant (0 %), le
+Garmin (0 %) et l'estime du Garmin (0 %) ; seulement mesuré pour le RTK fixe (34 %) et l'estime de HydroBridge
+(7 %), en attendant A-VALIDER Q40.
 
 ```powershell
 $py = "..\HydroSim\.venv\Scripts\python.exe"; $d = "tests\hydrobridge\data"

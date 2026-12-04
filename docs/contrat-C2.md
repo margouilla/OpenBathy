@@ -1,12 +1,23 @@
-# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.12)
+# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.13)
 
-Statut : **v0.12 du 2026-12-04** (T11a : qualité GNSS et estime de HydroBridge). Protocole **2.0** inchangé pour BathyView ; les commandes
+Statut : **v0.13 du 2026-12-04** (T11b : incertitude horizontale `thu`). Protocole **2.0** inchangé pour BathyView ; les commandes
 de la page web (types ajoutés, `proto` 2.1) sont décrites à part : [`hydrobridge/interface-commande.md`](hydrobridge/interface-commande.md).
 Implémenté :
 `hello`, `status`, `soundings`, `journal`, `session_end`, `fetch` (sondes), `fetch_end`, `error` — messages dans
 `libs/c2` (une seule implémentation pour les deux produits), transport WebSocket dans `libs/net` (CivetWeb 1.16),
 service dans `apps/hydrobridge/src/service/`, client du direct dans BathyView. `tiles` et `contacts` : pas encore
 (un `fetch` de tuiles ou de contacts reçoit seulement `fetch_end`).
+
+Changements de la v0.13 depuis la v0.12 (T11b, A-VALIDER Q39 e et f ; protocole 2.0 compatible) :
+- Recette « direct » **0.7** (§ 2 bis, § 3 bis) : **`thu`** (incertitude horizontale à 95 %, S-44) calculée pour
+  chaque sonde : précision du fix (× HDOP au-delà de 1), + `k` × distance parcourue depuis le début de l'estime, +
+  bras de levier × 1° d'erreur de cap ; identifiant `direct-0.7-<empreinte>`. Sans défaut GNSS : mêmes positions et
+  états qu'en 0.6, `thu` en plus. `tvu` viendra plus tard.
+- Message `soundings` : colonne facultative `thu` (§ 4.3), déjà permise ; un client 2.0 qui ne la lit pas l'ignore.
+- `.hbj` (§ 6) : bit 7 du masque `thu`, enregistrement de **56** octets (`thu` en float32 à l'octet 52). Les fichiers
+  de 36 ou 52 octets (et ceux de 60 octets, `tests/libs/data/ref_60.hbj`) restent lus ; un lecteur antérieur ignore
+  l'octet 52 et le bit 7.
+- BathyView lit `thu` (direct et `fetch`) et la garde, sans changer son affichage.
 
 Changements de la v0.12 depuis la v0.11 (T11a, A-VALIDER Q39 a à d ; aucun changement de format des messages) :
 - Recette « direct » **0.6** (§ 2 bis, § 3 bis) : **estime de HydroBridge** quand le GNSS se tait ou perd son fix
@@ -225,7 +236,7 @@ Lecture par transport :
 **Estime.** Le premier message à l'estime fixe `dr_since`. Les sondes restent « douteux » tant que
 l'estime dure moins de `dr_max_s` (réglage, 10 s par défaut) ; au-delà, « rejeté ». Leur `thu` croît avec la
 distance parcourue depuis le début de l'estime : `thu = thu_fix + k × distance` (`k` réglable, 0,05 par défaut,
-soit 5 % de la distance ; écrit à partir de T11b). Le bit `estime` reste posé sur ces sondes même si
+soit 5 % de la distance ; écrit depuis la recette 0.7, ci-dessous). Le bit `estime` reste posé sur ces sondes même si
 l'utilisateur force leur état.
 
 **Estime de HydroBridge** (recette 0.6, A-VALIDER Q39 a) : quand le récepteur suivi se tait, perd son fix (code 0,
@@ -258,12 +269,26 @@ du bateau (pas de bras de levier par antenne).
 **RTK.** Le passage fixe → flottant (4 → 5) ne change pas l'état mais l'incertitude (`thu`, et `tvu` si la
 réduction utilise la hauteur ellipsoïdale, § 3).
 
+**Incertitude horizontale `thu`** (recette 0.7, A-VALIDER Q39 e ; m, 95 %, au sens de la S-44) :
+- **position** : précision du fix — autonome (et simulateur) 5 m, DGNSS 2 m, précis 1 m, multipliés par le HDOP
+  s'il dépasse 1 ; RTK fixe 0,05 m ; RTK flottant 0,5 m ;
+- **estime du récepteur** (code 6) : précision de la dernière position valide du récepteur avant l'estime + `k` ×
+  distance parcourue depuis elle (somme des distances entre positions successives) ; inconnue sans position valide
+  avant ;
+- **sonde interpolée** entre deux positions : la plus grande de leurs deux valeurs ; **estime de HydroBridge** :
+  précision de la position de départ + `k` × distance parcourue à l'estime ; **position la plus proche** (sonde
+  « douteux » faute de positions encadrantes) : inconnue ;
+- **bras de levier** : + longueur horizontale du bras (sondeur par rapport au GNSS, corrigé de l'assiette) × 1° (en
+  radians) quand le cap est appliqué ; + toute sa longueur quand il ne l'est pas (décalage non appliqué) ;
+- inconnue : `null` dans les messages, NaN dans le `.hbj` (bit `thu` posé quand même). Non encore validée sur
+  le RTK fixe (essai T11 : erreur supérieure à `thu` pour 34 % des sondes, A-VALIDER Q40).
+
 ## 3. Qui réduit au zéro hydrographique ?
 - Par défaut, **HydroBridge envoie des profondeurs sous la surface** (`zref = surface`) avec leur temps exact ; **BathyView réduit au ZH** avec son module de marée (stations OpenCPN, FES2022, hauteurs observées). Même logique que crowd-depth : corrections navire à l'acquisition, marée en aval.
 - Option : HydroBridge réduit lui-même (`zref = datum`, `datum` = « ZH », « IGN69 »…) quand il dispose d'une meilleure information (marégraphe en direct, GNSS RTK en hauteur ellipsoïdale). BathyView n'applique alors aucune marée. Cette option exige un fix 4 (RTK fixe) ; en 5 la réduction est faite mais la sonde passe « douteux » ; en dessous, retour à `zref = surface`.
 - BathyView ne doit jamais deviner : sans `zref`, le message est refusé.
 
-## 3 bis. Recette « direct » (v0.6)
+## 3 bis. Recette « direct » (v0.6 à v0.13)
 
 Première production de sondes en direct, à partir des phrases NMEA 0183 des connexions directes (identifiant
 `direct-0.1-<empreinte>`, description JSON dans l'entête du `.hbj`) :
@@ -382,6 +407,16 @@ avec un écart maximal d'interpolation du cap, de l'assiette et du pilonnement q
   les périodes sans fix, saut et position figée écartés, erreur horizontale de l'estime de HydroBridge 0,14 m en
   moyenne quadratique (0,26 m au plus) sur des coupures de 6 et 8 s.
 
+**Recette « direct » 0.7** (v0.13, consigne T11b, A-VALIDER Q39 e et f ; identifiant `direct-0.7-<empreinte>`) : la
+0.6, plus `thu` pour chaque sonde (§ 2 bis) ; mêmes positions et états. Description JSON : `thu` (`confidence` 0,95 ;
+`position` : table `gnss.accuracy_m` ; `receiver_dead_reckoning`, `hb_dead_reckoning` : départ + `k` × distance ;
+`interpolation` : la plus grande ; `nearest_fix` : inconnue ; `heading_error_deg` 1 ; `lever_arm`,
+`lever_arm_without_heading` ; `tvu` : `unknown`).
+Le `.hbj` du direct et du rejeu a des enregistrements de 56 octets (masque `fix`, `thu`). Essai HydroSim T11 :
+`thu` égale au µm près au calcul indépendant (`tools/gnss_rules.py`) ; erreur horizontale au-delà de `thu` pour 0 %
+des sondes en RTK flottant, au Garmin et à l'estime du récepteur, 34 % en RTK fixe et 7 % à l'estime de HydroBridge
+(au plus 5 % demandé : A-VALIDER Q40).
+
 **Écart entre deux chemins** (consigne T10 point 4, A-VALIDER Q37 b ; information, jamais appliqué, hors des
 sondes) : quand un même transducteur arrive par deux chemins (DST810 en NMEA 0183 et en NMEA 2000), le décalage
 dans le temps de leurs deux séries de profondeurs est l'écart entre leurs latences. HydroBridge le mesure pour chaque
@@ -474,6 +509,7 @@ hausse de `order_refused`, au plus une fois toutes les 5 s).
  "q":[0,0,1],                                   // 0 valide, 1 douteux, 2 rejeté
  "fix":[4,4,6],                                 // facultatif : code § 2 bis
  "tvu":[0.15,0.15,0.20],                        // facultatif
+ "thu":[0.068,0.068,null],                      // facultatif (v0.13) : m, 95 % ; null = inconnue
  "bi":[-21.4,-21.9,null],                       // facultatif : intensité du fond, dB
  "e1":[0.62,0.60,null],"e2":[0.18,0.17,null],   // facultatifs : 1er et 2e écho
  "chan":[0,0,0],"f_khz":[200,200,200]}          // facultatifs si donnés par flux dans status
@@ -589,7 +625,7 @@ lisent que ce fichier et les messages, jamais le projet de traitement ni le brut
 |---|---|---|
 | 0 | char[4] | signature `HBJ1` |
 | 4 | uint16 | version du format (1) |
-| 6 | uint16 | **taille d'un enregistrement** (octets) : 36 ou 52 en v1 |
+| 6 | uint16 | **taille d'un enregistrement** (octets) : 36, 52 ou 56 en v1 (un fichier plus long reste lu) |
 | 8 | uint32 | taille de l'entête (début du premier enregistrement, multiple de 8) |
 | 12 | uint32 | **masque des champs présents** (§ 6.3) |
 | 16 | uint16 | drapeaux : bit 0 simulé, bit 1 `zref = datum` |
@@ -614,12 +650,15 @@ lisent que ce fichier et les messages, jamais le projet de traitement ni le brut
 | 48 | uint16 | `f_khz`, 0 si inconnue |
 | 50 | uint8 | `chan`, 255 si inconnue |
 | 51 | uint8 | réservé (0) |
+| **52** | float32 | `thu` (m, 95 %), NaN si absente ou inconnue (v0.13) |
 
-Les octets 36 à 51 (extension de 16 octets) n'existent que si la taille d'enregistrement vaut 52 ou plus.
+Les octets 36 à 51 (extension de 16 octets) n'existent que si la taille d'enregistrement vaut 52 ou plus ; l'octet
+52 (`thu`) que si elle vaut 56 ou plus. HydroBridge écrit 56 octets depuis la recette 0.7 (52 si `thu` n'est pas
+dans le masque mais un attribut de fond l'est, 36 sinon).
 
 ### 6.3 Masque des champs (`uint32`)
-bit 0 `tvu` · bit 1 `fix` · bit 2 `bi` · bit 3 `e1` · bit 4 `e2` · bit 5 `f_khz` · bit 6 `chan` ·
-bits 7 à 31 réservés. Les champs t, lat, lon, z, qualité et flux sont toujours présents. Un champ dont le bit est à
+bit 0 `tvu` · bit 1 `fix` · bit 2 `bi` · bit 3 `e1` · bit 4 `e2` · bit 5 `f_khz` · bit 6 `chan` · bit 7 `thu`
+(v0.13) · bits 8 à 31 réservés. Les champs t, lat, lon, z, qualité et flux sont toujours présents. Un champ dont le bit est à
 0 est inconnu même si ses octets existent.
 
 ### 6.4 Qualité et drapeaux (`uint16`, octet 32)
@@ -650,7 +689,9 @@ bit 5 édité (état forcé par l'utilisateur) · bits 6 à 15 réservés.
   plus modifié (le nombre d'enregistrements n'y figure pas).
 - En direct (v0.6) : un lot C2 = des enregistrements contigus ; un flux absent de l'entête ouvre le fichier
   suivant de la session (`<nom>_2.hbj`…).
-- Un écrivain qui n'a pas d'attributs de fond écrit des enregistrements de 36 octets (masque bits 2 à 6 à 0).
+- Un écrivain qui n'a pas d'attributs de fond écrit des enregistrements de 36 octets (masque bits 2 à 7 à 0) ; avec
+  `thu`, 56 octets. Fichiers de référence de chaque taille : `tests/libs/data/` (`ref_56.hbj` : `thu`), relus par
+  `bathycore/model` et par `tools/hbj.py`.
 - Lecture et écriture : `bathycore/model` (une seule implémentation pour HydroBridge et BathyView).
 - La ligne de commande exporte en CSV (lisible par l'import « format personnalisé » de BathyView).
 - L'archive brute (C1) est un fichier séparé au format **MCAP** (`.hbr.mcap`, retenu, architecture D5), pour le

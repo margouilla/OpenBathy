@@ -56,7 +56,8 @@ struct Fetcher {
 
   bool openWriter(const Soundings& b) {
     model::HbjHeader h;
-    h.fieldMask = model::mask::kTvu | model::mask::kFix;  // 36 octets par sonde (attributs de fond non gardés)
+    // tvu, fix et thu : 56 octets par sonde (attributs de fond non gardés ; thu : contrat C2 v0.13)
+    h.fieldMask = model::mask::kTvu | model::mask::kFix | model::mask::kThu;
     h.simulated = b.simulated;
     h.zrefDatum = b.zref == "datum";
     util::Uuid u;

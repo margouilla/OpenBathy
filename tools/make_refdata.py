@@ -42,7 +42,9 @@ EDGE_COUNT = 40                 # sondes des fichiers de cas limites
 F_KHZ = {"dst810": 200, "hds": 83}
 
 FILES = ["ref_36.hbj", "ref_36.csv", "ref_52.hbj", "ref_52.csv", "ref_tronque.hbj", "ref_tronque.csv",
-         "ref_60.hbj", "ref_60.csv", "ref_masque.hbj", "ref_masque.csv", "ref_32.hbj", "ref_v2.hbj"]
+         "ref_60.hbj", "ref_60.csv", "ref_masque.hbj", "ref_masque.csv", "ref_32.hbj", "ref_v2.hbj",
+         "ref_56.hbj", "ref_56.csv"]
+V012 = hbj.M_KNOWN_V012   # fichiers d'avant thu (contrat v0.12), gardés tels quels : « anciens fichiers »
 
 
 def with_attributes(ss: list[hbj.Sounding], devices: list[str]) -> list[hbj.Sounding]:
@@ -62,9 +64,13 @@ def as_read(ss: list[hbj.Sounding], mask: int, record_size: int) -> list[hbj.Sou
     return [hbj.decode_record(hbj.encode_record(s, mask, record_size), h) for s in ss]
 
 
-def write_csv(path: str, ss: list[hbj.Sounding]) -> None:
+def write_csv(path: str, ss: list[hbj.Sounding], fields: list[str] = hbj.CSV_FIELDS) -> None:
     with open(path, "w", newline="", encoding="utf-8") as fh:
-        hbj.soundings_to_csv(ss, fh)
+        hbj.soundings_to_csv(ss, fh, fields)
+
+
+def write_csv_v012(path: str, ss: list[hbj.Sounding]) -> None:
+    write_csv(path, ss, hbj.CSV_FIELDS_V012)
 
 
 def patch(path_in: str, path_out: str, offset: int, fmt: str, value: int, cut: int = 0) -> None:
@@ -87,13 +93,13 @@ def build(out: str) -> None:
     # 1. référence 36 octets : vérité terrain seule (masque 0)
     h36 = hbj.Header(record_size=0, simulated=True, session=SESSION, json_text=js36)
     hbj.write_hbj(p("ref_36.hbj"), ss, h36)
-    write_csv(p("ref_36.csv"), as_read(ss, 0, 36))
+    write_csv_v012(p("ref_36.csv"), as_read(ss, 0, 36))
 
     # 2. référence 52 octets : mêmes sondes + tvu, fix et attributs de fond inventés (masque complet)
     s52 = with_attributes(ss, devices)
-    h52 = hbj.Header(mask=hbj.M_KNOWN, record_size=0, simulated=True, session=SESSION, json_text=js52)
+    h52 = hbj.Header(mask=V012, record_size=0, simulated=True, session=SESSION, json_text=js52)
     hbj.write_hbj(p("ref_52.hbj"), s52, h52)
-    write_csv(p("ref_52.csv"), as_read(s52, hbj.M_KNOWN, 52))
+    write_csv_v012(p("ref_52.csv"), as_read(s52, V012, 52))
 
     # cas limites, sur les EDGE_COUNT premières sondes
     e36, e52 = ss[:EDGE_COUNT], s52[:EDGE_COUNT]
@@ -101,19 +107,24 @@ def build(out: str) -> None:
     hbj.write_hbj(tmp36, e36, dataclasses.replace(h36, record_size=0))
     # 3. arrêt brutal : coupé au milieu du dernier enregistrement (17 octets en moins)
     patch(tmp36, p("ref_tronque.hbj"), 4, "<H", 1, cut=17)
-    write_csv(p("ref_tronque.csv"), as_read(e36[:-1], 0, 36))
+    write_csv_v012(p("ref_tronque.csv"), as_read(e36[:-1], 0, 36))
     # 4. extension future : enregistrements de 60 octets, 8 octets inconnus (0xA5) à sauter
     hbj.write_hbj(p("ref_60.hbj"), e52, dataclasses.replace(h52, record_size=60), fill=0xA5)
-    write_csv(p("ref_60.csv"), as_read(e52, hbj.M_KNOWN, 52))
+    write_csv_v012(p("ref_60.csv"), as_read(e52, V012, 52))
     # 5. masque partiel : bit tvu à 0 alors que les octets portent une valeur -> tvu absent
     tmp52 = p("_e52.hbj")
     hbj.write_hbj(tmp52, e52, dataclasses.replace(h52, record_size=0))
-    patch(tmp52, p("ref_masque.hbj"), 12, "<I", hbj.M_KNOWN & ~hbj.M_TVU)
-    write_csv(p("ref_masque.csv"), as_read(e52, hbj.M_KNOWN & ~hbj.M_TVU, 52))
+    patch(tmp52, p("ref_masque.hbj"), 12, "<I", V012 & ~hbj.M_TVU)
+    write_csv_v012(p("ref_masque.csv"), as_read(e52, V012 & ~hbj.M_TVU, 52))
     # 6. taille d'enregistrement 32 (< 36) : refusé
     patch(tmp36, p("ref_32.hbj"), 6, "<H", 32)
     # 7. version de format 2 : refusé (G3)
     patch(tmp36, p("ref_v2.hbj"), 4, "<H", 2)
+    # 8. thu (contrat C2 v0.13) : enregistrements de 56 octets, masque complet, thu INVENTÉE
+    s56 = [dataclasses.replace(s, thu=0.05 + 0.01 * (i % 200)) for i, s in enumerate(s52)]
+    h56 = dataclasses.replace(h52, mask=hbj.M_KNOWN, record_size=0)
+    hbj.write_hbj(p("ref_56.hbj"), s56, h56)
+    write_csv(p("ref_56.csv"), as_read(s56, hbj.M_KNOWN, 56))
     os.remove(tmp36)
     os.remove(tmp52)
 

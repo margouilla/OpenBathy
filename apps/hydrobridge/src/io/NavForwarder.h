@@ -70,6 +70,7 @@ struct ForwardStatus {
   uint64_t dropped = 0;       // abandonnées : file pleine ou tampon du système plein
   uint64_t sendErrors = 0;    // erreurs d'envoi
   std::string lastError;      // message du système de la dernière erreur
+  uint64_t pending = 0;       // phrases en file ou en cours d'envoi (pas encore comptées ci-dessus)
 };
 
 // Type d'une phrase pour le filtre : les trois dernières lettres de l'adresse (« GPRMC » → « RMC »), l'adresse entière
@@ -115,6 +116,7 @@ class NavForwarder {
   bool stop_ = true;
   std::deque<std::string> q_;
   size_t qBytes_ = 0;
+  bool sending_ = false;  // une phrase sortie de la file est en cours d'envoi
   ForwardStatus st_;
 };
 

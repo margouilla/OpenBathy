@@ -47,6 +47,7 @@ struct Sounding {
   double lat = 0, lon = 0;   // empreinte, degrés WGS84
   float z = 0;               // profondeur (m, positive vers le bas), référence : HbjHeader::zrefDatum
   float tvu = kNoValue;      // incertitude verticale (m)
+  float thu = kNoValue;      // incertitude horizontale (m, 95 %, S-44) ; enregistrements de 56 octets (C2 v0.13)
   SoundingState state = SoundingState::Valid;
   bool simulated = false;    // donnée simulée (HydroSim)
   bool deadReckoning = false;  // position à l'estime
@@ -64,20 +65,21 @@ struct Sounding {
 // Masque des champs présents (§ 6.3).
 namespace mask {
 constexpr uint32_t kTvu = 1u << 0, kFix = 1u << 1, kBi = 1u << 2, kE1 = 1u << 3, kE2 = 1u << 4,
-                   kFkhz = 1u << 5, kChan = 1u << 6;
+                   kFkhz = 1u << 5, kChan = 1u << 6, kThu = 1u << 7;
 constexpr uint32_t kExtension = kBi | kE1 | kE2 | kFkhz | kChan;  // demande des enregistrements de 52 octets
-constexpr uint32_t kAll = 0x7Fu;
+constexpr uint32_t kAll = 0xFFu;
 }  // namespace mask
 
 constexpr uint16_t kHbjVersion = 1;
 constexpr uint16_t kRecordBase = 36;
 constexpr uint16_t kRecordExtended = 52;
+constexpr uint16_t kRecordThu = 56;  // thu (octets 52 à 55, bit 7 du masque)
 constexpr uint32_t kHeaderFixed = 40;
 
 // Entête (§ 6.1).
 struct HbjHeader {
   uint16_t version = kHbjVersion;
-  uint16_t recordSize = 0;   // calculé par l'écrivain (36 ou 52) ; lu tel quel
+  uint16_t recordSize = 0;   // calculé par l'écrivain (36, 52, ou 56 avec thu) ; lu tel quel
   uint32_t headerSize = 0;   // calculé par l'écrivain (multiple de 8)
   uint32_t fieldMask = 0;
   bool simulated = false;    // drapeau 0

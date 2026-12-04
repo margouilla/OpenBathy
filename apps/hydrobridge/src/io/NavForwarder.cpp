@@ -235,10 +235,12 @@ void NavForwarder::run() {
     std::string s = std::move(q_.front());
     q_.pop_front();
     qBytes_ -= s.size();
+    sending_ = true;
     lk.unlock();
     std::string detail;
     const int r = out_->send(s.data(), s.size(), kSendWaitMs, detail);
     lk.lock();
+    sending_ = false;
     if (r > 0) {
       ++st_.sent;
     } else if (r == 0) {
@@ -252,7 +254,9 @@ void NavForwarder::run() {
 
 ForwardStatus NavForwarder::status() const {
   std::lock_guard<std::mutex> lk(m_);
-  return st_;
+  ForwardStatus s = st_;
+  s.pending = q_.size() + (sending_ ? 1 : 0);
+  return s;
 }
 
 }  // namespace hb::io

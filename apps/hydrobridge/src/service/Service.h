@@ -139,6 +139,8 @@ class Service {
   process::RecipeCounters recipeCounters() const;
   process::RecipeNav recipeNav() const;  // sources de cap, d'assiette et de pilonnement (T08)
   process::RecipeClock recipeClock() const;  // horloge de la recette (T10)
+  process::RecipeGnss recipeGnss() const;    // récepteur GNSS suivi, fix, estime (T11)
+  process::RecipeGnssSummary recipeGnssSummary() const;  // qualité GNSS depuis le début de la session (T11)
   std::vector<process::RecipePathOffset> pathOffsets() const;  // écarts entre chemins (T10b)
   process::RecipeOptions recipeOptions() const;  // latences appliquées (T10b)
   std::vector<process::RecipeSource> recipeSources() const;  // connexions vues par la recette
@@ -156,8 +158,8 @@ class Service {
 
 // Identifiant de la recette « direct » (empreinte de sa description) et sa description JSON
 // 0.2 : corrections navire (T08) ; 0.3 : NMEA 2000 (T09) ; 0.4 : horloge et latences (T10) ; 0.5 : écart
-// d'interpolation selon la cadence de la source (T10b)
-constexpr const char* kDirectRecipeVersion = "0.6";
+// d'interpolation selon la cadence de la source (T10b) ; 0.6 : qualité GNSS et estime (T11a) ; 0.7 : thu (T11b)
+constexpr const char* kDirectRecipeVersion = "0.7";
 std::string DirectRecipeJson(const process::RecipeOptions& o);
 std::string DirectRecipeId(const process::RecipeOptions& o);
 
@@ -174,8 +176,13 @@ struct ReplayJournalResult {
   bool pashrVariantMissing = false;  // $PASHR sans variante réglée : pilonnement écarté
   process::RecipeClock clock;        // horloge de la recette à la fin du rejeu (T10)
   std::vector<process::RecipePathOffset> pathOffsets;  // écarts entre chemins à la fin du rejeu (T10b)
+  process::RecipeGnssSummary gnss;                     // qualité GNSS de la session rejouée (T11)
 };
 bool ReplayToJournal(const ReplayFeed& feed, const process::RecipeOptions& recipe, const StoreOptions& store,
                      ReplayJournalResult& result, std::string& err);
+// Qualité GNSS d'une session (T11, `info`) : la recette rejoue le brut comme ReplayToJournal (mêmes instants de
+// résolution), sans écrire de journal. false et `err` si le brut est illisible.
+bool ReplayGnssSummary(const ReplayFeed& feed, const process::RecipeOptions& recipe,
+                       process::RecipeGnssSummary& out, std::string& err);
 
 }  // namespace hb::service

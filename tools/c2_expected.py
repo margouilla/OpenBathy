@@ -417,6 +417,7 @@ def compute(rows, cfg=None, rate=1.0):
             else:
                 dr_start = None
             fx["dr"] = dr_start if fx["fix"] == 6 else None
+            gnss.dr_chain(fixes[-2] if len(fixes) > 1 else None, fx)  # thu de l'estime du récepteur (0.7)
         elif out == "sonde0183" and kind == "DPT":
             d = float(f[0])
             off = float(f[1]) if len(f) > 1 and f[1] else None
@@ -450,6 +451,7 @@ def compute(rows, cfg=None, rate=1.0):
             f1 = f2
         w = 0.0
         v = 0.0
+        nearest = False  # position la plus proche faute de positions encadrantes : thu inconnue (recette 0.7)
         hb = None  # estime de HydroBridge (recette 0.6, tools/gnss_rules.py)
         if f1 and f2:
             if f2["t"] - f1["t"] <= MAX_GAP:
@@ -459,19 +461,19 @@ def compute(rows, cfg=None, rate=1.0):
                     v = max(abs(f2["lat"] - f1["lat"]), abs(f2["lon"] - f1["lon"])) / (f2["t"] - f1["t"])
             elif (hb := gnss.dead_reckon(fixes, i, t, 1.0, rate=rate)) is None:
                 a = b = f1 if t - f1["t"] <= f2["t"] - t else f2
-                doubtful = True
+                doubtful = nearest = True
         elif f1:
             hb = gnss.dead_reckon(fixes, i, t, 1.0, rate=rate)
             if hb is None:
                 if t - f1["t"] > MAX_GAP:
                     continue
                 a = b = f1
-                doubtful = True
+                doubtful = nearest = True
         else:
             if f2["t"] - t > MAX_GAP:
                 continue
             a = b = f2
-            doubtful = True
+            doubtful = nearest = True
         if hb is not None:
             a = b = fixes[hb[2]]
             lat, lon = hb[0], hb[1]
@@ -484,10 +486,12 @@ def compute(rows, cfg=None, rate=1.0):
             worst = b if sb > sa else a
         if doubtful:
             st = max(st, 1)
+        lever_h, with_heading = 0.0, False
         if vessel is not None:
             sel = f2["sel"] if f2 is not None else nav.snapshot()
-            lat, lon, z = correct(nav, sel, fixes, ns(t), z, lever, lat, lon, a, b, w)
-        res.append((t, z, lat, lon, st, worst["fix"], v, dpt))
+            lat, lon, z, lever_h, with_heading = correct(nav, sel, fixes, ns(t), z, lever, lat, lon, a, b, w)
+        thu = gnss.sounding_thu(a, b, hb, nearest, lever_h, with_heading)
+        res.append((t, z, lat, lon, st, worst["fix"], v, dpt, thu))
     return res, dbt_ok, dr_starts(fixes)
 
 
@@ -514,7 +518,8 @@ def heading(nav, key, fixes, t, a, b, w):
 
 
 def correct(nav, sel, fixes, t, z, lever, lat, lon, a, b, w):
-    """Corrections navire d'une sonde (recette 0.2) : position de l'empreinte et z."""
+    """Corrections navire d'une sonde (recette 0.2) : position de l'empreinte, z, bras de levier horizontal (m) et
+    cap appliqué (thu, recette 0.7)."""
     use = nav.vessel.use
     ox, oy, oz = lever
     anyoff = ox != 0 or oy != 0 or oz != 0
@@ -539,7 +544,7 @@ def correct(nav, sel, fixes, t, z, lever, lat, lon, a, b, w):
     if (x != 0 or y != 0) and hdg is not None:
         h = math.radians(hdg)
         lat, lon = shift(lat, lon, math.cos(h) * x - math.sin(h) * y, math.sin(h) * x + math.cos(h) * y)
-    return lat, lon, f32(z)
+    return lat, lon, f32(z), math.hypot(x, y), hdg is not None
 
 
 def dr_starts(fixes):
@@ -559,26 +564,26 @@ def text(res, dbt_ok, drs) -> str:
         "# dbt_ok\t%d" % dbt_ok,
         "# dr_start_s\t%s" % ",".join("%.3f" % x for x in drs),
         "# dr_max_s\t%.3f" % DR_MAX,
-        "# t_sim_s\tz_m\tlat\tlon\tq\tfix\tv",
+        "# t_sim_s\tz_m\tlat\tlon\tq\tfix\tv\tthu_m",
     ]
-    for t, z, lat, lon, st, fx, v, _ in res:
-        lines.append("%.3f\t%.3f\t%.9f\t%.9f\t%d\t%d\t%.9f" % (t, z, lat, lon, st, fx, v))
+    for t, z, lat, lon, st, fx, v, _, thu in res:
+        lines.append("%.3f\t%.3f\t%.9f\t%.9f\t%d\t%d\t%.9f\t%s" % (t, z, lat, lon, st, fx, v, gnss.thu_text(thu)))
     return "\n".join(lines) + "\n"
 
 
 def case_text(name, res, dbt_ok, drs) -> str:
     capture, _, cfg = CASES[name]
     lines = [
-        "# OpenBathy - sondes attendues de la recette « direct » 0.2 (données SIMULÉES), tools/c2_expected.py --cas "
+        "# OpenBathy - sondes attendues de la recette « direct » 0.7 (données SIMULÉES), tools/c2_expected.py --cas "
         + name,
         "# capture tests/hydrobridge/data/%s ; flux DPT du sondeur sonde0183 ; corrections navire" % capture,
         "# reglages\t%s" % json.dumps(cfg, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
         "# dbt_ok\t%d" % dbt_ok,
         "# dr_start_s\t%s" % ",".join("%.3f" % x for x in drs),
-        "# t_sim_s\tz_m\tlat\tlon\tq\tfix\tv",
+        "# t_sim_s\tz_m\tlat\tlon\tq\tfix\tv\tthu_m",
     ]
-    for t, z, lat, lon, st, fx, v, _ in res:
-        lines.append("%.3f\t%.4f\t%.9f\t%.9f\t%d\t%d\t%.9f" % (t, z, lat, lon, st, fx, v))
+    for t, z, lat, lon, st, fx, v, _, thu in res:
+        lines.append("%.3f\t%.4f\t%.9f\t%.9f\t%d\t%d\t%.9f\t%s" % (t, z, lat, lon, st, fx, v, gnss.thu_text(thu)))
     return "\n".join(lines) + "\n"
 
 
@@ -633,7 +638,7 @@ def truth_compare(name, rows, truth_path) -> int:
     st = {k: {"h": [], "x": [], "l": [], "v": []} for k in ("before", "after")}
     axis, axis_pred = [], []
     n = 0
-    for (tb, zb, latb, lonb, qb, _, _, dpt), (ta, za, lata, lona, qa, _, _, _) in zip(before, after):
+    for (tb, zb, latb, lonb, qb, _, _, dpt, _), (ta, za, lata, lona, qa, _, _, _, _) in zip(before, after):
         if qa != 0 or qb != 0:
             continue
         ref = reference(ta, dpt)
@@ -689,20 +694,25 @@ def compare(res, path) -> int:
             if line.startswith("#") or not line.strip():
                 continue
             c = line.rstrip("\n").split("\t")
-            got.append((float(c[0]), float(c[1]), float(c[2]), float(c[3]), int(c[4]), int(c[5])))
+            got.append((float(c[0]), float(c[1]), float(c[2]), float(c[3]), int(c[4]), int(c[5]),
+                        None if len(c) < 7 or c[6] == "-" else float(c[6])))
     got.sort()
     bad = 0
     if len(got) != len(res):
         print("nombre de sondes : %d reçues, %d attendues" % (len(got), len(res)))
         bad += 1
     for i, (g, e) in enumerate(zip(got, res)):
-        t, z, lat, lon, q, fx = g
+        t, z, lat, lon, q, fx, thu = g
         et, ez, elat, elon, eq, efx = e[:6]
+        ethu = e[8]
+        # thu : au mm dans les messages (contrat C2 § 4.3) ; inconnue des deux côtés ou à 0,6 mm près
+        thu_ok = (thu is None) == (ethu is None) and (thu is None or abs(thu - ethu) <= 6e-4)
         if abs(t - et) > 1e-3 or abs(z - ez) > 1e-3 or abs(lat - elat) > 1e-7 or abs(lon - elon) > 1e-7 or \
-                q != eq or fx != efx:
+                q != eq or fx != efx or not thu_ok:
             if bad < 20:
                 print("sonde %d : t %.4f / %.4f  z %.3f / %.3f  lat %.8f / %.8f  lon %.8f / %.8f  état %d / %d  "
-                      "fix %d / %d" % (i, t, et, z, ez, lat, elat, lon, elon, q, eq, fx, efx))
+                      "fix %d / %d  thu %s / %s" % (i, t, et, z, ez, lat, elat, lon, elon, q, eq, fx, efx,
+                                                    gnss.thu_text(thu), gnss.thu_text(ethu)))
             bad += 1
     print("essai croisé : %d sondes comparées aux heures de réception réelles, %s" %
           (len(got), "identiques" if not bad else "%d écart(s)" % bad))

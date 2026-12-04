@@ -68,6 +68,9 @@
   has a "Live" source in the database replaces it. Rejected soundings always left out, doubtful ones according to
   the *Live* tab box. A converted session is no longer stored as "Live" when HydroBridge sends it again. Texts in
   English and Russian (A-VALIDER Q30, Q32).
+- **Horizontal uncertainty `thu`** (task T11b, C2 contract v0.13): read from the live `soundings` messages and from
+  the `.hbj` logs fetched from HydroBridge (56-byte records), and kept with the live soundings in memory and in the
+  rebuilt `.hbj` log; display and database unchanged.
 
 ### 0.1.0-beta.16 (unreleased)
 
@@ -657,6 +660,9 @@ crash of OpenCPN when opening the plugin panel.
   s'importent seuls ; le journal d'une session qui a sa source « Direct » dans la base la remplace. Sondes
   rejetées toujours écartées, douteuses selon la case de l'onglet *Direct*. Une session convertie n'est plus
   rangée en « Direct » quand HydroBridge la renvoie. Textes en anglais et en russe (A-VALIDER Q30, Q32).
+- **Incertitude horizontale `thu`** (tâche T11b, contrat C2 v0.13) : lue dans les messages `soundings` du direct et
+  dans les journaux `.hbj` redemandés à HydroBridge (enregistrements de 56 octets), et gardée avec les sondes du
+  direct en mémoire et dans le `.hbj` reconstitué ; affichage et base inchangés.
 
 ### 0.1.0-beta.16 (non publiée)
 

@@ -29,6 +29,7 @@ using bathycore::model::SoundingState;
 namespace {
 constexpr int64_t kKeepFixesNs = 120LL * 1000000000LL;  // positions gardées pour l'interpolation
 constexpr int64_t kRateWindowNs = 10LL * 1000000000LL;
+constexpr size_t kMaxDrSpans = 1000;  // périodes d'estime gardées pour le résumé (comme les changements)
 constexpr int64_t kNoTime = std::numeric_limits<int64_t>::min();
 constexpr double kDeg = 3.14159265358979323846 / 180.0;
 constexpr int64_t kDayNs = 86400LL * 1000000000LL;
@@ -513,6 +514,7 @@ void DirectRecipe::acceptPosition(const std::pair<int, std::string>& key, Gnss& 
   g.fixes.push_back(f);
   Fix& x = g.fixes.back();
   x.rx = g.id;
+  drChain(g.fixes.size() > 1 ? &g.fixes[g.fixes.size() - 2] : nullptr, x);
   if (x.fix == 6) {
     if (g.drStart < 0) g.drStart = x.mono;
   } else {
@@ -536,9 +538,33 @@ void DirectRecipe::syncTrack(const std::pair<int, std::string>& key) {
   const int64_t end = track_.empty() ? kNoTime : track_.back().mono;
   size_t k = g.fixes.size();
   while (k > 0 && g.fixes[k - 1].mono > end) --k;
-  for (; k < g.fixes.size(); ++k) track_.push_back(g.fixes[k]);
+  for (; k < g.fixes.size(); ++k) {
+    trackAppended(g.fixes[k]);
+    track_.push_back(g.fixes[k]);
+  }
   if (!track_.empty())
     while (track_.back().mono - track_.front().mono > kKeepFixesNs) track_.pop_front();
+}
+
+void DirectRecipe::trackAppended(const Fix& f) {
+  // durée par code fix : écart à la position précédente de la piste, s'il ne dépasse pas `maxFixGapNs`
+  if (!track_.empty()) {
+    const Fix& p = track_.back();
+    if (f.mono > p.mono && f.mono - p.mono <= o_.maxFixGapNs) fixSeconds_[p.fix] += double(f.mono - p.mono) * 1e-9;
+  }
+  std::string name;
+  for (const auto& kv : gnss_)
+    if (kv.second.id == f.rx) name = kv.second.name;
+  if (f.fix == 6) {  // estime annoncée par le récepteur suivi
+    if (rxSpanOpen_ && !drSpans_.empty() && drSpans_.back().receiver == name) {
+      drSpans_.back().end = f.mono;
+    } else if (drSpans_.size() < kMaxDrSpans) {
+      drSpans_.push_back({false, name, f.mono, f.mono});
+      rxSpanOpen_ = true;
+    }
+  } else {
+    rxSpanOpen_ = false;
+  }
 }
 
 bool DirectRecipe::addPosition(const std::pair<int, std::string>& key, Gnss& g, Fix f, int64_t recv) {
@@ -611,6 +637,7 @@ bool DirectRecipe::addPosition(const std::pair<int, std::string>& key, Gnss& g, 
 
 void DirectRecipe::mergePosition(const std::pair<int, std::string>& key, Gnss& g, int64_t recv) {
   Fix& x = g.fixes.back();
+  drChain(g.fixes.size() > 1 ? &g.fixes[g.fixes.size() - 2] : nullptr, x);
   if (x.fix == 6) {
     if (g.drStart < 0) g.drStart = x.mono;
   } else {
@@ -695,8 +722,33 @@ bool DirectRecipe::deadReckon(size_t end, int64_t t, DrPos& out) const {
   Shift(out.lat, out.lon, d * std::cos(cog * kDeg), d * std::sin(cog * kDeg));
   out.cog = cog;
   out.speed = sp;
+  out.dist = d;
   out.from = k - 1;
   return true;
+}
+
+void DirectRecipe::drChain(const Fix* prev, Fix& x) {
+  x.drBase = -1;
+  x.drDist = 0;
+  if (x.fix != 6 || !prev) return;
+  double n = 0, e = 0;
+  Offset(prev->lat, prev->lon, x.lat, x.lon, n, e);
+  const double d = std::sqrt(n * n + e * e);
+  if (prev->fix == 6) {
+    if (prev->drBase >= 0) {
+      x.drBase = prev->drBase;
+      x.drDist = prev->drDist + d;
+    }
+  } else if (ValidCode(prev->fix) && !prev->rmcV) {
+    x.drBase = FixAccuracy(prev->fix, prev->hdop);
+    x.drDist = d;
+  }
+}
+
+double DirectRecipe::fixThu(const Fix& f) const {
+  if (ValidCode(f.fix)) return FixAccuracy(f.fix, f.hdop);
+  if (f.fix == 6 && f.drBase >= 0) return f.drBase + o_.drK * f.drDist;
+  return -1;
 }
 
 void DirectRecipe::onDepth(int source, const std::string& talker, int path, int64_t mono, double below,
@@ -839,6 +891,7 @@ void DirectRecipe::onN2k(int source, int64_t mono, const decode::N2kMessage& m) 
       f.fromGga = true;
       f.sats = gp.satellites;
       f.hdop = gp.hdop;
+      g.sentence = "PGN 129029";
       addPosition(key, g, f, mono);
       return;
     }
@@ -862,6 +915,7 @@ void DirectRecipe::onN2k(int source, int64_t mono, const decode::N2kMessage& m) 
       f.fromGga = true;
       f.sats = g.n2kSats;
       f.hdop = g.n2kHdop;
+      g.sentence = "PGN 129025";
       addPosition(key, g, f, mono);
       return;
     }
@@ -967,6 +1021,7 @@ void DirectRecipe::onSentence(int source, int64_t mono, std::string_view s) {
       }
       Fix& f = g.fixes.back();
       if (pos.gga) {
+        g.sentence = "GGA";
         f.fix = pos.fix;  // la qualité de GGA prime (§ 2 bis)
         f.fromGga = true;
         f.sats = pos.satsUsed;
@@ -1009,6 +1064,7 @@ void DirectRecipe::onSentence(int source, int64_t mono, std::string_view s) {
       }
     }
     g.todSeen = pos.todNs;
+    g.sentence = pos.gga ? "GGA" : "RMC";
     // contrôles avec la route et la vitesse connues avant cette phrase ; celles de RMC servent ensuite
     g.todAccepted = addPosition(key, g, f, mono);
     if (!pos.gga && pos.cogDeg >= 0 && pos.sogMs >= 0) courseReceived(g, pos.cogDeg, pos.sogMs, mono);
@@ -1075,6 +1131,7 @@ bool DirectRecipe::resolve(const Pending& p, int64_t now, Sounding& out, bool& w
   if (it2 != fx.begin()) f1 = &*std::prev(it2);
   if (f2 && f2->mono == p.mono) f1 = f2;
   bool doubtful = p.doubtful;
+  bool nearest = false;  // position la plus proche faute de positions encadrantes : thu inconnue
   const Fix* a = nullptr;
   const Fix* b = nullptr;
   double w = 0;
@@ -1087,7 +1144,7 @@ bool DirectRecipe::resolve(const Pending& p, int64_t now, Sounding& out, bool& w
       hb = true;
     } else {  // positions trop espacées, pas d'estime possible : la plus proche
       a = b = (p.mono - f1->mono <= f2->mono - p.mono) ? f1 : f2;
-      doubtful = true;
+      doubtful = nearest = true;
     }
   } else if (f1) {
     if (now - p.mono < o_.positionWaitNs) {
@@ -1099,12 +1156,12 @@ bool DirectRecipe::resolve(const Pending& p, int64_t now, Sounding& out, bool& w
     } else {
       if (p.mono - f1->mono > o_.maxFixGapNs) return false;  // dernière position trop ancienne : écartée
       a = b = f1;
-      doubtful = true;
+      doubtful = nearest = true;
     }
   } else {  // sonde antérieure à toute position
     if (f2->mono - p.mono > o_.maxFixGapNs) return false;
     a = b = f2;
-    doubtful = true;
+    doubtful = nearest = true;
   }
   out = Sounding();
   bool dr = false, weak = false;
@@ -1172,17 +1229,47 @@ bool DirectRecipe::resolve(const Pending& p, int64_t now, Sounding& out, bool& w
   else if (any) ++cnt_.noAttitude;
   if (rv > 0) z -= heave;
   else if (heaveSeen_ && o_.useHeave) ++cnt_.noHeave;
+  // thu (recette 0.7) : précision des positions, estime, bras de levier
+  double thu = -1;
+  if (!nearest) {
+    if (hb) {
+      thu = fixThu(*a);
+      if (thu >= 0) thu += o_.drK * drp.dist;
+    } else {
+      const double ta = fixThu(*a), tb = fixThu(*b);
+      thu = (ta < 0 || tb < 0) ? -1 : std::max(ta, tb);
+    }
+  }
+  const double lever = std::sqrt(xl * xl + yl * yl);
   if (xl != 0 || yl != 0) {
     if (rh > 0) {
       const double ch = std::cos(hdg * kDeg), sh = std::sin(hdg * kDeg);
       Shift(out.lat, out.lon, ch * xl - sh * yl, sh * xl + ch * yl);
+      if (thu >= 0) thu += lever * o_.headingErrDeg * kDeg;
     } else {
       ++cnt_.noHeading;
+      if (thu >= 0) thu += lever;  // décalage horizontal non appliqué
     }
   }
+  out.thu = thu >= 0 ? static_cast<float>(thu) : bathycore::model::kNoValue;
   out.state = static_cast<SoundingState>(st);
   out.fix = static_cast<uint8_t>(worstFix);
-  if (hb) ++cnt_.hbDeadReckoning;
+  if (hb) {
+    ++cnt_.hbDeadReckoning;
+    // période d'estime de HydroBridge : de sa position de départ à la dernière sonde placée
+    const Fix& from = fx[drp.from];
+    auto sp = hbSpans_.find(from.mono);
+    if (sp != hbSpans_.end()) {
+      drSpans_[sp->second].end = std::max(drSpans_[sp->second].end, p.mono);
+    } else if (drSpans_.size() < kMaxDrSpans) {
+      std::string name;
+      for (const auto& kv : gnss_)
+        if (kv.second.id == from.rx) name = kv.second.name;
+      hbSpans_[from.mono] = drSpans_.size();
+      drSpans_.push_back({true, name, from.mono, p.mono});
+      rxSpanOpen_ = false;
+    }
+  }
   if (weak) ++cnt_.weakGeometry;
   out.deadReckoning = dr;
   out.z = static_cast<float>(z);
@@ -1275,6 +1362,20 @@ RecipeGnss DirectRecipe::gnss() const {
   return gnssState();
 }
 
+RecipeGnssSummary DirectRecipe::gnssSummary() const {
+  std::lock_guard<std::mutex> lk(m_);
+  RecipeGnssSummary r;
+  r.fixSeconds = fixSeconds_;
+  for (const DrSpan& d : drSpans_)
+    r.drPeriods.push_back({d.hb, d.receiver, utcAt(d.start, d.start), utcAt(d.end, d.end)});
+  std::stable_sort(r.drPeriods.begin(), r.drPeriods.end(),
+                   [](const RecipeDrPeriod& a, const RecipeDrPeriod& b) { return a.startUtcNs < b.startUtcNs; });
+  r.jumps = cnt_.gnssJumps;
+  r.frozen = cnt_.gnssFrozen;
+  r.switches = switches_;
+  return r;
+}
+
 std::vector<RecipeGnssSwitch> DirectRecipe::gnssSwitches() const {
   std::lock_guard<std::mutex> lk(m_);
   return switches_;
@@ -1290,6 +1391,9 @@ RecipeGnss DirectRecipe::gnssState() const {
   g.known = true;
   g.source = primary_.first;
   g.talker = primary_.second;
+  g.receiver = it->second.name;
+  g.sentence = it->second.sentence;
+  g.drAgeNs = f.drStart >= 0 ? std::max<int64_t>(0, lastMono_ - f.drStart) : -1;
   g.fix = f.fix;
   g.valid = !f.rmcV && f.fix > 0;
   g.satsUsed = f.sats;
@@ -1305,6 +1409,7 @@ RecipeGnss DirectRecipe::gnssState() const {
     g.valid = false;
     g.fix = 6;
     g.drSinceUs = utcAt(track_[d.from].mono, lastMono_) / 1000;
+    g.drAgeNs = std::max<int64_t>(0, lastMono_ - track_[d.from].mono);
     g.drCogDeg = d.cog;
     g.drSpeedMs = d.speed;
   }

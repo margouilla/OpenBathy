@@ -1237,3 +1237,37 @@ par code `fix`, périodes d'estime (récepteur, HydroBridge), positions écarté
   `k` = 0,05, réglages dans `hydrobridge.json` seulement) ; c 1 (meilleur fix) ; d 1 (saut, position figée, HDOP
   > 5 ou moins de 4 satellites) ; e 1 (`thu` seulement, `tvu` plus tard) ; f comme montré ; T11 en une session,
   repli T11a / T11b.
+
+## Q40 — 2026-12-04 — T11b : `thu` du RTK fixe trop optimiste, colonne `thu` du CSV (§ 6.2, points 4 et 1)
+
+T11b applique la règle de Q39 e telle quelle (recette 0.7 : précision du fix, `k` × distance à l'estime, bras de
+levier × 1°). La consigne demande au plus 5 % de sondes dont l'erreur horizontale dépasse `thu`, par période. Mesuré
+sur l'essai HydroSim T11 (1 605 sondes comparées à la vérité) :
+
+| Période | Sondes | Erreur au-delà de `thu` |
+|---|---|---|
+| RTK fixe (HS75) | 1 110 | **34,1 %** (erreur médiane 0,053 m, 95e centile 0,127 m ; `thu` ≈ 0,068 m) |
+| RTK flottant | 68 | 0 % |
+| Garmin autonome | 252 | 0 % |
+| estime du Garmin | 76 | 0 % |
+| estime de HydroBridge | 97 | **7,2 %** (au début de l'estime : erreur de la position RTK fixe de départ) |
+
+Cause : 0,05 m est la précision du récepteur seul ; HydroSim simule le HS75 à σ 0,03 m par axe (≈ 0,073 m à 95 %
+en horizontal), et la sonde ajoute l'erreur de son instant (latence résiduelle, modèle d'horloge) multipliée par la
+vitesse (3 m/s) et l'erreur d'assiette sur le bras de levier. L'essai contrôle déjà les 5 % pour les trois périodes
+conformes ; RTK fixe et estime de HydroBridge sont seulement mesurés en attendant cette réponse.
+
+**a) `thu` du RTK fixe** (compromis visible : chiffre affiché plus tard par BathyView) — variantes mesurées (RTK
+fixe / estime de HydroBridge) :
+  1. **RTK fixe 0,10 m + vitesse × 0,02 s** (terme d'erreur de temps de la sonde, pour tous les codes) : 1,1 % / 0 %.
+     `thu` d'une sonde RTK fixe à 3 m/s ≈ 0,17 m.
+  2. RTK fixe 0,15 m, rien d'autre : 1,4 % / 2,1 %. Plus simple, mais trop pessimiste à l'arrêt.
+  3. RTK fixe 0,10 m, rien d'autre : 6,2 % / 5,2 % (encore au-delà des 5 %).
+  4. Garder 0,05 m (Q39 e) et accepter que le critère de 5 % ne vaille pas pour le RTK fixe.
+
+**b) Export CSV** (`hydrobridge export`, colonnes validées en Q28) : ajouter `thu_m` ?
+  1. **Oui, en dernière colonne** (vide = inconnue) : l'import « format personnalisé » de BathyView reste valable
+     (mêmes numéros de colonnes X, Y, Z, date).
+  2. Non, CSV inchangé.
+
+- **Recommandation** : a 1 (recette 0.8, mêmes positions et états) ; b 1.

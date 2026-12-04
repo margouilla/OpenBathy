@@ -105,6 +105,7 @@ void EncodeRecord(const Sounding& s, uint32_t m, uint16_t recordSize, uint8_t* r
     rec[50] = static_cast<uint8_t>((m & mask::kChan) ? s.chan : kChanUnknown);
     rec[51] = 0;  // réservé
   }
+  if (recordSize >= kRecordThu) PutF32(rec + 52, (m & mask::kThu) ? s.thu : kNoValue);
 }
 
 void DecodeRecord(const uint8_t* rec, uint32_t m, uint16_t recordSize, Sounding& s) {
@@ -123,13 +124,14 @@ void DecodeRecord(const uint8_t* rec, uint32_t m, uint16_t recordSize, Sounding&
   const uint16_t sw = Get16(rec + 34);
   s.stream = static_cast<uint16_t>(sw & 0x0FFFu);
   if (m & mask::kFix) s.fix = static_cast<uint8_t>(sw >> 12);
-  if (recordSize >= kRecordExtended) {  // octets au-delà de 52 : inconnus, ignorés
+  if (recordSize >= kRecordExtended) {
     if (m & mask::kBi) s.bi = GetF32(rec + 36);
     if (m & mask::kE1) s.e1 = GetF32(rec + 40);
     if (m & mask::kE2) s.e2 = GetF32(rec + 44);
     if (m & mask::kFkhz) s.f_khz = Get16(rec + 48);
     if (m & mask::kChan) s.chan = rec[50];
   }
+  if (recordSize >= kRecordThu && (m & mask::kThu)) s.thu = GetF32(rec + 52);  // au-delà de 56 : ignorés
 }
 
 // ---------------------------------------------------------------- écriture
@@ -143,7 +145,7 @@ bool HbjWriter::create(const std::string& path, const HbjHeader& header, std::st
   close(err);
   err.clear();
   if (header.fieldMask & ~mask::kAll) {
-    err = "masque des champs : bits réservés (7 à 31) non nuls";
+    err = "masque des champs : bits réservés (8 à 31) non nuls";
     return false;
   }
   if (header.json.size() > 0x7FFFFFF0u) {
@@ -152,7 +154,9 @@ bool HbjWriter::create(const std::string& path, const HbjHeader& header, std::st
   }
   header_ = header;
   header_.version = kHbjVersion;
-  header_.recordSize = (header.fieldMask & mask::kExtension) ? kRecordExtended : kRecordBase;
+  header_.recordSize = (header.fieldMask & mask::kThu)         ? kRecordThu
+                       : (header.fieldMask & mask::kExtension) ? kRecordExtended
+                                                               : kRecordBase;
   header_.headerSize = Align8(kHeaderFixed + static_cast<uint32_t>(header.json.size()));
   count_ = 0;
   last_.assign(kStreamMax + 1u, kNoTime);

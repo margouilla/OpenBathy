@@ -247,7 +247,10 @@ horloge, latences et écarts dans l'état WebSocket ; A-VALIDER Q38 ; **T10b-2 f
 connexions), qualité GNSS et estime (**T11a fait** le 2026-12-04 : estime de HydroBridge quand le GNSS se tait
 ou perd son fix, choix du récepteur par le meilleur fix, positions écartées — saut, position figée —, géométrie
 faible, réglages `gnss.dr_max_s` et `gnss.k` du fichier, recette « direct » 0.6, contrat C2 v0.12 ; A-VALIDER Q39 a à
-d ; T11b : incertitude `thu`, page, état, `info`), recette
+d ; **T11b fait** le 2026-12-04 : incertitude horizontale `thu` de chaque sonde — précision du fix, estime,
+bras de levier —, recette « direct » 0.7, `.hbj` de 56 octets, colonne `thu` du message `soundings`, contrat C2
+v0.13 ; état `live.gnss` et lignes GNSS de la carte *Direct* ; résumé GNSS de `info` et `rejeu` ; A-VALIDER Q39 e,
+f ; `thu` du RTK fixe à revoir : A-VALIDER Q40), recette
 « direct », service autonome |
 | V2 | **reprise du code sonar de PersonalDepth** (§ 7.4) : `bathycore/sonar` à l'identique, lecteur unique `SonarLog`, recalage journal ↔ navigation, mosaïque en post-traitement avec la navigation HydroBridge, attributs de fond (`proto` 1.2), base `.pdi` de session + `TILES`, panneau échogramme en relecture |
 | V3 | mosaïque en direct (égalisation causale), sonars ouverts en direct (Omniscan, Ping), contacts + `CONTACTS`, Humminbird / `.RSD` puis XTF / JSF, exports recherche, classification |

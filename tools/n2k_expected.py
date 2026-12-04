@@ -332,12 +332,15 @@ def compute(rows, gateway="yd"):
             series["heave"].add(tn, v["heave"])
     # début de l'estime de chaque position
     dr = None
+    prev = None
     for fx in fixes:
         if fx["fix"] == 6:
             dr = fx["t"] if dr is None else dr
         else:
             dr = None
         fx["dr"] = dr
+        gnss.dr_chain(prev, fx)  # thu de l'estime du récepteur (recette 0.7)
+        prev = fx
 
     def state(fx, t):
         if fx["fix"] in (0, 7):
@@ -406,18 +409,19 @@ def compute(rows, gateway="yd"):
         if hdg is not None:
             h = math.radians(hdg)
             lat, lon = c2.shift(lat, lon, math.cos(h) * x - math.sin(h) * y, math.sin(h) * x + math.cos(h) * y)
-        res.append((t, c2.f32(z), lat, lon, st, worst["fix"], key, dep, hdg is None))
+        thu = gnss.sounding_thu(a, b, hb, doubtful, math.hypot(x, y), hdg is not None)
+        res.append((t, c2.f32(z), lat, lon, st, worst["fix"], key, dep, hdg is None, thu))
     res.sort(key=lambda s: (s[6], s[0]))
     return res, simulated
 
 
 def expected_text(res) -> str:
-    lines = ["# OpenBathy - sondes attendues de la recette « direct » 0.3 (données SIMULÉES), tools/n2k_expected.py",
+    lines = ["# OpenBathy - sondes attendues de la recette « direct » 0.7 (données SIMULÉES), tools/n2k_expected.py",
              "# capture tests/hydrobridge/data/hydrosim_n2k_t09.tsv ; flux PGN 128267 (n2k/35) et DPT (sonde0183/SD)",
              "# reglages\t" + json.dumps(SETTINGS, separators=(",", ":")),
-             "# t_sim_s\tz_m\tlat\tlon\tq\tfix\tsondeur"]
-    for t, z, lat, lon, st, fx, key, _, _ in res:
-        lines.append("%.3f\t%.4f\t%.9f\t%.9f\t%d\t%d\t%s" % (t, z, lat, lon, st, fx, key))
+             "# t_sim_s\tz_m\tlat\tlon\tq\tfix\tsondeur\tthu_m"]
+    for t, z, lat, lon, st, fx, key, _, _, thu in res:
+        lines.append("%.3f\t%.4f\t%.9f\t%.9f\t%d\t%d\t%s\t%s" % (t, z, lat, lon, st, fx, key, gnss.thu_text(thu)))
     return "\n".join(lines) + "\n"
 
 
@@ -428,7 +432,7 @@ def truth_compare(rows, path) -> int:
     pings = [p for p in c2.load_truth(path) if not p["outlier"]]
     tp = [float(p["t_sim"]) for p in pings]
     h, x, v = [], [], []
-    for t, z, lat, lon, _, _, _, dep, _ in n2k:
+    for t, z, lat, lon, _, _, _, dep, _, _ in n2k:
         i = bisect.bisect_right(tp, t) - 1
         while i >= 0 and t - tp[i] < 1.0 and abs(round(float(pings[i]["measured_m"]), 2) - dep) > 0.006:
             i -= 1

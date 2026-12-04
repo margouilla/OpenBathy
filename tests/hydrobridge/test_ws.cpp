@@ -427,12 +427,15 @@ int TestRecipeVessel() {
     r.poll(10 * S, out);
     CHECK(out.size() == 1 && std::fabs(out[0].z - 12.6f) < 1e-5 && !r.nav().heave.known && !r.nav().pashrVariantMissing);
   }
-  {  // identifiant de la recette : version 0.6 (T11), réglages du navire et latences dans la description
+  {  // identifiant de la recette : version 0.7 (T11b), réglages du navire et latences dans la description
     process::RecipeOptions o2 = o;
     o2.offset["sonde/SD"] = {{1.0, 0.3, 3.8}};
     o2.pashrVariant["gnss"] = "sbg";
     const std::string js = service::DirectRecipeJson(o2);
-    CHECK(js.find("\"version\":\"0.6\"") != std::string::npos);
+    CHECK(js.find("\"version\":\"0.7\"") != std::string::npos);
+    // recette 0.7 (T11b) : table de précision et terme de cap de thu décrits
+    CHECK(js.find("\"thu\":{\"confidence\":0.95") != std::string::npos &&
+          js.find("\"heading_error_deg\":1") != std::string::npos);
     // recette 0.6 (T11) : choix du récepteur, contrôles et estime décrits ; dr_max_s et k changent l'identifiant
     CHECK(js.find("\"gnss\":{\"selection\":[\"RTK fixed\"") != std::string::npos);
     CHECK(js.find("\"dead_reckoning\":{\"velocity\":[\"COG/SOG\",\"heading/STW\"]") != std::string::npos);
@@ -443,7 +446,7 @@ int TestRecipeVessel() {
     CHECK(js.find("\"clock\":{\"reference\":\"gnss\"") != std::string::npos);
     CHECK(js.find("\"offset_m\":{\"sonde/SD\":[1,0.3,3.8]}") != std::string::npos);
     CHECK(js.find("\"pashr\":{\"gnss\":\"sbg\"}") != std::string::npos);
-    CHECK(service::DirectRecipeId(o2).compare(0, 11, "direct-0.6-") == 0);
+    CHECK(service::DirectRecipeId(o2).compare(0, 11, "direct-0.7-") == 0);
     process::RecipeOptions o3 = o2;  // latence réglée : autre recette
     o3.sounderLatencyNs["sonde/SD"] = 200000000;
     CHECK(service::DirectRecipeJson(o3).find("\"latency_s\":{\"sounders\":{\"sonde/SD\":0.2}") !=
@@ -735,11 +738,13 @@ int WriteCross(const fs::path& cross, const fs::path& rawDir, const std::string&
     std::ofstream f;
     bathycore::util::OpenOut(f, (cross / "sondes.tsv").u8string(), std::ios::out | std::ios::binary | std::ios::trunc);
     CHECK(f.good());
-    f << "# sondes reçues par le client A : t_sim_s z_m lat lon q fix\n";
-    char line[160];
+    f << "# sondes reçues par le client A : t_sim_s z_m lat lon q fix thu_m (- : inconnue)\n";
+    char line[256];
     for (const auto& s : sa) {
-      std::snprintf(line, sizeof line, "%.9f\t%.3f\t%.9f\t%.9f\t%d\t%d\n", sim(double(s.t_us) * 1000.0),
-                    double(s.z), s.lat, s.lon, s.state(), s.fix == 255 ? -1 : s.fix);
+      char thu[32] = "-";
+      if (!std::isnan(s.thu)) std::snprintf(thu, sizeof thu, "%.3f", double(s.thu));
+      std::snprintf(line, sizeof line, "%.9f\t%.3f\t%.9f\t%.9f\t%d\t%d\t%s\n", sim(double(s.t_us) * 1000.0),
+                    double(s.z), s.lat, s.lon, s.state(), s.fix == 255 ? -1 : s.fix, thu);
       f << line;
     }
     CHECK(f.good());
@@ -984,7 +989,9 @@ int TestService(const fs::path& base, const std::vector<Line>& capture, const Ex
   bathycore::model::HbjReader rd;
   CHECK(rd.open(files[0], err));
   CHECK(rd.count() == sa.size() && rd.header().simulated && !rd.header().zrefDatum);
-  CHECK(rd.header().json.find("\"recipe\":\"direct-0.6-") != std::string::npos);
+  CHECK(rd.header().json.find("\"recipe\":\"direct-0.7-") != std::string::npos);
+  // thu dans le journal : bit 7 du masque, enregistrements de 56 octets (contrat C2 v0.13)
+  CHECK((rd.header().fieldMask & bathycore::model::mask::kThu) && rd.header().recordSize == 56);
   CHECK(rd.header().json.find("\"streams\":[{\"id\":1,\"sensor\":\"Sondeur SD (DPT, UDP:127.0.0.1:0)\"") !=
         std::string::npos);
   std::vector<Sounding> hs;
@@ -992,6 +999,9 @@ int TestService(const fs::path& base, const std::vector<Line>& capture, const Ex
   std::sort(fetched.begin(), fetched.end(), [](const auto& x, const auto& y) { return x.t_us < y.t_us; });
   for (size_t i = 0; i < hs.size(); ++i) {
     CHECK(hs[i].t_us == sa[i].t_us && hs[i].z == sa[i].z && hs[i].fix == sa[i].fix && hs[i].simulated);
+    // thu (recette 0.7) : journal au float, message au mm
+    CHECK(std::isnan(hs[i].thu) == std::isnan(sa[i].thu));
+    CHECK(std::isnan(hs[i].thu) || std::fabs(double(hs[i].thu) - double(sa[i].thu)) <= 5.1e-4);
     CHECK(fetched[i].t_us == sa[i].t_us && fetched[i].replay);
   }
   // session redemandée : mêmes sondes que le journal du service

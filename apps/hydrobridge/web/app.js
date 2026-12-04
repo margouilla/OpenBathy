@@ -297,6 +297,16 @@
       const ck = st.live.clock;
       l.append(el('p', { class: ck.reference === 'gnss' ? '' : 'warn' }, clockLine(ck)));
     }
+    // GNSS (T11, A-VALIDER Q39 f) : estime en couleur d'alerte ; positions écartées seulement s'il y en a
+    const g = st.live.gnss;
+    if (g) {
+      l.append(el('p', { class: g.dr ? 'warn' : '' }, gnssLine(g)));
+      const d = g.discarded || { jumps: 0, frozen: 0 };
+      const parts = [];
+      if (d.jumps) parts.push(F(d.jumps > 1 ? T('{0} sauts') : T('{0} saut'), numFmt(d.jumps)));
+      if (d.frozen) parts.push(F(d.frozen > 1 ? T('{0} positions figées') : T('{0} position figée'), numFmt(d.frozen)));
+      if (parts.length) l.append(el('p', null, F(T('Positions écartées : {0}'), parts.join(', '))));
+    }
     const lat = st.live.latency_s ? latencyLine(st.live.latency_s) : '';
     if (lat) l.append(el('p', null, F(T('Latences : {0}'), lat)));
     for (const po of st.live.path_offsets || [])
@@ -320,6 +330,30 @@
     for (const j of ck.jumps)
       t += ' — ' + F(j.source_changed ? T('source changée, saut de {0} s à {1}') : T('saut de {0} s à {1}'),
                      fixedFmt(j.step_s, 1, true), dateFmt(j.utc_us, false));
+    return t;
+  }
+  // code fix (contrat C2 § 2 bis)
+  function fixName(c) {
+    return [T('aucun fix'), T('autonome'), T('DGNSS'), T('précis'), T('RTK fixe'), T('RTK flottant'), T('estime'),
+            T('manuel'), T('simulateur')][c] || F(T('code {0}'), String(c));
+  }
+  // « GNSS : HS75 (n2k, PGN 129029) — RTK fixe, 18 satellites, HDOP 0,7 — 2 récepteurs » ;
+  // « GNSS : HS75 (n2k) — à l'estime du récepteur depuis 12 s (sondes rejetées après 10 s) » ;
+  // « GNSS : aucun fix depuis 4 s — estime de HydroBridge (route 87°, 3,1 m/s) » (Q39 f)
+  function gnssLine(g) {
+    const name = g.model || g.device;
+    const age = g.dr ? fixedFmt(g.dr.age_s, 0) : '';
+    if (g.dr && g.dr.by === 'hydrobridge')
+      return F(T('GNSS : aucun fix depuis {0} s — estime de HydroBridge (route {1}°, {2} m/s)'), age,
+               fixedFmt(g.dr.cog_deg, 0), fixedFmt(g.dr.speed_ms, 1));
+    if (g.dr)
+      return F(T("GNSS : {0} ({1}) — à l'estime du récepteur depuis {2} s (sondes rejetées après {3} s)"), name,
+               g.connection, age, fixedFmt(g.dr_max_s, 0));
+    const q = [fixName(g.fix)];
+    if (g.satellites !== null) q.push(F(T('{0} satellites'), numFmt(g.satellites)));
+    if (g.hdop !== null) q.push(F(T('HDOP {0}'), fixedFmt(g.hdop, 1)));
+    let t = F(T('GNSS : {0} ({1}, {2}) — {3}'), name, g.connection, g.sentence, q.join(', '));
+    if (g.receivers > 1) t += ' — ' + F(T('{0} récepteurs'), numFmt(g.receivers));
     return t;
   }
   // sondeur NMEA 2000 (connexion/adresse sur une connexion NMEA 2000) : « Sondeur 35 », « Sondeur 35 (N2K) »
