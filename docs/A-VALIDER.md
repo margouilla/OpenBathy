@@ -1319,7 +1319,7 @@ Jeux mesurés sur T11 (part des sondes dont l'erreur dépasse `tvu`, au plus 5 %
 **c) Pilonnement non appliqué** (pas de capteur, capteur muet, `$PASHR` sans variante, réglage « ne pas
 corriger ») : l'erreur est alors la houle elle-même, que HydroBridge ne connaît pas.
   1. **Terme forfaitaire réglable** `heave_missing_m` (écart-type, 0,25 m par défaut) : sur T11 sans pilonnement,
-     1,8 % des sondes au-delà de `tvu` (`tvu` à 15 m : 0,59 m) ; avec 0,13 m : 9,5 %.
+     1,8 % des sondes au-delà de `tvu` (`tvu` à 15 m : 0,56 m) ; avec 0,13 m : 9,5 %.
   2. `tvu` inconnue pour ces sondes.
   3. Comme 1, et sondes au moins « douteuses » (change leur état, visible dans BathyView).
 
