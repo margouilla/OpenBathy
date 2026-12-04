@@ -42,6 +42,11 @@
 //   "gnss": {"dr_max_s": 10, "k": 0.05},     estime (A-VALIDER Q39 b, contrat C2 § 8 point 9) : sondes « douteuses »
 //                  dr_max_s (0 à 60 s) après le début de l'estime, puis « rejetées » ; k (0 à 1) : thu de l'estime
 //                  croît de k × distance parcourue ; fichier seulement (pas sur la page), relus par le rejeu
+//   "tvu": {"a_m": 0.1, "b": 0.005, "draft_m": 0.05, "heave_m": 0.05, "heave_missing_m": 0.25},
+//                  incertitude verticale (A-VALIDER Q41 ; écarts-types) : sondeur a_m (0 à 5) + b (0 à 0,1) ×
+//                  profondeur, immersion draft_m (0 à 2), pilonnement appliqué heave_m (0 à 2) ou non appliqué
+//                  heave_missing_m (0 à 5) ; par sondeur, facultatif : "sounders": [{…, "tvu": {"a_m", "b",
+//                  "draft_m"}}] ; fichier seulement (pas sur la page), relus par le rejeu
 //   "forward": {"enabled": true, "address": "127.0.0.1", "port": 10111, "bad_checksum": false, "hbsim": true,
 //               "filters": [{"connection": "nmea", "select": "types", "types": ["RMC", "GGA"]}]},  all | none | types
 //   "raw": {"file_minutes": 60, "file_mb": 500, "chunk_s": 1, "clock_s": 10},
@@ -69,6 +74,8 @@ struct SounderSetting {
   double transducerDepthM = 0;
   std::array<double, 3> offsetM{{0, 0, 0}};  // avant, tribord, bas (m), par rapport au point de position GNSS
   double latencyS = 0;                       // latence du sondeur (s, 0 à 5)
+  bool hasTvu = false;                       // « tvu » du sondeur (A-VALIDER Q41), sinon celle par défaut
+  process::TvuParams tvu;
 };
 
 struct AppConfig {
@@ -85,6 +92,9 @@ struct AppConfig {
   bool useHeading = true, useAttitude = true, useHeave = true;  // « attitude » : auto / none
   double drMaxS = 10.0;  // « gnss » (A-VALIDER Q39 b)
   double drK = 0.05;
+  process::TvuParams tvu;      // « tvu » (A-VALIDER Q41) : valeurs par défaut des sondeurs
+  double tvuHeaveM = 0.05;
+  double tvuHeaveMissingM = 0.25;
   io::ForwardConfig forward;
   double fileMinutes = 60;  // A-VALIDER Q7
   double fileMb = 500;

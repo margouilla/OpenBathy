@@ -71,7 +71,8 @@ positions (saut, position figée, géométrie faible) et estime de HydroBridge r
 C2 § 2 bis). Recette 0.7 (T11b) : `thu` de chaque sonde (contrat C2 § 2 bis), et la **qualité GNSS** comme `info`
 (temps par code `fix`, périodes d'estime, positions écartées, changements de récepteur). `info --json` : objet
 `gnss` (`fix_s` : code → s ; `dead_reckoning` : `by`, `receiver`, `start_ns`, `end_ns` ; `discarded` : `jumps`,
-`frozen` ; `switches` : `t_ns`, `from`, `to`). Recette 0.8 (A-VALIDER Q40 a) : RTK fixe 0,10 m et `thu` + vitesse × 0,02 s. Le
+`frozen` ; `switches` : `t_ns`, `from`, `to`). Recette 0.8 (A-VALIDER Q40 a) : RTK fixe 0,10 m et `thu` + vitesse × 0,02 s. Recette 0.9 (A-VALIDER Q41) :
+`tvu` de chaque sonde (contrat C2 § 2 bis), réglages `tvu` de `hydrobridge.json` relus dans le brut. Le
 résultat est un nouveau journal `.hbj`,
 de même nom que celui du direct, dont les sondes portent la marque **« rejeu »** (données simulées : toujours
 marquées). Sur une session complète, ce sont les mêmes sondes que celles du direct ; c'est la base du
@@ -142,7 +143,7 @@ hydrobridge export <dossier de session> --rejetees              # garde aussi le
 | `quality` | `valid`, `doubtful`, `rejected`, `interpolated` |
 | `simulated`, `dead_reckoning` | 1 / 0 : donnée simulée, position à l'estime |
 | `fix` | qualité de la position (contrat C2 § 2 bis) |
-| `tvu_m` | incertitude verticale (m) |
+| `tvu_m` | incertitude verticale (m, 95 % ; contrat C2 § 2 bis ; recette 0.9, A-VALIDER Q41) |
 | `stream` | flux (un par sondeur et par phrase) |
 | `chan`, `f_khz`, `bi_db`, `e1`, `e2` | voie, fréquence, attributs de fond (sondeurs qui les donnent) |
 | `thu_m` | incertitude horizontale (m, 95 % ; contrat C2 § 2 bis ; A-VALIDER Q40 b) |

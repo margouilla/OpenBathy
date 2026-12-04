@@ -1336,3 +1336,7 @@ rien n'y change.
 
 - **Recommandation** : a 1 (recette « direct » 0.9) ; b 1 ; c 1 ; d 1 ; e comme décrit. Pas de terme d'instant
   (vitesse verticale × 0,02 s : moins de 1 cm sur T11).
+- **Réponse** (2026-12-04) : **comme recommandé** — a 1 (0,10 m + 0,5 %, immersion 0,05 m, pilonnement 0,05 m ;
+  recette 0.9) ; b 1 (`hydrobridge.json` seulement) ; c 1 (forfait `heave_missing_m` 0,25 m) ; d 1 (bras × sin 5°) ;
+  e comme décrit. **Fait** le 2026-12-04 (recette 0.9, contrat C2 v0.15) : sur T11, 3,3 % (NMEA 2000) et 2,1 %
+  (NMEA 0183) des sondes au-delà de `tvu` avec le pilonnement, 1,1 % et 0,8 % sans.

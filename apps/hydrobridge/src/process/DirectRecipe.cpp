@@ -173,6 +173,14 @@ double DirectRecipe::draft(int source, const std::string& talker, bool& known, s
   return it->second;
 }
 
+TvuParams DirectRecipe::tvuParams(int source, const std::string& talker) const {
+  if (source < 0 || source >= static_cast<int>(src_.size())) return o_.tvuDefault;
+  const std::string& name = src_[static_cast<size_t>(source)].name;
+  auto it = o_.tvu.find(name + "/" + talker);
+  if (it == o_.tvu.end()) it = o_.tvu.find(name);
+  return it == o_.tvu.end() ? o_.tvuDefault : it->second;
+}
+
 int64_t DirectRecipe::connLatency(int source) const {
   if (source < 0 || source >= static_cast<int>(src_.size())) return 0;
   auto it = o_.connectionLatencyNs.find(src_[static_cast<size_t>(source)].name);
@@ -770,6 +778,7 @@ void DirectRecipe::onDepth(int source, const std::string& talker, int path, int6
   p.mono = mono - sounderLatency(source, talker);  // instant de la mesure (Q37 b)
   bool known = false;
   const double dr = draft(source, talker, known, p.offset);
+  p.tvu = tvuParams(source, talker);
   if (known) {
     p.z = below + dr;
   } else if (path != 2 && hasOffset && offset > 0) {
@@ -1283,6 +1292,17 @@ bool DirectRecipe::resolve(const Pending& p, int64_t now, Sounding& out, bool& w
   if (weak) ++cnt_.weakGeometry;
   out.deadReckoning = dr;
   out.z = static_cast<float>(z);
+  // tvu (recette 0.9, A-VALIDER Q41) : inconnue si l'immersion l'est (profondeur sous le transducteur)
+  if (p.doubtful) {
+    out.tvu = bathycore::model::kNoValue;
+  } else {
+    const TvuParams& tp = p.tvu;
+    const double hv = rv > 0 ? o_.tvuHeaveM : o_.tvuHeaveMissingM;
+    const double bz = tp.b * z;
+    double u = 1.96 * std::sqrt(tp.aM * tp.aM + bz * bz + tp.draftM * tp.draftM + hv * hv);
+    if (ra <= 0) u += std::sqrt(off[0] * off[0] + off[1] * off[1]) * std::sin(o_.tvuAttitudeMissingDeg * kDeg);
+    out.tvu = static_cast<float>(u);
+  }
   out.t_us = tUtc / 1000;
   const bool gnssSim = primary_.first >= 0 && simSource_[primary_.first];
   out.simulated = o_.sessionSimulated || gnssSim || a->fix == 8 || b->fix == 8;

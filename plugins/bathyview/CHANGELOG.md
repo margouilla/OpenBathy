@@ -71,6 +71,8 @@
 - **Horizontal uncertainty `thu`** (task T11b, C2 contract v0.13): read from the live `soundings` messages and from
   the `.hbj` logs fetched from HydroBridge (56-byte records), and kept with the live soundings in memory and in the
   rebuilt `.hbj` log; display and database unchanged.
+- **Vertical uncertainty `tvu`** (HydroBridge recipe 0.9, C2 contract v0.15): now filled by HydroBridge; also kept
+  with the live soundings in memory (it was already read from the fetched `.hbj` logs); display unchanged.
 
 ### 0.1.0-beta.16 (unreleased)
 
@@ -663,6 +665,9 @@ crash of OpenCPN when opening the plugin panel.
 - **Incertitude horizontale `thu`** (tâche T11b, contrat C2 v0.13) : lue dans les messages `soundings` du direct et
   dans les journaux `.hbj` redemandés à HydroBridge (enregistrements de 56 octets), et gardée avec les sondes du
   direct en mémoire et dans le `.hbj` reconstitué ; affichage et base inchangés.
+- **Incertitude verticale `tvu`** (recette 0.9 de HydroBridge, contrat C2 v0.15) : désormais remplie par
+  HydroBridge ; gardée aussi avec les sondes du direct en mémoire (elle était déjà lue dans les `.hbj` redemandés) ;
+  affichage inchangé.
 
 ### 0.1.0-beta.16 (non publiée)
 

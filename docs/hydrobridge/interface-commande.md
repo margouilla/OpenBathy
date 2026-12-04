@@ -58,6 +58,14 @@ après laquelle les sondes passent « rejetées », 10 s par défaut, 0 à 60) e
 l'estime, 0,05 par défaut, 0 à 1) ; refusés hors bornes ; enregistrés dans le brut, relus par `rejeu` ; changés
 pendant un enregistrement ⇒ nouvelle session (comme les autres réglages de la recette).
 
+Section `tvu` (recette 0.9, A-VALIDER Q41 b ; **fichier seulement**, aucun champ sur la page) : incertitude verticale
+de chaque sonde, écarts-types — `a_m` (sondeur, 0,10 m, 0 à 5), `b` (sondeur, part proportionnelle à la profondeur,
+0,005, 0 à 0,1), `draft_m` (immersion, 0,05 m, 0 à 2), `heave_m` (pilonnement appliqué, 0,05 m, 0 à 2),
+`heave_missing_m` (pilonnement non appliqué, forfait, 0,25 m, 0 à 5). Par sondeur, facultatif :
+`sounders[].tvu` {`a_m`, `b`, `draft_m`} (valeurs absentes : celles de la section). La page renvoie le
+`sounders[].tvu` qu'elle a reçu sans le montrer. Refusés hors bornes ; enregistrés dans le brut, relus par `rejeu` ;
+changés pendant un enregistrement ⇒ nouvelle session. Règle : contrat C2 § 2 bis.
+
 **`error`** (format du contrat C2) : `code` parmi `refused` (non appairé, code faux, autre site), `busy` (trop de
 codes faux), `invalid` (type inconnu, réglages refusés : `errors`), `failed` (commande acceptée mais impossible :
 port occupé, disque…) ; `message` dans la langue du service.

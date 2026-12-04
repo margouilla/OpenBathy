@@ -155,6 +155,7 @@ struct Client::Impl {
       l.fix = x.fix;
       l.stream = x.stream;
       l.thu = x.thu;
+      l.tvu = x.tvu;
       data.push_back(l);
     }
     v.received += s.size();

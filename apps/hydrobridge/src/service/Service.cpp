@@ -142,7 +142,22 @@ std::string DirectRecipeJson(const process::RecipeOptions& o) {
   j.key("lever_arm_without_heading").value("horizontal length");
   // recette 0.8 (A-VALIDER Q40 a) : erreur de l'instant de la sonde
   j.key("time_error_s").value(o.timeErrS).key("speed").value("between framing fixes; fix SOG; dead-reckoning speed");
-  j.key("tvu").value("unknown").endObject();
+  j.endObject();
+  // recette 0.9 (A-VALIDER Q41) : incertitude verticale (95 %, sous la surface, sans la marée)
+  const auto params = [&](const process::TvuParams& t) {
+    j.beginObject().key("a_m").value(t.aM).key("b").value(t.b).key("draft_m").value(t.draftM).endObject();
+  };
+  j.key("tvu").beginObject().key("confidence").value(0.95);
+  j.key("rule").value("1.96 * sqrt(a^2 + (b*depth)^2 + draft^2 + heave^2) + horizontal lever * sin(attitude_missing)");
+  j.key("default");
+  params(o.tvuDefault);
+  j.key("sounders").beginObject();
+  for (const auto& kv : o.tvu) {
+    j.key(kv.first);
+    params(kv.second);
+  }
+  j.endObject().key("heave_m").value(o.tvuHeaveM).key("heave_missing_m").value(o.tvuHeaveMissingM);
+  j.key("attitude_missing_deg").value(o.tvuAttitudeMissingDeg).key("draft_unknown").value("unknown").endObject();
   j.endObject();
   return j.str();
 }

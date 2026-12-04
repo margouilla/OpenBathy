@@ -2,6 +2,11 @@
 
 ## Non publié
 
+### 2026-12-04 — `c2` : `LiveSounding::tvu` (recette 0.9)
+
+- `c2` : `LiveSounding` garde `tvu` (incertitude verticale, NaN inconnue), lue dans la colonne `tvu` du message
+  `soundings` (contrat C2 v0.15) ; aucun changement de format.
+
 ### 2026-12-04 — `model`, `c2` : incertitude horizontale `thu` (T11b)
 
 - `model` : `Sounding::thu`, bit 7 du masque (`mask::kThu`), enregistrement de 56 octets (`thu` en float32 à

@@ -72,6 +72,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I : le dossier du script n'est pas dans le chemin
 import gnss_rules as gnss  # noqa: E402
+import tvu_rules  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, "tests", "hydrobridge", "data")
@@ -444,6 +445,7 @@ def compute(rows, cfg=None, rate=1.0):
     times = [x["t"] for x in fixes]
     res = []
     for t, z, doubtful, lever, dpt in soundings:
+        draft_known = not doubtful  # immersion inconnue : profondeur sous le transducteur, tvu inconnue (0.9)
         i = bisect.bisect_left(times, t)
         f2 = fixes[i] if i < len(fixes) else None
         f1 = fixes[i - 1] if i > 0 else None
@@ -486,12 +488,14 @@ def compute(rows, cfg=None, rate=1.0):
             worst = b if sb > sa else a
         if doubtful:
             st = max(st, 1)
-        lever_h, with_heading = 0.0, False
+        lever_h, with_heading, with_heave, with_att = 0.0, False, False, False
         if vessel is not None:
             sel = f2["sel"] if f2 is not None else nav.snapshot()
-            lat, lon, z, lever_h, with_heading = correct(nav, sel, fixes, ns(t), z, lever, lat, lon, a, b, w)
+            lat, lon, z, lever_h, with_heading, with_heave, with_att = correct(nav, sel, fixes, ns(t), z, lever,
+                                                                               lat, lon, a, b, w)
         thu = gnss.sounding_thu(a, b, hb, nearest, lever_h, with_heading, rate=rate)
-        res.append((t, z, lat, lon, st, worst["fix"], v, dpt, thu))
+        tvu = tvu_rules.sounding_tvu(z, draft_known, with_heave, with_att, lever)
+        res.append((t, z, lat, lon, st, worst["fix"], v, dpt, thu, tvu))
     return res, dbt_ok, dr_starts(fixes)
 
 
@@ -544,7 +548,7 @@ def correct(nav, sel, fixes, t, z, lever, lat, lon, a, b, w):
     if (x != 0 or y != 0) and hdg is not None:
         h = math.radians(hdg)
         lat, lon = shift(lat, lon, math.cos(h) * x - math.sin(h) * y, math.sin(h) * x + math.cos(h) * y)
-    return lat, lon, f32(z), math.hypot(x, y), hdg is not None
+    return lat, lon, f32(z), math.hypot(x, y), hdg is not None, heave is not None, att
 
 
 def dr_starts(fixes):
@@ -564,26 +568,28 @@ def text(res, dbt_ok, drs) -> str:
         "# dbt_ok\t%d" % dbt_ok,
         "# dr_start_s\t%s" % ",".join("%.3f" % x for x in drs),
         "# dr_max_s\t%.3f" % DR_MAX,
-        "# t_sim_s\tz_m\tlat\tlon\tq\tfix\tv\tthu_m",
+        "# t_sim_s\tz_m\tlat\tlon\tq\tfix\tv\tthu_m\ttvu_m",
     ]
-    for t, z, lat, lon, st, fx, v, _, thu in res:
-        lines.append("%.3f\t%.3f\t%.9f\t%.9f\t%d\t%d\t%.9f\t%s" % (t, z, lat, lon, st, fx, v, gnss.thu_text(thu)))
+    for t, z, lat, lon, st, fx, v, _, thu, tvu in res:
+        lines.append("%.3f\t%.3f\t%.9f\t%.9f\t%d\t%d\t%.9f\t%s\t%s" % (t, z, lat, lon, st, fx, v, gnss.thu_text(thu),
+                                                                   tvu_rules.tvu_text(tvu)))
     return "\n".join(lines) + "\n"
 
 
 def case_text(name, res, dbt_ok, drs) -> str:
     capture, _, cfg = CASES[name]
     lines = [
-        "# OpenBathy - sondes attendues de la recette « direct » 0.8 (données SIMULÉES), tools/c2_expected.py --cas "
+        "# OpenBathy - sondes attendues de la recette « direct » 0.9 (données SIMULÉES), tools/c2_expected.py --cas "
         + name,
         "# capture tests/hydrobridge/data/%s ; flux DPT du sondeur sonde0183 ; corrections navire" % capture,
         "# reglages\t%s" % json.dumps(cfg, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
         "# dbt_ok\t%d" % dbt_ok,
         "# dr_start_s\t%s" % ",".join("%.3f" % x for x in drs),
-        "# t_sim_s\tz_m\tlat\tlon\tq\tfix\tv\tthu_m",
+        "# t_sim_s\tz_m\tlat\tlon\tq\tfix\tv\tthu_m\ttvu_m",
     ]
-    for t, z, lat, lon, st, fx, v, _, thu in res:
-        lines.append("%.3f\t%.4f\t%.9f\t%.9f\t%d\t%d\t%.9f\t%s" % (t, z, lat, lon, st, fx, v, gnss.thu_text(thu)))
+    for t, z, lat, lon, st, fx, v, _, thu, tvu in res:
+        lines.append("%.3f\t%.4f\t%.9f\t%.9f\t%d\t%d\t%.9f\t%s\t%s" % (t, z, lat, lon, st, fx, v, gnss.thu_text(thu),
+                                                                   tvu_rules.tvu_text(tvu)))
     return "\n".join(lines) + "\n"
 
 
@@ -638,7 +644,7 @@ def truth_compare(name, rows, truth_path) -> int:
     st = {k: {"h": [], "x": [], "l": [], "v": []} for k in ("before", "after")}
     axis, axis_pred = [], []
     n = 0
-    for (tb, zb, latb, lonb, qb, _, _, dpt, _), (ta, za, lata, lona, qa, _, _, _, _) in zip(before, after):
+    for (tb, zb, latb, lonb, qb, _, _, dpt, *_), (ta, za, lata, lona, qa, *_) in zip(before, after):
         if qa != 0 or qb != 0:
             continue
         ref = reference(ta, dpt)
@@ -695,24 +701,27 @@ def compare(res, path) -> int:
                 continue
             c = line.rstrip("\n").split("\t")
             got.append((float(c[0]), float(c[1]), float(c[2]), float(c[3]), int(c[4]), int(c[5]),
-                        None if len(c) < 7 or c[6] == "-" else float(c[6])))
+                        None if len(c) < 7 or c[6] == "-" else float(c[6]),
+                        None if len(c) < 8 or c[7] == "-" else float(c[7])))
     got.sort()
     bad = 0
     if len(got) != len(res):
         print("nombre de sondes : %d reçues, %d attendues" % (len(got), len(res)))
         bad += 1
     for i, (g, e) in enumerate(zip(got, res)):
-        t, z, lat, lon, q, fx, thu = g
+        t, z, lat, lon, q, fx, thu, tvu = g
         et, ez, elat, elon, eq, efx = e[:6]
-        ethu = e[8]
-        # thu : au mm dans les messages (contrat C2 § 4.3) ; inconnue des deux côtés ou à 0,6 mm près
+        ethu, etvu = e[8], e[9]
+        # thu, tvu : au mm dans les messages (contrat C2 § 4.3) ; inconnues des deux côtés ou à 0,6 mm près
         thu_ok = (thu is None) == (ethu is None) and (thu is None or abs(thu - ethu) <= 6e-4)
+        tvu_ok = (tvu is None) == (etvu is None) and (tvu is None or abs(tvu - etvu) <= 6e-4)
         if abs(t - et) > 1e-3 or abs(z - ez) > 1e-3 or abs(lat - elat) > 1e-7 or abs(lon - elon) > 1e-7 or \
-                q != eq or fx != efx or not thu_ok:
+                q != eq or fx != efx or not thu_ok or not tvu_ok:
             if bad < 20:
                 print("sonde %d : t %.4f / %.4f  z %.3f / %.3f  lat %.8f / %.8f  lon %.8f / %.8f  état %d / %d  "
-                      "fix %d / %d  thu %s / %s" % (i, t, et, z, ez, lat, elat, lon, elon, q, eq, fx, efx,
-                                                    gnss.thu_text(thu), gnss.thu_text(ethu)))
+                      "fix %d / %d  thu %s / %s  tvu %s / %s" % (
+                          i, t, et, z, ez, lat, elat, lon, elon, q, eq, fx, efx, gnss.thu_text(thu),
+                          gnss.thu_text(ethu), tvu_rules.tvu_text(tvu), tvu_rules.tvu_text(etvu)))
             bad += 1
     print("essai croisé : %d sondes comparées aux heures de réception réelles, %s" %
           (len(got), "identiques" if not bad else "%d écart(s)" % bad))

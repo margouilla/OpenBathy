@@ -122,6 +122,12 @@ std::string Nmea(const std::string& body) {
   return "$" + body + t;
 }
 
+// tvu attendue (recette 0.9, A-VALIDER Q41) avec les réglages par défaut : pilonnement `h` (écart-type), bras de
+// levier horizontal `lever` non corrigé de l'assiette (0 : assiette appliquée)
+double TvuOf(double z, double h, double lever) {
+  return 1.96 * std::sqrt(0.01 + 0.005 * 0.005 * z * z + 0.0025 + h * h) + lever * std::sin(5.0 * M_PI / 180.0);
+}
+
 // ---------------------------------------------------------------- 1. décodage
 int TestDecode() {
   decode::NmeaDepthReading d;
@@ -426,13 +432,45 @@ int TestRecipeVessel() {
     out.clear();
     r.poll(10 * S, out);
     CHECK(out.size() == 1 && std::fabs(out[0].z - 12.6f) < 1e-5 && !r.nav().heave.known && !r.nav().pashrVariantMissing);
+    // tvu (recette 0.9, Q41 c) : pilonnement non appliqué, forfait de 0,25 m
+    CHECK(std::fabs(double(out[0].tvu) - TvuOf(12.6, 0.25, 0)) < 1e-5);
   }
-  {  // identifiant de la recette : version 0.7 (T11b), réglages du navire et latences dans la description
+  {  // tvu (recette 0.9, A-VALIDER Q41) : pilonnement appliqué, assiette non appliquée, réglage du sondeur
+    process::RecipeOptions o2 = o;
+    o2.offset["sonde/SD"] = {{1.0, 0.3, 3.8}};
+    o2.pashrVariant["gnss"] = "sbg";
+    int single = 0;  // passages qui donnent une seule sonde
+    const auto run = [&](const process::RecipeOptions& oo) -> Sounding {
+      auto r = MakeRecipe(oo);
+      feed(r, 4, [](int) { return std::string("PASHR,100000.00,090.00,T,+000.00,+000.00,-000.20,0.05,0.05,0.2,2,0"); });
+      r.onSentence(1, S + S / 2, Nmea("SDDPT,12.0,"));
+      out.clear();
+      r.poll(10 * S, out);
+      single += out.size() == 1;
+      return out.empty() ? Sounding() : out[0];
+    };
+    const Sounding s1 = run(o2);  // tout appliqué : pas de terme d'assiette
+    CHECK(std::fabs(double(s1.tvu) - TvuOf(double(s1.z), 0.05, 0)) < 1e-5 && s1.tvu > 0.26f && s1.tvu < 0.28f);
+    process::RecipeOptions o3 = o2;
+    o3.useAttitude = false;  // assiette non appliquée (Q41 d) : + bras de levier horizontal × sin 5°
+    const Sounding s2 = run(o3);
+    CHECK(std::fabs(double(s2.tvu) - TvuOf(double(s2.z), 0.05, std::hypot(1.0, 0.3))) < 1e-5);
+    process::RecipeOptions o4 = o2;
+    o4.tvu["sonde/SD"] = {0.2, 0.01, 0.1};  // réglage propre au sondeur (Q41 b)
+    o4.tvuHeaveM = 0.1;
+    const Sounding s3 = run(o4);
+    const double z3 = double(s3.z);
+    CHECK(std::fabs(double(s3.tvu) - 1.96 * std::sqrt(0.04 + 1e-4 * z3 * z3 + 0.01 + 0.01)) < 1e-5);
+    process::RecipeOptions o5 = o2;
+    o5.transducerDepth.clear();  // immersion inconnue : profondeur sous le transducteur, tvu inconnue
+    CHECK(std::isnan(run(o5).tvu) && single == 4);
+  }
+  {  // identifiant de la recette : version 0.9 (Q41), réglages du navire et latences dans la description
     process::RecipeOptions o2 = o;
     o2.offset["sonde/SD"] = {{1.0, 0.3, 3.8}};
     o2.pashrVariant["gnss"] = "sbg";
     const std::string js = service::DirectRecipeJson(o2);
-    CHECK(js.find("\"version\":\"0.8\"") != std::string::npos);
+    CHECK(js.find("\"version\":\"0.9\"") != std::string::npos);
     // recettes 0.7 (T11b), 0.8 (Q40) : table de précision, termes de cap et de temps de thu décrits
     CHECK(js.find("\"thu\":{\"confidence\":0.95") != std::string::npos &&
           js.find("\"heading_error_deg\":1") != std::string::npos &&
@@ -443,11 +481,21 @@ int TestRecipeVessel() {
     process::RecipeOptions o4 = o2;
     o4.drK = 0.1;
     CHECK(service::DirectRecipeId(o4) != service::DirectRecipeId(o2));
+    // recette 0.9 (Q41) : tvu décrite ; ses réglages, par défaut et par sondeur, changent l'identifiant
+    CHECK(js.find("\"tvu\":{\"confidence\":0.95") != std::string::npos &&
+          js.find("\"default\":{\"a_m\":0.1,\"b\":0.005,\"draft_m\":0.05}") != std::string::npos &&
+          js.find("\"heave_missing_m\":0.25") != std::string::npos);
+    process::RecipeOptions o5 = o2;
+    o5.tvuHeaveMissingM = 0.3;
+    CHECK(service::DirectRecipeId(o5) != service::DirectRecipeId(o2));
+    process::RecipeOptions o6 = o2;
+    o6.tvu["sonde/SD"] = process::TvuParams();
+    CHECK(service::DirectRecipeId(o6) != service::DirectRecipeId(o2));
     CHECK(js.find("\"time\":\"measurement\"") != std::string::npos);
     CHECK(js.find("\"clock\":{\"reference\":\"gnss\"") != std::string::npos);
     CHECK(js.find("\"offset_m\":{\"sonde/SD\":[1,0.3,3.8]}") != std::string::npos);
     CHECK(js.find("\"pashr\":{\"gnss\":\"sbg\"}") != std::string::npos);
-    CHECK(service::DirectRecipeId(o2).compare(0, 11, "direct-0.8-") == 0);
+    CHECK(service::DirectRecipeId(o2).compare(0, 11, "direct-0.9-") == 0);
     process::RecipeOptions o3 = o2;  // latence réglée : autre recette
     o3.sounderLatencyNs["sonde/SD"] = 200000000;
     CHECK(service::DirectRecipeJson(o3).find("\"latency_s\":{\"sounders\":{\"sonde/SD\":0.2}") !=
@@ -739,13 +787,15 @@ int WriteCross(const fs::path& cross, const fs::path& rawDir, const std::string&
     std::ofstream f;
     bathycore::util::OpenOut(f, (cross / "sondes.tsv").u8string(), std::ios::out | std::ios::binary | std::ios::trunc);
     CHECK(f.good());
-    f << "# sondes reçues par le client A : t_sim_s z_m lat lon q fix thu_m (- : inconnue)\n";
+    f << "# sondes reçues par le client A : t_sim_s z_m lat lon q fix thu_m tvu_m (- : inconnue)\n";
     char line[256];
     for (const auto& s : sa) {
       char thu[32] = "-";
       if (!std::isnan(s.thu)) std::snprintf(thu, sizeof thu, "%.3f", double(s.thu));
-      std::snprintf(line, sizeof line, "%.9f\t%.3f\t%.9f\t%.9f\t%d\t%d\t%s\n", sim(double(s.t_us) * 1000.0),
-                    double(s.z), s.lat, s.lon, s.state(), s.fix == 255 ? -1 : s.fix, thu);
+      char tvu[32] = "-";
+      if (!std::isnan(s.tvu)) std::snprintf(tvu, sizeof tvu, "%.3f", double(s.tvu));
+      std::snprintf(line, sizeof line, "%.9f\t%.3f\t%.9f\t%.9f\t%d\t%d\t%s\t%s\n", sim(double(s.t_us) * 1000.0),
+                    double(s.z), s.lat, s.lon, s.state(), s.fix == 255 ? -1 : s.fix, thu, tvu);
       f << line;
     }
     CHECK(f.good());
@@ -990,9 +1040,10 @@ int TestService(const fs::path& base, const std::vector<Line>& capture, const Ex
   bathycore::model::HbjReader rd;
   CHECK(rd.open(files[0], err));
   CHECK(rd.count() == sa.size() && rd.header().simulated && !rd.header().zrefDatum);
-  CHECK(rd.header().json.find("\"recipe\":\"direct-0.8-") != std::string::npos);
-  // thu dans le journal : bit 7 du masque, enregistrements de 56 octets (contrat C2 v0.13)
+  CHECK(rd.header().json.find("\"recipe\":\"direct-0.9-") != std::string::npos);
+  // thu dans le journal : bit 7 du masque, enregistrements de 56 octets (contrat C2 v0.13) ; tvu : bit 0 (v0.15)
   CHECK((rd.header().fieldMask & bathycore::model::mask::kThu) && rd.header().recordSize == 56);
+  CHECK(rd.header().fieldMask & bathycore::model::mask::kTvu);
   CHECK(rd.header().json.find("\"streams\":[{\"id\":1,\"sensor\":\"Sondeur SD (DPT, UDP:127.0.0.1:0)\"") !=
         std::string::npos);
   std::vector<Sounding> hs;
@@ -1003,6 +1054,8 @@ int TestService(const fs::path& base, const std::vector<Line>& capture, const Ex
     // thu (recette 0.7) : journal au float, message au mm
     CHECK(std::isnan(hs[i].thu) == std::isnan(sa[i].thu));
     CHECK(std::isnan(hs[i].thu) || std::fabs(double(hs[i].thu) - double(sa[i].thu)) <= 5.1e-4);
+    CHECK(std::isnan(hs[i].tvu) == std::isnan(sa[i].tvu));  // tvu (recette 0.9) : idem
+    CHECK(std::isnan(hs[i].tvu) || std::fabs(double(hs[i].tvu) - double(sa[i].tvu)) <= 5.1e-4);
     CHECK(fetched[i].t_us == sa[i].t_us && fetched[i].replay);
   }
   // session redemandée : mêmes sondes que le journal du service

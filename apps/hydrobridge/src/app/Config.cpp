@@ -156,7 +156,7 @@ bool ReadConfig(const Json& j, const AppConfig& base, AppConfig& out, std::vecto
   Reader r(j, "", errors);
   if (!r.object()) return false;
   r.only({"format", "language", "data_dir", "record_at_start", "simulation", "network", "connections", "sounders",
-          "attitude", "gnss", "forward", "raw", "live"});
+          "attitude", "gnss", "tvu", "forward", "raw", "live"});
   if (r.has("format")) {  // obligatoire dans le fichier (ParseConfig), facultatif dans set_config
     std::string format;
     r.str("format", format);
@@ -237,7 +237,7 @@ bool ReadConfig(const Json& j, const AppConfig& base, AppConfig& out, std::vecto
       for (size_t i = 0; i < a.size(); ++i) {
         Reader x(a[i], "sounders[" + std::to_string(i) + "]", errors);
         if (!x.object()) continue;
-        x.only({"key", "transducer_depth_m", "offset_m", "latency_s"});
+        x.only({"key", "transducer_depth_m", "offset_m", "latency_s", "tvu"});
         SounderSetting s;
         x.str("key", s.key);
         if (x.has("offset_m")) {
@@ -257,6 +257,17 @@ bool ReadConfig(const Json& j, const AppConfig& base, AppConfig& out, std::vecto
           }
         }
         x.number("latency_s", s.latencyS, 0, 5);  // A-VALIDER Q37 b
+        if (x.has("tvu")) {  // A-VALIDER Q41 : fichier seulement
+          Reader t(x.at("tvu"), x.sub("tvu"), errors);
+          if (t.object()) {
+            t.only({"a_m", "b", "draft_m"});
+            s.hasTvu = true;
+            s.tvu = {-1, -1, -1};  // valeur absente : celle de la section « tvu » (complétée plus bas)
+            t.number("a_m", s.tvu.aM, 0, 5);
+            t.number("b", s.tvu.b, 0, 0.1);
+            t.number("draft_m", s.tvu.draftM, 0, 2);
+          }
+        }
         s.transducerDepthM = -1;
         x.number("transducer_depth_m", s.transducerDepthM, 0, 50);
         if (s.transducerDepthM < 0) {
@@ -292,6 +303,23 @@ bool ReadConfig(const Json& j, const AppConfig& base, AppConfig& out, std::vecto
       x.number("dr_max_s", c.drMaxS, 0, 60);
       x.number("k", c.drK, 0, 1);
     }
+  }
+  if (r.has("tvu")) {  // incertitude verticale (A-VALIDER Q41 : fichier seulement, pas sur la page)
+    Reader x(r.at("tvu"), "tvu", errors);
+    if (x.object()) {
+      x.only({"a_m", "b", "draft_m", "heave_m", "heave_missing_m"});
+      x.number("a_m", c.tvu.aM, 0, 5);
+      x.number("b", c.tvu.b, 0, 0.1);
+      x.number("draft_m", c.tvu.draftM, 0, 2);
+      x.number("heave_m", c.tvuHeaveM, 0, 2);
+      x.number("heave_missing_m", c.tvuHeaveMissingM, 0, 5);
+    }
+  }
+  for (auto& s : c.sounders) {  // « tvu » d'un sondeur : valeurs absentes prises dans la section « tvu »
+    if (!s.hasTvu) continue;
+    if (s.tvu.aM < 0) s.tvu.aM = c.tvu.aM;
+    if (s.tvu.b < 0) s.tvu.b = c.tvu.b;
+    if (s.tvu.draftM < 0) s.tvu.draftM = c.tvu.draftM;
   }
   if (r.has("forward")) {
     Reader f(r.at("forward"), "forward", errors);
@@ -390,7 +418,11 @@ process::RecipeOptions RecipeFromConfig(const AppConfig& c) {
     o.transducerDepth[s.key] = s.transducerDepthM;
     if (s.offsetM[0] != 0 || s.offsetM[1] != 0 || s.offsetM[2] != 0) o.offset[s.key] = s.offsetM;
     if (s.latencyS > 0) o.sounderLatencyNs[s.key] = static_cast<int64_t>(std::llround(s.latencyS * 1e9));
+    if (s.hasTvu) o.tvu[s.key] = s.tvu;
   }
+  o.tvuDefault = c.tvu;
+  o.tvuHeaveM = c.tvuHeaveM;
+  o.tvuHeaveMissingM = c.tvuHeaveMissingM;
   for (const auto& kv : c.connectionLatencyS)
     if (kv.second > 0) o.connectionLatencyNs[kv.first] = static_cast<int64_t>(std::llround(kv.second * 1e9));
   o.drMaxNs = static_cast<int64_t>(std::llround(c.drMaxS * 1e9));
@@ -499,6 +531,9 @@ std::string ConfigToJson(const AppConfig& c, bool pretty, bool withDataDir, bool
     w.beginObject().key("key").value(s.key).key("transducer_depth_m").value(s.transducerDepthM);
     w.key("offset_m").beginArray().value(s.offsetM[0]).value(s.offsetM[1]).value(s.offsetM[2]).endArray();
     if (s.latencyS > 0) w.key("latency_s").value(s.latencyS);
+    if (s.hasTvu)
+      w.key("tvu").beginObject().key("a_m").value(s.tvu.aM).key("b").value(s.tvu.b).key("draft_m")
+          .value(s.tvu.draftM).endObject();
     w.endObject();
   }
   w.endArray();
@@ -506,6 +541,8 @@ std::string ConfigToJson(const AppConfig& c, bool pretty, bool withDataDir, bool
   w.key("attitude").value(c.useAttitude ? "auto" : "none").key("heave").value(c.useHeave ? "auto" : "none");
   w.endObject();
   w.key("gnss").beginObject().key("dr_max_s").value(c.drMaxS).key("k").value(c.drK).endObject();
+  w.key("tvu").beginObject().key("a_m").value(c.tvu.aM).key("b").value(c.tvu.b).key("draft_m").value(c.tvu.draftM);
+  w.key("heave_m").value(c.tvuHeaveM).key("heave_missing_m").value(c.tvuHeaveMissingM).endObject();
   const io::ForwardConfig& f = c.forward;
   w.key("forward").beginObject().key("enabled").value(f.enabled).key("address").value(f.address);
   w.key("port").value(f.port).key("bad_checksum").value(f.badChecksum).key("hbsim").value(f.hbsim);

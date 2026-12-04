@@ -65,6 +65,7 @@ struct LiveSounding {
   uint8_t fix = 255;     // code § 2 bis, 255 inconnu
   uint16_t stream = 0;
   float thu = std::numeric_limits<float>::quiet_NaN();  // incertitude horizontale (m, 95 %), NaN inconnue (C2 v0.13)
+  float tvu = std::numeric_limits<float>::quiet_NaN();  // incertitude verticale (m, 95 %), NaN inconnue (C2 v0.15)
   int state() const { return flags & 3; }
   bool simulated() const { return (flags & 4) != 0; }
   bool deadReckoning() const { return (flags & 8) != 0; }

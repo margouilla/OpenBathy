@@ -1,12 +1,22 @@
-# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.14)
+# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.15)
 
-Statut : **v0.14 du 2026-12-04** (T11b : incertitude horizontale `thu`, recette 0.8). Protocole **2.0** inchangé pour BathyView ; les commandes
+Statut : **v0.15 du 2026-12-04** (incertitudes `thu` et `tvu`, recette 0.9). Protocole **2.0** inchangé pour BathyView ; les commandes
 de la page web (types ajoutés, `proto` 2.1) sont décrites à part : [`hydrobridge/interface-commande.md`](hydrobridge/interface-commande.md).
 Implémenté :
 `hello`, `status`, `soundings`, `journal`, `session_end`, `fetch` (sondes), `fetch_end`, `error` — messages dans
 `libs/c2` (une seule implémentation pour les deux produits), transport WebSocket dans `libs/net` (CivetWeb 1.16),
 service dans `apps/hydrobridge/src/service/`, client du direct dans BathyView. `tiles` et `contacts` : pas encore
 (un `fetch` de tuiles ou de contacts reçoit seulement `fetch_end`).
+
+Changements de la v0.15 depuis la v0.14 (A-VALIDER Q41 ; aucun changement de format des messages ni du `.hbj`) :
+- Recette « direct » **0.9** (§ 2 bis, § 3 bis) : **`tvu`** (incertitude verticale à 95 %) calculée pour chaque
+  sonde dont l'immersion est connue : 1,96 × √(a² + (b × profondeur)² + immersion² + pilonnement²), plus le bras de
+  levier horizontal × sin 5° quand l'assiette n'est pas appliquée ; identifiant `direct-0.9-<empreinte>`. Mêmes
+  positions, profondeurs, états et `thu` qu'en 0.8.
+- Réglages `tvu` (section et `sounders[].tvu`) dans `hydrobridge.json` seulement, enregistrés dans le brut, relus par
+  `rejeu`.
+- Message `soundings` : colonne `tvu` (§ 4.3, déjà permise) remplie ; `.hbj` : bit 0 du masque posé (champ à
+  l'octet 28, déjà prévu) ; export CSV : colonne `tvu_m` remplie.
 
 Changements de la v0.14 depuis la v0.13 (A-VALIDER Q40 ; aucun changement de format des messages) :
 - Recette « direct » **0.8** (§ 2 bis, § 3 bis) : précision du RTK fixe 0,10 m (au lieu de 0,05) et `thu` +
@@ -18,7 +28,7 @@ Changements de la v0.13 depuis la v0.12 (T11b, A-VALIDER Q39 e et f ; protocole 
 - Recette « direct » **0.7** (§ 2 bis, § 3 bis) : **`thu`** (incertitude horizontale à 95 %, S-44) calculée pour
   chaque sonde : précision du fix (× HDOP au-delà de 1), + `k` × distance parcourue depuis le début de l'estime, +
   bras de levier × 1° d'erreur de cap ; identifiant `direct-0.7-<empreinte>`. Sans défaut GNSS : mêmes positions et
-  états qu'en 0.6, `thu` en plus. `tvu` viendra plus tard.
+  états qu'en 0.6, `thu` en plus. `tvu` : recette 0.9 (v0.15).
 - Message `soundings` : colonne facultative `thu` (§ 4.3), déjà permise ; un client 2.0 qui ne la lit pas l'ignore.
 - `.hbj` (§ 6) : bit 7 du masque `thu`, enregistrement de **56** octets (`thu` en float32 à l'octet 52). Les fichiers
   de 36 ou 52 octets (et ceux de 60 octets, `tests/libs/data/ref_60.hbj`) restent lus ; un lecteur antérieur ignore
@@ -292,12 +302,25 @@ réduction utilise la hauteur ellipsoïdale, § 3).
   radians) quand le cap est appliqué ; + toute sa longueur quand il ne l'est pas (décalage non appliqué) ;
 - inconnue : `null` dans les messages, NaN dans le `.hbj` (bit `thu` posé quand même).
 
+**Incertitude verticale `tvu`** (recette 0.9, A-VALIDER Q41 ; m, 95 %, profondeur sous la surface, marée exclue —
+elle est réduite en aval, § 3) : `tvu` = 1,96 × √(a² + (b × d)² + i² + h²), d profondeur sous la surface ; écarts-types :
+- **sondeur** : `a` (0,10 m) + `b` × d (0,005, soit 0,5 %) ; **immersion** `i` (0,05 m) ; réglages du sondeur
+  (`sounders[].tvu` : `a_m`, `b`, `draft_m`), sinon ceux de la section `tvu` de `hydrobridge.json` ;
+- **pilonnement** `h` : `tvu.heave_m` (0,05 m) quand il est appliqué à la sonde ; `tvu.heave_missing_m` (0,25 m,
+  forfait) quand il ne l'est pas (pas de capteur, capteur muet, `$PASHR` sans variante, réglage « ne pas
+  corriger ») ;
+- **assiette non appliquée** (pas de capteur, muet, réglage « ne pas corriger ») : + longueur horizontale du bras de
+  levier du sondeur (avant, tribord) × sin 5° ; rien quand elle l'est ;
+- inconnue quand l'immersion l'est (profondeur sous le transducteur, sonde « douteux », Q16 b) ; pas de terme
+  d'instant (la profondeur varie peu en 0,02 s).
+Valeurs par défaut : `tvu` ≈ 0,26 m à 10 m, 0,28 m à 15 m ; 0,56 m à 15 m sans pilonnement.
+
 ## 3. Qui réduit au zéro hydrographique ?
 - Par défaut, **HydroBridge envoie des profondeurs sous la surface** (`zref = surface`) avec leur temps exact ; **BathyView réduit au ZH** avec son module de marée (stations OpenCPN, FES2022, hauteurs observées). Même logique que crowd-depth : corrections navire à l'acquisition, marée en aval.
 - Option : HydroBridge réduit lui-même (`zref = datum`, `datum` = « ZH », « IGN69 »…) quand il dispose d'une meilleure information (marégraphe en direct, GNSS RTK en hauteur ellipsoïdale). BathyView n'applique alors aucune marée. Cette option exige un fix 4 (RTK fixe) ; en 5 la réduction est faite mais la sonde passe « douteux » ; en dessous, retour à `zref = surface`.
 - BathyView ne doit jamais deviner : sans `zref`, le message est refusé.
 
-## 3 bis. Recette « direct » (v0.6 à v0.13)
+## 3 bis. Recette « direct » (v0.6 à v0.15)
 
 Première production de sondes en direct, à partir des phrases NMEA 0183 des connexions directes (identifiant
 `direct-0.1-<empreinte>`, description JSON dans l'entête du `.hbj`) :
@@ -430,6 +453,16 @@ des sondes en RTK flottant, au Garmin et à l'estime du récepteur, 34 % en RTK 
 0,10 m et le terme d'instant (vitesse × 0,02 s) de `thu` ; mêmes positions et états. Description JSON : `thu` gagne
 `time_error_s` (0,02) et `speed` ; `gnss.accuracy_m` donne `RTK fixed` 0,1. Essai HydroSim T11 : erreur horizontale
 au-delà de `thu` pour 1,0 % des sondes en RTK fixe, 0 % dans les autres périodes (contrôlé : au plus 5 % chacune).
+
+**Recette « direct » 0.9** (v0.15, A-VALIDER Q41 ; identifiant `direct-0.9-<empreinte>`) : la 0.8 plus `tvu`
+(§ 2 bis) ; mêmes positions, profondeurs, états et `thu`. Le `.hbj` du direct et du rejeu pose le bit `tvu` (56
+octets, masque `tvu`, `fix`, `thu`). Description JSON : `tvu` (`confidence` 0,95, `rule`, `default` {`a_m`, `b`,
+`draft_m`}, `sounders` : réglages par sondeur, `heave_m`, `heave_missing_m`, `attitude_missing_deg` 5,
+`draft_unknown` : inconnue) ; chacun de ces réglages change l'identifiant. Essai HydroSim T11 : `tvu` égale au
+1/10 mm près au calcul indépendant (`tools/tvu_rules.py`) ; erreur verticale (profondeur − fond sous la surface de la
+vérité) au-delà de `tvu` pour 3,3 % des sondes du DST810 en NMEA 2000 et 2,1 % en NMEA 0183, pilonnement appliqué
+(médiane 0,09 m, p95 0,27 m) ; 1,1 % et 0,8 % avec le pilonnement « ne pas corriger » (au plus 5 % demandé dans les
+deux cas).
 
 **Écart entre deux chemins** (consigne T10 point 4, A-VALIDER Q37 b ; information, jamais appliqué, hors des
 sondes) : quand un même transducteur arrive par deux chemins (DST810 en NMEA 0183 et en NMEA 2000), le décalage
@@ -668,7 +701,7 @@ lisent que ce fichier et les messages, jamais le projet de traitement ni le brut
 
 Les octets 36 à 51 (extension de 16 octets) n'existent que si la taille d'enregistrement vaut 52 ou plus ; l'octet
 52 (`thu`) que si elle vaut 56 ou plus. HydroBridge écrit 56 octets depuis la recette 0.7 (52 si `thu` n'est pas
-dans le masque mais un attribut de fond l'est, 36 sinon).
+dans le masque mais un attribut de fond l'est, 36 sinon) ; masque `tvu` (bit 0) posé depuis la recette 0.9.
 
 ### 6.3 Masque des champs (`uint32`)
 bit 0 `tvu` · bit 1 `fix` · bit 2 `bi` · bit 3 `e1` · bit 4 `e2` · bit 5 `f_khz` · bit 6 `chan` · bit 7 `thu`

@@ -251,7 +251,8 @@ d ; **T11b fait** le 2026-12-04 : incertitude horizontale `thu` de chaque sonde 
 bras de levier —, recette « direct » 0.7, `.hbj` de 56 octets, colonne `thu` du message `soundings`, contrat C2
 v0.13 ; état `live.gnss` et lignes GNSS de la carte *Direct* ; résumé GNSS de `info` et `rejeu` ; A-VALIDER Q39 e,
 f ; recette 0.8 : RTK fixe 0,10 m et `thu` + vitesse × 0,02 s, colonne `thu_m` de l'export CSV, contrat C2
-v0.14, A-VALIDER Q40), recette
+v0.14, A-VALIDER Q40 ; recette 0.9 : incertitude verticale `tvu` de chaque sonde, réglages `tvu` du fichier,
+contrat C2 v0.15, A-VALIDER Q41), recette
 « direct », service autonome |
 | V2 | **reprise du code sonar de PersonalDepth** (§ 7.4) : `bathycore/sonar` à l'identique, lecteur unique `SonarLog`, recalage journal ↔ navigation, mosaïque en post-traitement avec la navigation HydroBridge, attributs de fond (`proto` 1.2), base `.pdi` de session + `TILES`, panneau échogramme en relecture |
 | V3 | mosaïque en direct (égalisation causale), sonars ouverts en direct (Omniscan, Ping), contacts + `CONTACTS`, Humminbird / `.RSD` puis XTF / JSF, exports recherche, classification |

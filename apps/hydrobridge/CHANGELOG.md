@@ -2,6 +2,18 @@
 
 ## Non publié
 
+### 2026-12-04 — Recette « direct » 0.9 : incertitude verticale `tvu` (A-VALIDER Q41)
+
+- **Recette « direct » 0.9** (contrat C2 v0.15 ; identifiant `direct-0.9-<empreinte>`) : `tvu` (m, 95 %) de chaque
+  sonde dont l'immersion est connue = 1,96 × √(a² + (b × profondeur)² + immersion² + pilonnement²) ; pilonnement
+  0,05 m s'il est appliqué, forfait 0,25 m sinon ; + bras de levier horizontal × sin 5° quand l'assiette n'est pas
+  appliquée. Mêmes positions, profondeurs, états et `thu` qu'en 0.8. `tvu` remplit la colonne du message
+  `soundings`, le bit 0 du `.hbj` et la colonne `tvu_m` de l'export CSV.
+- **Réglages** `tvu` (`a_m` 0,10, `b` 0,005, `draft_m` 0,05, `heave_m` 0,05, `heave_missing_m` 0,25) et
+  `sounders[].tvu` (facultatif) dans `hydrobridge.json` seulement ; enregistrés dans le brut, relus par `rejeu`.
+- Essai HydroSim T11 : `tvu` égale au calcul indépendant (`tools/tvu_rules.py`) ; au plus 3,3 % des sondes au-delà
+  de `tvu` avec le pilonnement, 1,1 % sans (contrôlé : au plus 5 % pour chaque sondeur).
+
 ### 2026-12-04 — Recette « direct » 0.8 et colonne `thu_m` du CSV (A-VALIDER Q40)
 
 - **Recette « direct » 0.8** (contrat C2 v0.14 ; identifiant `direct-0.8-<empreinte>`) : précision du RTK fixe

@@ -81,6 +81,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I : le dossie
 import c2_expected as c2  # noqa: E402
 import n2k_expected as n2k  # noqa: E402
 import gnss_rules as gnss  # noqa: E402
+import tvu_rules  # noqa: E402
 
 DATA = c2.DATA
 CAPTURE = os.path.join(DATA, "hydrosim_n2k_t10.tsv")
@@ -572,6 +573,7 @@ def compute(rows, gateway="yd", cfg=None, gnss_clock=True, pc_offset=PC_OFFSET_N
             h = math.radians(hdg)
             lat, lon = c2.shift(lat, lon, math.cos(h) * x - math.sin(h) * y, math.sin(h) * x + math.cos(h) * y)
         thu = gnss.sounding_thu(a, b, hb, doubtful, math.hypot(x, y), hdg is not None, sec=NS)
+        tvu = tvu_rules.sounding_tvu(z, True, heave is not None, roll is not None or pitch is not None, lever)
         utc, system = utc_of(tau, recv)
         t_us = utc // 1000
         if key in last_t and t_us < last_t[key]:
@@ -581,7 +583,7 @@ def compute(rows, gateway="yd", cfg=None, gnss_clock=True, pc_offset=PC_OFFSET_N
         if system:
             cnt["system_time"] += 1
         res.append((t_us - START_NS // 1000, c2.f32(z), lat, lon, st, worst["fix"], key, dep, t_rx, hdg is None,
-                    thu))
+                    thu, tvu))
     res.sort(key=lambda s: (s[6], s[0]))
     cnt["refused"] = refused
     return res, clock, cnt
@@ -592,7 +594,7 @@ def us_text(us):
 
 
 def expected_text(res, clock, cnt, case) -> str:
-    lines = ["# OpenBathy - sondes attendues de la recette « direct » 0.8 (données SIMULÉES), tools/t10_expected.py",
+    lines = ["# OpenBathy - sondes attendues de la recette « direct » 0.9 (données SIMULÉES), tools/t10_expected.py",
              "# capture tests/hydrobridge/data/%s ; flux PGN 128267 (n2k/35) et DPT (sonde0183/SD) ;"
              " horloge du PC +%.1f s, %d ppm" % (os.path.basename(case["capture"]), PC_OFFSET_NS / 1e9, PC_DRIFT_PPM),
              "# reglages\t" + json.dumps(case["settings"], separators=(",", ":")),
@@ -604,9 +606,10 @@ def expected_text(res, clock, cnt, case) -> str:
              ] + (["# ecart_chemins\t%s en avance de %.6f s sur %s (%d points, fenêtre finie à %.6f s)" % (
                  po[0][0], po[1] / 1e9, po[0][1], po[2], (po[3] - START_NS) / 1e9)]
                   if (po := cnt.get("path_offset")) else []) + [
-             "# t_s\tz_m\tlat\tlon\tq\tfix\tsondeur\tthu_m"]
-    for t, z, lat, lon, st, fx, key, *_, thu in res:
-        lines.append("%s\t%.4f\t%.9f\t%.9f\t%d\t%d\t%s\t%s" % (us_text(t), z, lat, lon, st, fx, key, gnss.thu_text(thu)))
+             "# t_s\tz_m\tlat\tlon\tq\tfix\tsondeur\tthu_m\ttvu_m"]
+    for t, z, lat, lon, st, fx, key, *_, thu, tvu in res:
+        lines.append("%s\t%.4f\t%.9f\t%.9f\t%d\t%d\t%s\t%s\t%s" % (us_text(t), z, lat, lon, st, fx, key,
+                                                                gnss.thu_text(thu), tvu_rules.tvu_text(tvu)))
     return "\n".join(lines) + "\n"
 
 
@@ -723,7 +726,7 @@ def truth_compare(rows, path, case_name="t10") -> int:
     stats = {}
     for label, res in (("avant", before), ("après", after)):
         st = {"h": [], "l": [], "x": [], "v": [], "s": [], "t": [], "tu": []}
-        for t_us, z, lat, lon, q, _, key, dep, t_rx, _, _ in res:
+        for t_us, z, lat, lon, q, _, key, dep, t_rx, *_ in res:
             if q != 0:
                 continue
             k = ping_of(t_rx, dep, lags[key])

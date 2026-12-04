@@ -82,7 +82,8 @@ bool SoundingStore::newFile(std::string& err) {
   const std::string path =
       files_.empty() ? base_ + ".hbj" : base_ + "_" + std::to_string(files_.size() + 1) + ".hbj";
   model::HbjHeader h;
-  h.fieldMask = model::mask::kFix | model::mask::kThu;  // thu : recette 0.7 (C2 v0.13)
+  // thu : recette 0.7 (C2 v0.13) ; tvu : recette 0.9 (C2 v0.15)
+  h.fieldMask = model::mask::kFix | model::mask::kThu | model::mask::kTvu;
   h.simulated = o_.simulated;
   h.zrefDatum = false;
   bathycore::util::Uuid u;
@@ -139,7 +140,7 @@ bool SoundingStore::writeBatch(int stream, std::vector<Sounding>& s, int64_t now
   if (!w_.append(s, err)) return false;  // ordre G5 contrôlé par l'écrivain (déjà garanti par la recette)
   records_ += s.size();
   auto m = std::make_unique<c2::Soundings>();
-  c2::FromSoundings(s.data(), s.size(), model::mask::kFix | model::mask::kThu, *m);
+  c2::FromSoundings(s.data(), s.size(), model::mask::kFix | model::mask::kThu | model::mask::kTvu, *m);
   m->session = o_.session;
   m->stream = stream;
   m->seq = b.seq;
@@ -240,7 +241,7 @@ std::string SoundingStore::replayText(int stream, int64_t seq, int64_t req, std:
     if (r->count() < b.recStart + b.n) r->refresh();
     std::vector<Sounding> s;
     if (!r->read(b.recStart, b.n, s, err) || s.size() != b.n) return std::string();
-    c2::FromSoundings(s.data(), s.size(), model::mask::kFix | model::mask::kThu, m);
+    c2::FromSoundings(s.data(), s.size(), model::mask::kFix | model::mask::kThu | model::mask::kTvu, m);
     m.session = o_.session;
     m.stream = stream;
     m.seq = seq;

@@ -218,6 +218,12 @@ sondes dont l'erreur horizontale dépasse `thu`, au plus 5 % contrôlé pour cha
 1,0 %, autres périodes 0 % ; en 0.7 : RTK fixe 34 %, estime de HydroBridge 7 %). `export_attendu.csv` a la colonne
 `thu_m` (A-VALIDER Q40 b).
 
+Recette 0.9 (A-VALIDER Q41) : colonne `tvu_m` après `thu_m` (incertitude verticale à 95 %, m) calculée par
+`tools/tvu_rules.py`, comparée au C++ à 0,2 mm près (`hydrobridge_recette_*`, colonne `tvu` de `sondes.tsv` pour
+`hydrobridge_ws_croise`) ; les autres colonnes sont inchangées. `hydrobridge_verite_t11` compte, par sondeur, les
+sondes dont l'erreur verticale (profondeur − `seabed_below_surface_m` de la vérité) dépasse `tvu`, pilonnement
+appliqué puis « ne pas corriger » : au plus 5 % contrôlé (mesuré : 3,3 % et 2,1 % ; 1,1 % et 0,8 %).
+
 ```powershell
 $py = "..\HydroSim\.venv\Scripts\python.exe"; $d = "tests\hydrobridge\data"
 & $py tools\make_nmea_capture.py --hydrosim ..\HydroSim --set $d\set_t11.json --session T11 --duree 240 `

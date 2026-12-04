@@ -92,6 +92,8 @@ struct Expected {
   int dr = -1;          // colonne « estime » (T11) : 0, 1 (récepteur), 2 (HydroBridge) ; -1 absente
   bool hasThu = false;  // colonne « thu_m » (recette 0.7) ; « - » : inconnue (NaN)
   double thu = 0;
+  bool hasTvu = false;  // colonne « tvu_m » (recette 0.9) ; « - » : inconnue (NaN)
+  double tvu = 0;
 };
 
 std::vector<std::string> Split(const std::string& row) {
@@ -157,12 +159,13 @@ bool LoadExpected(const std::string& path, std::string& settings, std::vector<Ex
   std::string row;
   const std::string key = "# reglages\t", keyHeading = "# sans_cap\t";
   noHeading = 0;
-  int thuCol = -1, drCol = -1;  // colonnes « thu_m » et « estime » de la ligne des noms de colonnes (« # t_s… »)
+  int thuCol = -1, tvuCol = -1, drCol = -1;  // colonnes « thu_m », « tvu_m », « estime » (ligne « # t_s… »)
   while (std::getline(f, row)) {
     if (row.compare(0, 3, "# t") == 0) {
       const auto names = Split(row.substr(2));
       for (size_t i = 0; i < names.size(); ++i)
         if (names[i] == "thu_m") thuCol = static_cast<int>(i);
+        else if (names[i] == "tvu_m") tvuCol = static_cast<int>(i);
         else if (names[i] == "estime") drCol = static_cast<int>(i);
     }
     if (row.compare(0, key.size(), key) == 0) settings = row.substr(key.size());
@@ -185,6 +188,11 @@ bool LoadExpected(const std::string& path, std::string& settings, std::vector<Ex
       e.hasThu = true;
       const std::string& u = c[static_cast<size_t>(thuCol)];
       e.thu = u == "-" ? std::nan("") : std::strtod(u.c_str(), nullptr);
+    }
+    if (tvuCol >= 0 && static_cast<size_t>(tvuCol) < c.size()) {
+      e.hasTvu = true;
+      const std::string& u = c[static_cast<size_t>(tvuCol)];
+      e.tvu = u == "-" ? std::nan("") : std::strtod(u.c_str(), nullptr);
     }
     out.push_back(e);
   }
@@ -299,31 +307,40 @@ int Run(const std::vector<std::string>& args) {
   }
   int bad = 0;
   size_t thuKnown = 0, thuWanted = 0;  // thu connues (C++), colonne thu_m présente (attendu)
+  size_t tvuKnown = 0, tvuWanted = 0;  // idem tvu (recette 0.9)
   for (size_t i = 0; i < got.size(); ++i) {
     const Sounding& s = got[i];
     const Expected& e = expected[i];
     thuKnown += !std::isnan(s.thu);
     thuWanted += e.hasThu;
+    tvuKnown += !std::isnan(s.tvu);
+    tvuWanted += e.hasTvu;
+    const bool tvuSame = std::isnan(e.tvu) ? std::isnan(s.tvu)
+                                           : !std::isnan(s.tvu) && std::fabs(double(s.tvu) - e.tvu) < 2e-4;
     const bool thuSame = std::isnan(e.thu) ? std::isnan(s.thu)
                                            : !std::isnan(s.thu) && std::fabs(double(s.thu) - e.thu) < 2e-4;
     const bool same = s.t_us == kStartUtcNs / 1000 + e.us && std::fabs(double(s.z) - e.z) < 1e-4 &&
                       std::fabs(s.lat - e.lat) < 1e-8 && std::fabs(s.lon - e.lon) < 1e-8 &&
                       static_cast<int>(s.state) == e.q && static_cast<int>(s.fix) == e.fix && s.simulated &&
                       (e.dr < 0 || s.deadReckoning == (e.dr != 0)) &&
-                      (!e.hasThu || thuSame);
+                      (!e.hasThu || thuSame) && (!e.hasTvu || tvuSame);
     if (!same && bad++ < 20)
       std::printf("sonde %zu : t %lld / %lld µs  z %.4f / %.4f  lat %.9f / %.9f  lon %.9f / %.9f  état %d / %d  "
-                  "fix %d / %d  estime %d / %d  thu %.4f / %.4f  simulée %d\n",
+                  "fix %d / %d  estime %d / %d  thu %.4f / %.4f  tvu %.4f / %.4f  simulée %d\n",
                   i, static_cast<long long>(s.t_us), static_cast<long long>(kStartUtcNs / 1000 + e.us),
                   double(s.z), e.z, s.lat, e.lat, s.lon, e.lon, static_cast<int>(s.state), e.q,
                   static_cast<int>(s.fix), e.fix, s.deadReckoning ? 1 : 0, e.dr, double(s.thu), e.thu,
-                  s.simulated ? 1 : 0);
+                  double(s.tvu), e.tvu, s.simulated ? 1 : 0);
   }
   CHECK(bad == 0);
   // recette 0.7 : thu comparée à chaque sonde (colonne thu_m de tous les fichiers attendus)
   std::printf("thu : %zu sondes de thu connue sur %zu, comparées à %zu valeurs attendues\n", thuKnown, got.size(),
               thuWanted);
   CHECK(thuWanted == got.size() && thuKnown > got.size() / 2);
+  // recette 0.9 : tvu comparée à chaque sonde (colonne tvu_m de tous les fichiers attendus)
+  std::printf("tvu : %zu sondes de tvu connue sur %zu, comparées à %zu valeurs attendues\n", tvuKnown, got.size(),
+              tvuWanted);
+  CHECK(tvuWanted == got.size() && tvuKnown == got.size());
   const process::RecipeClock ck = r.clock();
   std::printf("horloge : %s, source %d/%s (%s), PC - GNSS %+.6f s, %llu repères, %llu écartés, %zu sauts ; "
               "sondes à l'heure du PC %llu, mesures datées par leur réception %llu, écartées (instant qui recule) "

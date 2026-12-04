@@ -111,6 +111,11 @@
 // Recette 0.8 (A-VALIDER Q40 a) : RTK fixe 0,10 m ; plus vitesse × `timeErrS` (0,02 s : erreur de l'instant de la
 //    sonde) — vitesse = distance entre les deux positions qui encadrent la sonde ÷ leur écart de temps, vitesse fond
 //    de la position quand la sonde tombe à son instant (0 si inconnue), vitesse de l'estime de HydroBridge.
+// Recette 0.9 (A-VALIDER Q41) : incertitude verticale `tvu` (m, 95 %, sous la surface, sans la marée) :
+//    1,96 × √(a² + (b × profondeur)² + immersion² + pilonnement²) — `a`, `b`, immersion : réglages du sondeur
+//    (`tvu`, sinon `tvuDefault`) ; pilonnement : `tvuHeaveM` s'il est appliqué, sinon `tvuHeaveMissingM` —, plus
+//    le bras de levier horizontal du sondeur × sin(`tvuAttitudeMissingDeg`) quand l'assiette n'est pas appliquée ;
+//    inconnue si l'immersion l'est (profondeur sous le transducteur).
 // Phrases à somme fausse ou absente, unités N2K illisibles : jamais utilisées (elles sont dans le brut).
 // onSentence : fils des connexions ; poll et lectures d'état : fil du service. Toutes les méthodes sont sûres entre
 // fils.
@@ -134,6 +139,13 @@
 #include <vector>
 
 namespace hb::process {
+
+// Incertitude verticale d'un sondeur (écarts-types, m) : a + b × profondeur, immersion (recette 0.9, Q41)
+struct TvuParams {
+  double aM = 0.10;
+  double b = 0.005;
+  double draftM = 0.05;
+};
 
 struct RecipeOptions {
   bool sessionSimulated = false;
@@ -161,6 +173,12 @@ struct RecipeOptions {
   std::map<std::string, double> transducerDepth;
   // décalage du transducteur par rapport au point de position GNSS (m : avant, tribord, bas), même clé
   std::map<std::string, std::array<double, 3>> offset;
+  // recette 0.9 (A-VALIDER Q41) : incertitude verticale ; réglages du sondeur (même clé), sinon ceux par défaut
+  TvuParams tvuDefault;
+  std::map<std::string, TvuParams> tvu;
+  double tvuHeaveM = 0.05;            // pilonnement appliqué (écart-type, m)
+  double tvuHeaveMissingM = 0.25;     // pilonnement non appliqué : forfait (écart-type, m)
+  double tvuAttitudeMissingDeg = 5;   // assiette non appliquée : bras de levier horizontal × sin(cet angle)
   bool useHeading = true, useAttitude = true, useHeave = true;  // « auto » / « none » (Q34 b)
   // variante de $PASHR par connexion : « novatel », « sbg », « sbg_wassp » ; absente : pilonnement écarté
   std::map<std::string, std::string> pashrVariant;
@@ -318,7 +336,7 @@ class DirectRecipe {
 
   void onSentence(int source, int64_t monoNs, std::string_view sentence);
   // Sondes prêtes jusqu'à `nowMono` (position connue ou attente dépassée), ajoutées à `out`, dans l'ordre de chaque
-  // flux. Champs : t, lat, lon, z, état, simulé, estime, flux, fix, thu (masque model::mask::kFix | kThu).
+  // flux. Champs : t, lat, lon, z, état, simulé, estime, flux, fix, thu, tvu (masque kFix | kThu | kTvu).
   void poll(int64_t nowMono, std::vector<bathycore::model::Sounding>& out);
 
   std::vector<RecipeStream> streams() const;
@@ -399,6 +417,7 @@ class DirectRecipe {
     double below = 0;       // profondeur sous le transducteur reçue
     bool doubtful = false;  // immersion inconnue
     std::array<double, 3> offset{{0, 0, 0}};
+    TvuParams tvu;  // réglages d'incertitude verticale du sondeur (recette 0.9)
   };
   // Grandeur mesurée par une source (cap, assiette, pilonnement)
   struct Sample {
@@ -473,6 +492,7 @@ class DirectRecipe {
   int64_t utcAt(int64_t mono, int64_t asOf) const;
   int stateOf(const Fix& f, int64_t mono, bool& dr, bool& weak) const;
   double draft(int source, const std::string& talker, bool& known, std::array<double, 3>& offset) const;
+  TvuParams tvuParams(int source, const std::string& talker) const;
   void onAttitude(int source, int64_t mono, std::string_view s);
   void addSample(const ProviderKey& key, Quantity q, int rank, int64_t mono);
   // 1 : valeur ; 0 : absente ; -1 : attendre la mesure suivante

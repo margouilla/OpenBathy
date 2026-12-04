@@ -345,6 +345,35 @@ int TestConfig() {
     CHECK(!parse(bad, x, errs) && !errs.empty());
   }
   std::printf("réglages gnss : OK\n");
+  // tvu (recette 0.9, A-VALIDER Q41 b) : section « tvu », réglage facultatif par sondeur (valeurs absentes : celles
+  // de la section), réécrits, relus, passés à la recette
+  CHECK(parse("{}", c, errs) && c.tvu.aM == 0.10 && c.tvu.b == 0.005 && c.tvu.draftM == 0.05 &&
+        c.tvuHeaveM == 0.05 && c.tvuHeaveMissingM == 0.25);
+  errs.clear();
+  CHECK(parse(R"({"tvu":{"a_m":0.2,"heave_missing_m":0.3},)"
+              R"("sounders":[{"key":"nmea/SD","transducer_depth_m":0.6,"tvu":{"b":0.01}},)"
+              R"({"key":"nmea/XX","transducer_depth_m":0.6}]})", c, errs) && errs.empty());
+  CHECK(c.tvu.aM == 0.2 && c.tvuHeaveMissingM == 0.3 && c.sounders.size() == 2 && c.sounders[0].hasTvu &&
+        c.sounders[0].tvu.aM == 0.2 && c.sounders[0].tvu.b == 0.01 && c.sounders[0].tvu.draftM == 0.05 &&
+        !c.sounders[1].hasTvu);
+  const process::RecipeOptions ot = app::RecipeFromConfig(c);
+  CHECK(ot.tvuDefault.aM == 0.2 && ot.tvuHeaveMissingM == 0.3 && ot.tvu.size() == 1 &&
+        ot.tvu.at("nmea/SD").b == 0.01);
+  const std::string jt = app::ConfigToJson(c, false);
+  CHECK(jt.find(R"("tvu":{"a_m":0.2,"b":0.005,"draft_m":0.05,"heave_m":0.05,"heave_missing_m":0.3})") !=
+            std::string::npos &&
+        jt.find(R"("tvu":{"a_m":0.2,"b":0.01,"draft_m":0.05})") != std::string::npos);
+  app::AppConfig c3;
+  CHECK(parse(jt, c3, errs) && app::ConfigToJson(c3, false) == jt);
+  for (const char* bad : {R"({"tvu":{"a_m":6}})", R"({"tvu":{"b":0.2}})", R"({"tvu":{"heave_m":-1}})",
+                          R"({"tvu":{"heave_missing_m":"0.3"}})", R"({"tvu":{"c":1}})",
+                          R"({"sounders":[{"key":"nmea/SD","transducer_depth_m":0.6,"tvu":{"draft_m":3}}]})",
+                          R"({"sounders":[{"key":"nmea/SD","transducer_depth_m":0.6,"tvu":{"heave_m":0.1}}]})"}) {
+    app::AppConfig x;
+    errs.clear();
+    CHECK(!parse(bad, x, errs) && !errs.empty());
+  }
+  std::printf("réglages tvu : OK\n");
   return 0;
 }
 

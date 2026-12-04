@@ -65,6 +65,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I : le dossier du script n'est pas dans le chemin
 import c2_expected as c2  # noqa: E402
 import gnss_rules as gnss  # noqa: E402
+import tvu_rules  # noqa: E402
 import make_nmea_capture as mnc  # noqa: E402
 import n2k_expected as n2k  # noqa: E402
 import t10_expected as t10  # noqa: E402
@@ -119,6 +120,9 @@ THRESHOLDS = {"hs75": (0.15, 0.6), "hs75_float": (0.4, 0.8), "gps19x": (4.0, 8.0
 # HydroBridge ; en 0.8 (RTK fixe 0,10 m, + vitesse × 0,02 s) : 1,0 % et 0 %.
 THU_OVER_MAX = 0.05
 THU_CHECKED = ("hs75", "hs75_float", "gps19x", "dr_rx", "dr_hb")
+# tvu (recette 0.9, A-VALIDER Q41 e) : au plus 5 % des sondes dont l'erreur verticale (z − fond sous la surface de la
+# vérité) dépasse tvu, contrôlé pour chaque sondeur, pilonnement appliqué et non appliqué (réglage « ne pas corriger »)
+TVU_OVER_MAX = 0.05
 EDGE_BEFORE = 1.3   # s : sondes à l'estime avant le début d'une période sans fix (entre la dernière position valide et la première à l'estime du Garmin : 1 Hz)
 EDGE_AFTER = 1.3    # s : et après sa fin (première position valable du Garmin : 1 Hz, latence 0,1 s)
 
@@ -232,6 +236,7 @@ def compute(rows, gateway="yd", cfg=None):
     récepteur de la position) ; horloge ; compteurs."""
     cfg = SETTINGS if cfg is None else cfg
     vessel = c2.Vessel(cfg)
+    use_heave = cfg.get("attitude", {}).get("heave", "auto") != "none"  # « ne pas corriger » (tvu, Q41 e)
     lat_conn, lat_snd = t10.latency(cfg)
     lc = lat_conn.get("n2k", 0)
     lg = lat_conn.get("gnss0183", 0)
@@ -725,7 +730,7 @@ def compute(rows, gateway="yd", cfg=None):
                         hdg = fx["cog"]
                     break
         roll, pitch = series["roll"].interp(tau, False), series["pitch"].interp(tau, False)
-        heave = series["heave"].interp(tau, False)
+        heave = series["heave"].interp(tau, False) if use_heave else None
         rr_, p = math.radians(roll or 0.0), math.radians(pitch or 0.0)
         x = math.cos(p) * ox + math.sin(p) * math.sin(rr_) * oy + math.sin(p) * math.cos(rr_) * oz
         y = math.cos(rr_) * oy - math.sin(rr_) * oz
@@ -738,11 +743,13 @@ def compute(rows, gateway="yd", cfg=None):
             h = math.radians(hdg)
             lat, lon = c2.shift(lat, lon, math.cos(h) * x - math.sin(h) * y, math.sin(h) * x + math.cos(h) * y)
         # résolution effective : la recette attend aussi la mesure de cap, d'assiette et de pilonnement qui suit
-        r_eff = max([rr] + [series[k].ready(tau) for k in ("heading", "roll", "pitch", "heave")])
+        r_eff = max([rr] + [series[k].ready(tau) for k in ("heading", "roll", "pitch") + (("heave",) if use_heave
+                                                                                           else ())])
 
         def known(fx):  # position telle qu'elle est à la résolution (HDOP fusionné plus tard : pas encore)
             return dict(fx, hdop=fx["hdop_before"]) if fx.get("hdop_ev", -1) > r_eff else fx
         thu = gnss.sounding_thu(known(a), known(b), hb, doubtful, math.hypot(x, y), hdg is not None, sec=NS)
+        tvu = tvu_rules.sounding_tvu(z, True, heave is not None, roll is not None or pitch is not None, lever)
         if hb is not None:
             cnt["hb_dr"] += 1
             # période d'estime de HydroBridge : de sa position de départ à la dernière sonde placée
@@ -764,7 +771,7 @@ def compute(rows, gateway="yd", cfg=None):
         if system:
             cnt["system_time"] += 1
         res.append((t_us - START_NS // 1000, c2.f32(z), lat, lon, q, fixc, key, dep, t_rx, dr, a["rx"], hdg is None,
-                    thu))
+                    thu, tvu))
     res.sort(key=lambda s: (s[6], s[0]))
     cnt["refused"] = refused
     cnt["switches"] = switches
@@ -780,7 +787,7 @@ def compute(rows, gateway="yd", cfg=None):
 
 
 def expected_text(res, clock, cnt) -> str:
-    lines = ["# OpenBathy - sondes attendues de la recette « direct » 0.8 (données SIMULÉES), tools/t11_expected.py",
+    lines = ["# OpenBathy - sondes attendues de la recette « direct » 0.9 (données SIMULÉES), tools/t11_expected.py",
              "# capture tests/hydrobridge/data/%s ; flux PGN 128267 (n2k/35) et DPT (sonde0183/SD) ;"
              " horloge du PC +%.1f s, %d ppm" % (os.path.basename(CAPTURE), t10.PC_OFFSET_NS / 1e9, t10.PC_DRIFT_PPM),
              "# reglages\t" + json.dumps(SETTINGS, separators=(",", ":")),
@@ -795,10 +802,10 @@ def expected_text(res, clock, cnt) -> str:
     for utc, a, b in cnt["switches"]:
         lines.append("# changement\t%s\t%s → %s" % (t10.us_text((utc - START_NS) // 1000), a or "-", b))
     lines.append("# sans_cap\t%d" % sum(1 for s in res if s[11]))
-    lines.append("# t_s\tz_m\tlat\tlon\tq\tfix\tsondeur\testime\tthu_m")
-    for t, z, lat, lon, q, fx, key, _, _, dr, _, _, thu in res:
-        lines.append("%s\t%.4f\t%.9f\t%.9f\t%d\t%d\t%s\t%d\t%s" % (t10.us_text(t), z, lat, lon, q, fx, key, dr,
-                                                              gnss.thu_text(thu)))
+    lines.append("# t_s\tz_m\tlat\tlon\tq\tfix\tsondeur\testime\tthu_m\ttvu_m")
+    for t, z, lat, lon, q, fx, key, _, _, dr, _, _, thu, tvu in res:
+        lines.append("%s\t%.4f\t%.9f\t%.9f\t%d\t%d\t%s\t%d\t%s\t%s" % (t10.us_text(t), z, lat, lon, q, fx, key, dr,
+                                                                  gnss.thu_text(thu), tvu_rules.tvu_text(tvu)))
     return "\n".join(lines) + "\n"
 
 
@@ -911,7 +918,7 @@ def truth_compare(rows, truth_path, faults_path) -> int:
     bad_edges, missing, big = [], [], []
     n = 0
     over = {g: [0, 0] for g in groups}  # sondes de thu connue, dont l'erreur dépasse thu
-    for t_us, z, lat, lon, q, fx, key, dep, t_rx, dr, rx, _, thu in res:
+    for t_us, z, lat, lon, q, fx, key, dep, t_rx, dr, rx, _, thu, tvu in res:
         k = ping_of(t_rx, dep, lags[key])
         if k is None:
             continue
@@ -959,6 +966,31 @@ def truth_compare(rows, truth_path, faults_path) -> int:
     print("  positions écartées (saut) %d, positions figées %d, changements de récepteur %d" % (
         cnt["gnss_jumps"], cnt["gnss_frozen"], cnt["gnss_switches"]))
     ok = ok and not bad_edges and not missing and not big and cnt["gnss_jumps"] == 1 and cnt["gnss_frozen"] == 1
+    # tvu (recette 0.9) : pilonnement appliqué, puis réglage « ne pas corriger »
+    for label, cfg in (("pilonnement appliqué", SETTINGS),
+                       ("pilonnement non corrigé", dict(SETTINGS, attitude={"heave": "none"}))):
+        rv = res if cfg is SETTINGS else compute(rows, cfg=cfg)[0]
+        vert = {}
+        for t_us, z, lat, lon, q, fx, key, dep, t_rx, dr, rx, _, thu, tvu in rv:
+            k = ping_of(t_rx, dep, lags[key])
+            if k is None or tvu is None:
+                continue
+            e = float(z) - float(pings[k]["seabed_below_surface_m"])
+            v = vert.setdefault(key, [[], 0, []])
+            v[0].append(abs(e))
+            v[1] += abs(e) > tvu
+            v[2].append(tvu)
+        for key in sorted(vert):
+            errs, nover, tvus = vert[key]
+            errs_s, tv = sorted(errs), sorted(tvus)
+            frac = nover / len(errs)
+            good = frac <= TVU_OVER_MAX
+            ok = ok and good
+            print("  tvu %s, sondeur %s : %d sondes, erreur verticale médiane %.3f m, p95 %.3f m, max %.3f m ; tvu "
+                  "%.3f à %.3f m ; au-delà de tvu %d (%.1f %%) [au plus %.0f %%] %s" % (
+                      label, key, len(errs), errs_s[len(errs_s) // 2], errs_s[int(0.95 * (len(errs_s) - 1))],
+                      errs_s[-1], tv[0], tv[-1], nover, 100.0 * frac, 100 * TVU_OVER_MAX,
+                      "" if good else "HORS SEUIL"))
     print("vérité : %s" % ("conforme" if ok else "NON CONFORME"))
     return 0 if ok else 1
 
