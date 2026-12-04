@@ -127,7 +127,7 @@ std::string DirectRecipeJson(const process::RecipeOptions& o) {
   j.key("freeze_min_speed_mps").value(o.freezeMinSpeedMs).key("hdop_max").value(o.hdopMax);
   j.key("sats_min").value(o.satsMin).endObject();
   j.key("accuracy_m").beginObject().key("autonomous").value(5.0).key("DGNSS").value(2.0).key("precise").value(1.0);
-  j.key("RTK fixed").value(0.05).key("RTK float").value(0.5).key("hdop_factor").value("autonomous, DGNSS, precise");
+  j.key("RTK fixed").value(0.10).key("RTK float").value(0.5).key("hdop_factor").value("autonomous, DGNSS, precise");
   j.endObject();
   j.key("dead_reckoning").beginObject().key("velocity").beginArray().value("COG/SOG").value("heading/STW").endArray();
   j.key("start_max_age_s").value(double(o.drStartMaxAgeNs) * 1e-9);
@@ -140,6 +140,8 @@ std::string DirectRecipeJson(const process::RecipeOptions& o) {
   j.key("interpolation").value("max of both fixes").key("nearest_fix").value("unknown");
   j.key("heading_error_deg").value(o.headingErrDeg).key("lever_arm").value("horizontal * heading error");
   j.key("lever_arm_without_heading").value("horizontal length");
+  // recette 0.8 (A-VALIDER Q40 a) : erreur de l'instant de la sonde
+  j.key("time_error_s").value(o.timeErrS).key("speed").value("between framing fixes; fix SOG; dead-reckoning speed");
   j.key("tvu").value("unknown").endObject();
   j.endObject();
   return j.str();

@@ -490,7 +490,7 @@ def compute(rows, cfg=None, rate=1.0):
         if vessel is not None:
             sel = f2["sel"] if f2 is not None else nav.snapshot()
             lat, lon, z, lever_h, with_heading = correct(nav, sel, fixes, ns(t), z, lever, lat, lon, a, b, w)
-        thu = gnss.sounding_thu(a, b, hb, nearest, lever_h, with_heading)
+        thu = gnss.sounding_thu(a, b, hb, nearest, lever_h, with_heading, rate=rate)
         res.append((t, z, lat, lon, st, worst["fix"], v, dpt, thu))
     return res, dbt_ok, dr_starts(fixes)
 
@@ -574,7 +574,7 @@ def text(res, dbt_ok, drs) -> str:
 def case_text(name, res, dbt_ok, drs) -> str:
     capture, _, cfg = CASES[name]
     lines = [
-        "# OpenBathy - sondes attendues de la recette « direct » 0.7 (données SIMULÉES), tools/c2_expected.py --cas "
+        "# OpenBathy - sondes attendues de la recette « direct » 0.8 (données SIMULÉES), tools/c2_expected.py --cas "
         + name,
         "# capture tests/hydrobridge/data/%s ; flux DPT du sondeur sonde0183 ; corrections navire" % capture,
         "# reglages\t%s" % json.dumps(cfg, ensure_ascii=False, sort_keys=True, separators=(",", ":")),

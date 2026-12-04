@@ -67,7 +67,7 @@ own dead reckoning give exactly the live soundings (C2 contract § 2 bis). Recip
 sounding (C2 contract § 2 bis), and the **GNSS quality** as `info` shows it (time per `fix` code, dead-reckoning
 periods, discarded positions, receiver changes). `info --json`: object `gnss` (`fix_s`: code → s;
 `dead_reckoning`: `by`, `receiver`, `start_ns`, `end_ns`; `discarded`: `jumps`, `frozen`; `switches`: `t_ns`, `from`,
-`to`). The CSV export has no `thu` column (A-VALIDER Q40). The result is a new
+`to`). Recipe 0.8 (A-VALIDER Q40 a): RTK fixed 0.10 m and `thu` + speed × 0.02 s. The result is a new
 `.hbj` journal, same name as the live one,
 whose soundings carry the **'replay'** flag (simulated data stay flagged). On a complete session these are the
 same soundings as the live ones.
@@ -121,7 +121,8 @@ soundings are left out unless `--include-rejected`. **Simulated session**: the f
 
 Columns: `time_utc` (ISO 8601 UTC, µs), `lat`, `lon` (WGS84 degrees), `z_m` (m, positive down), `zref`
 (`surface` or datum name), `quality` (`valid`, `doubtful`, `rejected`, `interpolated`), `simulated`,
-`dead_reckoning` (1 / 0), `fix`, `tvu_m`, `stream`, `chan`, `f_khz`, `bi_db`, `e1`, `e2`.
+`dead_reckoning` (1 / 0), `fix`, `tvu_m`, `stream`, `chan`, `f_khz`, `bi_db`, `e1`, `e2`, `thu_m` (horizontal
+uncertainty, m, 95 %; A-VALIDER Q40 b).
 
 **Import into BathyView**: *Import* → *Columns*: **Custom format** → *Format…*: 1 header line, comma, decimal
 point, **X = column 3**, **Y = column 2**, **Z = column 4**, **date = column 1**; *Z values*: depths positive down;

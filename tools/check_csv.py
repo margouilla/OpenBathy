@@ -6,7 +6,7 @@
 
 Les sondes du journal `.hbj` sont lues par tools/hbj.py (implémentation Python écrite d'après le contrat C2, sans le
 code C++), triées par temps puis par flux, sans les rejetées (sauf --rejected), puis comparées ligne à ligne au CSV :
-entête exacte, heure ISO 8601 UTC à la µs, lat / lon à 5e-9 °, z et tvu au mm, état, simulé (sonde ou entête),
+entête exacte, heure ISO 8601 UTC à la µs, lat / lon à 5e-9 °, z, tvu et thu au mm, état, simulé (sonde ou entête),
 estime, fix, flux, voie, fréquence, attributs de fond ; champ vide = inconnu.
 
 Usage : check_csv.py --hbj <journal.hbj> [<suivant_2.hbj>…] --csv <fichier.csv> [--rejected]
@@ -21,7 +21,7 @@ import pathlib
 import sys
 
 HEADER = ["time_utc", "lat", "lon", "z_m", "zref", "quality", "simulated", "dead_reckoning", "fix", "tvu_m",
-          "stream", "chan", "f_khz", "bi_db", "e1", "e2"]
+          "stream", "chan", "f_khz", "bi_db", "e1", "e2", "thu_m"]  # thu_m : A-VALIDER Q40 b
 QUALITY = ["valid", "doubtful", "rejected", "interpolated"]
 
 
@@ -102,6 +102,7 @@ def main() -> int:
             ("bi_db", close(r[13], s.bi, 5e-3)),
             ("e1", close(r[14], s.e1, 1e-5, True)),
             ("e2", close(r[15], s.e2, 1e-5, True)),
+            ("thu_m", close(r[16], s.thu, 5e-4)),
         ]
         bad = [n for n, ok in checks if not ok]
         if bad:

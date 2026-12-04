@@ -100,13 +100,17 @@
 //    jusqu'à `drHoldNs` (au-delà : sonde écartée) ; sonde marquée estime, fix 6, « douteuse » `drMaxNs` après la
 //    position de départ puis « rejetée » (même règle que l'estime du récepteur).
 // Recette 0.7 (consigne T11b, A-VALIDER Q39 e) : incertitude horizontale `thu` (m, 95 %, S-44) de chaque sonde :
-//  - position de code 1 à 5 ou 8 : précision du fix (autonome 5 m, DGNSS 2 m, précis 1 m, RTK fixe 0,05 m, RTK
-//    flottant 0,5 m ; × HDOP s'il dépasse 1, sauf RTK) ; estime du récepteur (code 6) : précision de la dernière
-//    position valide du récepteur avant l'estime + `drK` × chemin parcouru depuis elle ; autres codes : inconnue ;
+//  - position de code 1 à 5 ou 8 : précision du fix (autonome 5 m, DGNSS 2 m, précis 1 m, RTK fixe 0,05 m —
+//    0,10 m en 0.8 —, RTK flottant 0,5 m ; × HDOP s'il dépasse 1, sauf RTK) ; estime du récepteur (code 6) :
+//    précision de la dernière position valide du récepteur avant l'estime + `drK` × chemin parcouru depuis elle ;
+//    autres codes : inconnue ;
 //  - sonde interpolée : la plus grande des deux positions ; estime de HydroBridge : position de départ + `drK` ×
 //    distance de l'estime ; position la plus proche faute de position encadrante : inconnue ;
 //  - plus le bras de levier horizontal × 1° (`headingErrDeg`) quand il est appliqué avec un cap, sa longueur entière
 //    quand il ne l'est pas.
+// Recette 0.8 (A-VALIDER Q40 a) : RTK fixe 0,10 m ; plus vitesse × `timeErrS` (0,02 s : erreur de l'instant de la
+//    sonde) — vitesse = distance entre les deux positions qui encadrent la sonde ÷ leur écart de temps, vitesse fond
+//    de la position quand la sonde tombe à son instant (0 si inconnue), vitesse de l'estime de HydroBridge.
 // Phrases à somme fausse ou absente, unités N2K illisibles : jamais utilisées (elles sont dans le brut).
 // onSentence : fils des connexions ; poll et lectures d'état : fil du service. Toutes les méthodes sont sûres entre
 // fils.
@@ -145,6 +149,7 @@ struct RecipeOptions {
   int64_t drHoldNs = 60000000000LL;         // estime de HydroBridge : au-delà, sondes écartées
   double drK = 0.05;                        // thu de l'estime : k × distance parcourue (dr_max_s, k : § 8 point 9)
   double headingErrDeg = 1.0;               // recette 0.7 : thu += bras de levier horizontal × cette erreur de cap
+  double timeErrS = 0.02;                   // recette 0.8 : thu += vitesse × cette erreur de temps (Q40 a)
   double jumpMinM = 10.0, jumpFactor = 3.0;
   int jumpConfirm = 3;
   int freezeRepeats = 3;

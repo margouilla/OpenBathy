@@ -71,7 +71,7 @@ positions (saut, position figée, géométrie faible) et estime de HydroBridge r
 C2 § 2 bis). Recette 0.7 (T11b) : `thu` de chaque sonde (contrat C2 § 2 bis), et la **qualité GNSS** comme `info`
 (temps par code `fix`, périodes d'estime, positions écartées, changements de récepteur). `info --json` : objet
 `gnss` (`fix_s` : code → s ; `dead_reckoning` : `by`, `receiver`, `start_ns`, `end_ns` ; `discarded` : `jumps`,
-`frozen` ; `switches` : `t_ns`, `from`, `to`). L'export CSV n'a pas de colonne `thu` (A-VALIDER Q40). Le
+`frozen` ; `switches` : `t_ns`, `from`, `to`). Recette 0.8 (A-VALIDER Q40 a) : RTK fixe 0,10 m et `thu` + vitesse × 0,02 s. Le
 résultat est un nouveau journal `.hbj`,
 de même nom que celui du direct, dont les sondes portent la marque **« rejeu »** (données simulées : toujours
 marquées). Sur une session complète, ce sont les mêmes sondes que celles du direct ; c'est la base du
@@ -145,6 +145,7 @@ hydrobridge export <dossier de session> --rejetees              # garde aussi le
 | `tvu_m` | incertitude verticale (m) |
 | `stream` | flux (un par sondeur et par phrase) |
 | `chan`, `f_khz`, `bi_db`, `e1`, `e2` | voie, fréquence, attributs de fond (sondeurs qui les donnent) |
+| `thu_m` | incertitude horizontale (m, 95 % ; contrat C2 § 2 bis ; A-VALIDER Q40 b) |
 
 **Import dans BathyView** : *Importer* → *Colonnes* : **Format personnalisé** → *Format…* : 1 ligne d'entête,
 séparateur virgule, point décimal, **X = colonne 3**, **Y = colonne 2**, **Z = colonne 4**, **date = colonne 1** ;

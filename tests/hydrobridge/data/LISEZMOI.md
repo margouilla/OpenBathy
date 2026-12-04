@@ -209,14 +209,14 @@ et connexion `gnss0183`, latence 0,1 s ; 8e colonne : estime 0 / 1 du récepteur
 exactement sur les périodes sans fix déduites des défauts ; un saut et une position figée écartés ; seuils et
 raisons : `THRESHOLDS` du script) ; `hydrobridge_cli` (rejeu = direct de la capture rejouée en UDP).
 
-Recette 0.7 (T11b, A-VALIDER Q39 e) : tous les fichiers `hydrosim_c2_attendu*.tsv` ont une dernière colonne `thu_m`
+Recettes 0.7 et 0.8 (T11b, A-VALIDER Q39 e, Q40 a) : tous les fichiers `hydrosim_c2_attendu*.tsv` ont une dernière colonne `thu_m`
 (incertitude horizontale à 95 %, m, `-` = inconnue) calculée par `tools/gnss_rules.py`, comparée au C++ à 0,2 mm
 près (`hydrobridge_recette_*` ; `hydrobridge_ws` : colonne facultative `thu` de `sondes.tsv`) ; les autres colonnes
 sont inchangées depuis la recette 0.6. `hydrobridge_t11_compteurs_*` compare aussi le résumé GNSS de `info` et
 `rejeu` (temps par code `fix` à 1 ms près, périodes d'estime). `hydrobridge_verite_t11` compte, par période, les
-sondes dont l'erreur horizontale dépasse `thu` (au plus 5 % demandé) : contrôlé pour le RTK flottant (0 %), le
-Garmin (0 %) et l'estime du Garmin (0 %) ; seulement mesuré pour le RTK fixe (34 %) et l'estime de HydroBridge
-(7 %), en attendant A-VALIDER Q40.
+sondes dont l'erreur horizontale dépasse `thu`, au plus 5 % contrôlé pour chaque période (recette 0.8 : RTK fixe
+1,0 %, autres périodes 0 % ; en 0.7 : RTK fixe 34 %, estime de HydroBridge 7 %). `export_attendu.csv` a la colonne
+`thu_m` (A-VALIDER Q40 b).
 
 ```powershell
 $py = "..\HydroSim\.venv\Scripts\python.exe"; $d = "tests\hydrobridge\data"

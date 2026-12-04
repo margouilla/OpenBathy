@@ -1,12 +1,18 @@
-# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.13)
+# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.14)
 
-Statut : **v0.13 du 2026-12-04** (T11b : incertitude horizontale `thu`). Protocole **2.0** inchangé pour BathyView ; les commandes
+Statut : **v0.14 du 2026-12-04** (T11b : incertitude horizontale `thu`, recette 0.8). Protocole **2.0** inchangé pour BathyView ; les commandes
 de la page web (types ajoutés, `proto` 2.1) sont décrites à part : [`hydrobridge/interface-commande.md`](hydrobridge/interface-commande.md).
 Implémenté :
 `hello`, `status`, `soundings`, `journal`, `session_end`, `fetch` (sondes), `fetch_end`, `error` — messages dans
 `libs/c2` (une seule implémentation pour les deux produits), transport WebSocket dans `libs/net` (CivetWeb 1.16),
 service dans `apps/hydrobridge/src/service/`, client du direct dans BathyView. `tiles` et `contacts` : pas encore
 (un `fetch` de tuiles ou de contacts reçoit seulement `fetch_end`).
+
+Changements de la v0.14 depuis la v0.13 (A-VALIDER Q40 ; aucun changement de format des messages) :
+- Recette « direct » **0.8** (§ 2 bis, § 3 bis) : précision du RTK fixe 0,10 m (au lieu de 0,05) et `thu` +
+  vitesse × 0,02 s (erreur de l'instant de la sonde) ; identifiant `direct-0.8-<empreinte>`. Mêmes positions et
+  états qu'en 0.7 ; sur l'essai T11, au plus 1 % des sondes au-delà de `thu` dans chaque période.
+- Export CSV de HydroBridge : colonne `thu_m` en dernière position.
 
 Changements de la v0.13 depuis la v0.12 (T11b, A-VALIDER Q39 e et f ; protocole 2.0 compatible) :
 - Recette « direct » **0.7** (§ 2 bis, § 3 bis) : **`thu`** (incertitude horizontale à 95 %, S-44) calculée pour
@@ -263,25 +269,28 @@ du bateau (pas de bras de levier par antenne).
 - **saut** : position valide à plus de **max(10 m, 3 × précision du fix)** de la position attendue (dernière
   position valide acceptée de moins de 3 s, prolongée par la dernière route et vitesse fond de moins de 3 s) ⇒
   écartée et comptée ; **3 positions écartées concordantes** entre elles ⇒ acceptées (nouvelle trace). Précision :
-  autonome 5 m, DGNSS 2 m, précis 1 m (× HDOP s'il dépasse 1), RTK fixe 0,05 m, flottant 0,5 m ;
+  autonome 5 m, DGNSS 2 m, précis 1 m (× HDOP s'il dépasse 1), RTK fixe 0,10 m (0,05 avant la recette 0.8),
+  flottant 0,5 m ;
 - **géométrie faible** : HDOP > 5 ou moins de 4 satellites utilisés ⇒ sonde au moins « douteux ».
 
 **RTK.** Le passage fixe → flottant (4 → 5) ne change pas l'état mais l'incertitude (`thu`, et `tvu` si la
 réduction utilise la hauteur ellipsoïdale, § 3).
 
-**Incertitude horizontale `thu`** (recette 0.7, A-VALIDER Q39 e ; m, 95 %, au sens de la S-44) :
+**Incertitude horizontale `thu`** (recettes 0.7 et 0.8, A-VALIDER Q39 e, Q40 a ; m, 95 %, au sens de la S-44) :
 - **position** : précision du fix — autonome (et simulateur) 5 m, DGNSS 2 m, précis 1 m, multipliés par le HDOP
-  s'il dépasse 1 ; RTK fixe 0,05 m ; RTK flottant 0,5 m ;
+  s'il dépasse 1 ; RTK fixe 0,10 m (0,05 en 0.7) ; RTK flottant 0,5 m ;
 - **estime du récepteur** (code 6) : précision de la dernière position valide du récepteur avant l'estime + `k` ×
   distance parcourue depuis elle (somme des distances entre positions successives) ; inconnue sans position valide
   avant ;
 - **sonde interpolée** entre deux positions : la plus grande de leurs deux valeurs ; **estime de HydroBridge** :
   précision de la position de départ + `k` × distance parcourue à l'estime ; **position la plus proche** (sonde
   « douteux » faute de positions encadrantes) : inconnue ;
+- **instant de la sonde** (recette 0.8) : + vitesse × 0,02 s ; vitesse = distance entre les deux positions qui
+  encadrent la sonde ÷ leur écart de temps, vitesse fond de la position quand la sonde tombe à son instant (0 si
+  inconnue), vitesse de l'estime de HydroBridge ;
 - **bras de levier** : + longueur horizontale du bras (sondeur par rapport au GNSS, corrigé de l'assiette) × 1° (en
   radians) quand le cap est appliqué ; + toute sa longueur quand il ne l'est pas (décalage non appliqué) ;
-- inconnue : `null` dans les messages, NaN dans le `.hbj` (bit `thu` posé quand même). Non encore validée sur
-  le RTK fixe (essai T11 : erreur supérieure à `thu` pour 34 % des sondes, A-VALIDER Q40).
+- inconnue : `null` dans les messages, NaN dans le `.hbj` (bit `thu` posé quand même).
 
 ## 3. Qui réduit au zéro hydrographique ?
 - Par défaut, **HydroBridge envoie des profondeurs sous la surface** (`zref = surface`) avec leur temps exact ; **BathyView réduit au ZH** avec son module de marée (stations OpenCPN, FES2022, hauteurs observées). Même logique que crowd-depth : corrections navire à l'acquisition, marée en aval.
@@ -415,7 +424,12 @@ avec un écart maximal d'interpolation du cap, de l'assiette et du pilonnement q
 Le `.hbj` du direct et du rejeu a des enregistrements de 56 octets (masque `fix`, `thu`). Essai HydroSim T11 :
 `thu` égale au µm près au calcul indépendant (`tools/gnss_rules.py`) ; erreur horizontale au-delà de `thu` pour 0 %
 des sondes en RTK flottant, au Garmin et à l'estime du récepteur, 34 % en RTK fixe et 7 % à l'estime de HydroBridge
-(au plus 5 % demandé : A-VALIDER Q40).
+(au plus 5 % demandé).
+
+**Recette « direct » 0.8** (v0.14, A-VALIDER Q40 a ; identifiant `direct-0.8-<empreinte>`) : la 0.7 avec RTK fixe à
+0,10 m et le terme d'instant (vitesse × 0,02 s) de `thu` ; mêmes positions et états. Description JSON : `thu` gagne
+`time_error_s` (0,02) et `speed` ; `gnss.accuracy_m` donne `RTK fixed` 0,1. Essai HydroSim T11 : erreur horizontale
+au-delà de `thu` pour 1,0 % des sondes en RTK fixe, 0 % dans les autres périodes (contrôlé : au plus 5 % chacune).
 
 **Écart entre deux chemins** (consigne T10 point 4, A-VALIDER Q37 b ; information, jamais appliqué, hors des
 sondes) : quand un même transducteur arrive par deux chemins (DST810 en NMEA 0183 et en NMEA 2000), le décalage

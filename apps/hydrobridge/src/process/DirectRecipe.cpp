@@ -100,7 +100,7 @@ int FixRank(int fix) {
 double FixAccuracy(int fix, double hdop) {
   double a = 5.0;
   switch (fix) {
-    case 4: return 0.05;
+    case 4: return 0.10;  // recette 0.8 (A-VALIDER Q40 a ; 0,05 en 0.7)
     case 5: return 0.5;
     case 3: a = 1.0; break;
     case 2: a = 2.0; break;
@@ -1229,16 +1229,26 @@ bool DirectRecipe::resolve(const Pending& p, int64_t now, Sounding& out, bool& w
   else if (any) ++cnt_.noAttitude;
   if (rv > 0) z -= heave;
   else if (heaveSeen_ && o_.useHeave) ++cnt_.noHeave;
-  // thu (recette 0.7) : précision des positions, estime, bras de levier
+  // thu (recettes 0.7, 0.8) : précision des positions, estime, erreur de temps × vitesse, bras de levier
   double thu = -1;
   if (!nearest) {
+    double speed = 0;
     if (hb) {
       thu = fixThu(*a);
       if (thu >= 0) thu += o_.drK * drp.dist;
+      speed = drp.speed;
     } else {
       const double ta = fixThu(*a), tb = fixThu(*b);
       thu = (ta < 0 || tb < 0) ? -1 : std::max(ta, tb);
+      if (b->mono > a->mono) {
+        double n = 0, e = 0;
+        Offset(a->lat, a->lon, b->lat, b->lon, n, e);
+        speed = std::sqrt(n * n + e * e) / (double(b->mono - a->mono) * 1e-9);
+      } else if (a->sog >= 0) {
+        speed = a->sog;
+      }
     }
+    if (thu >= 0) thu += std::max(0.0, speed) * o_.timeErrS;
   }
   const double lever = std::sqrt(xl * xl + yl * yl);
   if (xl != 0 || yl != 0) {

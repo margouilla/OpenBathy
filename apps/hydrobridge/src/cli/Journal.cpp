@@ -200,7 +200,8 @@ std::string SimulationName(const std::string& path) {
 }
 
 std::string CsvHeader() {
-  return "time_utc,lat,lon,z_m,zref,quality,simulated,dead_reckoning,fix,tvu_m,stream,chan,f_khz,bi_db,e1,e2";
+  // thu_m en dernière colonne (A-VALIDER Q40 b) : les numéros des autres colonnes ne changent pas
+  return "time_utc,lat,lon,z_m,zref,quality,simulated,dead_reckoning,fix,tvu_m,stream,chan,f_khz,bi_db,e1,e2,thu_m";
 }
 
 std::string CsvLine(const model::Sounding& s, const std::string& datum, bool headerSimulated) {
@@ -217,7 +218,7 @@ std::string CsvLine(const model::Sounding& s, const std::string& datum, bool hea
   if (s.chan != model::kChanUnknown) l += std::to_string(s.chan);
   l += ',';
   if (s.f_khz != model::kFkhzUnknown) l += std::to_string(s.f_khz);
-  l += ',' + Num(s.bi, "%.2f") + ',' + Num(s.e1, "%.6g") + ',' + Num(s.e2, "%.6g");
+  l += ',' + Num(s.bi, "%.2f") + ',' + Num(s.e1, "%.6g") + ',' + Num(s.e2, "%.6g") + ',' + Num(s.thu, "%.3f");
   return l;
 }
 

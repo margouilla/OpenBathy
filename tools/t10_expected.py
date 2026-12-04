@@ -571,7 +571,7 @@ def compute(rows, gateway="yd", cfg=None, gnss_clock=True, pc_offset=PC_OFFSET_N
         if hdg is not None:
             h = math.radians(hdg)
             lat, lon = c2.shift(lat, lon, math.cos(h) * x - math.sin(h) * y, math.sin(h) * x + math.cos(h) * y)
-        thu = gnss.sounding_thu(a, b, hb, doubtful, math.hypot(x, y), hdg is not None)
+        thu = gnss.sounding_thu(a, b, hb, doubtful, math.hypot(x, y), hdg is not None, sec=NS)
         utc, system = utc_of(tau, recv)
         t_us = utc // 1000
         if key in last_t and t_us < last_t[key]:
@@ -592,7 +592,7 @@ def us_text(us):
 
 
 def expected_text(res, clock, cnt, case) -> str:
-    lines = ["# OpenBathy - sondes attendues de la recette « direct » 0.7 (données SIMULÉES), tools/t10_expected.py",
+    lines = ["# OpenBathy - sondes attendues de la recette « direct » 0.8 (données SIMULÉES), tools/t10_expected.py",
              "# capture tests/hydrobridge/data/%s ; flux PGN 128267 (n2k/35) et DPT (sonde0183/SD) ;"
              " horloge du PC +%.1f s, %d ppm" % (os.path.basename(case["capture"]), PC_OFFSET_NS / 1e9, PC_DRIFT_PPM),
              "# reglages\t" + json.dumps(case["settings"], separators=(",", ":")),

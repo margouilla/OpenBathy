@@ -1271,3 +1271,5 @@ fixe / estime de HydroBridge) :
   2. Non, CSV inchangé.
 
 - **Recommandation** : a 1 (recette 0.8, mêmes positions et états) ; b 1.
+- **Réponse** (2026-12-04) : **comme recommandé** — a 1 (recette 0.8 : RTK fixe 0,10 m, plus vitesse × 0,02 s) ;
+  b 1 (colonne `thu_m` en dernière position du CSV).

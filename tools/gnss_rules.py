@@ -29,8 +29,8 @@ Piste : positions (dicts « t », « lat », « lon », « fix », « cog », «
   départ, fix 6.
 
 Recette 0.7 (consigne T11b, A-VALIDER Q39 e) : incertitude horizontale `thu` (m, 95 %, S-44) de chaque sonde :
-- position de code 1 à 5 ou 8 : précision du fix (autonome 5 m, DGNSS 2 m, précis 1 m, RTK fixe 0,05 m, RTK
-  flottant 0,5 m, simulateur comme autonome ; × HDOP s'il dépasse 1, sauf RTK) ;
+- position de code 1 à 5 ou 8 : précision du fix (autonome 5 m, DGNSS 2 m, précis 1 m, RTK fixe 0,10 m — 0,05 en
+  0.7 —, RTK flottant 0,5 m, simulateur comme autonome ; × HDOP s'il dépasse 1, sauf RTK) ;
 - estime du récepteur (code 6) : précision de la dernière position valide du récepteur avant l'estime + k × longueur
   du chemin parcouru depuis elle (positions acceptées du récepteur) ; sans position valide avant : inconnue ;
 - autres codes (0, 7) : inconnue ;
@@ -48,6 +48,7 @@ HDOP_MAX = 5.0
 SATS_MIN = 4
 K = 0.05                     # gnss.k par défaut
 HEADING_ERR = math.radians(1.0)
+TIME_ERR = 0.02  # s, recette 0.8 (A-VALIDER Q40 a) : thu += vitesse × erreur de l'instant de la sonde
 
 
 def valid(fx):
@@ -64,7 +65,7 @@ def weak(fx):
 
 def accuracy(fix, hdop):
     """Précision horizontale d'un fix (m, 95 %, A-VALIDER Q39 e)."""
-    a = {4: 0.05, 5: 0.5, 3: 1.0, 2: 2.0}.get(fix, 5.0)
+    a = {4: 0.10, 5: 0.5, 3: 1.0, 2: 2.0}.get(fix, 5.0)  # RTK fixe 0,10 m depuis la recette 0.8 (Q40 a)
     if fix in (4, 5):
         return a
     return a * hdop if hdop is not None and hdop > 1 else a
@@ -94,20 +95,28 @@ def fix_thu(fx, k=K):
     return None
 
 
-def sounding_thu(a, b, hb, nearest, lever_h, heading_applied, k=K):
+def sounding_thu(a, b, hb, nearest, lever_h, heading_applied, k=K, sec=1.0, rate=1.0):
     """thu d'une sonde : positions a et b qui l'encadrent, ou estime de HydroBridge hb (tuple de dead_reckon, a = sa
     position de départ) ; nearest : position la plus proche faute de position encadrante ; lever_h : bras de levier
-    horizontal (m)."""
+    horizontal (m) ; sec : unités de temps par seconde ; rate : accélération d'un rejeu cadencé (la recette compte la
+    vitesse entre deux positions en temps réel)."""
     if nearest:
         return None
     if hb is not None:
         base = fix_thu(a, k)
         u = None if base is None else base + k * hb[5]
+        speed = hb[4]
     else:
         ta, tb = fix_thu(a, k), fix_thu(b, k)
         u = None if ta is None or tb is None else max(ta, tb)
+        if b["t"] > a["t"]:
+            n, e = offset(a["lat"], a["lon"], b["lat"], b["lon"])
+            speed = math.sqrt(n * n + e * e) / ((b["t"] - a["t"]) / sec) * rate
+        else:
+            speed = a["sog"] if a.get("sog") is not None else 0.0
     if u is None:
         return None
+    u += max(0.0, speed) * TIME_ERR
     if lever_h > 0:
         u += lever_h * HEADING_ERR if heading_applied else lever_h
     return u

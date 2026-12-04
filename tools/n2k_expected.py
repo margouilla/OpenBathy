@@ -416,7 +416,7 @@ def compute(rows, gateway="yd"):
 
 
 def expected_text(res) -> str:
-    lines = ["# OpenBathy - sondes attendues de la recette « direct » 0.7 (données SIMULÉES), tools/n2k_expected.py",
+    lines = ["# OpenBathy - sondes attendues de la recette « direct » 0.8 (données SIMULÉES), tools/n2k_expected.py",
              "# capture tests/hydrobridge/data/hydrosim_n2k_t09.tsv ; flux PGN 128267 (n2k/35) et DPT (sonde0183/SD)",
              "# reglages\t" + json.dumps(SETTINGS, separators=(",", ":")),
              "# t_sim_s\tz_m\tlat\tlon\tq\tfix\tsondeur\tthu_m"]

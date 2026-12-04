@@ -432,10 +432,11 @@ int TestRecipeVessel() {
     o2.offset["sonde/SD"] = {{1.0, 0.3, 3.8}};
     o2.pashrVariant["gnss"] = "sbg";
     const std::string js = service::DirectRecipeJson(o2);
-    CHECK(js.find("\"version\":\"0.7\"") != std::string::npos);
-    // recette 0.7 (T11b) : table de précision et terme de cap de thu décrits
+    CHECK(js.find("\"version\":\"0.8\"") != std::string::npos);
+    // recettes 0.7 (T11b), 0.8 (Q40) : table de précision, termes de cap et de temps de thu décrits
     CHECK(js.find("\"thu\":{\"confidence\":0.95") != std::string::npos &&
-          js.find("\"heading_error_deg\":1") != std::string::npos);
+          js.find("\"heading_error_deg\":1") != std::string::npos &&
+          js.find("\"time_error_s\":0.02") != std::string::npos && js.find("\"RTK fixed\":0.1") != std::string::npos);
     // recette 0.6 (T11) : choix du récepteur, contrôles et estime décrits ; dr_max_s et k changent l'identifiant
     CHECK(js.find("\"gnss\":{\"selection\":[\"RTK fixed\"") != std::string::npos);
     CHECK(js.find("\"dead_reckoning\":{\"velocity\":[\"COG/SOG\",\"heading/STW\"]") != std::string::npos);
@@ -446,7 +447,7 @@ int TestRecipeVessel() {
     CHECK(js.find("\"clock\":{\"reference\":\"gnss\"") != std::string::npos);
     CHECK(js.find("\"offset_m\":{\"sonde/SD\":[1,0.3,3.8]}") != std::string::npos);
     CHECK(js.find("\"pashr\":{\"gnss\":\"sbg\"}") != std::string::npos);
-    CHECK(service::DirectRecipeId(o2).compare(0, 11, "direct-0.7-") == 0);
+    CHECK(service::DirectRecipeId(o2).compare(0, 11, "direct-0.8-") == 0);
     process::RecipeOptions o3 = o2;  // latence réglée : autre recette
     o3.sounderLatencyNs["sonde/SD"] = 200000000;
     CHECK(service::DirectRecipeJson(o3).find("\"latency_s\":{\"sounders\":{\"sonde/SD\":0.2}") !=
@@ -989,7 +990,7 @@ int TestService(const fs::path& base, const std::vector<Line>& capture, const Ex
   bathycore::model::HbjReader rd;
   CHECK(rd.open(files[0], err));
   CHECK(rd.count() == sa.size() && rd.header().simulated && !rd.header().zrefDatum);
-  CHECK(rd.header().json.find("\"recipe\":\"direct-0.7-") != std::string::npos);
+  CHECK(rd.header().json.find("\"recipe\":\"direct-0.8-") != std::string::npos);
   // thu dans le journal : bit 7 du masque, enregistrements de 56 octets (contrat C2 v0.13)
   CHECK((rd.header().fieldMask & bathycore::model::mask::kThu) && rd.header().recordSize == 56);
   CHECK(rd.header().json.find("\"streams\":[{\"id\":1,\"sensor\":\"Sondeur SD (DPT, UDP:127.0.0.1:0)\"") !=

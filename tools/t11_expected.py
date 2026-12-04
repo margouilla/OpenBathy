@@ -114,13 +114,11 @@ SETTINGS = {
 #   vitesse σ 0,02 m/s : 8 s × 3 m/s × 0,0035 ≈ 0,1 m ; mouvement de lacet de 1° sur 12 s) ;
 # - aucune sonde d'état « bon » à plus de 10 m (saut de 50 m et position figée écartés).
 THRESHOLDS = {"hs75": (0.15, 0.6), "hs75_float": (0.4, 0.8), "gps19x": (4.0, 8.0), "dr_rx": (6.0, 10.0), "dr_hb": (0.5, 1.5), "good_max": 10.0}
-# thu (recette 0.7, A-VALIDER Q39 e) : au plus 5 % des sondes dont l'erreur horizontale dépasse thu, par période.
-# Contrôlé pour le RTK flottant, le Garmin et l'estime du récepteur ; mesuré seulement pour le RTK fixe (34 % :
-# erreur au 95e centile 0,13 m pour thu 0,07 m, HydroSim simule le HS75 à σ 0,03 m par axe et la recette ajoute ses
-# erreurs de temps et d'assiette) et l'estime de HydroBridge (7 % : début de l'estime, erreur du RTK fixe de départ),
-# en attendant la réponse de l'auteur (A-VALIDER Q40).
+# thu (recettes 0.7 et 0.8, A-VALIDER Q39 e, Q40 a) : au plus 5 % des sondes dont l'erreur horizontale dépasse thu,
+# contrôlé pour chaque période. En 0.7 (RTK fixe 0,05 m, sans terme de temps) : 34 % en RTK fixe, 7 % à l'estime de
+# HydroBridge ; en 0.8 (RTK fixe 0,10 m, + vitesse × 0,02 s) : 1,0 % et 0 %.
 THU_OVER_MAX = 0.05
-THU_CHECKED = ("hs75_float", "gps19x", "dr_rx")
+THU_CHECKED = ("hs75", "hs75_float", "gps19x", "dr_rx", "dr_hb")
 EDGE_BEFORE = 1.3   # s : sondes à l'estime avant le début d'une période sans fix (entre la dernière position valide et la première à l'estime du Garmin : 1 Hz)
 EDGE_AFTER = 1.3    # s : et après sa fin (première position valable du Garmin : 1 Hz, latence 0,1 s)
 
@@ -744,7 +742,7 @@ def compute(rows, gateway="yd", cfg=None):
 
         def known(fx):  # position telle qu'elle est à la résolution (HDOP fusionné plus tard : pas encore)
             return dict(fx, hdop=fx["hdop_before"]) if fx.get("hdop_ev", -1) > r_eff else fx
-        thu = gnss.sounding_thu(known(a), known(b), hb, doubtful, math.hypot(x, y), hdg is not None)
+        thu = gnss.sounding_thu(known(a), known(b), hb, doubtful, math.hypot(x, y), hdg is not None, sec=NS)
         if hb is not None:
             cnt["hb_dr"] += 1
             # période d'estime de HydroBridge : de sa position de départ à la dernière sonde placée
@@ -782,7 +780,7 @@ def compute(rows, gateway="yd", cfg=None):
 
 
 def expected_text(res, clock, cnt) -> str:
-    lines = ["# OpenBathy - sondes attendues de la recette « direct » 0.7 (données SIMULÉES), tools/t11_expected.py",
+    lines = ["# OpenBathy - sondes attendues de la recette « direct » 0.8 (données SIMULÉES), tools/t11_expected.py",
              "# capture tests/hydrobridge/data/%s ; flux PGN 128267 (n2k/35) et DPT (sonde0183/SD) ;"
              " horloge du PC +%.1f s, %d ppm" % (os.path.basename(CAPTURE), t10.PC_OFFSET_NS / 1e9, t10.PC_DRIFT_PPM),
              "# reglages\t" + json.dumps(SETTINGS, separators=(",", ":")),
@@ -953,7 +951,7 @@ def truth_compare(rows, truth_path, faults_path) -> int:
             ok = ok and thu_ok
         print("          thu connue %d, erreur au-delà de thu %d (%.1f %%) [au plus %.0f %% ; %s] %s" % (
             over[g][0], over[g][1], 100.0 * frac, 100 * THU_OVER_MAX,
-            "contrôlé" if g in THU_CHECKED else "mesuré seulement, A-VALIDER Q40",
+            "contrôlé" if g in THU_CHECKED else "mesuré seulement",
             "" if thu_ok else ("HORS SEUIL" if g in THU_CHECKED else "au-delà")))
     print("  sondes à l'estime hors des périodes sans fix : %s" % (bad_edges or "aucune"))
     print("  sondes sans estime au cœur d'une période sans fix : %s" % (missing or "aucune"))

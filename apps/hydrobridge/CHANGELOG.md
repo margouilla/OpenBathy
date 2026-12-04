@@ -2,6 +2,16 @@
 
 ## Non publié
 
+### 2026-12-04 — Recette « direct » 0.8 et colonne `thu_m` du CSV (A-VALIDER Q40)
+
+- **Recette « direct » 0.8** (contrat C2 v0.14 ; identifiant `direct-0.8-<empreinte>`) : précision du RTK fixe
+  0,10 m (au lieu de 0,05) et `thu` + vitesse × 0,02 s (erreur de l'instant de la sonde ; vitesse entre les deux
+  positions qui encadrent la sonde, vitesse fond de la position, ou vitesse de l'estime). Mêmes positions et états.
+  Essai HydroSim T11 : au plus 1 % des sondes au-delà de `thu` dans chaque période (34 % en RTK fixe en 0.7) ; le
+  critère des 5 % est désormais contrôlé pour toutes les périodes.
+- **Export CSV** : colonne `thu_m` en dernière position ; les numéros des autres colonnes (import dans BathyView)
+  ne changent pas.
+
 ### 2026-12-04 — T11b : recette « direct » 0.7, incertitude horizontale `thu`, état GNSS
 
 - **Recette « direct » 0.7** (contrat C2 v0.13, A-VALIDER Q39 e ; identifiant `direct-0.7-<empreinte>`) : `thu` de
