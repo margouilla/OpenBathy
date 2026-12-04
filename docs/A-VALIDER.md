@@ -1273,3 +1273,66 @@ fixe / estime de HydroBridge) :
 - **Recommandation** : a 1 (recette 0.8, mêmes positions et états) ; b 1.
 - **Réponse** (2026-12-04) : **comme recommandé** — a 1 (recette 0.8 : RTK fixe 0,10 m, plus vitesse × 0,02 s) ;
   b 1 (colonne `thu_m` en dernière position du CSV).
+
+## Q41 — 2026-12-04 — `tvu` : incertitude verticale des sondes (§ 6.2, points 1 et 4)
+
+Aujourd'hui `tvu` n'est jamais calculée : sa place existe déjà dans le `.hbj` (octet 28, bit 0), dans le message
+`soundings` (colonne facultative) et dans l'export CSV (`tvu_m`, vide). Aucun changement de format n'est nécessaire.
+`zref = surface` : la marée n'en fait pas partie (BathyView réduit au zéro, contrat C2 § 3).
+
+**Mesure sur l'essai HydroSim T11** (DST810 en NMEA 2000 et en NMEA 0183, fond de 12 à 18 m, houle 0,25 m,
+pilonnement du HS75 appliqué ; 1 605 sondes comparées à la profondeur vraie de leur ping) : erreur verticale
+médiane 0,09 m, 95e centile 0,27 m, au plus 0,71 m. Elle a un biais de −0,08 m, qui ne vient pas d'une erreur de
+HydroBridge : −0,04 m vient du sondeur lui-même (portée la plus courte dans son faisceau de 11° sur un fond en
+pente : la vérité de HydroSim le montre déjà) et −0,03 m de l'immersion (0,633 m simulée en moyenne, 0,6 m réglée).
+La vérité de HydroSim suffit à l'essai : **HydroSim n'a pas besoin d'être modifié**.
+
+Repère : la S-44 (ordre 1a) admet `√(0,5² + (0,013 × profondeur)²)`, soit 0,54 m à 15 m.
+
+**a) Règle et valeurs par défaut** (compromis visible : chiffre affiché plus tard par BathyView). `tvu` = 1,96 ×
+√(sondeur² + immersion² + pilonnement²), chaque terme en écart-type :
+- sondeur : `a` + `b` × profondeur, combinés en racine de la somme des carrés ;
+- immersion du transducteur (réglée à la main, varie avec la charge et l'assiette) ;
+- pilonnement : précision du capteur quand il est appliqué (cas « pas appliqué » : point c).
+
+Jeux mesurés sur T11 (part des sondes dont l'erreur dépasse `tvu`, au plus 5 % demandé comme pour `thu`) :
+
+| Sondeur `a` + `b` | Immersion | Pilonnement | `tvu` à 15 m | Au-delà de `tvu` |
+|---|---|---|---|---|
+| **0,10 m + 0,5 %** | **0,05 m** | **0,05 m** | **0,28 m** | **3,9 %** |
+| 0,05 m + 0,5 % | 0,05 m | 0,05 m | 0,22 m | 7,7 % |
+| 0,05 m + 1 % | 0,05 m | 0,05 m | 0,34 m | 2,2 % |
+| 0,10 m + 1 % | 0,05 m | 0,05 m | 0,38 m | 1,7 % |
+| 0,10 m + 0,5 % | 0,10 m | 0,05 m | 0,33 m | 2,3 % |
+
+  1. **Première ligne** : la plus serrée sous 5 %, valeurs génériques d'un sondeur de plaisance (pas de fiche
+     constructeur intégrée).
+  2. Une ligne plus prudente (0,10 m + 1 %, 1,7 %).
+  3. Pas de valeurs par défaut : `tvu` inconnue tant que l'utilisateur n'a pas réglé son sondeur.
+
+**b) Où régler ces valeurs** (interface) :
+  1. **Dans `hydrobridge.json` seulement**, comme `gnss.dr_max_s` et `gnss.k` (Q39 b) : section `tvu` (`a_m`, `b`,
+     `draft_m`, `heave_m`), et par sondeur facultativement (`sounders[].tvu`) ; enregistrées dans le brut, relues
+     par `rejeu`, identifiant de recette changé.
+  2. Aussi sur la page : champs par sondeur dans la fiche du sondeur.
+
+**c) Pilonnement non appliqué** (pas de capteur, capteur muet, `$PASHR` sans variante, réglage « ne pas
+corriger ») : l'erreur est alors la houle elle-même, que HydroBridge ne connaît pas.
+  1. **Terme forfaitaire réglable** `heave_missing_m` (écart-type, 0,25 m par défaut) : sur T11 sans pilonnement,
+     1,8 % des sondes au-delà de `tvu` (`tvu` à 15 m : 0,59 m) ; avec 0,13 m : 9,5 %.
+  2. `tvu` inconnue pour ces sondes.
+  3. Comme 1, et sondes au moins « douteuses » (change leur état, visible dans BathyView).
+
+**d) Assiette** : appliquée, son erreur (≈ 0,1°) change la profondeur de moins de 1 mm à ces profondeurs et n'est
+pas comptée. Non appliquée (pas de capteur, « ne pas corriger ») :
+  1. **+ bras de levier horizontal du sondeur × sin 5°** (forfait de roulis et tangage non corrigés ; 0,09 m pour
+     le DST810 de T11) ;
+  2. rien (comme aujourd'hui).
+
+**e) Essai** : `tvu` calculée indépendamment en Python (comme `thu`) et comparée au C++ ; au plus 5 % des sondes
+au-delà de `tvu` sur T11, par chemin du sondeur, avec et sans pilonnement appliqué (sans pilonnement : la capture
+T11 relue avec le réglage « ne pas corriger »). BathyView lit et garde `tvu` déjà aujourd'hui, sans l'afficher ;
+rien n'y change.
+
+- **Recommandation** : a 1 (recette « direct » 0.9) ; b 1 ; c 1 ; d 1 ; e comme décrit. Pas de terme d'instant
+  (vitesse verticale × 0,02 s : moins de 1 cm sur T11).
