@@ -437,6 +437,10 @@ bool N2kHeave(const N2kMessage& m, double& heaveUpM) {
   return m.pgn == 127252 && Signed(m.data, 8, 16, 0.01, heaveUpM);
 }
 
+bool N2kWaterSpeed(const N2kMessage& m, double& stwMs) {
+  return m.pgn == 128259 && Unsigned(m.data, 8, 16, 0.01, stwMs);
+}
+
 bool N2kProductInfo(const N2kMessage& m, N2kProduct& out) {
   if (m.pgn != 126996 || m.data.size() < 36) return false;
   out = N2kProduct();

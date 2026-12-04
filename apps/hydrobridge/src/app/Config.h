@@ -39,6 +39,9 @@
 //                  GNSS (avant, tribord, bas), facultatif (Q34 a, b) ; latency_s : 0 à 5, mesure → émission,
 //                  facultatif (A-VALIDER Q37 b)
 //   "attitude": {"heading": "auto", "attitude": "auto", "heave": "auto"},   auto | none (Q34 b)
+//   "gnss": {"dr_max_s": 10, "k": 0.05},     estime (A-VALIDER Q39 b, contrat C2 § 8 point 9) : sondes « douteuses »
+//                  dr_max_s (0 à 60 s) après le début de l'estime, puis « rejetées » ; k (0 à 1) : thu de l'estime
+//                  croît de k × distance parcourue ; fichier seulement (pas sur la page), relus par le rejeu
 //   "forward": {"enabled": true, "address": "127.0.0.1", "port": 10111, "bad_checksum": false, "hbsim": true,
 //               "filters": [{"connection": "nmea", "select": "types", "types": ["RMC", "GGA"]}]},  all | none | types
 //   "raw": {"file_minutes": 60, "file_mb": 500, "chunk_s": 1, "clock_s": 10},
@@ -80,6 +83,8 @@ struct AppConfig {
   std::map<std::string, double> connectionLatencyS;  // connexion → latence (s, 0 à 5) ; absente : 0
   std::vector<SounderSetting> sounders;
   bool useHeading = true, useAttitude = true, useHeave = true;  // « attitude » : auto / none
+  double drMaxS = 10.0;  // « gnss » (A-VALIDER Q39 b)
+  double drK = 0.05;
   io::ForwardConfig forward;
   double fileMinutes = 60;  // A-VALIDER Q7
   double fileMb = 500;

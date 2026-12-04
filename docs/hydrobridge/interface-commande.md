@@ -53,6 +53,11 @@ simulée changés pendant un enregistrement ⇒ session fermée et nouvelle sess
 adresse de sondeur NMEA 2000 hors de 0 à 251 (ou écrite autrement qu'en chiffres sans zéro devant), choix de phrases
 du renvoi (`forward.filters`) pour une connexion NMEA 2000 (jamais renvoyée).
 
+Section `gnss` (T11, A-VALIDER Q39 b ; **fichier seulement**, aucun champ sur la page) : `dr_max_s` (durée d'estime
+après laquelle les sondes passent « rejetées », 10 s par défaut, 0 à 60) et `k` (croissance de `thu` pendant
+l'estime, 0,05 par défaut, 0 à 1) ; refusés hors bornes ; enregistrés dans le brut, relus par `rejeu` ; changés
+pendant un enregistrement ⇒ nouvelle session (comme les autres réglages de la recette).
+
 **`error`** (format du contrat C2) : `code` parmi `refused` (non appairé, code faux, autre site), `busy` (trop de
 codes faux), `invalid` (type inconnu, réglages refusés : `errors`), `failed` (commande acceptée mais impossible :
 port occupé, disque…) ; `message` dans la langue du service.

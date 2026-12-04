@@ -176,8 +176,29 @@ def reduce_truth(run_dir: str, set_rel: str, session: str, version: str) -> str:
     return "\n".join(lines) + "\n"
 
 
+LAST_FAULTS = [""]  # défauts injectés de la dernière capture (texte, --defauts)
+
+
+def reduce_faults(run_dir: str, set_rel: str, session: str, version: str) -> str:
+    """faults.csv de l'exécution (début et fin de chaque défaut injecté), colonnes telles quelles (T11)."""
+    import csv
+    path = os.path.join(run_dir, "faults.csv")
+    if not os.path.exists(path):
+        return ""
+    with open(path, encoding="utf-8", newline="") as fh:
+        rd = list(csv.reader(fh))
+    if not rd:
+        return ""
+    lines = ["# OpenBathy - défauts injectés par HydroSim (données SIMULÉES), tools/make_nmea_capture.py",
+             "# set {}, session HydroSim {}, HydroSim {} ; faults.csv (spécification § 5 quater)".format(
+                 set_rel, session, version),
+             "# " + "\t".join(rd[0])]
+    lines += ["\t".join(r) for r in rd[1:]]
+    return "\n".join(lines) + "\n"
+
+
 def capture(hydrosim: str, set_path: str = SET, session: str = SESSION, duration: float = DURATION_S):
-    """Capture (texte) et vérité réduite (texte)."""
+    """Capture (texte) et vérité réduite (texte) ; défauts injectés dans LAST_FAULTS[0]."""
     sys.path.insert(0, hydrosim)
     from hydrosim.engine import Engine  # noqa: E402
     from hydrosim.setfile import load  # noqa: E402
@@ -202,6 +223,7 @@ def capture(hydrosim: str, set_path: str = SET, session: str = SESSION, duration
         eng.session = session
         eng.run(duration_s=duration, fast=True)
         truth = reduce_truth(eng.run_dir, set_rel, session, version)  # avant la suppression du dossier
+        LAST_FAULTS[0] = reduce_faults(eng.run_dir, set_rel, session, version)
 
     title = "NMEA 0183 et NMEA 2000" if gateways else "NMEA 0183"
     lines = ["# OpenBathy - capture {} de HydroSim (données SIMULÉES), tools/make_nmea_capture.py".format(title),
@@ -228,8 +250,10 @@ def main() -> int:
     ap.add_argument("--session", default=SESSION, help="session HydroSim figée ($PHBSIM)")
     ap.add_argument("--duree", type=float, default=DURATION_S, help="durée simulée (s)")
     ap.add_argument("--verite", default=None, help="vérité réduite (truth_depth.csv) écrite ou vérifiée")
+    ap.add_argument("--defauts", default=None, help="défauts injectés (faults.csv) écrits ou vérifiés (T11)")
     a = ap.parse_args()
     text, truth = capture(os.path.abspath(a.hydrosim), os.path.abspath(a.set), a.session, a.duree)
+    faults = LAST_FAULTS[0]
     if a.check:
         with open(a.out, "r", encoding="utf-8", newline="") as fh:
             same = fh.read() == text
@@ -239,12 +263,20 @@ def main() -> int:
                 same_t = fh.read() == truth
             print("vérité identique" if same_t else "vérité DIFFÉRENTE : " + a.verite)
             same = same and same_t
+        if a.defauts:
+            with open(a.defauts, "r", encoding="utf-8", newline="") as fh:
+                same_f = fh.read() == faults
+            print("défauts identiques" if same_f else "défauts DIFFÉRENTS : " + a.defauts)
+            same = same and same_f
         return 0 if same else 1
     with open(a.out, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(text)
     if a.verite:
         with open(a.verite, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(truth)
+    if a.defauts:
+        with open(a.defauts, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(faults)
     n = text.count("\n") - 3
     print("{} : {} phrases".format(a.out, n))
     return 0

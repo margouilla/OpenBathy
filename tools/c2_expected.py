@@ -70,6 +70,9 @@ import os
 import struct
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I : le dossier du script n'est pas dans le chemin
+import gnss_rules as gnss  # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, "tests", "hydrobridge", "data")
 CAPTURE = os.path.join(DATA, "hydrosim_nmea0183.tsv")
@@ -362,7 +365,7 @@ class Nav:
         return dict(self.sel)
 
 
-def compute(rows, cfg=None):
+def compute(rows, cfg=None, rate=1.0):
     """Sondes de la recette « direct » ; cfg : réglages de la recette 0.2 (None : capture de T04, sans correction)."""
     vessel = Vessel(cfg) if cfg is not None else None
     nav = Nav(vessel) if vessel else None
@@ -399,6 +402,8 @@ def compute(rows, cfg=None):
             if kind == "GGA":
                 fx["fix"] = int(f[5])
                 fx["gga"] = True
+                fx["sats"] = int(f[6]) if len(f) > 6 and f[6].isdigit() else None
+                fx["hdop"] = num(f[7]) if len(f) > 7 else None
             else:
                 mode = MODE.get(f[11], -1) if len(f) > 11 else -1
                 if not fx["gga"]:
@@ -431,7 +436,7 @@ def compute(rows, cfg=None):
             st = 2
         elif fx["fix"] == 6:
             st = 2 if t - fx["dr"] > DR_MAX else 1
-        if fx["rmcV"]:
+        if fx["rmcV"] or gnss.weak(fx):
             st = max(st, 1)
         return st
 
@@ -445,30 +450,38 @@ def compute(rows, cfg=None):
             f1 = f2
         w = 0.0
         v = 0.0
+        hb = None  # estime de HydroBridge (recette 0.6, tools/gnss_rules.py)
         if f1 and f2:
             if f2["t"] - f1["t"] <= MAX_GAP:
                 a, b = f1, f2
                 w = 0.0 if f2["t"] == f1["t"] else (t - f1["t"]) / (f2["t"] - f1["t"])
                 if f2["t"] > f1["t"]:
                     v = max(abs(f2["lat"] - f1["lat"]), abs(f2["lon"] - f1["lon"])) / (f2["t"] - f1["t"])
-            else:
+            elif (hb := gnss.dead_reckon(fixes, i, t, 1.0, rate=rate)) is None:
                 a = b = f1 if t - f1["t"] <= f2["t"] - t else f2
                 doubtful = True
         elif f1:
-            if t - f1["t"] > MAX_GAP:
-                continue
-            a = b = f1
-            doubtful = True
+            hb = gnss.dead_reckon(fixes, i, t, 1.0, rate=rate)
+            if hb is None:
+                if t - f1["t"] > MAX_GAP:
+                    continue
+                a = b = f1
+                doubtful = True
         else:
             if f2["t"] - t > MAX_GAP:
                 continue
             a = b = f2
             doubtful = True
-        lat = a["lat"] + w * (b["lat"] - a["lat"])
-        lon = a["lon"] + w * (b["lon"] - a["lon"])
-        sa, sb = state(a, t), state(b, t)
-        st = max(sa, sb)
-        worst = b if sb > sa else a
+        if hb is not None:
+            a = b = fixes[hb[2]]
+            lat, lon = hb[0], hb[1]
+            st, worst = max(state(a, t), gnss.dr_state(a, t, DR_MAX)), {"fix": 6}
+        else:
+            lat = a["lat"] + w * (b["lat"] - a["lat"])
+            lon = a["lon"] + w * (b["lon"] - a["lon"])
+            sa, sb = state(a, t), state(b, t)
+            st = max(sa, sb)
+            worst = b if sb > sa else a
         if doubtful:
             st = max(st, 1)
         if vessel is not None:
@@ -722,7 +735,14 @@ def main() -> int:
             f.write(t)
         print("%s : %d sondes écrites" % (path, len(res)))
         return 0
-    res, dbt_ok, drs = compute(load(a.capture))
+    rate = 1.0
+    if a.compare:  # rejeu cadencé (hydrobridge_ws) : accélération lue dans l'entête de recu.tsv
+        with open(a.capture, encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("# temps : réception réelle × "):
+                    rate = float(line.split("× ")[1].split(",")[0])
+                    break
+    res, dbt_ok, drs = compute(load(a.capture), rate=rate)
     if a.compare:
         return compare(res, a.compare)
     t = text(res, dbt_ok, drs)

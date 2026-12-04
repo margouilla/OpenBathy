@@ -291,6 +291,23 @@ bool NmeaCourse(std::string_view data, double& cogDeg, double& sogMs) {
   return true;
 }
 
+bool NmeaWaterSpeed(std::string_view data, double& stwMs) {
+  const std::string_view s = Trim(data);
+  if (!IsType(s, "VHW")) return false;
+  NmeaSentence n;
+  if (!ParseNmea(s, n) || !n.checksumOk || n.address.size() != 5) return false;
+  double v = 0;
+  if (n.fields.size() > 4 && Real(n.fields[4], v) && v >= 0) {
+    stwMs = v * 1852.0 / 3600.0;
+    return true;
+  }
+  if (n.fields.size() > 6 && Real(n.fields[6], v) && v >= 0) {
+    stwMs = v / 3.6;
+    return true;
+  }
+  return false;
+}
+
 namespace {
 
 bool HeadingField(std::string_view f, double& deg) {

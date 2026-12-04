@@ -56,6 +56,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I : le dossier du script n'est pas dans le chemin
 import c2_expected as c2  # noqa: E402  (aides communes : lecture de la capture, Series, shift, f32, vérité)
+import gnss_rules as gnss  # noqa: E402
 
 DATA = c2.DATA
 CAPTURE = os.path.join(DATA, "hydrosim_n2k_t09.tsv")
@@ -309,9 +310,10 @@ def compute(rows, gateway="yd"):
             quality = (v["method"], v["sats"], v["hdop"])
             if v["lat"] is not None and v["lon"] is not None:
                 fixes.append({"t": t, "lat": v["lat"], "lon": v["lon"], "fix": v["method"], "cog": None,
-                              "sog": None})
+                              "sog": None, "sats": v["sats"], "hdop": v["hdop"]})
         elif pgn == 129025 and quality is not None:
-            fixes.append({"t": t, "lat": v["lat"], "lon": v["lon"], "fix": quality[0], "cog": None, "sog": None})
+            fixes.append({"t": t, "lat": v["lat"], "lon": v["lon"], "fix": quality[0], "cog": None, "sog": None,
+                          "sats": quality[1], "hdop": quality[2]})
         elif pgn == 129026 and fixes:
             fx = fixes[-1]
             if fx["cog"] is None and t - fx["t"] < 1.0:
@@ -342,7 +344,7 @@ def compute(rows, gateway="yd"):
             return 2
         if fx["fix"] == 6:
             return 2 if t - fx["dr"] > c2.DR_MAX else 1
-        return 0
+        return 1 if gnss.weak(fx) else 0
 
     times = [x["t"] for x in fixes]
     res = []
@@ -353,28 +355,36 @@ def compute(rows, gateway="yd"):
         if f2 is not None and f2["t"] == t:
             f1 = f2
         w, doubtful = 0.0, False
+        hb = None  # estime de HydroBridge (recette 0.6, tools/gnss_rules.py)
         if f1 and f2:
             if f2["t"] - f1["t"] <= c2.MAX_GAP:
                 a, b = f1, f2
                 w = 0.0 if f2["t"] == f1["t"] else (t - f1["t"]) / (f2["t"] - f1["t"])
-            else:
+            elif (hb := gnss.dead_reckon(fixes, i, t, 1.0)) is None:
                 a = b = f1 if t - f1["t"] <= f2["t"] - t else f2
                 doubtful = True
         elif f1:
-            if t - f1["t"] > c2.MAX_GAP:
-                continue
-            a = b = f1
-            doubtful = True
+            hb = gnss.dead_reckon(fixes, i, t, 1.0)
+            if hb is None:
+                if t - f1["t"] > c2.MAX_GAP:
+                    continue
+                a = b = f1
+                doubtful = True
         else:
             if f2["t"] - t > c2.MAX_GAP:
                 continue
             a = b = f2
             doubtful = True
-        lat = a["lat"] + w * (b["lat"] - a["lat"])
-        lon = a["lon"] + w * (b["lon"] - a["lon"])
-        sa, sb = state(a, t), state(b, t)
-        st = max(sa, sb, 1 if doubtful else 0)
-        worst = b if sb > sa else a
+        if hb is not None:
+            a = b = fixes[hb[2]]
+            lat, lon = hb[0], hb[1]
+            st, worst = max(state(a, t), gnss.dr_state(a, t, c2.DR_MAX)), {"fix": 6}
+        else:
+            lat = a["lat"] + w * (b["lat"] - a["lat"])
+            lon = a["lon"] + w * (b["lon"] - a["lon"])
+            sa, sb = state(a, t), state(b, t)
+            st = max(sa, sb, 1 if doubtful else 0)
+            worst = b if sb > sa else a
         tn = c2.ns(t)
         ox, oy, oz = lever
         hdg = series["heading"].interp(tn, True)

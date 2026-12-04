@@ -183,3 +183,37 @@ $py = "..\HydroSim\.venv\Scripts\python.exe"; $d = "tests\hydrobridge\data"
 py -3 tools\t10_expected.py --cas t10b                                             # écrit (--check : vérifie)
 py -3 tools\t10_expected.py --cas t10b --verite $d\hydrosim_verite_t10b.tsv
 ```
+
+## `set_t11.json` : set HydroSim de T11 (qualité GNSS et estime)
+
+Celui de T10b avec un **second récepteur** et des défauts GNSS (consigne T11, A-VALIDER Q39) : Garmin GPS 19x
+(catalogue `garmin_gps_19x`, autonome, σ 1,5 m, HDOP 1,3, 8 satellites) en NMEA 0183 sur la sortie `gnss0183`
+(`GPRMC` + `GPGGA` à 1 Hz, latence 0,1 s, bras de levier [0,5 ; 0 ; −2,8] m) ; HS75 en RTK flottant de 15 à 25 s
+(`gnss_modes`, σ 0,2 m) ; HS75 coupé et sortie du Garmin coupée de 30 à 36 s (aucune position : estime de
+HydroBridge) ; HS75 à l'estime de 60 à 90 s (`gnss_dr`), Garmin de 70 à 80 s (estime du Garmin) ; perte du fix des
+deux de 100 à 108 s (`gnss_loss` : estime de HydroBridge) ; saut de −2 s de l'horloge du HS75 à 110 s ; position du
+HS75 figée de 150 à 160 s (`gnss_freeze`) ; saut de 50 m du HS75 à 180,05 s (`position_jump`, une position). Le
+HDOP de HydroSim est constant par appareil : le HDOP > 5 et les satellites < 4 sont essayés par
+`tests/hydrobridge/test_gnss.cpp` (phrases fabriquées). Nom du set sans accent (`$PHBSIM`, ASCII).
+
+## `hydrosim_n2k_t11.tsv`, `hydrosim_verite_t11.tsv`, `hydrosim_defauts_t11.tsv`, `hydrosim_c2_attendu_t11.tsv`
+
+Capture de ce set, 240 s, session figée `T11` (HydroSim v0.9.2), sa vérité terrain et ses défauts injectés
+(`faults.csv` réduit) ; sondes attendues de la recette 0.6 calculées par `tools/t11_expected.py` (réglages de T10b
+et connexion `gnss0183`, latence 0,1 s ; 8e colonne : estime 0 / 1 du récepteur / 2 de HydroBridge ; lignes
+`# gnss` : compteurs, `# changement` : changements de récepteur). Essais : `hydrobridge_recette_t11_yd`, `_ascii`,
+`_ngt1` (C++ = calcul indépendant, drapeau estime compris), `hydrobridge_t11_compteurs_*` (horloge, positions
+écartées, figées, changements de récepteur à la ns), `hydrobridge_t11_attendu` (reproduit), `hydrobridge_verite_t11`
+(erreur horizontale par période, en moyenne quadratique / maximum : RTK fixe 0,075 / 0,54 m, RTK flottant 0,31 /
+0,48 m, Garmin 2,6 / 4,3 m, estime du Garmin 2,1 / 2,8 m, estime de HydroBridge 0,14 / 0,26 m ; sondes à l'estime
+exactement sur les périodes sans fix déduites des défauts ; un saut et une position figée écartés ; seuils et
+raisons : `THRESHOLDS` du script) ; `hydrobridge_cli` (rejeu = direct de la capture rejouée en UDP).
+
+```powershell
+$py = "..\HydroSim\.venv\Scripts\python.exe"; $d = "tests\hydrobridge\data"
+& $py tools\make_nmea_capture.py --hydrosim ..\HydroSim --set $d\set_t11.json --session T11 --duree 240 `
+  --out $d\hydrosim_n2k_t11.tsv --verite $d\hydrosim_verite_t11.tsv `
+  --defauts $d\hydrosim_defauts_t11.tsv                                            # écrit (--check : vérifie)
+py -3 tools\t11_expected.py                                                        # écrit (--check : vérifie)
+py -3 tools\t11_expected.py --verite $d\hydrosim_verite_t11.tsv --defauts $d\hydrosim_defauts_t11.tsv
+```

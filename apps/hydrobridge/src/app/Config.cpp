@@ -156,7 +156,7 @@ bool ReadConfig(const Json& j, const AppConfig& base, AppConfig& out, std::vecto
   Reader r(j, "", errors);
   if (!r.object()) return false;
   r.only({"format", "language", "data_dir", "record_at_start", "simulation", "network", "connections", "sounders",
-          "attitude", "forward", "raw", "live"});
+          "attitude", "gnss", "forward", "raw", "live"});
   if (r.has("format")) {  // obligatoire dans le fichier (ParseConfig), facultatif dans set_config
     std::string format;
     r.str("format", format);
@@ -285,6 +285,14 @@ bool ReadConfig(const Json& j, const AppConfig& base, AppConfig& out, std::vecto
       mode("heave", c.useHeave);
     }
   }
+  if (r.has("gnss")) {  // estime (A-VALIDER Q39 b : fichier seulement, pas sur la page)
+    Reader x(r.at("gnss"), "gnss", errors);
+    if (x.object()) {
+      x.only({"dr_max_s", "k"});
+      x.number("dr_max_s", c.drMaxS, 0, 60);
+      x.number("k", c.drK, 0, 1);
+    }
+  }
   if (r.has("forward")) {
     Reader f(r.at("forward"), "forward", errors);
     if (f.object()) {
@@ -385,6 +393,8 @@ process::RecipeOptions RecipeFromConfig(const AppConfig& c) {
   }
   for (const auto& kv : c.connectionLatencyS)
     if (kv.second > 0) o.connectionLatencyNs[kv.first] = static_cast<int64_t>(std::llround(kv.second * 1e9));
+  o.drMaxNs = static_cast<int64_t>(std::llround(c.drMaxS * 1e9));
+  o.drK = c.drK;
   o.useHeading = c.useHeading;
   o.useAttitude = c.useAttitude;
   o.useHeave = c.useHeave;
@@ -495,6 +505,7 @@ std::string ConfigToJson(const AppConfig& c, bool pretty, bool withDataDir, bool
   w.key("attitude").beginObject().key("heading").value(c.useHeading ? "auto" : "none");
   w.key("attitude").value(c.useAttitude ? "auto" : "none").key("heave").value(c.useHeave ? "auto" : "none");
   w.endObject();
+  w.key("gnss").beginObject().key("dr_max_s").value(c.drMaxS).key("k").value(c.drK).endObject();
   const io::ForwardConfig& f = c.forward;
   w.key("forward").beginObject().key("enabled").value(f.enabled).key("address").value(f.address);
   w.key("port").value(f.port).key("bad_checksum").value(f.badChecksum).key("hbsim").value(f.hbsim);

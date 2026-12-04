@@ -2,6 +2,31 @@
 
 ## Non publié
 
+### 2026-12-04 — T11a : recette « direct » 0.6, qualité GNSS et estime
+
+- **Recette « direct » 0.6** (contrat C2 v0.12 § 2 bis et § 3 bis, A-VALIDER Q39 a à d ; identifiant
+  `direct-0.6-<empreinte>`) :
+  - **estime de HydroBridge** quand le GNSS se tait, perd son fix ou est figé et qu'aucun autre récepteur n'a de
+    position : dernière position valide (de moins de 3 s au début de la coupure) prolongée par la route et la
+    vitesse fond, sinon par le cap et la vitesse surface (`VHW`, PGN 128259, nouvellement lus) ; causale (rejeu =
+    direct) ; sondes marquées estime, code `fix` 6, « douteuses » puis « rejetées » après `dr_max_s` ;
+    `status.gnss.dr_since` posé ;
+  - **choix du récepteur** : meilleur fix (RTK fixe > flottant > précis > DGNSS > autonome) ; changement quand un
+    autre est meilleur depuis 5 s, ou tout de suite quand le suivi passe à l'estime, perd son fix, se fige ou se tait ;
+    changements notés ;
+  - **contrôles** : saut (plus de max(10 m, 3 × précision du fix) de la position attendue) écarté et compté, nouvelle
+    trace après 3 positions concordantes ; position figée (3 fois la même alors que la vitesse dépasse 0,5 m/s)
+    traitée comme muette ; HDOP > 5 ou moins de 4 satellites ⇒ sonde au moins douteuse.
+- **Réglages** : section `gnss` de `hydrobridge.json` (`dr_max_s` 10 s, `k` 0,05 ; fichier seulement), enregistrée
+  dans le brut, relue par `rejeu`.
+- Une coupure du GNSS de quelques secondes ne perd plus de sondes ; les sondes d'après la dernière position d'une
+  session passent à l'estime. Autres sondes des essais T04 à T10b inchangées.
+- **Essais** : set HydroSim `set_t11.json` (second récepteur Garmin GPS 19x en NMEA 0183, RTK flottant, coupures,
+  estimes, perte du fix, position figée, saut de 50 m) ; calcul indépendant `tools/t11_expected.py` (C++ identique
+  sur les trois passerelles, compteurs et changements de récepteur compris) ; comparaison à la vérité par période ;
+  `test_gnss` (phrases fabriquées : estime, choix, saut et nouvelle trace, position figée, géométrie faible, cap et
+  vitesse surface, réglages) ; rejeu = direct de la capture T11.
+
 ### 2026-12-03 — T10b-2 : horloge et latences sur la page web
 
 - **Carte *Direct*** (A-VALIDER Q37 a, b, e), sous la ligne Cap / Assiette / Pilonnement : « Horloge : GNSS (n2k,

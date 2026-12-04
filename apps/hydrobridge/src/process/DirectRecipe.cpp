@@ -32,6 +32,8 @@ constexpr int64_t kRateWindowNs = 10LL * 1000000000LL;
 constexpr int64_t kNoTime = std::numeric_limits<int64_t>::min();
 constexpr double kDeg = 3.14159265358979323846 / 180.0;
 constexpr int64_t kDayNs = 86400LL * 1000000000LL;
+// position figée : même position à 2 cm près (129025 : 1e-7°, 1,1 cm ; 129029 : pleine précision)
+constexpr double kSamePositionM = 0.02;
 // début de session : une sonde reçue avant le premier repère d'horloge l'attend (recette 0.4)
 constexpr int64_t kClockStartNs = 10LL * 1000000000LL;
 
@@ -62,6 +64,48 @@ void Shift(double& lat, double& lon, double n, double e) {
   if (c > 1e-9) lon += e / (nn * c) / kDeg;
   if (lon > 180) lon -= 360;
   if (lon < -180) lon += 360;
+}
+
+// Écart (m, nord et est) de (lat1, lon1) par rapport à (lat0, lon0) : mêmes rayons de courbure que Shift
+void Offset(double lat0, double lon0, double lat1, double lon1, double& n, double& e) {
+  constexpr double a = 6378137.0, e2 = 6.69437999014e-3;
+  const double phi = lat0 * kDeg, s = std::sin(phi), w = 1 - e2 * s * s;
+  const double m = a * (1 - e2) / (w * std::sqrt(w)), nn = a / std::sqrt(w);
+  double dlon = lon1 - lon0;
+  if (dlon > 180) dlon -= 360;
+  if (dlon < -180) dlon += 360;
+  n = (lat1 - lat0) * kDeg * m;
+  e = dlon * kDeg * nn * std::cos(phi);
+}
+
+// Code fix d'une position valable pour le choix du récepteur et l'estime (recette 0.6)
+bool ValidCode(int fix) { return (fix >= 1 && fix <= 5) || fix == 8; }
+
+// Rang du choix du récepteur (A-VALIDER Q39 c) : RTK fixe > RTK flottant > précis > DGNSS > autonome (simulateur)
+int FixRank(int fix) {
+  switch (fix) {
+    case 4: return 5;
+    case 5: return 4;
+    case 3: return 3;
+    case 2: return 2;
+    case 1:
+    case 8: return 1;
+    default: return 0;
+  }
+}
+
+// Précision horizontale d'un fix (m, 95 %, A-VALIDER Q39 e) : autonome 5, DGNSS 2, précis 1, RTK fixe 0,05, RTK
+// flottant 0,5 ; × HDOP s'il dépasse 1 (autonome, DGNSS, précis ; simulateur comme autonome)
+double FixAccuracy(int fix, double hdop) {
+  double a = 5.0;
+  switch (fix) {
+    case 4: return 0.05;
+    case 5: return 0.5;
+    case 3: a = 1.0; break;
+    case 2: a = 2.0; break;
+    default: break;
+  }
+  return hdop > 1 ? a * hdop : a;
 }
 
 const char* SentenceText(decode::AttitudeSentence k) {
@@ -328,18 +372,14 @@ int DirectRecipe::heading(int64_t t, int64_t now, const Fix* a, const Fix* b, do
       deg = std::prev(it)->v;
     }
   }
-  auto git = gnss_.find(primary_);
-  if (git != gnss_.end()) {
-    const auto& fx = git->second.fixes;
-    for (auto it = fx.rbegin(); it != fx.rend(); ++it) {
-      if (it->mono > t) continue;
-      if (cogOk(*it)) {
-        if (it->mono > best) {
-          best = it->mono;
-          deg = it->cog;
-        }
-        break;
+  for (auto it = track_.rbegin(); it != track_.rend(); ++it) {
+    if (it->mono > t) continue;
+    if (cogOk(*it)) {
+      if (it->mono > best) {
+        best = it->mono;
+        deg = it->cog;
       }
+      break;
     }
   }
   return best != kNoTime && t - best <= o_.headingHoldNs ? 1 : 0;
@@ -362,25 +402,301 @@ void DirectRecipe::addStream(Sounder& s, int path) {
   changed_ = true;
 }
 
-void DirectRecipe::fixAdded(const std::pair<int, std::string>& key, Gnss& g, Fix& f, int64_t mono) {
-  if (f.fix == 6) {
-    if (g.drStart < 0) g.drStart = f.mono;
+DirectRecipe::Gnss& DirectRecipe::receiver(const std::pair<int, std::string>& key) {
+  auto it = gnss_.find(key);
+  if (it != gnss_.end()) return it->second;
+  Gnss& g = gnss_[key];
+  g.id = static_cast<int>(gnss_.size()) - 1;
+  g.name = src_[static_cast<size_t>(key.first)].name + "/" + key.second;
+  return g;
+}
+
+int64_t DirectRecipe::silence(const Gnss& g) const {
+  // 1,5 × intervalle habituel (médiane basse des intervalles entre les réceptions des 10 dernières secondes)
+  if (g.recvs.size() < 2) return o_.gnssSilenceNs;
+  std::vector<int64_t> iv;
+  for (size_t k = 1; k < g.recvs.size(); ++k) iv.push_back(g.recvs[k] - g.recvs[k - 1]);
+  const size_t mid = (iv.size() - 1) / 2;
+  std::nth_element(iv.begin(), iv.begin() + static_cast<std::ptrdiff_t>(mid), iv.end());
+  return std::max(o_.gnssSilenceMinNs, std::min(o_.gnssSilenceNs, iv[mid] + iv[mid] / 2));
+}
+
+bool DirectRecipe::receiverValid(const Gnss& g, int64_t now) const {
+  if (g.fixes.empty() || g.frozen) return false;
+  const Fix& f = g.fixes.back();
+  return ValidCode(f.fix) && !f.rmcV && now - g.lastRecv <= silence(g) && g.lostRecv <= g.lastRecv;
+}
+
+double DirectRecipe::referenceSpeed(const Gnss& g, int64_t now) const {
+  // vitesse fond : dernière reçue de ce récepteur, celle de ses deux positions acceptées qui précèdent la série de
+  // positions identiques, celles des autres récepteurs reçues depuis moins de `maxFixGapNs`
+  double v = std::max(g.hasVel ? g.sog : -1.0, g.movingSpeed);
+  for (const auto& kv : gnss_)
+    if (&kv.second != &g && kv.second.hasVel && now - kv.second.velRecv <= o_.maxFixGapNs)
+      v = std::max(v, kv.second.sog);
+  return v;
+}
+
+void DirectRecipe::switchTo(const std::pair<int, std::string>& key, int64_t now) {
+  if (key == primary_) return;
+  RecipeGnssSwitch sw;
+  sw.utcNs = utcAt(now, now);
+  if (primary_.first >= 0) {
+    sw.from = gnss_[primary_].name;
+    ++cnt_.gnssSwitches;
+  }
+  sw.to = gnss_[key].name;
+  if (switches_.size() < 1000) switches_.push_back(sw);
+  primary_ = key;
+  better_ = {-1, std::string()};
+  changed_ = true;
+}
+
+void DirectRecipe::selectReceiver(int64_t now) {
+  // meilleur récepteur valable (à rang égal : le premier vu)
+  const std::pair<int, std::string>* best = nullptr;
+  int bestRank = 0, bestId = 0;
+  for (const auto& kv : gnss_) {
+    if (!receiverValid(kv.second, now)) continue;
+    const int r = FixRank(kv.second.fixes.back().fix);
+    if (!best || r > bestRank || (r == bestRank && kv.second.id < bestId)) {
+      best = &kv.first;
+      bestRank = r;
+      bestId = kv.second.id;
+    }
+  }
+  auto cur = gnss_.find(primary_);
+  if (cur == gnss_.end()) {  // premier récepteur : le meilleur valable, sinon le premier qui a une position
+    if (best) {
+      switchTo(*best, now);
+      return;
+    }
+    const std::pair<int, std::string>* first = nullptr;
+    int firstId = 0;
+    for (const auto& kv : gnss_)
+      if (!kv.second.fixes.empty() && (!first || kv.second.id < firstId)) {
+        first = &kv.first;
+        firstId = kv.second.id;
+      }
+    if (first) switchTo(*first, now);
+    return;
+  }
+  if (!receiverValid(cur->second, now)) {  // estime, fix perdu, figé ou muet : tout de suite un autre valable
+    better_ = {-1, std::string()};
+    if (best) switchTo(*best, now);
+    return;
+  }
+  if (best && *best != primary_ && bestRank > FixRank(cur->second.fixes.back().fix)) {
+    if (better_ != *best) {
+      better_ = *best;
+      betterSince_ = now;
+    } else if (now - betterSince_ >= o_.gnssBetterNs) {
+      switchTo(*best, now);
+    }
+  } else {
+    better_ = {-1, std::string()};
+  }
+}
+
+void DirectRecipe::acceptPosition(const std::pair<int, std::string>& key, Gnss& g, const Fix& f, int64_t recv) {
+  (void)key;
+  if (g.same == 0 && !g.fixes.empty()) {  // vitesse entre deux positions acceptées différentes (position figée)
+    const Fix& a = g.fixes.back();
+    if (f.mono > a.mono && f.mono - a.mono <= o_.maxFixGapNs) {
+      double n = 0, e = 0;
+      Offset(a.lat, a.lon, f.lat, f.lon, n, e);
+      g.movingSpeed = std::sqrt(n * n + e * e) / (double(f.mono - a.mono) * 1e-9);
+    } else {
+      g.movingSpeed = -1;
+    }
+  }
+  g.fixes.push_back(f);
+  Fix& x = g.fixes.back();
+  x.rx = g.id;
+  if (x.fix == 6) {
+    if (g.drStart < 0) g.drStart = x.mono;
   } else {
     g.drStart = -1;
   }
-  f.drStart = f.fix == 6 ? g.drStart : -1;
-  g.lastMono = mono;
-  while (!g.fixes.empty() && mono - g.fixes.front().mono > kKeepFixesNs) g.fixes.pop_front();
-  if (primary_.first < 0) {
-    primary_ = key;
-    changed_ = true;
-  } else if (key != primary_) {
-    auto it = gnss_.find(primary_);
-    if (it == gnss_.end() || mono - it->second.lastMono > o_.gnssSilenceNs) {
-      primary_ = key;  // récepteur choisi muet : celui-ci le remplace
-      changed_ = true;
+  x.drStart = x.fix == 6 ? g.drStart : -1;
+  g.lastMono = x.mono;
+  g.lastRecv = recv;
+  g.recvs.push_back(recv);
+  while (!g.recvs.empty() && recv - g.recvs.front() > kRateWindowNs) g.recvs.pop_front();
+  if (ValidCode(x.fix) && !x.rmcV) {
+    g.ref = x;
+    g.hasRef = true;
+  }
+  while (!g.fixes.empty() && x.mono - g.fixes.front().mono > kKeepFixesNs) g.fixes.pop_front();
+}
+
+void DirectRecipe::syncTrack(const std::pair<int, std::string>& key) {
+  if (key != primary_) return;
+  const Gnss& g = gnss_[key];
+  const int64_t end = track_.empty() ? kNoTime : track_.back().mono;
+  size_t k = g.fixes.size();
+  while (k > 0 && g.fixes[k - 1].mono > end) --k;
+  for (; k < g.fixes.size(); ++k) track_.push_back(g.fixes[k]);
+  if (!track_.empty())
+    while (track_.back().mono - track_.front().mono > kKeepFixesNs) track_.pop_front();
+}
+
+bool DirectRecipe::addPosition(const std::pair<int, std::string>& key, Gnss& g, Fix f, int64_t recv) {
+  // position figée : même position (à `kSamePositionM` près : 129029 et 129025 n'ont pas la même résolution) que la
+  // précédente reçue, `freezeRepeats` fois de suite, alors que le bateau avance ; dès la dernière, positions écartées
+  bool same = false;
+  if (g.hasLast) {
+    double n = 0, e = 0;
+    Offset(g.lastLat, g.lastLon, f.lat, f.lon, n, e);
+    same = std::sqrt(n * n + e * e) < kSamePositionM && referenceSpeed(g, f.mono) > o_.freezeMinSpeedMs;
+  }
+  g.hasLast = true;
+  g.lastLat = f.lat;
+  g.lastLon = f.lon;
+  if (same) {
+    ++g.same;
+    if (g.same + 1 >= o_.freezeRepeats) {
+      if (!g.frozen) {
+        g.frozen = true;
+        ++cnt_.gnssFrozen;
+        changed_ = true;
+      }
+      selectReceiver(recv);
+      syncTrack(primary_);
+      return false;
+    }
+  } else {
+    if (g.frozen) changed_ = true;
+    g.same = 0;
+    g.frozen = false;
+  }
+  // saut : position annoncée valide loin de la position attendue
+  if (ValidCode(f.fix) && !f.rmcV && g.hasRef && f.mono - g.ref.mono <= o_.maxFixGapNs && g.hasVel &&
+      f.mono - g.velRecv <= o_.maxFixGapNs) {
+    const double thr = std::max(o_.jumpMinM, o_.jumpFactor * FixAccuracy(f.fix, f.hdop));
+    const auto off = [&](const Fix& from) {
+      double lat = from.lat, lon = from.lon;
+      const double d = g.sog * double(f.mono - from.mono) * 1e-9;
+      Shift(lat, lon, d * std::cos(g.cog * kDeg), d * std::sin(g.cog * kDeg));
+      double n = 0, e = 0;
+      Offset(lat, lon, f.lat, f.lon, n, e);
+      return std::sqrt(n * n + e * e);
+    };
+    if (off(g.ref) > thr) {
+      if (!g.cand.empty() && off(g.cand.back()) > thr) g.cand.clear();
+      g.cand.push_back(f);
+      ++cnt_.gnssJumps;
+      if (static_cast<int>(g.cand.size()) < o_.jumpConfirm) {
+        selectReceiver(recv);
+        syncTrack(primary_);
+        return false;
+      }
+      // positions concordantes : nouvelle trace (vrai saut du récepteur)
+      cnt_.gnssJumps -= g.cand.size();
+      ++cnt_.gnssNewTracks;
+      std::vector<Fix> c;
+      c.swap(g.cand);
+      for (const Fix& x : c) acceptPosition(key, g, x, recv);
+      selectReceiver(recv);
+      syncTrack(primary_);
+      return true;
     }
   }
+  g.cand.clear();
+  acceptPosition(key, g, f, recv);
+  selectReceiver(recv);
+  syncTrack(primary_);
+  return true;
+}
+
+void DirectRecipe::mergePosition(const std::pair<int, std::string>& key, Gnss& g, int64_t recv) {
+  Fix& x = g.fixes.back();
+  if (x.fix == 6) {
+    if (g.drStart < 0) g.drStart = x.mono;
+  } else {
+    g.drStart = -1;
+  }
+  x.drStart = x.fix == 6 ? g.drStart : -1;
+  if (ValidCode(x.fix) && !x.rmcV) {
+    g.ref = x;
+    g.hasRef = true;
+  }
+  for (auto it = track_.rbegin(); it != track_.rend() && it->mono >= x.mono; ++it)
+    if (it->rx == x.rx && it->mono == x.mono) *it = x;
+  selectReceiver(recv);
+  syncTrack(key);
+  syncTrack(primary_);
+}
+
+void DirectRecipe::courseReceived(Gnss& g, double cog, double sog, int64_t recv) {
+  g.cog = cog;
+  g.sog = sog;
+  g.velRecv = recv;
+  g.hasVel = true;
+}
+
+void DirectRecipe::attachCourse(Gnss& g, double cog, double sog, int64_t recv) {
+  courseReceived(g, cog, sog, recv);
+  if (g.fixes.empty()) return;
+  Fix& f = g.fixes.back();
+  if (f.cog >= 0 || recv - f.mono >= 1000000000LL) return;
+  f.cog = cog;
+  f.sog = sog;
+  f.cogRecv = recv;
+  for (auto it = track_.rbegin(); it != track_.rend() && it->mono >= f.mono; ++it)
+    if (it->rx == f.rx && it->mono == f.mono) *it = f;
+}
+
+bool DirectRecipe::deadReckon(size_t end, int64_t t, DrPos& out) const {
+  size_t k = end;
+  while (k > 0 && !(ValidCode(track_[k - 1].fix) && !track_[k - 1].rmcV)) --k;
+  if (k == 0) return false;  // aucune position valide
+  const Fix& v = track_[k - 1];
+  // la coupure (estime du récepteur, fix perdu) commence moins de `drStartMaxAgeNs` après la dernière position valide
+  if (k < end && track_[k].mono - v.mono >= o_.drStartMaxAgeNs) return false;
+  if (t - v.mono > o_.drHoldNs) return false;
+  double cog = -1, sp = -1;
+  if (v.cog >= 0 && v.sog >= 0) {
+    cog = v.cog;
+    sp = v.sog;
+  } else {
+    for (size_t j = k - 1; j-- > 0;) {
+      const Fix& x = track_[j];
+      if (v.mono - x.mono > o_.maxFixGapNs) break;
+      if (x.cog >= 0 && x.sog >= 0) {
+        cog = x.cog;
+        sp = x.sog;
+        break;
+      }
+    }
+  }
+  if (sp < 0) {  // cap et vitesse surface (VHW, PGN 128259) à l'instant de la position de départ
+    const Sample* h = nullptr;
+    auto pit = sel_[kHeading].first >= 0 ? providers_.find(sel_[kHeading]) : providers_.end();
+    if (pit != providers_.end())
+      for (auto it = pit->second.heading.rbegin(); it != pit->second.heading.rend(); ++it)
+        if (it->mono <= v.mono) {
+          if (v.mono - it->mono <= o_.maxFixGapNs) h = &*it;
+          break;
+        }
+    const Sample* w = nullptr;
+    for (auto it = stw_.rbegin(); it != stw_.rend(); ++it)
+      if (it->mono <= v.mono) {
+        if (v.mono - it->mono <= o_.maxFixGapNs) w = &*it;
+        break;
+      }
+    if (!h || !w) return false;
+    cog = h->v;
+    sp = w->v;
+  }
+  out.lat = v.lat;
+  out.lon = v.lon;
+  const double d = sp * double(t - v.mono) * 1e-9;
+  Shift(out.lat, out.lon, d * std::cos(cog * kDeg), d * std::sin(cog * kDeg));
+  out.cog = cog;
+  out.speed = sp;
+  out.from = k - 1;
+  return true;
 }
 
 void DirectRecipe::onDepth(int source, const std::string& talker, int path, int64_t mono, double below,
@@ -495,20 +811,26 @@ void DirectRecipe::onN2k(int source, int64_t mono, const decode::N2kMessage& m) 
     case 129029: {
       decode::N2kGnssPosition gp;
       if (!decode::N2kGnss(m, gp)) return;
-      Gnss& g = gnss_[key];
+      Gnss& g = receiver(key);
       g.n2kQuality = true;
       g.n2kFix = gp.method;
       g.n2kSats = gp.satellites;
       g.n2kHdop = gp.hdop;
       const int64_t tau = measureTime(source, mono, gnssUtc, false);  // heure du fix
       g.lag29 = mono - tau;
-      if (!gp.hasPosition) return;
+      if (!gp.hasPosition) {
+        if (!ValidCode(gp.method)) {  // fix perdu annoncé (recette 0.6)
+          g.lostRecv = mono;
+          selectReceiver(mono);
+          syncTrack(primary_);
+        }
+        return;
+      }
       if (!g.fixes.empty() && tau < g.fixes.back().mono) {
         ++cnt_.timeBackwards;
         return;
       }
-      g.fixes.emplace_back();
-      Fix& f = g.fixes.back();
+      Fix f;
       f.mono = tau;
       f.recv = mono;
       f.lat = gp.lat;
@@ -517,7 +839,7 @@ void DirectRecipe::onN2k(int source, int64_t mono, const decode::N2kMessage& m) 
       f.fromGga = true;
       f.sats = gp.satellites;
       f.hdop = gp.hdop;
-      fixAdded(key, g, f, mono);
+      addPosition(key, g, f, mono);
       return;
     }
     case 129025: {
@@ -531,8 +853,7 @@ void DirectRecipe::onN2k(int source, int64_t mono, const decode::N2kMessage& m) 
         ++cnt_.timeBackwards;
         return;
       }
-      g.fixes.emplace_back();
-      Fix& f = g.fixes.back();
+      Fix f;
       f.mono = tau;
       f.recv = mono;
       f.lat = lat;
@@ -541,20 +862,22 @@ void DirectRecipe::onN2k(int source, int64_t mono, const decode::N2kMessage& m) 
       f.fromGga = true;
       f.sats = g.n2kSats;
       f.hdop = g.n2kHdop;
-      fixAdded(key, g, f, mono);
+      addPosition(key, g, f, mono);
       return;
     }
     case 129026: {  // rattachée à la dernière position du même appareil, comme VTG
       double cog = 0, sog = 0;
       if (!decode::N2kCogSog(m, cog, sog)) return;
       auto it = gnss_.find(key);
-      if (it != gnss_.end() && !it->second.fixes.empty()) {
-        Fix& f = it->second.fixes.back();
-        if (f.cog < 0 && mono - f.mono < 1000000000LL) {
-          f.cog = cog;
-          f.sog = sog;
-          f.cogRecv = mono;
-        }
+      if (it != gnss_.end()) attachCourse(it->second, cog, sog, mono);
+      return;
+    }
+    case 128259: {  // vitesse surface (estime de HydroBridge sans route fond)
+      double v = 0;
+      if (decode::N2kWaterSpeed(m, v)) {
+        const int64_t tau = mono - connLatency(source);
+        if (stw_.empty() || tau >= stw_.back().mono) stw_.push_back({tau, v});
+        while (!stw_.empty() && tau - stw_.front().mono > kKeepFixesNs) stw_.pop_front();
       }
       return;
     }
@@ -635,53 +958,73 @@ void DirectRecipe::onSentence(int source, int64_t mono, std::string_view s) {
   decode::NmeaPositionReading pos;
   if (decode::NmeaPosition(s, pos)) {
     const auto key = std::make_pair(source, pos.talker);
-    Gnss& g = gnss_[key];
-    Fix* f = nullptr;
-    if (!g.fixes.empty() && pos.todNs >= 0 && g.fixes.back().tod == pos.todNs) {
-      f = &g.fixes.back();  // même seconde : RMC et GGA fusionnées (position de la première)
-    } else {
-      const int64_t tau = measureTime(source, mono, pos.todNs, true);  // heure du fix (recette 0.4)
-      if (!g.fixes.empty() && tau < g.fixes.back().mono) {
-        ++cnt_.timeBackwards;
+    Gnss& g = receiver(key);
+    if (pos.todNs >= 0 && g.todSeen == pos.todNs) {
+      // même seconde : RMC et GGA fusionnées (position de la première) ; première écartée : la seconde aussi
+      if (!g.todAccepted || g.fixes.empty()) {
+        if (!pos.gga && pos.cogDeg >= 0 && pos.sogMs >= 0) courseReceived(g, pos.cogDeg, pos.sogMs, mono);
         return;
       }
-      g.fixes.emplace_back();
-      f = &g.fixes.back();
-      f->mono = tau;
-      f->recv = mono;
-      f->tod = pos.todNs;
-      f->lat = pos.lat;
-      f->lon = pos.lon;
-      f->fix = pos.fix;
+      Fix& f = g.fixes.back();
+      if (pos.gga) {
+        f.fix = pos.fix;  // la qualité de GGA prime (§ 2 bis)
+        f.fromGga = true;
+        f.sats = pos.satsUsed;
+        f.hdop = pos.hdop;
+      } else {
+        if (!f.fromGga) f.fix = pos.fix;
+        f.rmcV = !pos.statusValid;
+        if (pos.cogDeg >= 0 && pos.sogMs >= 0) {
+          f.cogRecv = mono;
+          f.cog = pos.cogDeg;
+          f.sog = pos.sogMs;
+          courseReceived(g, pos.cogDeg, pos.sogMs, mono);
+        }
+      }
+      mergePosition(key, g, mono);
+      return;
     }
+    const int64_t tau = measureTime(source, mono, pos.todNs, true);  // heure du fix (recette 0.4)
+    if (!g.fixes.empty() && tau < g.fixes.back().mono) {
+      ++cnt_.timeBackwards;
+      return;
+    }
+    Fix f;
+    f.mono = tau;
+    f.recv = mono;
+    f.tod = pos.todNs;
+    f.lat = pos.lat;
+    f.lon = pos.lon;
+    f.fix = pos.fix;
     if (pos.gga) {
-      f->fix = pos.fix;  // la qualité de GGA prime (§ 2 bis)
-      f->fromGga = true;
-      f->sats = pos.satsUsed;
-      f->hdop = pos.hdop;
+      f.fromGga = true;
+      f.sats = pos.satsUsed;
+      f.hdop = pos.hdop;
     } else {
-      if (!f->fromGga) f->fix = pos.fix;
-      f->rmcV = !pos.statusValid;
+      f.rmcV = !pos.statusValid;
       if (pos.cogDeg >= 0 && pos.sogMs >= 0) {
-        f->cogRecv = mono;
-        f->cog = pos.cogDeg;
-        f->sog = pos.sogMs;
+        f.cogRecv = mono;
+        f.cog = pos.cogDeg;
+        f.sog = pos.sogMs;
       }
     }
-    fixAdded(key, g, *f, mono);
+    g.todSeen = pos.todNs;
+    // contrôles avec la route et la vitesse connues avant cette phrase ; celles de RMC servent ensuite
+    g.todAccepted = addPosition(key, g, f, mono);
+    if (!pos.gga && pos.cogDeg >= 0 && pos.sogMs >= 0) courseReceived(g, pos.cogDeg, pos.sogMs, mono);
     return;
   }
   double cog = 0, sog = 0;
   if (decode::NmeaCourse(s, cog, sog)) {  // VTG : rattachée à la position de la même seconde (même récepteur)
     auto it = gnss_.find(std::make_pair(source, std::string(s.substr(1, 2))));
-    if (it != gnss_.end() && !it->second.fixes.empty()) {
-      Fix& f = it->second.fixes.back();
-      if (f.cog < 0 && mono - f.mono < 1000000000LL) {
-        f.cog = cog;
-        f.sog = sog;
-        f.cogRecv = mono;
-      }
-    }
+    if (it != gnss_.end()) attachCourse(it->second, cog, sog, mono);
+    return;
+  }
+  double stw = 0;
+  if (decode::NmeaWaterSpeed(s, stw)) {  // vitesse surface (estime de HydroBridge sans route fond)
+    const int64_t tau = mono - connLatency(source);
+    if (stw_.empty() || tau >= stw_.back().mono) stw_.push_back({tau, stw});
+    while (!stw_.empty() && tau - stw_.front().mono > kKeepFixesNs) stw_.pop_front();
     return;
   }
   decode::NmeaDepthReading d;
@@ -693,7 +1036,7 @@ void DirectRecipe::onSentence(int source, int64_t mono, std::string_view s) {
           d.offset);
 }
 
-int DirectRecipe::stateOf(const Fix& f, int64_t mono, bool& dr) const {
+int DirectRecipe::stateOf(const Fix& f, int64_t mono, bool& dr, bool& weak) const {
   int st = 0;
   if (f.fix == 0 || f.fix == 7) {
     st = 2;
@@ -702,6 +1045,11 @@ int DirectRecipe::stateOf(const Fix& f, int64_t mono, bool& dr) const {
     st = (f.drStart >= 0 && mono - f.drStart > o_.drMaxNs) ? 2 : 1;
   }
   if (f.rmcV) st = std::max(st, 1);  // statut « V » : au moins douteux
+  // recette 0.6 (Q39 d) : HDOP élevé ou trop peu de satellites ⇒ au moins douteux
+  if (ValidCode(f.fix) && (f.hdop > o_.hdopMax || (f.sats >= 0 && f.sats < o_.satsMin))) {
+    weak = true;
+    st = std::max(st, 1);
+  }
   return st;
 }
 
@@ -712,13 +1060,15 @@ bool DirectRecipe::resolve(const Pending& p, int64_t now, Sounding& out, bool& w
     wait = true;  // premier repère d'horloge attendu (début de session)
     return false;
   }
-  auto git = gnss_.find(primary_);
-  if (git == gnss_.end() || git->second.fixes.empty()) {
+  if (track_.empty()) {
     wait = now - p.mono < o_.positionWaitNs;
     return false;
   }
-  const std::deque<Fix>& fx = git->second.fixes;
+  const std::deque<Fix>& fx = track_;
   auto it2 = std::lower_bound(fx.begin(), fx.end(), p.mono, [](const Fix& f, int64_t m) { return f.mono < m; });
+  const size_t end = static_cast<size_t>(std::distance(fx.begin(), it2));
+  DrPos drp;
+  bool hb = false;  // estime de HydroBridge (recette 0.6)
   const Fix* f1 = nullptr;
   const Fix* f2 = nullptr;
   if (it2 != fx.end()) f2 = &*it2;
@@ -733,35 +1083,52 @@ bool DirectRecipe::resolve(const Pending& p, int64_t now, Sounding& out, bool& w
       a = f1;
       b = f2;
       w = f2->mono == f1->mono ? 0.0 : double(p.mono - f1->mono) / double(f2->mono - f1->mono);
-    } else {  // positions trop espacées (coupure du GNSS) : la plus proche
+    } else if (deadReckon(end, p.mono, drp)) {  // coupure du GNSS : estime de HydroBridge
+      hb = true;
+    } else {  // positions trop espacées, pas d'estime possible : la plus proche
       a = b = (p.mono - f1->mono <= f2->mono - p.mono) ? f1 : f2;
       doubtful = true;
     }
   } else if (f1) {
     if (now - p.mono < o_.positionWaitNs) {
-      wait = true;  // position suivante attendue (jamais d'extrapolation)
+      wait = true;  // position suivante attendue (jamais d'extrapolation avant)
       return false;
     }
-    if (p.mono - f1->mono > o_.maxFixGapNs) return false;  // dernière position trop ancienne : écartée
-    a = b = f1;
-    doubtful = true;
+    if (deadReckon(end, p.mono, drp)) {  // GNSS muet : estime de HydroBridge
+      hb = true;
+    } else {
+      if (p.mono - f1->mono > o_.maxFixGapNs) return false;  // dernière position trop ancienne : écartée
+      a = b = f1;
+      doubtful = true;
+    }
   } else {  // sonde antérieure à toute position
     if (f2->mono - p.mono > o_.maxFixGapNs) return false;
     a = b = f2;
     doubtful = true;
   }
   out = Sounding();
-  out.lat = a->lat + w * (b->lat - a->lat);
-  double dlon = b->lon - a->lon;
-  if (dlon > 180) dlon -= 360;
-  if (dlon < -180) dlon += 360;
-  out.lon = a->lon + w * dlon;
-  if (out.lon > 180) out.lon -= 360;
-  if (out.lon < -180) out.lon += 360;
-  bool dr = false;
-  const int sa = stateOf(*a, p.mono, dr), sb = stateOf(*b, p.mono, dr);
-  int st = std::max(sa, sb);
-  const Fix& worst = sb > sa ? *b : *a;
+  bool dr = false, weak = false;
+  int st = 0, worstFix = 0;
+  if (hb) {
+    a = b = &fx[drp.from];
+    w = 0;
+    out.lat = drp.lat;
+    out.lon = drp.lon;
+    st = std::max(stateOf(*a, p.mono, dr, weak), p.mono - a->mono > o_.drMaxNs ? 2 : 1);
+    dr = true;
+    worstFix = 6;
+  } else {
+    out.lat = a->lat + w * (b->lat - a->lat);
+    double dlon = b->lon - a->lon;
+    if (dlon > 180) dlon -= 360;
+    if (dlon < -180) dlon += 360;
+    out.lon = a->lon + w * dlon;
+    if (out.lon > 180) out.lon -= 360;
+    if (out.lon < -180) out.lon += 360;
+    const int sa = stateOf(*a, p.mono, dr, weak), sb = stateOf(*b, p.mono, dr, weak);
+    st = std::max(sa, sb);
+    worstFix = sb > sa ? b->fix : a->fix;
+  }
   if (doubtful) st = std::max(st, 1);
   // corrections navire (recette 0.2) : cap, assiette, pilonnement au temps de la sonde
   const std::array<double, 3>& off = p.offset;
@@ -814,7 +1181,9 @@ bool DirectRecipe::resolve(const Pending& p, int64_t now, Sounding& out, bool& w
     }
   }
   out.state = static_cast<SoundingState>(st);
-  out.fix = static_cast<uint8_t>(worst.fix);
+  out.fix = static_cast<uint8_t>(worstFix);
+  if (hb) ++cnt_.hbDeadReckoning;
+  if (weak) ++cnt_.weakGeometry;
   out.deadReckoning = dr;
   out.z = static_cast<float>(z);
   out.t_us = tUtc / 1000;
@@ -884,15 +1253,13 @@ void DirectRecipe::poll(int64_t now, std::vector<Sounding>& out) {
          ";" + std::to_string(clock_.jumps().size());
   if (sig != lastNavSig_) changed_ = true;
   lastNavSig_ = sig;
-  // état GNSS visible (fix, estime) : status à renvoyer
-  auto git = gnss_.find(primary_);
-  if (git != gnss_.end() && !git->second.fixes.empty()) {
-    const Fix& f = git->second.fixes.back();
-    const bool dr = f.fix == 6;
-    if (f.fix != lastFix_ || dr != lastDr_) changed_ = true;
-    lastFix_ = f.fix;
-    lastDr_ = dr;
-  }
+  // état GNSS visible (récepteur, fix, estime du récepteur ou de HydroBridge) : status à renvoyer
+  const RecipeGnss gs = gnssState();
+  const std::string gsig = std::to_string(gs.known) + ";" + std::to_string(gs.source) + gs.talker + ";" +
+                           std::to_string(gs.fix) + ";" + std::to_string(gs.drSinceUs >= 0) + ";" +
+                           std::to_string(gs.hbDr);
+  if (gsig != lastGnssSig_) changed_ = true;
+  lastGnssSig_ = gsig;
 }
 
 std::vector<RecipeStream> DirectRecipe::streams() const {
@@ -905,7 +1272,18 @@ std::vector<RecipeStream> DirectRecipe::streams() const {
 
 RecipeGnss DirectRecipe::gnss() const {
   std::lock_guard<std::mutex> lk(m_);
+  return gnssState();
+}
+
+std::vector<RecipeGnssSwitch> DirectRecipe::gnssSwitches() const {
+  std::lock_guard<std::mutex> lk(m_);
+  return switches_;
+}
+
+RecipeGnss DirectRecipe::gnssState() const {
   RecipeGnss g;
+  for (const auto& kv : gnss_)
+    if (!kv.second.fixes.empty()) ++g.receivers;
   auto it = gnss_.find(primary_);
   if (it == gnss_.end() || it->second.fixes.empty()) return g;
   const Fix& f = it->second.fixes.back();
@@ -918,6 +1296,18 @@ RecipeGnss DirectRecipe::gnss() const {
   g.hdop = f.hdop;
   g.drSinceUs = f.drStart >= 0 ? utcAt(f.drStart, lastMono_) / 1000 : -1;
   g.simulated = o_.sessionSimulated || simSource_[static_cast<size_t>(primary_.first)] || f.fix == 8;
+  const Gnss& r = it->second;
+  const bool receiverDr = f.fix == 6 && !r.frozen && lastMono_ - r.lastRecv <= silence(r);
+  DrPos d;
+  if (!receiverDr && !receiverValid(r, lastMono_) && deadReckon(track_.size(), lastMono_, d)) {
+    // récepteur suivi muet, figé ou sans fix (aucun autre valable) : estime de HydroBridge
+    g.hbDr = true;
+    g.valid = false;
+    g.fix = 6;
+    g.drSinceUs = utcAt(track_[d.from].mono, lastMono_) / 1000;
+    g.drCogDeg = d.cog;
+    g.drSpeedMs = d.speed;
+  }
   return g;
 }
 
@@ -936,9 +1326,8 @@ RecipeNavSource DirectRecipe::navSource(Quantity q) const {
     return r;
   }
   if (q == kHeading && o_.useHeading) {  // route fond
-    auto git = gnss_.find(primary_);
-    if (git != gnss_.end() && !git->second.fixes.empty()) {
-      const Fix& f = git->second.fixes.back();
+    if (!track_.empty()) {
+      const Fix& f = track_.back();
       if (f.cog >= 0 && f.sog >= o_.cogMinSpeedMs && lastMono_ - f.mono <= o_.gnssSilenceNs) {
         r.known = true;
         r.source = primary_.first;

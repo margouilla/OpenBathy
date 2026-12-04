@@ -79,6 +79,10 @@ bool NmeaPosition(std::string_view data, NmeaPositionReading& out);
 // false : autre phrase, somme fausse, route vraie ou vitesse absente, mode N (données non valables).
 bool NmeaCourse(std::string_view data, double& cogDeg, double& sogMs);
 
+// Vitesse surface de VHW (phrase à somme juste) : VHW,cap vrai,T,cap magnétique,M,nœuds,N,km/h,K. false : autre
+// phrase, somme fausse, vitesse absente (recette 0.6 : estime de HydroBridge sans route fond)
+bool NmeaWaterSpeed(std::string_view data, double& stwMs);
+
 // Cap et attitude (phrase à somme juste seulement ; spécification HydroSim v0.9.2 § 6, consigne T08). Signes du
 // contrat C2 § 1 : roulis + tribord vers le bas, tangage + étrave vers le haut. Le pilonnement est rendu tel
 // qu'écrit dans la phrase : son sens dépend de la variante de $PASHR (réglage de la connexion), appliqué par la

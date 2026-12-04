@@ -61,7 +61,10 @@ réception (heure GNSS en désaccord avec l'horloge, pendant un saut) et les mes
 précédente). Le modèle d'horloge est causal : le rejeu redonne exactement le direct (A-VALIDER Q37 d). Depuis
 T10b, il donne aussi l'**écart mesuré entre deux chemins** d'un même transducteur (par exemple
 `écart entre chemins : n2k/35 en avance de 0.18 s sur sonde0183/SD (mesuré à …)` : le DST810 reçu en NMEA 2000
-arrive 0,18 s plus tôt qu'en NMEA 0183 ; contrat C2 § 3 bis ; information seulement, à 0,04 s près environ). Le
+arrive 0,18 s plus tôt qu'en NMEA 0183 ; contrat C2 § 3 bis ; information seulement, à 0,04 s près environ). Recette 0.6 (T11) : les réglages de l'estime
+(`gnss.dr_max_s`, `gnss.k` de `hydrobridge.json`) sont relus dans le brut ; choix du récepteur, contrôles des
+positions (saut, position figée, géométrie faible) et estime de HydroBridge redonnent exactement le direct (contrat
+C2 § 2 bis). Le
 résultat est un nouveau journal `.hbj`,
 de même nom que celui du direct, dont les sondes portent la marque **« rejeu »** (données simulées : toujours
 marquées). Sur une session complète, ce sont les mêmes sondes que celles du direct ; c'est la base du

@@ -57,7 +57,9 @@ measurements discarded (instant earlier than the previous one). The clock model 
 exactly the live soundings. Since T10b it also gives the **offset measured between two paths** of the same
 transducer (for example `offset between paths: n2k/35 ahead of sonde0183/SD by 0.18 s (measured at …)`: the DST810
 received over NMEA 2000 arrives 0.18 s earlier than over NMEA 0183; C2 contract § 3 bis; information only, to about
-0.04 s). The result is a new
+0.04 s). Recipe 0.6 (T11): the dead-reckoning settings (`gnss.dr_max_s`, `gnss.k` in `hydrobridge.json`) are read
+back from the raw files; receiver choice, position checks (jump, frozen position, weak geometry) and HydroBridge's
+own dead reckoning give exactly the live soundings (C2 contract § 2 bis). The result is a new
 `.hbj` journal, same name as the live one,
 whose soundings carry the **'replay'** flag (simulated data stay flagged). On a complete session these are the
 same soundings as the live ones.

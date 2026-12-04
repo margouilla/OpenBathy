@@ -80,6 +80,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I : le dossier du script n'est pas dans le chemin
 import c2_expected as c2  # noqa: E402
 import n2k_expected as n2k  # noqa: E402
+import gnss_rules as gnss  # noqa: E402
 
 DATA = c2.DATA
 CAPTURE = os.path.join(DATA, "hydrosim_n2k_t10.tsv")
@@ -435,14 +436,14 @@ def compute(rows, gateway="yd", cfg=None, gnss_clock=True, pc_offset=PC_OFFSET_N
                     cnt["time_backwards"] += 1
                 else:
                     fixes.append({"t": tau, "recv": recv, "lat": v["lat"], "lon": v["lon"], "fix": v["method"],
-                                  "cog": None, "sog": None})
+                                  "cog": None, "sog": None, "sats": v["sats"], "hdop": v["hdop"]})
         elif pgn == 129025 and quality is not None:
             tau = recv - (lag29 if lag29 is not None else lc)
             if fixes and tau < fixes[-1]["t"]:
                 cnt["time_backwards"] += 1
             else:
                 fixes.append({"t": tau, "recv": recv, "lat": v["lat"], "lon": v["lon"], "fix": quality[0],
-                              "cog": None, "sog": None})
+                              "cog": None, "sog": None, "sats": quality[1], "hdop": quality[2]})
         elif pgn == 129026 and fixes:
             fx = fixes[-1]
             if fx["cog"] is None and recv - fx["t"] < NS:
@@ -477,7 +478,7 @@ def compute(rows, gateway="yd", cfg=None, gnss_clock=True, pc_offset=PC_OFFSET_N
             return 2
         if fx["fix"] == 6:
             return 2 if t - fx["dr"] > DR_MAX_NS else 1
-        return 0
+        return 1 if gnss.weak(fx) else 0
 
     def utc_of(tau, recv):
         if gnss_clock:
@@ -508,18 +509,21 @@ def compute(rows, gateway="yd", cfg=None, gnss_clock=True, pc_offset=PC_OFFSET_N
         def cog(fx):
             return fx["cog"] is not None and fx["cog_recv"] <= solved
         w, doubtful = 0.0, False
+        hb = None  # estime de HydroBridge (recette 0.6, tools/gnss_rules.py)
         if f1 and f2:
             if f2["t"] - f1["t"] <= MAX_GAP_NS:
                 a, b = f1, f2
                 w = 0.0 if f2["t"] == f1["t"] else (tau - f1["t"]) / (f2["t"] - f1["t"])
-            else:
+            elif (hb := gnss.dead_reckon(fixes, i, tau, NS)) is None:
                 a = b = f1 if tau - f1["t"] <= f2["t"] - tau else f2
                 doubtful = True
         elif f1:
-            if tau - f1["t"] > MAX_GAP_NS:
-                continue
-            a = b = f1
-            doubtful = True
+            hb = gnss.dead_reckon(fixes, i, tau, NS)
+            if hb is None:
+                if tau - f1["t"] > MAX_GAP_NS:
+                    continue
+                a = b = f1
+                doubtful = True
         elif f2:
             if f2["t"] - tau > MAX_GAP_NS:
                 continue
@@ -527,11 +531,16 @@ def compute(rows, gateway="yd", cfg=None, gnss_clock=True, pc_offset=PC_OFFSET_N
             doubtful = True
         else:
             continue
-        lat = a["lat"] + w * (b["lat"] - a["lat"])
-        lon = a["lon"] + w * (b["lon"] - a["lon"])
-        sa, sb = state(a, tau), state(b, tau)
-        st = max(sa, sb, 1 if doubtful else 0)
-        worst = b if sb > sa else a
+        if hb is not None:
+            a = b = fixes[hb[2]]
+            lat, lon = hb[0], hb[1]
+            st, worst = max(state(a, tau), gnss.dr_state(a, tau, DR_MAX_NS)), {"fix": 6}
+        else:
+            lat = a["lat"] + w * (b["lat"] - a["lat"])
+            lon = a["lon"] + w * (b["lon"] - a["lon"])
+            sa, sb = state(a, tau), state(b, tau)
+            st = max(sa, sb, 1 if doubtful else 0)
+            worst = b if sb > sa else a
         ox, oy, oz = lever
         hdg = series["heading"].interp(tau, True)
         if hdg is None and cog(a) and cog(b) and min(a["sog"], b["sog"]) >= c2.COG_MIN_MS:

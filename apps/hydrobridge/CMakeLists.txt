@@ -254,11 +254,27 @@ if(HB_BUILD_TESTS)
       --compteurs ${_hb_t10}/compteurs_t10b_${_gw}.txt)
     set_tests_properties(hydrobridge_recette_t10b_${_gw} PROPERTIES FIXTURES_SETUP hb_t10b_${_gw})
   endforeach()
+  # recette 0.6 (T11, A-VALIDER Q39) : capture T11 (second récepteur NMEA 0183, RTK flottant, coupures, estimes,
+  # perte du fix, position figée, saut de 50 m) : sondes et drapeau estime comparés au calcul indépendant
+  # (tools/t11_expected.py) ; compteurs GNSS et changements de récepteur écrits pour hydrobridge_t11_compteurs
+  foreach(_gw yd ascii ngt1)
+    add_test(NAME hydrobridge_recette_t11_${_gw} COMMAND test_recipe_capture
+      --capture ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_n2k_t11.tsv
+      --expected ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_c2_attendu_t11.tsv
+      --nav "PGN 127250,PGN 127257,PGN 127252" --gateway ${_gw} --horloge gnss --pc-decalage 2.1 --pc-derive 30
+      --compteurs ${_hb_t10}/compteurs_t11_${_gw}.txt)
+    set_tests_properties(hydrobridge_recette_t11_${_gw} PROPERTIES FIXTURES_SETUP hb_t11_${_gw})
+  endforeach()
   # modèle d'horloge et latences (T10) : enveloppe basse, sauts, source, recette 0.4 sur des phrases fabriquées
   # (heure GNSS, rejeu = direct, heure du PC, $PASHR, saut), réglages latency_s
   add_executable(test_clock ${OPENBATHY_ROOT}/tests/hydrobridge/test_clock.cpp)
   target_link_libraries(test_clock PRIVATE hb_app)
   add_test(NAME hydrobridge_clock COMMAND test_clock)
+  # qualité GNSS et estime (T11, recette 0.6) : estime de HydroBridge, choix du récepteur, saut et nouvelle trace,
+  # position figée, géométrie faible, estime par cap et vitesse surface, réglages « gnss »
+  add_executable(test_gnss ${OPENBATHY_ROOT}/tests/hydrobridge/test_gnss.cpp)
+  target_link_libraries(test_gnss PRIVATE hb_app)
+  add_test(NAME hydrobridge_gnss COMMAND test_gnss)
   # service autonome (T05a) : configuration, identifiant d'installation, appairage, commandes, début / fin
   # d'enregistrement, pages HTTP, capture HydroSim (données simulées) rejouée ; puis l'exécutable lui-même (lancé,
   # page et WebSocket, arrêt propre) ; NMEA 2000 dans l'état (T09b : capture T09, sortie YD RAW)
@@ -280,7 +296,8 @@ if(HB_BUILD_TESTS)
     --expected-csv ${OPENBATHY_ROOT}/tests/hydrobridge/data/export_attendu.csv --fixture ${_hb_cli_fixture}
     --capture-t08 ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_nmea0183_t08.tsv
     --capture-t09 ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_n2k_t09.tsv
-    --capture-t10 ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_n2k_t10.tsv)
+    --capture-t10 ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_n2k_t10.tsv
+    --capture-t11 ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_n2k_t11.tsv)
   set_tests_properties(hydrobridge_cli PROPERTIES TIMEOUT 300 FIXTURES_SETUP hb_cli_csv)
 
   # page web : syntaxe du JavaScript (Node.js, s'il est là ; présent sur les machines de la CI)
@@ -335,6 +352,21 @@ if(HB_BUILD_TESTS)
     add_test(NAME hydrobridge_verite_t10b
       COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/t10_expected.py --cas t10b
               --verite ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_verite_t10b.tsv)
+    # recette 0.6 (T11) : sondes attendues reproduites ; compteurs GNSS, changements de récepteur et horloge de
+    # l'essai C++ identiques au calcul indépendant ; vérité : erreur horizontale par période (fix, estime du
+    # récepteur, estime de HydroBridge), estime exactement sur les périodes sans fix, saut et position figée écartés
+    add_test(NAME hydrobridge_t11_attendu
+      COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/t11_expected.py --check)
+    foreach(_gw yd ascii ngt1)
+      add_test(NAME hydrobridge_t11_compteurs_${_gw}
+        COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/t11_expected.py
+                --compteurs ${_hb_t10}/compteurs_t11_${_gw}.txt)
+      set_tests_properties(hydrobridge_t11_compteurs_${_gw} PROPERTIES FIXTURES_REQUIRED hb_t11_${_gw})
+    endforeach()
+    add_test(NAME hydrobridge_verite_t11
+      COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/t11_expected.py
+              --verite ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_verite_t11.tsv
+              --defauts ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_defauts_t11.tsv)
     add_test(NAME hydrobridge_verite_t08
       COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/c2_expected.py --cas t08
               --verite ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_verite_t08.tsv)

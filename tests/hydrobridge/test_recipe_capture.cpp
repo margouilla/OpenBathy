@@ -33,6 +33,9 @@
 // <fichier> : écrit les compteurs de la recette et l'horloge (comparés par tools/t10_expected.py --compteurs).
 // Recette 0.5 (consigne T10b, A-VALIDER Q38) : capture T10b (assiette à 1 Hz, DST810 à 0,05 s en NMEA 2000 et 0,2 s
 // en NMEA 0183) ; --compteurs écrit aussi l'écart mesuré entre les deux chemins (comparé au calcul indépendant).
+// Recette 0.6 (consigne T11, A-VALIDER Q39) : capture T11 (second récepteur NMEA 0183, défauts GNSS) ; 8e colonne
+// facultative du fichier attendu : estime (0 non, 1 du récepteur, 2 de HydroBridge), comparée au drapeau estime ;
+// --compteurs écrit aussi les compteurs GNSS et les changements de récepteur (tools/t11_expected.py --compteurs).
 
 #include "app/Config.h"
 #include "io/N2kFramer.h"
@@ -86,6 +89,7 @@ struct Expected {
   double z = 0, lat = 0, lon = 0;
   int q = 0, fix = 0;
   std::string sounder;  // 7e colonne (T09) ; vide sinon
+  int dr = -1;          // 8e colonne (T11) : estime 0, 1 (récepteur), 2 (HydroBridge) ; -1 absente
 };
 
 std::vector<std::string> Split(const std::string& row) {
@@ -167,6 +171,7 @@ bool LoadExpected(const std::string& path, std::string& settings, std::vector<Ex
     e.q = std::atoi(c[4].c_str());
     e.fix = std::atoi(c[5].c_str());
     if (c.size() >= 7) e.sounder = c[6];
+    if (c.size() >= 8) e.dr = std::atoi(c[7].c_str());
     out.push_back(e);
   }
   return !settings.empty() && !out.empty();
@@ -284,13 +289,14 @@ int Run(const std::vector<std::string>& args) {
     const Expected& e = expected[i];
     const bool same = s.t_us == kStartUtcNs / 1000 + e.us && std::fabs(double(s.z) - e.z) < 1e-4 &&
                       std::fabs(s.lat - e.lat) < 1e-8 && std::fabs(s.lon - e.lon) < 1e-8 &&
-                      static_cast<int>(s.state) == e.q && static_cast<int>(s.fix) == e.fix && s.simulated;
+                      static_cast<int>(s.state) == e.q && static_cast<int>(s.fix) == e.fix && s.simulated &&
+                      (e.dr < 0 || s.deadReckoning == (e.dr != 0));
     if (!same && bad++ < 20)
       std::printf("sonde %zu : t %lld / %lld µs  z %.4f / %.4f  lat %.9f / %.9f  lon %.9f / %.9f  état %d / %d  "
-                  "fix %d / %d  simulée %d\n",
+                  "fix %d / %d  estime %d / %d  simulée %d\n",
                   i, static_cast<long long>(s.t_us), static_cast<long long>(kStartUtcNs / 1000 + e.us),
                   double(s.z), e.z, s.lat, e.lat, s.lon, e.lon, static_cast<int>(s.state), e.q,
-                  static_cast<int>(s.fix), e.fix, s.simulated ? 1 : 0);
+                  static_cast<int>(s.fix), e.fix, s.deadReckoning ? 1 : 0, e.dr, s.simulated ? 1 : 0);
   }
   CHECK(bad == 0);
   const process::RecipeClock ck = r.clock();
@@ -317,11 +323,21 @@ int Run(const std::vector<std::string>& args) {
       << "\npc_minus_gnss_ns\t" << ck.pcMinusGnssNs << "\nsystem_time\t" << n.systemTime << "\nclock_fallback\t"
       << n.clockFallback << "\ntime_backwards\t" << n.timeBackwards << "\njumps\t" << ck.jumps.size() << "\n";
     for (const auto& j : ck.jumps) f << "jump\t" << j.utcNs - kStartUtcNs << "\t" << j.stepNs << "\n";
+    f << "gnss_jumps\t" << n.gnssJumps << "\ngnss_new_tracks\t" << n.gnssNewTracks << "\ngnss_frozen\t"
+      << n.gnssFrozen << "\ngnss_switches\t" << n.gnssSwitches << "\nhb_dr\t" << n.hbDeadReckoning
+      << "\nweak_geometry\t" << n.weakGeometry << "\n";
+    for (const auto& sw : r.gnssSwitches())
+      f << "switch\t" << sw.utcNs - kStartUtcNs << "\t" << sw.from << "\t" << sw.to << "\n";
     for (const auto& po : r.pathOffsets())
       f << "path_offset\t" << po.ahead << "\t" << po.behind << "\t" << po.offsetNs << "\t" << po.points << "\t"
         << po.atUtcNs - kStartUtcNs << "\n";
     CHECK(f.good());
   }
+  std::printf("GNSS : positions écartées (saut) %llu, nouvelles traces %llu, figées %llu, changements de récepteur "
+              "%llu, sondes à l'estime de HydroBridge %llu, géométrie faible %llu\n",
+              static_cast<unsigned long long>(n.gnssJumps), static_cast<unsigned long long>(n.gnssNewTracks),
+              static_cast<unsigned long long>(n.gnssFrozen), static_cast<unsigned long long>(n.gnssSwitches),
+              static_cast<unsigned long long>(n.hbDeadReckoning), static_cast<unsigned long long>(n.weakGeometry));
   std::printf("recette sur la capture : sondes identiques au calcul indépendant\n");
   return 0;
 }

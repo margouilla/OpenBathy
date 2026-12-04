@@ -427,17 +427,23 @@ int TestRecipeVessel() {
     r.poll(10 * S, out);
     CHECK(out.size() == 1 && std::fabs(out[0].z - 12.6f) < 1e-5 && !r.nav().heave.known && !r.nav().pashrVariantMissing);
   }
-  {  // identifiant de la recette : version 0.4 (T10), réglages du navire et latences dans la description
+  {  // identifiant de la recette : version 0.6 (T11), réglages du navire et latences dans la description
     process::RecipeOptions o2 = o;
     o2.offset["sonde/SD"] = {{1.0, 0.3, 3.8}};
     o2.pashrVariant["gnss"] = "sbg";
     const std::string js = service::DirectRecipeJson(o2);
-    CHECK(js.find("\"version\":\"0.5\"") != std::string::npos);
+    CHECK(js.find("\"version\":\"0.6\"") != std::string::npos);
+    // recette 0.6 (T11) : choix du récepteur, contrôles et estime décrits ; dr_max_s et k changent l'identifiant
+    CHECK(js.find("\"gnss\":{\"selection\":[\"RTK fixed\"") != std::string::npos);
+    CHECK(js.find("\"dead_reckoning\":{\"velocity\":[\"COG/SOG\",\"heading/STW\"]") != std::string::npos);
+    process::RecipeOptions o4 = o2;
+    o4.drK = 0.1;
+    CHECK(service::DirectRecipeId(o4) != service::DirectRecipeId(o2));
     CHECK(js.find("\"time\":\"measurement\"") != std::string::npos);
     CHECK(js.find("\"clock\":{\"reference\":\"gnss\"") != std::string::npos);
     CHECK(js.find("\"offset_m\":{\"sonde/SD\":[1,0.3,3.8]}") != std::string::npos);
     CHECK(js.find("\"pashr\":{\"gnss\":\"sbg\"}") != std::string::npos);
-    CHECK(service::DirectRecipeId(o2).compare(0, 11, "direct-0.5-") == 0);
+    CHECK(service::DirectRecipeId(o2).compare(0, 11, "direct-0.6-") == 0);
     process::RecipeOptions o3 = o2;  // latence réglée : autre recette
     o3.sounderLatencyNs["sonde/SD"] = 200000000;
     CHECK(service::DirectRecipeJson(o3).find("\"latency_s\":{\"sounders\":{\"sonde/SD\":0.2}") !=
@@ -771,6 +777,10 @@ int TestService(const fs::path& base, const std::vector<Line>& capture, const Ex
   so.recipe.maxFixGapNs = scale(so.recipe.maxFixGapNs);
   so.recipe.drMaxNs = scale(so.recipe.drMaxNs);
   so.recipe.gnssSilenceNs = scale(so.recipe.gnssSilenceNs);
+  so.recipe.drStartMaxAgeNs = scale(so.recipe.drStartMaxAgeNs);  // estime (recette 0.6) : durées en temps simulé ;
+  so.recipe.drHoldNs = scale(so.recipe.drHoldNs);                // distance en temps réel (c2_expected.py : rate)
+  so.recipe.gnssBetterNs = scale(so.recipe.gnssBetterNs);
+  so.recipe.gnssSilenceMinNs = scale(so.recipe.gnssSilenceMinNs);
   // heure du PC (recette 0.4 sans modèle d'horloge = 0.3) : l'essai croisé recalcule les sondes aux heures de
   // réception (tools/c2_expected.py) ; le modèle d'horloge du service est essayé par hydrobridge_cli
   so.recipe.gnssClock = false;
@@ -974,7 +984,7 @@ int TestService(const fs::path& base, const std::vector<Line>& capture, const Ex
   bathycore::model::HbjReader rd;
   CHECK(rd.open(files[0], err));
   CHECK(rd.count() == sa.size() && rd.header().simulated && !rd.header().zrefDatum);
-  CHECK(rd.header().json.find("\"recipe\":\"direct-0.5-") != std::string::npos);
+  CHECK(rd.header().json.find("\"recipe\":\"direct-0.6-") != std::string::npos);
   CHECK(rd.header().json.find("\"streams\":[{\"id\":1,\"sensor\":\"Sondeur SD (DPT, UDP:127.0.0.1:0)\"") !=
         std::string::npos);
   std::vector<Sounding> hs;

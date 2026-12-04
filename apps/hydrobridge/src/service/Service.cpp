@@ -114,6 +114,24 @@ std::string DirectRecipeJson(const process::RecipeOptions& o) {
   j.endObject();
   j.key("pashr").beginObject();
   for (const auto& kv : o.pashrVariant) j.key(kv.first).value(kv.second);
+  j.endObject();
+  // recette 0.6 (consigne T11, A-VALIDER Q39 a à d) : choix du récepteur, contrôles, estime de HydroBridge
+  j.key("gnss").beginObject();
+  j.key("selection").beginArray().value("RTK fixed").value("RTK float").value("precise").value("DGNSS");
+  j.value("autonomous").endArray();
+  j.key("switch_better_s").value(double(o.gnssBetterNs) * 1e-9);
+  j.key("silence").beginObject().key("factor").value(1.5).key("min_s").value(double(o.gnssSilenceMinNs) * 1e-9);
+  j.key("max_s").value(double(o.gnssSilenceNs) * 1e-9).endObject();
+  j.key("checks").beginObject().key("jump_min_m").value(o.jumpMinM).key("jump_factor").value(o.jumpFactor);
+  j.key("jump_confirm").value(o.jumpConfirm).key("freeze_repeats").value(o.freezeRepeats);
+  j.key("freeze_min_speed_mps").value(o.freezeMinSpeedMs).key("hdop_max").value(o.hdopMax);
+  j.key("sats_min").value(o.satsMin).endObject();
+  j.key("accuracy_m").beginObject().key("autonomous").value(5.0).key("DGNSS").value(2.0).key("precise").value(1.0);
+  j.key("RTK fixed").value(0.05).key("RTK float").value(0.5).key("hdop_factor").value("autonomous, DGNSS, precise");
+  j.endObject();
+  j.key("dead_reckoning").beginObject().key("velocity").beginArray().value("COG/SOG").value("heading/STW").endArray();
+  j.key("start_max_age_s").value(double(o.drStartMaxAgeNs) * 1e-9);
+  j.key("hold_s").value(double(o.drHoldNs) * 1e-9).key("k").value(o.drK).endObject();
   j.endObject().endObject();
   return j.str();
 }

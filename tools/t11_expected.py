@@ -1,0 +1,898 @@
+#!/usr/bin/env python3
+# OpenBathy - outils : qualité GNSS et estime, calcul indépendant pour les essais de HydroBridge (T11)
+# Copyright (C) 2026 Marcaurelio Franzetti <marcaurelio.franzetti@gmail.com>
+#
+# This program is free software; you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation; either version 2 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Calcule, indépendamment du code C++ de HydroBridge, les sondes que la recette « direct » 0.6 doit produire à
+partir de la capture tests/hydrobridge/data/hydrosim_n2k_t11.tsv (données SIMULÉES ; consigne T11, A-VALIDER Q39).
+
+Capture (set_t11.json) : celle de T10b (HS75 à l'adresse 10 et DST810 à l'adresse 35 sur une dorsale NMEA 2000 lue
+par trois passerelles, DST810 aussi en NMEA 0183 sur sonde0183) avec un second récepteur, Garmin GPS 19x en NMEA 0183
+(sortie gnss0183 : RMC et GGA à 1 Hz, autonome) ; défauts : HS75 en RTK flottant de 15 à 25 s ; HS75 coupé et sortie
+du Garmin coupée de 30 à 36 s ; HS75 à l'estime de 60 à 90 s, Garmin de 70 à 80 s ; perte du fix des deux de 100 à
+108 s ; saut de −2 s de l'horloge du HS75 à 110 s ; position du HS75 figée de 150 à 160 s ; saut de 50 m du HS75 à
+180,05 s (une position). Horloge du PC de l'essai et règles des recettes 0.4 et 0.5 : t10_expected.py.
+
+Règles de la recette 0.6 (écrites d'après A-VALIDER Q39 et le contrat C2 § 2 bis) :
+- récepteur = connexion × émetteur (0183) ou adresse (N2K), numéroté dans l'ordre d'apparition (129029, ou
+  position 0183 lisible) ; positions : 129029 et 129025 (qualité du dernier 129029) du HS75, RMC et GGA du Garmin
+  (même heure du jour : fusionnées, qualité de GGA ; heure différente : deux positions) ; route et vitesse fond :
+  129026 rattachée à la dernière position (moins de 1 s, si elle n'en a pas), RMC ; « dernière route et vitesse
+  reçues » du récepteur : 129026 et RMC, à leur réception (pour RMC : après les contrôles de sa propre position) ;
+- contrôles d'une position, dans l'ordre : figée (à 2 cm de la précédente reçue du récepteur, vitesse de référence
+  > 0,5 m/s : max de la dernière vitesse reçue du récepteur, de la vitesse entre ses deux dernières positions
+  acceptées différentes, des dernières vitesses des autres récepteurs reçues depuis moins de 3 s) : à la 3e de suite
+  et au-delà, écartée et récepteur figé ; saut (position valide, dernière valide acceptée à moins de 3 s, dernière
+  vitesse reçue à moins de 3 s) : à plus de max(10 m, 3 × précision) de la position attendue, écartée et comptée ;
+  3 écartées concordantes entre elles (même seuil) : acceptées (nouvelle trace) ;
+- récepteur valable : dernière position acceptée de code 1 à 5 ou 8 (statut RMC non V), pas figé, reçue depuis au
+  plus 1,5 × la médiane basse des intervalles entre ses réceptions des 10 dernières secondes (entre 1 et 3 s ; 3 s
+  avec moins de deux réceptions), pas de 129029 sans position de code non valable reçu depuis ; rang RTK fixe (4) >
+  RTK flottant (5) > précis (3) > DGNSS (2) > autonome (1, 8) ; à chaque position reçue (acceptée ou non) et à
+  chaque 129029 sans position : premier récepteur = meilleur valable, sinon premier vu qui a une position ; suivi non
+  valable ⇒ meilleur valable tout de suite ; un autre de meilleur rang depuis 5 s (même récepteur meilleur à chaque
+  évaluation) ⇒ changement ; puis positions du récepteur suivi postérieures à la fin de la piste ajoutées à la piste ;
+- sondes : interpolées dans la piste telle qu'elle est quand la recette les résout (position suivante entrée dans la
+  piste, ou attente de 3 s dépassée) ; estime de HydroBridge : tools/gnss_rules.py.
+
+  t11_expected.py                  écrit tests/hydrobridge/data/hydrosim_c2_attendu_t11.tsv
+  t11_expected.py --check          vérifie qu'il est reproduit (ctest hydrobridge_t11_attendu)
+  t11_expected.py --compteurs F    compare l'horloge, les compteurs GNSS et les changements de récepteur écrits par
+                                   l'essai C++ (--compteurs)
+  t11_expected.py --verite V --defauts D
+                                   comparaison à la vérité de HydroSim et aux défauts injectés ; seuils : THRESHOLDS
+"""
+
+from __future__ import annotations
+
+import argparse
+import bisect
+import json
+import math
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I : le dossier du script n'est pas dans le chemin
+import c2_expected as c2  # noqa: E402
+import gnss_rules as gnss  # noqa: E402
+import make_nmea_capture as mnc  # noqa: E402
+import n2k_expected as n2k  # noqa: E402
+import t10_expected as t10  # noqa: E402
+
+DATA = c2.DATA
+CAPTURE = os.path.join(DATA, "hydrosim_n2k_t11.tsv")
+OUT = os.path.join(DATA, "hydrosim_c2_attendu_t11.tsv")
+SET = os.path.join(DATA, "set_t11.json")
+NS = c2.NS
+START_NS = t10.START_NS
+DAY_NS = 86400 * NS
+SILENCE_NS = 3 * NS        # horloge : source muette
+GNSS_SILENCE_MIN = NS
+GNSS_SILENCE_MAX = 3 * NS
+BETTER_NS = 5 * NS
+MAX_GAP = 3 * NS
+KEEP_NS = 120 * NS
+RATE_NS = 10 * NS
+SAME_M = 0.02
+FREEZE_SPEED = 0.5
+FREEZE_REPEATS = 3
+JUMP_MIN = 10.0
+JUMP_FACTOR = 3.0
+JUMP_CONFIRM = 3
+RANK = {4: 5, 5: 4, 3: 3, 2: 2, 1: 1, 8: 1}
+
+# Réglages (fragment de hydrobridge.json relu par l'essai C++) : ceux de T10b et la connexion du Garmin (latence
+# 0,1 s, celle du set)
+SETTINGS = {
+    "connections": [{"name": "n2k", "port": 1457, "format": "yd_raw", "latency_s": 0.05},
+                    {"name": "sonde0183", "port": 10112},
+                    {"name": "gnss0183", "port": 10113, "latency_s": 0.1}],
+    "sounders": [{"key": "n2k/35", "transducer_depth_m": 0.6, "offset_m": [1.0, 0.3, 3.8], "latency_s": 0.05},
+                 {"key": "sonde0183/SD", "transducer_depth_m": 0.6, "offset_m": [1.0, 0.3, 3.8],
+                  "latency_s": 0.2}]}
+
+# Comparaison à la vérité (sondes comparées à la position vraie du transducteur de leur ping) ; moyenne quadratique /
+# maximum de l'écart horizontal par période, et raisons :
+# - fix du HS75 en RTK fixe : comme T10 (0,15 m), maximum 0,6 m : au début de la position figée, les deux
+#   premières répétitions servent avant que la troisième la fasse reconnaître (0,2 s × 3,1 m/s ≈ 0,6 m ; mesuré
+#   0,54 m à 150,35 s, sinon 0,33 m au plus) ; en RTK flottant (gnss_modes, σ 0,2 m par axe, erreur
+#   lente) : 0,4 / 0,8 m ;
+# - fix du Garmin (autonome, σ 1,5 m par axe, erreur lente) : 4 / 8 m (≈ 2,5 σ horizontal, et l'erreur lente
+#   n'est pas moyennée sur la durée de l'essai) ;
+# - estime du récepteur (Garmin, 10 s, route et vitesse figées du Garmin, σ 1,5 m au départ) : 6 / 10 m ;
+# - estime de HydroBridge (6 et 8 s en ligne droite, route et vitesse du HS75) : 0,5 / 1,5 m (route 129026 σ 0,2°,
+#   vitesse σ 0,02 m/s : 8 s × 3 m/s × 0,0035 ≈ 0,1 m ; mouvement de lacet de 1° sur 12 s) ;
+# - aucune sonde d'état « bon » à plus de 10 m (saut de 50 m et position figée écartés).
+THRESHOLDS = {"hs75": (0.15, 0.6), "hs75_float": (0.4, 0.8), "gps19x": (4.0, 8.0), "dr_rx": (6.0, 10.0), "dr_hb": (0.5, 1.5), "good_max": 10.0}
+EDGE_BEFORE = 1.3   # s : sondes à l'estime avant le début d'une période sans fix (entre la dernière position valide et la première à l'estime du Garmin : 1 Hz)
+EDGE_AFTER = 1.3    # s : et après sa fin (première position valable du Garmin : 1 Hz, latence 0,1 s)
+
+
+class Clock(t10.Clock):
+    """Modèle d'horloge de t10_expected.py, avec le changement de source : une autre source n'est prise que si la
+    source suivie s'est tue plus de 3 s (nouveau segment ; saut noté si l'écart change de plus de 0,5 s)."""
+
+    def __init__(self):
+        super().__init__()
+        self.lastsrc = 0
+
+    def open_segment(self, start, marks, g, changed):
+        dold = self.offset_seg(start) if self.segs else None
+        new = [start, list(marks)]
+        dnew = self.est(new, start)
+        if dold is not None and (not changed or abs(dold - dnew) > t10.TOL_NS):
+            self.jumps.append((g, dold - dnew))
+        self.segs.append(new)
+
+    def offset_seg(self, asof):
+        return self.est(self.segs[-1], asof)
+
+    def mark(self, src, recv, g):
+        same = src == self.src
+        if not same and self.src is not None and recv - self.lastsrc <= SILENCE_NS:
+            return
+        m = (recv, recv - g)
+        self.lastsrc = recv
+        self.last = recv
+        if not same:
+            changed = self.src is not None
+            self.src = src
+            self.rejected += len(self.cand)
+            self.cand = []
+            self.open_segment(recv, [m], g, changed)
+            self.marks += 1
+            return
+        cur = self.segs[-1]
+        e = self.est(cur, recv)
+        if abs(m[1] - e) <= t10.TOL_NS:
+            self.rejected += len(self.cand)
+            self.cand = []
+            cur[1].append(m)
+            self.marks += 1
+            return
+        if self.cand and abs(m[1] - min(d for _, d in self.cand)) > t10.TOL_NS:
+            self.rejected += len(self.cand)
+            self.cand = []
+        self.cand.append(m)
+        if len(self.cand) < t10.CONFIRM:
+            return
+        cand, self.cand = self.cand, []
+        self.marks += len(cand)
+        self.open_segment(recv, cand, g, False)
+
+
+class Rx:
+    def __init__(self, rid, name):
+        self.id, self.name = rid, name
+        self.fixes = []
+        self.last_recv = 0
+        self.recvs = []
+        self.dr = None
+        self.cog = self.sog = None
+        self.vel_recv = 0
+        self.ref = None
+        self.cand = []
+        self.last_pos = None
+        self.moving = -1.0
+        self.same = 0
+        self.frozen = False
+        self.lost = -1
+        self.tod_seen = None
+        self.tod_acc = False
+        self.quality = None
+        self.lag29 = None
+
+
+def accuracy(fix, hdop):
+    a = {4: 0.05, 5: 0.5, 3: 1.0, 2: 2.0}.get(fix, 5.0)
+    if fix in (4, 5):
+        return a
+    return a * hdop if hdop is not None and hdop > 1 else a
+
+
+def dist(lat0, lon0, lat1, lon1):
+    n, e = gnss.offset(lat0, lon0, lat1, lon1)
+    return math.sqrt(n * n + e * e)
+
+
+def compute(rows, gateway="yd", cfg=None):
+    """Sondes (t_us depuis le début, z, lat, lon, état, fix, sondeur, profondeur, réception (s), estime 0 / 1 / 2,
+    récepteur de la position) ; horloge ; compteurs."""
+    cfg = SETTINGS if cfg is None else cfg
+    vessel = c2.Vessel(cfg)
+    lat_conn, lat_snd = t10.latency(cfg)
+    lc = lat_conn.get("n2k", 0)
+    lg = lat_conn.get("gnss0183", 0)
+    clock = Clock()
+    cnt = {"system_time": 0, "clock_fallback": 0, "time_backwards": 0, "gnss_jumps": 0, "gnss_new_tracks": 0,
+           "gnss_frozen": 0, "gnss_switches": 0, "hb_dr": 0, "weak_geometry": 0}
+    rxs = {}
+    track = []
+    st = {"primary": None, "better": None, "since": 0, "ev": 0}
+    switches = []
+    series = {k: t10.GapSeries(True) for k in ("heading", "roll", "pitch", "heave")}
+    pending = []    # (instant, réception, z, bras de levier, profondeur, sondeur, t, indice de l'événement)
+
+    events = [(t, "n2k", m) for t, *m in n2k.messages(rows, gateway)]
+    events += [(t, o, b) for t, o, b in rows if o in ("sonde0183", "gnss0183")]
+    events.sort(key=lambda e: e[0])
+    first_recv = t10.mono(c2.ns(events[0][0]))
+
+    def receiver(key):
+        if key not in rxs:
+            rxs[key] = Rx(len(rxs), "%s/%s" % key)
+        return rxs[key]
+
+    def silence(r):
+        if len(r.recvs) < 2:
+            return GNSS_SILENCE_MAX
+        iv = sorted(r.recvs[k] - r.recvs[k - 1] for k in range(1, len(r.recvs)))
+        m = iv[(len(iv) - 1) // 2]
+        return max(GNSS_SILENCE_MIN, min(GNSS_SILENCE_MAX, m + m // 2))
+
+    def valid_rx(r, now):
+        if not r.fixes or r.frozen:
+            return False
+        return gnss.valid(r.fixes[-1]) and now - r.last_recv <= silence(r) and r.lost <= r.last_recv
+
+    def switch(key, now):
+        if key == st["primary"]:
+            return
+        d = clock.offset(now)
+        utc = now - d if d is not None else START_NS + t10.PC_OFFSET_NS + now
+        if st["primary"] is not None:
+            cnt["gnss_switches"] += 1
+        switches.append((utc, rxs[st["primary"]].name if st["primary"] is not None else "", rxs[key].name))
+        st["primary"] = key
+        st["better"] = None
+
+    def select(now):
+        best, brank, bid = None, 0, 0
+        for k, r in rxs.items():
+            if not valid_rx(r, now):
+                continue
+            rk = RANK.get(r.fixes[-1]["fix"], 0)
+            if best is None or rk > brank or (rk == brank and r.id < bid):
+                best, brank, bid = k, rk, r.id
+        cur = rxs.get(st["primary"]) if st["primary"] is not None else None
+        if cur is None:
+            if best is not None:
+                switch(best, now)
+                return
+            cands = [(r.id, k) for k, r in rxs.items() if r.fixes]
+            if cands:
+                switch(min(cands)[1], now)
+            return
+        if not valid_rx(cur, now):
+            st["better"] = None
+            if best is not None:
+                switch(best, now)
+            return
+        if best is not None and best != st["primary"] and brank > RANK.get(cur.fixes[-1]["fix"], 0):
+            if st["better"] != best:
+                st["better"] = best
+                st["since"] = now
+            elif now - st["since"] >= BETTER_NS:
+                switch(best, now)
+        else:
+            st["better"] = None
+
+    def sync():
+        if st["primary"] is None:
+            return
+        r = rxs[st["primary"]]
+        end = track[-1]["t"] if track else None
+        k = len(r.fixes)
+        while k > 0 and (end is None or r.fixes[k - 1]["t"] > end):
+            k -= 1
+        for fx in r.fixes[k:]:
+            fx["ins"] = st["ev"]
+            track.append(fx)
+
+    def ref_speed(r, t):
+        v = max(r.sog if r.sog is not None else -1.0, r.moving)
+        for o in rxs.values():
+            if o is not r and o.sog is not None and t - o.vel_recv <= MAX_GAP:
+                v = max(v, o.sog)
+        return v
+
+    def accept(r, fx, recv):
+        if r.same == 0 and r.fixes:
+            a = r.fixes[-1]
+            if a["t"] < fx["t"] and fx["t"] - a["t"] <= MAX_GAP:
+                r.moving = dist(a["lat"], a["lon"], fx["lat"], fx["lon"]) / ((fx["t"] - a["t"]) * 1e-9)
+            else:
+                r.moving = -1.0
+        fx["rx"] = r.id
+        r.fixes.append(fx)
+        if fx["fix"] == 6:
+            if r.dr is None:
+                r.dr = fx["t"]
+        else:
+            r.dr = None
+        fx["dr"] = r.dr if fx["fix"] == 6 else None
+        r.last_recv = recv
+        r.recvs.append(recv)
+        while r.recvs and recv - r.recvs[0] > RATE_NS:
+            r.recvs.pop(0)
+        if gnss.valid(fx):
+            r.ref = fx
+
+    def add_position(r, fx, recv):
+        same = False
+        if r.last_pos is not None:
+            same = dist(r.last_pos[0], r.last_pos[1], fx["lat"], fx["lon"]) < SAME_M and \
+                ref_speed(r, fx["t"]) > FREEZE_SPEED
+        r.last_pos = (fx["lat"], fx["lon"])
+        if same:
+            r.same += 1
+            if r.same + 1 >= FREEZE_REPEATS:
+                if not r.frozen:
+                    r.frozen = True
+                    cnt["gnss_frozen"] += 1
+                select(recv)
+                sync()
+                return False
+        else:
+            r.same = 0
+            r.frozen = False
+        if gnss.valid(fx) and r.ref is not None and fx["t"] - r.ref["t"] <= MAX_GAP and r.sog is not None and \
+                fx["t"] - r.vel_recv <= MAX_GAP:
+            thr = max(JUMP_MIN, JUMP_FACTOR * accuracy(fx["fix"], fx.get("hdop")))
+
+            def off(fr):
+                d = r.sog * (fx["t"] - fr["t"]) * 1e-9
+                c = math.radians(r.cog)
+                la, lo = gnss.shift(fr["lat"], fr["lon"], d * math.cos(c), d * math.sin(c))
+                return dist(la, lo, fx["lat"], fx["lon"])
+            if off(r.ref) > thr:
+                if r.cand and off(r.cand[-1]) > thr:
+                    r.cand = []
+                r.cand.append(fx)
+                cnt["gnss_jumps"] += 1
+                if len(r.cand) < JUMP_CONFIRM:
+                    select(recv)
+                    sync()
+                    return False
+                cnt["gnss_jumps"] -= len(r.cand)
+                cnt["gnss_new_tracks"] += 1
+                cand, r.cand = r.cand, []
+                for x in cand:
+                    accept(r, x, recv)
+                select(recv)
+                sync()
+                return True
+        r.cand = []
+        accept(r, fx, recv)
+        select(recv)
+        sync()
+        return True
+
+    def course(r, cog, sog, recv):
+        r.cog, r.sog, r.vel_recv = cog, sog, recv
+
+    def attach(r, cog, sog, recv):
+        course(r, cog, sog, recv)
+        if not r.fixes:
+            return
+        fx = r.fixes[-1]
+        if fx["cog"] is not None or recv - fx["t"] >= NS:
+            return
+        fx["cog"], fx["sog"], fx["cog_recv"], fx["cog_ev"] = cog, sog, recv, st["ev"]
+
+    def measure(recv, g, lat, tod=False):
+        d = clock.offset(recv) if g is not None else None
+        if d is None:
+            return recv - lat
+        t = g
+        if tod:
+            now = recv - d
+            t = (now // DAY_NS) * DAY_NS + g
+            if t - now > DAY_NS // 2:
+                t -= DAY_NS
+            elif now - t > DAY_NS // 2:
+                t += DAY_NS
+        tau = t + d
+        if abs(recv - lat - tau) > t10.TOL_NS:
+            cnt["clock_fallback"] += 1
+            return recv - lat
+        return tau
+
+    def add_series(s, tau, v):
+        if s.t and tau < s.t[-1]:
+            cnt["time_backwards"] += 1
+            return
+        s.add(tau, v)
+
+    def fix_dict(tau, recv, lat, lon, fixc, **kw):
+        d = {"t": tau, "recv": recv, "lat": lat, "lon": lon, "fix": fixc, "cog": None, "sog": None, "rmcV": False,
+             "sats": None, "hdop": None, "tod": None, "gga": False, "cog_recv": 0, "cog_ev": -1}
+        d.update(kw)
+        return d
+
+    ev_mono = []
+    for ei, (t, o, m) in enumerate(events):
+        st["ev"] = ei
+        recv = t10.mono(c2.ns(t))
+        ev_mono.append(recv)
+        if o == "sonde0183":
+            if not c2.checksum_ok(m):
+                continue
+            addr, f = c2.fields(m)
+            if addr[2:] == "DPT":
+                d = float(f[0])
+                imm, lever = vessel.sounder("sonde0183", addr[:2])
+                pending.append((recv - lat_snd.get("sonde0183/SD", 0), recv, d + imm, lever, d, "SD", t, ei))
+            continue
+        if o == "gnss0183":
+            if not c2.checksum_ok(m):
+                continue
+            g = mnc.gnss_utc_ns(m)
+            addr, f = c2.fields(m)
+            if g is not None:
+                clock.mark(("gnss0183", addr[:2]), recv, g + lg)
+            kind = addr[2:]
+            if kind not in ("RMC", "GGA") or len(addr) != 5:
+                continue
+            if kind == "RMC":
+                if len(f) < 6:
+                    continue
+                lat, lon = c2.angle(f[1 + 1], f[3], 2), c2.angle(f[4], f[5], 3)
+            else:
+                if len(f) < 6:
+                    continue
+                lat, lon = c2.angle(f[1], f[2], 2), c2.angle(f[3], f[4], 3)
+            if lat is None or lon is None:
+                continue
+            tod = mnc.hms_ns(f[0])
+            cogv = sogv = None
+            if kind == "RMC":
+                ok = f[1] == "A"
+                mode = c2.MODE.get(f[11], -1) if len(f) > 11 else -1
+                fixc = mode if mode >= 0 else (1 if ok else 0)
+                sg = c2.num(f[6]) if len(f) > 6 else None
+                cg = c2.num(f[7]) if len(f) > 7 else None
+                if sg is not None and sg >= 0:
+                    sogv = sg * c2.KN
+                if cg is not None and 0 <= cg <= 360:
+                    cogv = 0.0 if cg >= 360 else cg
+                extra = {"rmcV": not ok}
+            else:
+                if len(f[5]) != 1 or not f[5].isdigit() or int(f[5]) > 8:
+                    continue
+                fixc = int(f[5])
+                hd = c2.num(f[7]) if len(f) > 7 else None
+                extra = {"gga": True, "sats": int(f[6]) if len(f) > 6 and f[6].isdigit() else None,
+                         "hdop": hd if hd is not None and hd >= 0 else None}
+            r = receiver(("gnss0183", addr[:2]))
+            if tod is not None and r.tod_seen == tod:  # même seconde : fusion
+                if not r.tod_acc or not r.fixes:
+                    if kind == "RMC" and cogv is not None and sogv is not None:
+                        course(r, cogv, sogv, recv)
+                    continue
+                fx = r.fixes[-1]
+                if kind == "GGA":
+                    fx.update(fix=fixc, gga=True, sats=extra["sats"], hdop=extra["hdop"])
+                else:
+                    if not fx["gga"]:
+                        fx["fix"] = fixc
+                    fx["rmcV"] = extra["rmcV"]
+                    if cogv is not None and sogv is not None:
+                        fx.update(cog=cogv, sog=sogv, cog_recv=recv, cog_ev=ei)
+                        course(r, cogv, sogv, recv)
+                if fx["fix"] == 6:
+                    if r.dr is None:
+                        r.dr = fx["t"]
+                else:
+                    r.dr = None
+                fx["dr"] = r.dr if fx["fix"] == 6 else None
+                if gnss.valid(fx):
+                    r.ref = fx
+                select(recv)
+                sync()
+                continue
+            tau = measure(recv, tod, lg, True)
+            if r.fixes and tau < r.fixes[-1]["t"]:
+                cnt["time_backwards"] += 1
+                continue
+            fx = fix_dict(tau, recv, lat, lon, fixc, tod=tod, **extra)
+            if kind == "RMC" and cogv is not None and sogv is not None:
+                fx.update(cog=cogv, sog=sogv, cog_recv=recv, cog_ev=ei)
+            r.tod_seen = tod
+            r.tod_acc = add_position(r, fx, recv)
+            if kind == "RMC" and cogv is not None and sogv is not None:
+                course(r, cogv, sogv, recv)
+            continue
+        pgn, _, src, _, data = m
+        v = n2k.decode(pgn, data)
+        if v is None:
+            continue
+        key = ("n2k", str(src))
+        if pgn in (126992, 129029) and v.get("utc_ns") is not None:
+            clock.mark(key, recv, v["utc_ns"] + lc)
+        if pgn == 129029:
+            r = receiver(key)
+            r.quality = (v["method"], v["sats"], v["hdop"])
+            tau = measure(recv, v["utc_ns"], lc)
+            r.lag29 = recv - tau
+            if v["lat"] is None or v["lon"] is None:
+                if v["method"] not in gnss.VALID:
+                    r.lost = recv
+                    select(recv)
+                    sync()
+                continue
+            if r.fixes and tau < r.fixes[-1]["t"]:
+                cnt["time_backwards"] += 1
+                continue
+            add_position(r, fix_dict(tau, recv, v["lat"], v["lon"], v["method"], gga=True, sats=v["sats"],
+                                     hdop=v["hdop"]), recv)
+        elif pgn == 129025:
+            r = rxs.get(key)
+            if r is None or r.quality is None:
+                continue
+            tau = recv - (r.lag29 if r.lag29 is not None else lc)
+            if r.fixes and tau < r.fixes[-1]["t"]:
+                cnt["time_backwards"] += 1
+                continue
+            add_position(r, fix_dict(tau, recv, v["lat"], v["lon"], r.quality[0], gga=True, sats=r.quality[1],
+                                     hdop=r.quality[2]), recv)
+        elif pgn == 129026:
+            r = rxs.get(key)
+            if r is not None:
+                attach(r, v["cog"], v["sog"], recv)
+        elif pgn == 128267 and src == 35:
+            imm, lever = vessel.sounder("n2k", "35")
+            pending.append((recv - lat_snd.get("n2k/35", 0), recv, v["depth"] + imm, lever, v["depth"], "35", t, ei))
+        elif pgn == 127250:
+            add_series(series["heading"], recv - lc, v["heading"])
+        elif pgn == 127257:
+            if (series["roll"].t and recv - lc < series["roll"].t[-1]) or \
+                    (series["pitch"].t and recv - lc < series["pitch"].t[-1]):
+                cnt["time_backwards"] += 1
+                continue
+            if v["roll"] is not None:
+                series["roll"].add(recv - lc, v["roll"])
+            if v["pitch"] is not None:
+                series["pitch"].add(recv - lc, v["pitch"])
+        elif pgn == 127252:
+            add_series(series["heave"], recv - lc, v["heave"])
+
+    n_ev = len(events)
+    times = [x["t"] for x in track]
+    ins = [x["ins"] for x in track]
+
+    def state(fx, tau):
+        if fx["fix"] in (0, 7):
+            s = 2
+        elif fx["fix"] == 6:
+            s = 2 if tau - fx["dr"] > t10.DR_MAX_NS else 1
+        else:
+            s = 0
+        if fx["rmcV"]:
+            s = max(s, 1)
+        return s
+
+    def utc_of(tau, recv):
+        d = clock.offset(recv - 1)
+        if d is not None:
+            return tau - d, False
+        if recv - first_recv < t10.CLOCK_START_NS:
+            fs = clock.first()
+            if fs is not None and fs[0] <= recv + t10.POS_WAIT_NS:
+                return tau - fs[1], False
+        return START_NS + t10.PC_OFFSET_NS + tau, True
+
+    res = []
+    last_t = {}
+    refused = 0
+    for tau, recv, z, lever, dep, key, t_rx, ip in pending:
+        j = bisect.bisect_left(times, tau)
+        ins_f2 = ins[j] if j < len(track) else n_ev + 1
+        estar = bisect.bisect_left(ev_mono, tau + t10.POS_WAIT_NS, lo=ip)  # attente dépassée (n_ev : fin)
+        rr = max(ip, min(ins_f2, estar))
+        r_recv = ev_mono[rr] if rr < n_ev else None
+        if ins_f2 <= rr:
+            f2 = track[j]
+            end = j
+        else:
+            f2 = None
+            end = bisect.bisect_right(ins, rr)  # piste au moment de la résolution (toutes avant la sonde)
+        f1 = track[end - 1] if end > 0 else None
+        if f2 is not None and f2["t"] == tau:
+            f1 = f2
+        solved = max(recv, f2["recv"] if f2 is not None else tau + t10.POS_WAIT_NS)
+
+        def asof(fx):
+            if fx["cog_ev"] <= rr:
+                return fx
+            return dict(fx, cog=None, sog=None)
+        view = [asof(x) for x in track[max(0, end - 200):end]]
+        base = max(0, end - 200)
+
+        def cog(fx):
+            return fx["cog"] is not None and fx["cog_recv"] <= solved and fx["cog_ev"] <= rr
+        w, doubtful, hb = 0.0, False, None
+        if f1 and f2:
+            if f2["t"] - f1["t"] <= MAX_GAP:
+                a, b = f1, f2
+                w = 0.0 if f2["t"] == f1["t"] else (tau - f1["t"]) / (f2["t"] - f1["t"])
+            elif (hb := gnss.dead_reckon(view, len(view), tau, NS)) is None:
+                a = b = f1 if tau - f1["t"] <= f2["t"] - tau else f2
+                doubtful = True
+        elif f1:
+            hb = gnss.dead_reckon(view, len(view), tau, NS)
+            if hb is None:
+                if tau - f1["t"] > MAX_GAP:
+                    continue
+                a = b = f1
+                doubtful = True
+        elif f2:
+            if f2["t"] - tau > MAX_GAP:
+                continue
+            a = b = f2
+            doubtful = True
+        else:
+            continue
+        weak = False
+        if hb is not None:
+            a = b = track[base + hb[2]]
+            lat, lon = hb[0], hb[1]
+            weak = gnss.weak(a)
+            q = max(state(a, tau), gnss.dr_state(a, tau, t10.DR_MAX_NS), 1 if weak else 0)
+            fixc, dr = 6, 2
+        else:
+            lat = a["lat"] + w * (b["lat"] - a["lat"])
+            lon = a["lon"] + w * (b["lon"] - a["lon"])
+            sa, sb = state(a, tau), state(b, tau)
+            weak = gnss.weak(a) or gnss.weak(b)
+            q = max(sa, sb, 1 if doubtful or weak else 0)
+            fixc = b["fix"] if sb > sa else a["fix"]
+            dr = 1 if 6 in (a["fix"], b["fix"]) else 0
+        ox, oy, oz = lever
+        hdg = series["heading"].interp(tau, True)
+        if hdg is None and cog(a) and cog(b) and min(a["sog"], b["sog"]) >= c2.COG_MIN_MS:
+            hdg = (a["cog"] + w * ((b["cog"] - a["cog"] + 180.0) % 360.0 - 180.0)) % 360.0
+        if hdg is None:
+            hl = series["heading"].last(tau)
+            hdg = hl[1] if hl is not None and tau - hl[0] <= c2.HOLD_NS else None
+            pts = track[:end] + ([f2] if f2 is not None and f2["t"] == tau else [])
+            for fx in reversed(pts):
+                if fx["t"] > tau:
+                    continue
+                if cog(fx) and fx["sog"] >= c2.COG_MIN_MS:
+                    if (hl is None or fx["t"] > hl[0]) and tau - fx["t"] <= c2.HOLD_NS:
+                        hdg = fx["cog"]
+                    break
+        roll, pitch = series["roll"].interp(tau, False), series["pitch"].interp(tau, False)
+        heave = series["heave"].interp(tau, False)
+        rr_, p = math.radians(roll or 0.0), math.radians(pitch or 0.0)
+        x = math.cos(p) * ox + math.sin(p) * math.sin(rr_) * oy + math.sin(p) * math.cos(rr_) * oz
+        y = math.cos(rr_) * oy - math.sin(rr_) * oz
+        dz = -math.sin(p) * ox + math.cos(p) * math.sin(rr_) * oy + math.cos(p) * math.cos(rr_) * oz
+        if roll is not None or pitch is not None:
+            z += dz - oz
+        if heave is not None:
+            z -= heave
+        if hdg is not None:
+            h = math.radians(hdg)
+            lat, lon = c2.shift(lat, lon, math.cos(h) * x - math.sin(h) * y, math.sin(h) * x + math.cos(h) * y)
+        if hb is not None:
+            cnt["hb_dr"] += 1
+        if weak:
+            cnt["weak_geometry"] += 1
+        utc, system = utc_of(tau, recv)
+        t_us = utc // 1000
+        if key in last_t and t_us < last_t[key]:
+            refused += 1
+            continue
+        last_t[key] = t_us
+        if system:
+            cnt["system_time"] += 1
+        res.append((t_us - START_NS // 1000, c2.f32(z), lat, lon, q, fixc, key, dep, t_rx, dr, a["rx"], hdg is None))
+    res.sort(key=lambda s: (s[6], s[0]))
+    cnt["refused"] = refused
+    cnt["switches"] = switches
+    cnt["receivers"] = {r.id: r.name for r in rxs.values()}
+    return res, clock, cnt
+
+
+def expected_text(res, clock, cnt) -> str:
+    lines = ["# OpenBathy - sondes attendues de la recette « direct » 0.6 (données SIMULÉES), tools/t11_expected.py",
+             "# capture tests/hydrobridge/data/%s ; flux PGN 128267 (n2k/35) et DPT (sonde0183/SD) ;"
+             " horloge du PC +%.1f s, %d ppm" % (os.path.basename(CAPTURE), t10.PC_OFFSET_NS / 1e9, t10.PC_DRIFT_PPM),
+             "# reglages\t" + json.dumps(SETTINGS, separators=(",", ":")),
+             "# horloge\trepères %d, écartés %d, sauts %s ; sondes à l'heure du PC %d, mesures datées par leur réception"
+             " %d, écartées %d, refusées (ordre) %d" % (
+                 clock.marks, clock.rejected, ",".join("%+.4f s" % (j / 1e9) for _, j in clock.jumps),
+                 cnt["system_time"], cnt["clock_fallback"], cnt["time_backwards"], cnt["refused"]),
+             "# gnss\tpositions écartées (saut) %d, nouvelles traces %d, positions figées %d, changements de récepteur"
+             " %d, sondes à l'estime de HydroBridge %d, géométrie faible %d" % (
+                 cnt["gnss_jumps"], cnt["gnss_new_tracks"], cnt["gnss_frozen"], cnt["gnss_switches"], cnt["hb_dr"],
+                 cnt["weak_geometry"])]
+    for utc, a, b in cnt["switches"]:
+        lines.append("# changement\t%s\t%s → %s" % (t10.us_text((utc - START_NS) // 1000), a or "-", b))
+    lines.append("# sans_cap\t%d" % sum(1 for s in res if s[11]))
+    lines.append("# t_s\tz_m\tlat\tlon\tq\tfix\tsondeur\testime")
+    for t, z, lat, lon, q, fx, key, _, _, dr, _, _ in res:
+        lines.append("%s\t%.4f\t%.9f\t%.9f\t%d\t%d\t%s\t%d" % (t10.us_text(t), z, lat, lon, q, fx, key, dr))
+    return "\n".join(lines) + "\n"
+
+
+def compare_counters(path, clock, cnt) -> int:
+    got, jumps, sw = {}, [], []
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            c = line.rstrip("\n").split("\t")
+            if c[0] == "jump":
+                jumps.append((int(c[1]), int(c[2])))
+            elif c[0] == "switch":
+                sw.append((int(c[1]), c[2], c[3]))
+            elif len(c) == 2:
+                got[c[0]] = int(c[1])
+    want = {"gnss": 1, "marks": clock.marks, "rejected": clock.rejected, "system_time": cnt["system_time"],
+            "clock_fallback": cnt["clock_fallback"], "time_backwards": cnt["time_backwards"],
+            "jumps": len(clock.jumps), "gnss_jumps": cnt["gnss_jumps"], "gnss_new_tracks": cnt["gnss_new_tracks"],
+            "gnss_frozen": cnt["gnss_frozen"], "gnss_switches": cnt["gnss_switches"], "hb_dr": cnt["hb_dr"],
+            "weak_geometry": cnt["weak_geometry"]}
+    bad = [k for k, v in want.items() if got.get(k) != v]
+    if jumps != [(g - START_NS, s) for g, s in clock.jumps]:
+        bad.append("jump")
+    wsw = [(u - START_NS, a, b) for u, a, b in cnt["switches"]]
+    if sw != wsw:
+        bad.append("switch")
+    print("compteurs : C++ %s ; attendu %s" % ({k: got.get(k) for k in want}, want))
+    print("changements de récepteur : C++ %s ; attendu %s" % (sw, wsw))
+    if bad:
+        print("DIFFÉRENT : " + ", ".join(bad))
+        return 1
+    print("horloge, compteurs GNSS et changements de récepteur identiques")
+    return 0
+
+
+def load_faults(path):
+    out = []
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("#") or not line.strip():
+                continue
+            c = line.rstrip("\n").split(";")
+            out.append({"t": float(c[2]), "kind": c[3], "device": c[4], "output": c[5],
+                        "end": float(c[8]) if c[8] else None})
+    return out
+
+
+def no_fix_periods(faults, setd):
+    """Périodes où aucun récepteur n'a de fix (défauts du récepteur ou de sa sortie), et le genre : « hb » si aucun
+    récepteur ne donne de position (estime de HydroBridge), « rx » sinon (estime d'un récepteur)."""
+    out_of = {}
+    for d in setd["devices"]:
+        for c in d["connections"]:
+            if c.get("output"):
+                out_of[c["output"]] = d["id"]
+    gnss_dev = ["hs75", "gps19x"]
+    per = {d: [] for d in gnss_dev}
+    for f in faults:
+        dev = f["device"] or out_of.get(f["output"])
+        if dev in per and f["kind"] in ("device_off", "output_off", "gnss_loss", "gnss_dr") and f["end"]:
+            per[dev].append((f["t"], f["end"], "rx" if f["kind"] == "gnss_dr" else "off"))
+    out = []
+    for a0, a1, ka in per["hs75"]:
+        for b0, b1, kb in per["gps19x"]:
+            lo, hi = max(a0, b0), min(a1, b1)
+            if lo < hi:
+                out.append((lo, hi, "rx" if "rx" in (ka, kb) else "hb"))
+    return sorted(out)
+
+
+def truth_compare(rows, truth_path, faults_path) -> int:
+    setd = json.load(open(SET, encoding="utf-8"))
+    lags = t10.sounder_lags(setd)
+    res, clock, cnt = compute(rows)
+    faults = load_faults(faults_path)
+    periods = no_fix_periods(faults, setd)
+    pings = [p for p in c2.load_truth(truth_path) if not p["outlier"]]
+    pings.sort(key=lambda p: float(p["t_sim"]))
+    tp = [float(p["t_sim"]) for p in pings]
+
+    def ping_of(recv_s, dep, lag):
+        i = bisect.bisect_right(tp, recv_s)
+        best = None
+        for k in range(i - 1, -1, -1):
+            if recv_s - tp[k] >= 1.0:
+                break
+            if abs(round(float(pings[k]["measured_m"]), 2) - dep) <= 0.006 and abs(tp[k] - (recv_s - lag)) <= 0.1:
+                if best is None or abs(tp[k] - (recv_s - lag)) < abs(tp[best] - (recv_s - lag)):
+                    best = k
+        return best
+
+    names = cnt["receivers"]
+    groups = {"hs75": [], "hs75_float": [], "gps19x": [], "dr_rx": [], "dr_hb": []}
+    end_s = max(r[8] for r in res) - EDGE_AFTER  # fin de la capture : GNSS muet après la dernière position
+    bad_edges, missing, big = [], [], []
+    n = 0
+    for t_us, z, lat, lon, q, fx, key, dep, t_rx, dr, rx, _ in res:
+        k = ping_of(t_rx, dep, lags[key])
+        if k is None:
+            continue
+        n += 1
+        p = pings[k]
+        tm = tp[k]
+        e = math.hypot(*c2.north_east(float(p["transducer_lat"]), float(p["transducer_lon"]), lat, lon))
+        g = "dr_hb" if dr == 2 else "dr_rx" if dr == 1 else (
+            ("hs75_float" if fx == 5 else "hs75") if names[rx].startswith("n2k/") else "gps19x")
+        groups[g].append(e)
+        inside = [pd for pd in periods if pd[0] - EDGE_BEFORE <= tm <= pd[1] + EDGE_AFTER]
+        core = [pd for pd in periods if pd[0] + EDGE_BEFORE <= tm <= pd[1] - EDGE_BEFORE]
+        if dr and not inside and tm < end_s:
+            bad_edges.append((round(tm, 3), dr))
+        if dr and inside and ("hb" if dr == 2 else "rx") != inside[0][2] and not core == []:
+            bad_edges.append((round(tm, 3), dr, inside[0][2]))
+        if core and not dr:
+            missing.append(round(tm, 3))
+        if q == 0 and e > THRESHOLDS["good_max"]:
+            big.append((round(tm, 3), round(e, 2)))
+    rms = lambda a: math.sqrt(sum(x * x for x in a) / len(a)) if a else 0.0  # noqa: E731
+    print("vérité t11 : %d sondes comparées à leur ping ; périodes sans fix %s" % (
+        n, ", ".join("%g–%g s (%s)" % pd for pd in periods)))
+    ok = True
+    for g, (lim_rms, lim_max) in ((k, THRESHOLDS[k]) for k in ("hs75", "hs75_float", "gps19x", "dr_rx", "dr_hb")):
+        a = groups[g]
+        good = bool(a) and rms(a) <= lim_rms and max(a) <= lim_max
+        ok = ok and good
+        print("  %-7s %4d sondes : horizontal %.3f / %.3f m [moyenne quadratique / max ; seuils %.2f / %.2f] %s" % (
+            g, len(a), rms(a), max(a) if a else 0.0, lim_rms, lim_max, "" if good else "HORS SEUIL"))
+    print("  sondes à l'estime hors des périodes sans fix : %s" % (bad_edges or "aucune"))
+    print("  sondes sans estime au cœur d'une période sans fix : %s" % (missing or "aucune"))
+    print("  sondes d'état bon à plus de %.0f m : %s" % (THRESHOLDS["good_max"], big or "aucune"))
+    print("  positions écartées (saut) %d, positions figées %d, changements de récepteur %d" % (
+        cnt["gnss_jumps"], cnt["gnss_frozen"], cnt["gnss_switches"]))
+    ok = ok and not bad_edges and not missing and not big and cnt["gnss_jumps"] == 1 and cnt["gnss_frozen"] == 1
+    print("vérité : %s" % ("conforme" if ok else "NON CONFORME"))
+    return 0 if ok else 1
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--check", action="store_true")
+    ap.add_argument("--verite", default=None)
+    ap.add_argument("--defauts", default=None)
+    ap.add_argument("--compteurs", default=None)
+    a = ap.parse_args()
+    rows = c2.load(CAPTURE)
+    if a.verite:
+        return truth_compare(rows, a.verite, a.defauts or os.path.join(DATA, "hydrosim_defauts_t11.tsv"))
+    res, clock, cnt = compute(rows)
+    if a.compteurs:
+        return compare_counters(a.compteurs, clock, cnt)
+    for g in n2k.GATEWAYS[1:]:
+        if compute(rows, g)[0] != res:
+            print("passerelle %s : sondes différentes" % g)
+            return 1
+    text = expected_text(res, clock, cnt)
+    print("%d sondes ; %d repères, %d écartés, sauts %s ; écartées (saut) %d, figées %d, changements %d, estime de "
+          "HydroBridge %d" % (len(res), clock.marks, clock.rejected,
+                              [(round((g - START_NS) / 1e9, 3), s / 1e9) for g, s in clock.jumps], cnt["gnss_jumps"],
+                              cnt["gnss_frozen"], cnt["gnss_switches"], cnt["hb_dr"]))
+    if a.check:
+        with open(OUT, encoding="utf-8", newline="") as f:
+            same = f.read() == text
+        print("%s : %s" % (os.path.basename(OUT), "reproduit" if same else "DIFFÉRENT"))
+        return 0 if same else 1
+    with open(OUT, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+    print("%s écrit" % OUT)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

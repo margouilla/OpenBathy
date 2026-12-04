@@ -1,12 +1,22 @@
-# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.11)
+# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.12)
 
-Statut : **v0.11 du 2026-12-03** (T10b : écart d'interpolation selon la cadence des sources). Protocole **2.0** inchangé pour BathyView ; les commandes
+Statut : **v0.12 du 2026-12-04** (T11a : qualité GNSS et estime de HydroBridge). Protocole **2.0** inchangé pour BathyView ; les commandes
 de la page web (types ajoutés, `proto` 2.1) sont décrites à part : [`hydrobridge/interface-commande.md`](hydrobridge/interface-commande.md).
 Implémenté :
 `hello`, `status`, `soundings`, `journal`, `session_end`, `fetch` (sondes), `fetch_end`, `error` — messages dans
 `libs/c2` (une seule implémentation pour les deux produits), transport WebSocket dans `libs/net` (CivetWeb 1.16),
 service dans `apps/hydrobridge/src/service/`, client du direct dans BathyView. `tiles` et `contacts` : pas encore
 (un `fetch` de tuiles ou de contacts reçoit seulement `fetch_end`).
+
+Changements de la v0.12 depuis la v0.11 (T11a, A-VALIDER Q39 a à d ; aucun changement de format des messages) :
+- Recette « direct » **0.6** (§ 2 bis, § 3 bis) : **estime de HydroBridge** quand le GNSS se tait ou perd son fix
+  (sondes marquées estime, code `fix` 6, « douteux » puis « rejeté » après `dr_max_s`) ; **choix du récepteur** par
+  le meilleur fix quand il y en a plusieurs ; **contrôles** (saut de position, position figée, géométrie faible) ;
+  identifiant `direct-0.6-<empreinte>`. Réglages `gnss.dr_max_s` et `gnss.k` dans `hydrobridge.json` seulement,
+  enregistrés dans le brut et relus par `rejeu` ; point 9 du § 8 fermé.
+- Une coupure du GNSS de 6 s ne perd plus de sondes : elles sont placées à l'estime. Les dernières sondes d'une
+  capture (après la dernière position) passent aussi à l'estime ; les autres sondes des essais T04 à T10b sont
+  inchangées.
 
 Changements de la v0.11 depuis la v0.10 (T10b, A-VALIDER Q38 a ; aucun changement de format des messages) :
 - Recette « direct » **0.5** (§ 3 bis) : cap, assiette et pilonnement interpolés entre deux mesures espacées d'au
@@ -214,8 +224,36 @@ Lecture par transport :
 
 **Estime.** Le premier message à l'estime fixe `dr_since`. Les sondes restent « douteux » tant que
 l'estime dure moins de `dr_max_s` (réglage, 10 s par défaut) ; au-delà, « rejeté ». Leur `thu` croît avec la
-durée : `thu = thu_fix + k·SOG·(t − dr_since)` (`k` réglable, 0,05 par défaut, soit 5 % de la distance
-parcourue). Le bit `estime` reste posé sur ces sondes même si l'utilisateur force leur état.
+distance parcourue depuis le début de l'estime : `thu = thu_fix + k × distance` (`k` réglable, 0,05 par défaut,
+soit 5 % de la distance ; écrit à partir de T11b). Le bit `estime` reste posé sur ces sondes même si
+l'utilisateur force leur état.
+
+**Estime de HydroBridge** (recette 0.6, A-VALIDER Q39 a) : quand le récepteur suivi se tait, perd son fix (code 0,
+7, PGN 129029 sans position) ou est figé, et qu'aucun autre récepteur n'a de fix, HydroBridge prolonge lui-même la
+dernière position valide : route et vitesse fond de cette position (sinon de la dernière qui en a, au plus 3 s
+avant), sinon cap et vitesse surface (`VHW`, PGN 128259) ; **seulement si cette position a moins de 3 s au début
+de la coupure**, et au plus 60 s après elle. Causale : une sonde est placée avec les positions reçues quand elle est
+résolue (position suivante reçue, ou attente de 3 s dépassée), même résultat en direct et en rejeu. Sondes marquées
+**estime**, code `fix` 6, « douteux » puis « rejeté » au-delà de `dr_max_s` après la position de départ ;
+`status.gnss.dr_since` posé. Une estime annoncée par un récepteur (code 6) est préférée à celle de HydroBridge.
+
+**Choix du récepteur** (recette 0.6, Q39 c) : récepteur = connexion × émetteur (NMEA 0183) ou adresse (NMEA 2000).
+Rang : RTK fixe (4) > RTK flottant (5) > précis (3) > DGNSS (2) > autonome (1, 8). Récepteur valable : dernière
+position de code 1 à 5 ou 8, statut non `V`, pas figé, reçue depuis au plus 1,5 × son intervalle habituel (médiane
+basse des 10 dernières secondes, entre 1 et 3 s). Changement quand un autre récepteur valable est **meilleur depuis
+5 s**, ou **tout de suite** quand le suivi n'est plus valable (estime, fix perdu, figé, muet). Évalué à chaque
+position reçue (déterministe). Changements notés (heure, de, vers). Tous les récepteurs sont supposés au même point
+du bateau (pas de bras de levier par antenne).
+
+**Contrôles** (recette 0.6, Q39 d), dans l'ordre, sur chaque position reçue :
+- **position figée** : à moins de 2 cm de la précédente du même récepteur alors que la vitesse fond dépasse
+  0,5 m/s (dernière reçue du récepteur, vitesse entre ses deux dernières positions différentes, ou d'un autre
+  récepteur) ; à la **3e** de suite, positions écartées et récepteur traité comme muet, compté une fois ;
+- **saut** : position valide à plus de **max(10 m, 3 × précision du fix)** de la position attendue (dernière
+  position valide acceptée de moins de 3 s, prolongée par la dernière route et vitesse fond de moins de 3 s) ⇒
+  écartée et comptée ; **3 positions écartées concordantes** entre elles ⇒ acceptées (nouvelle trace). Précision :
+  autonome 5 m, DGNSS 2 m, précis 1 m (× HDOP s'il dépasse 1), RTK fixe 0,05 m, flottant 0,5 m ;
+- **géométrie faible** : HDOP > 5 ou moins de 4 satellites utilisés ⇒ sonde au moins « douteux ».
 
 **RTK.** Le passage fixe → flottant (4 → 5) ne change pas l'état mais l'incertitude (`thu`, et `tvu` si la
 réduction utilise la hauteur ellipsoïdale, § 3).
@@ -327,6 +365,22 @@ avec un écart maximal d'interpolation du cap, de l'assiette et du pilonnement q
   perdue une fois sur deux (essai HydroSim T10b : écart en travers 0,150 → 0,038 m en moyenne quadratique) ;
 - description JSON : `attitude_gap` (`factor` 1,5, `median_window_s`, `min_s`, `max_s`) remplace
   `attitude_max_gap_s`.
+
+**Recette « direct » 0.6** (v0.12, consigne T11a, A-VALIDER Q39 a à d ; identifiant `direct-0.6-<empreinte>`) : la
+0.5, avec l'estime de HydroBridge, le choix du récepteur et les contrôles du § 2 bis :
+- une piste de positions unique, celle du récepteur suivi ; au changement, les positions du nouveau récepteur
+  postérieures à la fin de la piste y sont ajoutées ;
+- sonde entre deux positions espacées de plus de 3 s, ou sans position suivante après l'attente : estime de
+  HydroBridge si elle est possible, sinon comme en 0.5 (position la plus proche « douteux », ou écartée) ;
+- réglages `gnss.dr_max_s` (10 s, 0 à 60) et `gnss.k` (0,05, 0 à 1) dans `hydrobridge.json` seulement (pas sur la
+  page), enregistrés dans le brut avec le registre et relus par `rejeu` ;
+- description JSON : `gnss` (`selection` : rangs ; `switch_better_s` 5 ; `silence` : facteur 1,5, bornes 1 et 3 s ;
+  `checks` : saut, position figée, géométrie ; `accuracy_m` : table des précisions ; `dead_reckoning` : vitesse
+  (route et vitesse fond, puis cap et vitesse surface), `start_max_age_s` 3, `hold_s` 60, `k`) ;
+- sans défaut GNSS ni second récepteur : mêmes positions et états qu'en 0.5 ; essai HydroSim T11 (deux récepteurs,
+  RTK flottant, coupures, estimes, perte du fix, position figée, saut de 50 m) : sondes à l'estime exactement sur
+  les périodes sans fix, saut et position figée écartés, erreur horizontale de l'estime de HydroBridge 0,14 m en
+  moyenne quadratique (0,26 m au plus) sur des coupures de 6 et 8 s.
 
 **Écart entre deux chemins** (consigne T10 point 4, A-VALIDER Q37 b ; information, jamais appliqué, hors des
 sondes) : quand un même transducteur arrive par deux chemins (DST810 en NMEA 0183 et en NMEA 2000), le décalage
@@ -637,7 +691,9 @@ bit 5 édité (état forcé par l'utilisateur) · bits 6 à 15 réservés.
 8. Hypothèse d'empreinte du sondeur (axe ou portée minimale du cône) dans la recette par défaut → **portée
    minimale** retenue pour la recette « direct » 0.2 (A-VALIDER Q34 g) : empreinte à la verticale du transducteur ;
    l'axe incliné reste possible pour le post-traitement.
-9. Estime : `dr_max_s` = 10 s et `k` = 0,05 par défaut (proposé), ou rejet immédiat de toute sonde à l'estime.
+9. ~~Estime : `dr_max_s` et `k`~~ → **fermé** (A-VALIDER Q39 b, v0.12) : `dr_max_s` = 10 s et `k` = 0,05 par
+   défaut, réglés dans `hydrobridge.json` seulement, enregistrés dans le brut et relus par `rejeu` ; estime de
+   HydroBridge en plus de celle du récepteur (§ 2 bis).
 10. ~~Code `fix` dans `stream`~~ → gardé dans les 4 bits hauts (§ 6.2) ; l'enregistrement s'allonge par
     l'extension annoncée dans l'entête.
 11. ~~Accès aux messages bruts~~ → connexions propres (liaison directe, architecture § 6) ; API en secours.

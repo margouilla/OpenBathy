@@ -124,6 +124,8 @@ bool N2kHeading(const N2kMessage& m, double& trueDeg);
 bool N2kAttitude(const N2kMessage& m, bool& hasRoll, double& rollDeg, bool& hasPitch, double& pitchDeg);
 // 127252 Heave : positif vers le haut (contrat C2 § 1)
 bool N2kHeave(const N2kMessage& m, double& heaveUpM);
+// 128259 Speed : vitesse surface (référence eau, m/s) ; false : autre PGN ou vitesse absente (recette 0.6 : estime)
+bool N2kWaterSpeed(const N2kMessage& m, double& stwMs);
 // 126996 Product Information : modèle, version du logiciel, version du modèle (textes sans remplissage)
 struct N2kProduct {
   std::string model, software, modelVersion, serial;

@@ -244,7 +244,10 @@ l'assiette et du pilonnement selon la cadence de la source (assiette à 1 Hz du 
 C2 v0.11 ; `rejeu --latence` ; écart mesuré entre deux chemins d'un même transducteur (information, jamais appliqué) ;
 horloge, latences et écarts dans l'état WebSocket ; A-VALIDER Q38 ; **T10b-2 fait** le 2026-12-03 : lignes
 « Horloge » et « Latences » et écarts entre chemins sur la carte *Direct*, champs « Latence (s) » des sondeurs et des
-connexions), recette
+connexions), qualité GNSS et estime (**T11a fait** le 2026-12-04 : estime de HydroBridge quand le GNSS se tait
+ou perd son fix, choix du récepteur par le meilleur fix, positions écartées — saut, position figée —, géométrie
+faible, réglages `gnss.dr_max_s` et `gnss.k` du fichier, recette « direct » 0.6, contrat C2 v0.12 ; A-VALIDER Q39 a à
+d ; T11b : incertitude `thu`, page, état, `info`), recette
 « direct », service autonome |
 | V2 | **reprise du code sonar de PersonalDepth** (§ 7.4) : `bathycore/sonar` à l'identique, lecteur unique `SonarLog`, recalage journal ↔ navigation, mosaïque en post-traitement avec la navigation HydroBridge, attributs de fond (`proto` 1.2), base `.pdi` de session + `TILES`, panneau échogramme en relecture |
 | V3 | mosaïque en direct (égalisation causale), sonars ouverts en direct (Omniscan, Ping), contacts + `CONTACTS`, Humminbird / `.RSD` puis XTF / JSF, exports recherche, classification |
