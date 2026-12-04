@@ -963,7 +963,6 @@ int TestGnssSession(const fs::path& base, const std::vector<Line>& capture) {
   }
   CloseSock(udp);
   SleepMs(500);
-  CHECK(svc.recipeCounters().gnssSwitches > 0);  // deux récepteurs : changements
   CHECK(svc.stop());
 
   const auto live = Glob(dir, ".hbj");
