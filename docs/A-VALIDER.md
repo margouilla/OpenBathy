@@ -1404,3 +1404,23 @@ comparées au C++ ; vérité de HydroSim comme en T11 (position, profondeur, `th
   2. HydroSim seulement.
 
 - **Recommandation** : a 1 ; b 1 ; c 1 ; d 1 ; e 1 ; f 1 (jeton plus tard, avec sa question) ; g 1.
+- **Réponse** (2026-12-05) : a 1, b 1, d 1, e 1, f 1 comme recommandé. c : « quel est l'intérêt de garder les
+  doublons ? » (ci-dessous). g : **essai avec un vrai serveur signalk-server**, consignes de mise en place données
+  par Claude Code.
+
+**c bis) Doublons — réponse à la question.** Les garder n'a pas d'intérêt en soi ; c'est l'**élimination
+automatique** qui pose problème :
+- un doublon ne se reconnaît pas sûrement : la `$source` du serveur (`can0.35`, `ydwg.GP`) ne dit pas qu'il s'agit
+  de l'appareil vu en direct (`n2k/35`, `gnss0183/GP`) ; deux appareils identiques montés à bord se ressemblent
+  autant ;
+- un mauvais choix ferait perdre un instrument sans le dire.
+Ce que coûtent les doublons : le choix du récepteur GNSS n'en garde qu'un (l'autre sert de secours) ; mais **un
+sondeur reçu par deux chemins donne deux flux de sondes** (c'est déjà le cas aujourd'hui du DST810 de T10 / T11, en
+NMEA 0183 et en NMEA 2000 ; l'écart entre ces chemins est mesuré, T10b).
+  1. Garder tout (recommandation précédente).
+  2. Élimination automatique (devinette ; déconseillé).
+  3. **Choix explicite** : réglage `ignore` d'une connexion (liste de sources) ; sur la page, la liste des sources vues
+     de la connexion a une case « Ignorer » par source. Une source ignorée reste dans le brut (le rejeu peut la
+     reprendre si le réglage change) mais n'entre pas dans la recette (ni sondes, ni position, ni cap…) et n'est pas
+     comptée comme perdue. Vaut pour toutes les connexions (Signal K, NMEA 2000, émetteurs NMEA 0183).
+- **Recommandation** : c bis 3.
