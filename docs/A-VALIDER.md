@@ -1340,3 +1340,67 @@ rien n'y change.
   recette 0.9) ; b 1 (`hydrobridge.json` seulement) ; c 1 (forfait `heave_missing_m` 0,25 m) ; d 1 (bras × sin 5°) ;
   e comme décrit. **Fait** le 2026-12-04 (recette 0.9, contrat C2 v0.15) : sur T11, 3,3 % (NMEA 2000) et 2,1 %
   (NMEA 0183) des sondes au-delà de `tvu` avec le pilonnement, 1,1 % et 0,8 % sans.
+
+## Q42 — 2026-12-05 — Signal K : lecture d'un serveur Signal K (§ 6.2, points 1, 2, 4 et 5)
+
+Dernière entrée de la V1 (conception § 12) avant SocketCAN. Un serveur Signal K (signalk-server sur un Raspberry Pi,
+une centrale récente, OpenPlotter) rassemble les instruments du bord (NMEA 0183, NMEA 2000…) et les diffuse en JSON
+(« deltas » : chemin, valeur en unités SI, `$source` de l'appareil, `timestamp`). HydroBridge le lirait comme une
+connexion de plus, avec la même recette « direct » (la version passe à 0.10 pour ces sources ; décision technique).
+
+Rien de nouveau à installer : CivetWeb (déjà dans `deps/`) sait être client WebSocket. **HydroSim n'a pas besoin
+d'être modifié** : il a déjà une sortie Signal K (serveur WebSocket `/signalk/v1/stream` et lignes JSON en TCP ;
+position, qualité et satellites GNSS, HDOP, cap, attitude, pilonnement, profondeur sous transducteur, vitesse
+surface). Seule limite : il envoie tout, sans tenir compte des abonnements — sans effet sur l'essai.
+
+**a) Transport** (interface, fonctionnement) :
+  1. **Client WebSocket** du serveur (`ws://hôte:3000/signalk/v1/stream?subscribe=none`, puis abonnement aux seuls
+     chemins utiles, chacun à chaque changement) ; nouveau type de connexion « Signal K » dans l'éditeur de la page
+     (hôte, port 3000 par défaut). Coupure : reconnexion toutes les `retry_s`, comme en TCP.
+  2. Comme 1, plus les lignes JSON en TCP (port 8375 de signalk-server) en format de la connexion TCP.
+  3. TCP seulement.
+
+**b) Grandeurs lues** (fonctionnement visible) : `navigation.position`, `navigation.gnss.methodQuality`
+(→ code `fix`, contrat C2 § 2 bis), `navigation.gnss.satellites`, `navigation.gnss.horizontalDilution`,
+`navigation.courseOverGroundTrue`, `navigation.speedOverGround`, `navigation.headingTrue` (sinon
+`headingMagnetic` + `magneticVariation`), `navigation.attitude`, `navigation.heave`, `navigation.speedThroughWater`,
+`navigation.datetime` (repère d'horloge), et pour la profondeur :
+  1. **`environment.depth.belowTransducer` seulement** : l'immersion et le bras de levier réglés dans HydroBridge
+     s'appliquent comme pour les autres sondeurs ;
+  2. aussi `belowSurface` quand `belowTransducer` manque (sonde marquée « immersion appliquée par le serveur » : la
+     valeur réglée dans HydroBridge n'est plus ajoutée ; risque de double correction si les deux réglages existent).
+
+**c) Sources** : un serveur mélange plusieurs appareils. Chaque `$source` est une source à part (comme une adresse
+NMEA 2000) : clé de sondeur `<connexion>/<$source>` (ex. `sk/can0.35`, `sk/HydroSim.dst810`), choix du récepteur
+GNSS par le meilleur fix (recette 0.6). La page montre, pour la connexion, les `$source` vues et leurs grandeurs.
+  1. **Aucune élimination automatique des doublons** : si le serveur relaie un instrument que HydroBridge reçoit aussi
+     directement (même GNSS en NMEA 2000 et par Signal K), les deux sont deux sources ; l'utilisateur règle ses
+     sondeurs sur l'une des deux, et le choix du récepteur GNSS reste celui de la recette.
+  2. Ignorer les `$source` d'un serveur qui ressemblent à une source déjà branchée directement (devinette, fragile).
+
+**d) Heure des mesures** : les serveurs datent les deltas de façons différentes (heure de l'appareil, ou de leur
+propre horloge à la réception), à la milliseconde au mieux.
+  1. **Heure de réception par HydroBridge**, comme en NMEA 0183, corrigée par la latence réglée de la connexion
+     (`latency_s`, Q37 c) ; `timestamp` gardé dans le brut, non utilisé ; `navigation.datetime` comme repère
+     d'horloge GNSS quand il existe.
+  2. `timestamp` du delta comme instant de la mesure.
+
+**e) Brut et renvoi** : deltas enregistrés tels que reçus (texte JSON) dans le brut MCAP, relus par `rejeu`.
+  1. **Jamais renvoyés vers OpenCPN** (comme le NMEA 2000) : OpenCPN sait se brancher lui-même sur le serveur
+     Signal K.
+  2. Renvoyés convertis en NMEA 0183.
+
+**f) Accès protégé** (partage des données) : un serveur dont la sécurité est activée demande un jeton.
+  1. **Pas de jeton en V1** : lecture anonyme (accès « lecture seule » permis par le serveur) ; refus du serveur
+     dit clairement sur la page et dans le journal.
+  2. Jeton dans `hydrobridge.json` (écrit en clair dans le fichier ; jamais dans le brut ni dans l'état).
+  3. Demande d'accès (« access request ») approuvée par l'utilisateur dans l'administration du serveur.
+
+**g) Essai** : set HydroSim `set_t12.json` dans le dépôt (mêmes instruments et défauts que T11, sortie Signal K en
+plus des sorties NMEA 2000 et NMEA 0183) ; capture rejouée ; sondes attendues calculées indépendamment en Python et
+comparées au C++ ; vérité de HydroSim comme en T11 (position, profondeur, `thu`, `tvu`). Matériel : rien à acheter.
+  1. **HydroSim seulement**, plus, si vous le voulez, un essai de votre part avec signalk-server (gratuit, Node.js,
+     tourne sur le PC avec ses données d'exemple) : je donnerais les commandes PowerShell.
+  2. HydroSim seulement.
+
+- **Recommandation** : a 1 ; b 1 ; c 1 ; d 1 ; e 1 ; f 1 (jeton plus tard, avec sa question) ; g 1.
