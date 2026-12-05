@@ -1,0 +1,12 @@
+# OpenBathy - défauts injectés par HydroSim (données SIMULÉES), tools/make_nmea_capture.py
+# set tests/hydrobridge/data/set_t12.json, session HydroSim T12, HydroSim v0.9.2 ; faults.csv (spécification § 5 quater)
+# id;event;t_sim;kind;device;output;code;value;t_end
+1;ajout;30.000;device_off;hs75;;;;36.000
+2;ajout;30.000;output_off;;gnss0183;;;36.000
+3;ajout;60.000;gnss_dr;hs75;;;;90.000
+4;ajout;70.000;gnss_dr;gps19x;;;;80.000
+5;ajout;100.000;gnss_loss;hs75;;;;108.000
+6;ajout;100.000;gnss_loss;gps19x;;;;108.000
+7;ajout;110.000;clock_shift;hs75;;;-2.0;
+8;ajout;150.000;gnss_freeze;hs75;;;;160.000
+9;ajout;180.050;position_jump;hs75;;;50.0;180.150
