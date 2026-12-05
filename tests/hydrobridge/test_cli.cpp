@@ -1016,8 +1016,10 @@ int TestGnssSession(const fs::path& base, const std::vector<Line>& capture) {
   const auto has = [&](const char* k) {
     return std::any_of(gr.begin(), gr.end(), [&](const std::string& l) { return l.find(k) != std::string::npos; });
   };
-  // sondes à l'estime (dr > 0) : au moins une période d'estime, du récepteur ou de HydroBridge selon le rythme reçu
-  if (!has("RTK fixe") || !has("    estime ") || !has("positions écartées : ") || !has("changements de récepteur : ")) {
+  // sondes à l'estime (dr > 0) : au moins une période d'estime, du récepteur ou de HydroBridge selon le rythme reçu ;
+  // modes (RTK fixe…) non exigés : à ×20, le premier récepteur choisi dépend de la vitesse de la machine (CI macOS :
+  // Garmin d'emblée, HS75 jamais retenu)
+  if (!has("  GNSS : ") || !has("    estime ") || !has("positions écartées : ") || !has("changements de récepteur : ")) {
     c.dump();
     return 1;
   }
