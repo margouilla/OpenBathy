@@ -1424,3 +1424,4 @@ NMEA 0183 et en NMEA 2000 ; l'écart entre ces chemins est mesuré, T10b).
      reprendre si le réglage change) mais n'entre pas dans la recette (ni sondes, ni position, ni cap…) et n'est pas
      comptée comme perdue. Vaut pour toutes les connexions (Signal K, NMEA 2000, émetteurs NMEA 0183).
 - **Recommandation** : c bis 3.
+- **Réponse** (2026-12-05) : **c bis 3** (case « Ignorer » par source, réglage `ignore` de la connexion).
