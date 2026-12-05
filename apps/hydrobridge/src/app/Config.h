@@ -33,6 +33,10 @@
 //                  (passerelle NMEA 2000, A-VALIDER Q36 b ; "pashr" seulement en nmea0183)
 //                  facultatif : "latency_s": 0 à 5 (messages sans heure : cap, assiette, pilonnement ; NMEA 2000 :
 //                  tous ses appareils sauf les sondeurs ; aussi ses repères d'horloge, A-VALIDER Q37 c)
+//                  Signal K (A-VALIDER Q42) : "kind": "signalk", "address": hôte du serveur, "port": 3000 (défaut) ;
+//                  jamais renvoyée vers OpenCPN
+//                  facultatif : "ignore": ["GP", "35", "n2k.c0788…"] (sources ignorées par la recette : émetteur
+//                  NMEA 0183, adresse NMEA 2000, `$source` Signal K ; restent dans le brut, A-VALIDER Q42 c bis 3)
 //   "sounders": [{"key": "nmea/SD", "transducer_depth_m": 0.5, "offset_m": [1.0, 0.3, 3.8]}],
 //                  clé : connexion, connexion/émetteur (NMEA 0183) ou connexion/adresse (NMEA 2000, ex. « n2k/35 ») ;
 //                  offset_m : transducteur par rapport au point de position
@@ -88,6 +92,8 @@ struct AppConfig {
   std::vector<io::ConnectionConfig> connections;
   std::map<std::string, std::string> pashrVariant;  // connexion → novatel | sbg | sbg_wassp
   std::map<std::string, double> connectionLatencyS;  // connexion → latence (s, 0 à 5) ; absente : 0
+  // connexion → sources ignorées par la recette (émetteur NMEA 0183, adresse NMEA 2000, `$source` Signal K ; Q42 c)
+  std::map<std::string, std::vector<std::string>> ignoredSources;
   std::vector<SounderSetting> sounders;
   bool useHeading = true, useAttitude = true, useHeave = true;  // « attitude » : auto / none
   double drMaxS = 10.0;  // « gnss » (A-VALIDER Q39 b)

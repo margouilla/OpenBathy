@@ -17,6 +17,7 @@
 
 #include "decode/Nmea0183.h"
 #include "decode/Nmea2000.h"
+#include "decode/SignalK.h"
 #include "io/N2kFramer.h"
 #include "io/NmeaFramer.h"
 #include "io/RawRecorder.h"
@@ -51,9 +52,10 @@ const char* FormatName(ConnectionFormat f) {
     case ConnectionFormat::Nmea0183: return "nmea0183";
     case ConnectionFormat::YdRaw: return "yd_raw";
     case ConnectionFormat::ActisenseAscii: return "actisense_n2k_ascii";
-    case ConnectionFormat::Ngt1: break;
+    case ConnectionFormat::Ngt1: return "actisense_ngt1";
+    case ConnectionFormat::SignalK: break;
   }
-  return "actisense_ngt1";
+  return "signalk";
 }
 
 bool ParseFormatName(const std::string& s, ConnectionFormat& f) {
@@ -71,9 +73,10 @@ const char* FormatEncoding(ConnectionFormat f) {
     case ConnectionFormat::Nmea0183: return "nmea0183";
     case ConnectionFormat::YdRaw: return decode::N2kEncoding(decode::N2kFormat::YdRaw);
     case ConnectionFormat::ActisenseAscii: return decode::N2kEncoding(decode::N2kFormat::ActisenseAscii);
-    case ConnectionFormat::Ngt1: break;
+    case ConnectionFormat::Ngt1: return decode::N2kEncoding(decode::N2kFormat::Ngt1);
+    case ConnectionFormat::SignalK: break;
   }
-  return decode::N2kEncoding(decode::N2kFormat::Ngt1);
+  return decode::kSignalKEncoding;
 }
 
 bool CheckConnectionConfig(const ConnectionConfig& c, std::string& err) {
@@ -109,6 +112,16 @@ bool CheckConnectionConfig(const ConnectionConfig& c, std::string& err) {
         return false;
       }
       return true;
+    case ConnectionKind::SignalK:
+      if (c.address.empty()) {
+        err = Format(Tr("{0} : hôte du serveur Signal K manquant"), {c.name});
+        return false;
+      }
+      if (c.port <= 0 || c.port > 65535) {
+        err = Format(Tr("{0} : port du serveur Signal K invalide"), {c.name});
+        return false;
+      }
+      return true;
   }
   err = Format(Tr("{0} : type de connexion inconnu"), {c.name});
   return false;
@@ -122,6 +135,8 @@ std::string TransportText(const ConnectionConfig& c) {
       return "UDP:" + (c.address.empty() ? std::string("0.0.0.0") : c.address) + ":" + std::to_string(c.port);
     case ConnectionKind::Tcp:
       return "TCP:" + c.address + ":" + std::to_string(c.port);
+    case ConnectionKind::SignalK:
+      return "Signal K:" + c.address + ":" + std::to_string(c.port);
   }
   return std::string();
 }
@@ -144,6 +159,9 @@ Connection::Connection(RawRecorder& rec, int id, const ConnectionConfig& cfg, Se
       break;
     case ConnectionKind::Tcp:
       t_ = MakeTcpClient(cfg.address, cfg.port, kConnectTimeoutMs);
+      break;
+    case ConnectionKind::SignalK:
+      t_ = MakeSignalK(cfg.address, cfg.port, kConnectTimeoutMs);
       break;
   }
 }
@@ -207,6 +225,15 @@ void Connection::emit(const char* data, size_t size) {
   int64_t mono = 0;
   ok = rec_.write(id_, data, size, &mono) && ok;
   const std::string_view s(data, size);
+  if (cfg_.format == ConnectionFormat::SignalK) {
+    signalK(s, mono, ok);
+    if (sink_) sink_(id_, mono, s);
+    lastData_ = MonoNs();
+    std::lock_guard<std::mutex> lk(m_);
+    ++st_.sentences;
+    if (!ok) st_.recordError = true;
+    return;
+  }
   if (n2k_) {
     n2k(s, mono, ok);
     if (sink_) sink_(id_, mono, s);
@@ -224,10 +251,16 @@ void Connection::emit(const char* data, size_t size) {
     mark = true;
     ok = rec_.gnssClock(id_, mono, utc, kind) && ok;
   }
+  std::string emitter, sentence;
+  const bool known = sumOk && decode::NmeaEmitter(s, emitter, sentence);
   if (sink_) sink_(id_, mono, s);
   lastData_ = MonoNs();
   std::lock_guard<std::mutex> lk(m_);
   ++st_.sentences;
+  if (known && (st_.emitters.size() < 64 || st_.emitters.count(emitter))) {
+    auto& e = st_.emitters[emitter];
+    if (e.size() < 32 || e.count(sentence)) ++e[sentence];
+  }
   if (!sumOk) ++st_.badChecksum;
   if (mark) ++st_.gnssMarks;
   if (!ok) st_.recordError = true;
@@ -275,12 +308,42 @@ bool Connection::n2k(std::string_view unit, int64_t mono, bool& ok) {
   return readable;
 }
 
+void Connection::signalK(std::string_view msg, int64_t mono, bool& ok) {
+  std::vector<decode::SignalKValue> values;
+  const decode::SignalKKind k = decode::ReadSignalK(msg, skSelf_, values);
+  uint64_t marks = 0;
+  for (const auto& v : values) {
+    int64_t utc = 0;
+    if (v.path == "navigation.datetime" && decode::SignalKTime(v.value.str(), utc)) {
+      ok = rec_.gnssClock(id_, mono, utc, "SK " + v.source) && ok;
+      ++marks;
+    }
+  }
+  std::lock_guard<std::mutex> lk(m_);
+  st_.gnssMarks += marks;
+  if (k == decode::SignalKKind::Unreadable) ++st_.skUnreadable;
+  if (k == decode::SignalKKind::Hello) {
+    bathycore::util::Json j;
+    std::string e;
+    if (bathycore::util::Json::Parse(std::string(msg), j, e))
+      st_.skServer = j["name"].str() + (j.has("version") ? " " + j["version"].str() : std::string());
+  }
+  for (const auto& v : values) {
+    SignalKSource& src = st_.skSources[v.source];
+    ++src.paths[v.path];
+    if (v.pgn >= 0) src.origin = "PGN " + std::to_string(v.pgn);
+    else if (!v.sentence.empty()) src.origin = v.sentence;
+  }
+}
+
 // Découpage selon le format : phrases NMEA 0183, ou unités de transport d'une passerelle NMEA 2000
 class Connection::Framer {
  public:
-  explicit Framer(ConnectionFormat f) : n2k_(f == ConnectionFormat::Ngt1), isN2k_(IsN2k(f)) {}
+  explicit Framer(ConnectionFormat f)
+      : n2k_(f == ConnectionFormat::Ngt1), isN2k_(IsN2k(f)), whole_(f == ConnectionFormat::SignalK) {}
   void push(const char* d, size_t n, const NmeaFramer::Sink& out) {
-    if (isN2k_) n2k_.push(d, n, out);
+    if (whole_) out(d, n);  // Signal K : un message WebSocket entier par lecture
+    else if (isN2k_) n2k_.push(d, n, out);
     else nmea_.push(d, n, out);
   }
   void flush(const NmeaFramer::Sink& out) {
@@ -293,7 +356,7 @@ class Connection::Framer {
  private:
   NmeaFramer nmea_;
   N2kFramer n2k_;
-  bool isN2k_;
+  bool isN2k_, whole_;
 };
 
 void Connection::run() {

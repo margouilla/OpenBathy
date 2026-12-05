@@ -36,6 +36,9 @@
 // Recette 0.6 (consigne T11, A-VALIDER Q39) : capture T11 (second récepteur NMEA 0183, défauts GNSS) ; 8e colonne
 // facultative du fichier attendu : estime (0 non, 1 du récepteur, 2 de HydroBridge), comparée au drapeau estime ;
 // --compteurs écrit aussi les compteurs GNSS et les changements de récepteur (tools/t11_expected.py --compteurs).
+// Recette 0.10 (consigne T12, A-VALIDER Q42) : capture d'un vrai serveur Signal K (hydrosim_signalk_t12.tsv) ; seules
+// les lignes « sk » (messages reçus du serveur, temps au µs) sont lues, par la connexion Signal K du réglage ; les
+// écritures de HydroSim vers le serveur sont ignorées. Sondeurs : « <$source> » (tools/t12_expected.py).
 
 #include "app/Config.h"
 #include "io/N2kFramer.h"
@@ -107,7 +110,6 @@ std::vector<std::string> Split(const std::string& row) {
   }
 }
 
-int64_t Ms(const std::string& s) { return std::llround(std::strtod(s.c_str(), nullptr) * 1000.0); }
 int64_t Us(const std::string& s) { return std::llround(std::strtod(s.c_str(), nullptr) * 1000000.0); }
 
 bool Unescape(const std::string& s, std::string& out) {
@@ -144,7 +146,7 @@ bool LoadCapture(const std::string& path, std::vector<Line>& lines) {
     const auto c = Split(row);
     if (c.size() < 5) return false;
     Line l;
-    l.mono = Ms(c[0]) * 1000000LL;
+    l.mono = Us(c[0]) * 1000LL;  // temps au µs (lignes sk), au ms sinon
     l.output = c[1];
     if (!Unescape(c[4], l.bytes)) return false;
     lines.push_back(l);
@@ -249,7 +251,9 @@ int Run(const std::vector<std::string>& args) {
   std::vector<process::RecipeSource> sources;
   std::map<std::string, int> index;
   int n2kSource = -1;
+  bool signalK = false;  // T12 : seule la connexion Signal K lit la capture
   for (auto c : cfg.connections) {
+    signalK = signalK || c.format == io::ConnectionFormat::SignalK;
     if (io::IsN2k(c.format)) {
       CHECK(gateways.count(gateway));
       c.format = gateways.at(gateway);
@@ -267,6 +271,7 @@ int Run(const std::vector<std::string>& args) {
   for (const Line& l : lines) {
     if (gateways.count(l.output) && l.output != gateway) continue;  // autre passerelle
     auto it = index.find(l.output);
+    if (signalK && it == index.end()) continue;  // écriture de HydroSim vers le serveur Signal K
     CHECK(it != index.end());
     const int64_t m = mono(l.mono);
     if (it->second == n2kSource) {
@@ -293,13 +298,19 @@ int Run(const std::vector<std::string>& args) {
   CHECK(navGot == navWanted);
   CHECK(n.noHeading == noHeadingWanted);
   CHECK(got.size() == expected.size());
-  if (n2kSource >= 0) {  // par sondeur (adresse ou émetteur), dans l'ordre du temps
+  if (n2kSource >= 0 || signalK) {  // par sondeur (adresse, émetteur ou source), dans l'ordre du temps
     std::map<int, std::string> talker;
     for (const auto& st : r.streams()) talker[st.id] = st.talker;
     std::stable_sort(got.begin(), got.end(), [&](const Sounding& a, const Sounding& b) {
       return talker[a.stream] != talker[b.stream] ? talker[a.stream] < talker[b.stream] : a.t_us < b.t_us;
     });
     for (size_t i = 0; i < got.size(); ++i) CHECK(talker[got[i].stream] == expected[i].sounder);
+  }
+  if (signalK)
+    std::printf("Signal K : %llu valeurs du cache du serveur écartées, %llu messages illisibles, %llu ignorées\n",
+                static_cast<unsigned long long>(n.signalKCached), static_cast<unsigned long long>(n.signalKUnreadable),
+                static_cast<unsigned long long>(n.ignored));
+  if (n2kSource >= 0) {
     std::printf("NMEA 2000 (%s) : %llu messages, %llu fast-packets incomplets, %llu illisibles\n", gateway.c_str(),
                 static_cast<unsigned long long>(n.n2kMessages), static_cast<unsigned long long>(n.n2kIncomplete),
                 static_cast<unsigned long long>(n.n2kUnreadable));

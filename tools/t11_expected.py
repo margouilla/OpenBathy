@@ -91,6 +91,38 @@ JUMP_MIN = 10.0
 JUMP_FACTOR = 3.0
 JUMP_CONFIRM = 3
 RANK = {4: 5, 5: 4, 3: 3, 2: 2, 1: 1, 8: 1}
+# Signal K (recette 0.10, T12 : règles dans t12_expected.py)
+SK_CACHE_NS = NS                 # après le « hello » : valeurs du cache du serveur
+SK_QUALITY_WAIT_NS = 3 * NS      # position venue de NMEA 2000 sans qualité : code 1 après ce délai
+SK_MERGE_NS = 300000000          # « seconde » d'une position venue de NMEA 0183 ; route et vitesse ensemble
+RAD_TO_DEG = 180.0 / 3.14159265358979323846
+SK_QUALITY = {"no GPS": 0, "GNSS Fix": 1, "DGNSS fix": 2, "Precise GNSS": 3, "RTK fixed integer": 4,
+              "RTK float": 5, "Estimated (DR) mode": 6, "Manual input": 7, "Simulator mode": 8}
+
+
+def t12_time(s):
+    """Date ISO 8601 UTC de Signal K (« 2026-11-26T10:00:00.4749Z ») → ns depuis 1970 ; None si illisible."""
+    if len(s) < 19 or s[4] != "-" or s[7] != "-" or s[10] not in "T " or s[13] != ":" or s[16] != ":":
+        return None
+    parts = (s[0:4], s[5:7], s[8:10], s[11:13], s[14:16], s[17:19])
+    if not all(x.isdigit() and x.isascii() for x in parts):
+        return None
+    y, mo, d, h, mi, se = (int(x) for x in parts)
+    if not (1 <= mo <= 12 and 1 <= d <= 31 and h <= 23 and mi <= 59 and se <= 60):
+        return None
+    i, frac, scale = 19, 0, NS
+    if i < len(s) and s[i] == ".":
+        i += 1
+        while i < len(s) and "0" <= s[i] <= "9":
+            if scale > 1:
+                scale //= 10
+                frac += int(s[i]) * scale
+            i += 1
+    if s[i:] not in ("Z", "z", "+00:00"):
+        return None
+    import datetime as _dt
+    days = (_dt.date(y, mo, 1) - _dt.date(1970, 1, 1)).days + d - 1
+    return ((days * 24 + h) * 60 + mi) * 60 * NS + se * NS + frac
 
 # Réglages (fragment de hydrobridge.json relu par l'essai C++) : ceux de T10b et la connexion du Garmin (latence
 # 0,1 s, celle du set)
@@ -221,6 +253,7 @@ class Rx:
         self.tod_acc = False
         self.quality = None
         self.lag29 = None
+        self.sk = [0, None, None]  # Signal K (T12) : dernière qualité reçue (code, satellites, HDOP)
 
 
 accuracy = gnss.accuracy
@@ -231,9 +264,10 @@ def dist(lat0, lon0, lat1, lon1):
     return math.sqrt(n * n + e * e)
 
 
-def compute(rows, gateway="yd", cfg=None):
+def compute(rows, gateway="yd", cfg=None, sk_events=None):
     """Sondes (t_us depuis le début, z, lat, lon, état, fix, sondeur, profondeur, réception (s), estime 0 / 1 / 2,
-    récepteur de la position) ; horloge ; compteurs."""
+    récepteur de la position) ; horloge ; compteurs. `sk_events` (T12, t12_expected.py) : messages d'une connexion
+    Signal K « sk » [(réception (ns), message lu)] à la place des lignes de la capture ; règles : t12_expected.py."""
     cfg = SETTINGS if cfg is None else cfg
     vessel = c2.Vessel(cfg)
     use_heave = cfg.get("attitude", {}).get("heave", "auto") != "none"  # « ne pas corriger » (tvu, Q41 e)
@@ -251,10 +285,18 @@ def compute(rows, gateway="yd", cfg=None):
     series = {k: EvSeries(st) for k in ("heading", "roll", "pitch", "heave")}
     pending = []    # (instant, réception, z, bras de levier, profondeur, sondeur, t, indice de l'événement)
 
-    events = [(t, "n2k", m) for t, *m in n2k.messages(rows, gateway)]
-    events += [(t, o, b) for t, o, b in rows if o in ("sonde0183", "gnss0183")]
-    events.sort(key=lambda e: e[0])
-    first_recv = t10.mono(c2.ns(events[0][0]))
+    if sk_events is None:
+        events = [(t, "n2k", m) for t, *m in n2k.messages(rows, gateway)]
+        events += [(t, o, b) for t, o, b in rows if o in ("sonde0183", "gnss0183")]
+        events.sort(key=lambda e: e[0])
+    else:
+        events = [(t, "sk", m) for t, m in sk_events]
+    ev_ns = (lambda t: t10.mono(t)) if sk_events is not None else (lambda t: t10.mono(c2.ns(t)))
+    first_recv = ev_ns(events[0][0])
+    lsk = lat_conn.get("sk", 0)
+    skc = {"cache_until": None}
+    skd = {}
+    cnt["sk_cached"] = 0
 
     def receiver(key):
         if key not in rxs:
@@ -473,11 +515,168 @@ def compute(rows, gateway="yd", cfg=None):
         d.update(kw)
         return d
 
+    def snapshot(fx):
+        """État de la position avant une correction par la qualité de la même seconde (Signal K) : les sondes
+        résolues avant la correction ont vu la position d'avant."""
+        fx.setdefault("snap", []).append((st["ev"], {k: v for k, v in fx.items() if k != "snap"}))
+
+    def sk_value(recv, v, t, ei):
+        src, sentence, path, val = v["source"], v["sentence"], v["path"], v["value"]
+        key = ("sk", src)
+        d = skd.setdefault(src, {"var": None, "cog": -1.0, "sog": -1.0, "cog_recv": -1, "sog_recv": -1,
+                                 "first": -1, "quality": False, "ep_recv": -1, "ep_origin": "", "ep_nmea": False,
+                                 "ep_acc": False})
+        origin = ("PGN %d" % v["pgn"]) if v["pgn"] >= 0 else sentence
+        num = isinstance(val, (int, float)) and not isinstance(val, bool)
+        nmea = sentence != ""
+        if path == "navigation.datetime":
+            g = t12_time(val) if isinstance(val, str) else None
+            if g is not None:
+                clock.mark(key, recv, g + lsk)
+            return
+        if path in ("navigation.gnss.methodQuality", "navigation.gnss.satellites",
+                    "navigation.gnss.horizontalDilution"):
+            code = -1
+            if path == "navigation.gnss.methodQuality":
+                code = SK_QUALITY.get(val, -1) if isinstance(val, str) else -1
+                if code < 0:
+                    return
+            elif not num:
+                return
+            r = receiver(key)
+            if code >= 0:
+                d["quality"] = True
+                r.sk[0] = code
+            elif path == "navigation.gnss.satellites":
+                r.sk[1] = int(val)
+            else:
+                r.sk[2] = float(val)
+            if d["ep_acc"] and recv - d["ep_recv"] < SK_MERGE_NS and \
+                    (d["ep_nmea"] if nmea else origin == d["ep_origin"]) and r.fixes and \
+                    r.fixes[-1]["recv"] == d["ep_recv"]:
+                fx = r.fixes[-1]
+                snapshot(fx)
+                if code >= 0:
+                    fx["fix"] = code
+                elif path == "navigation.gnss.satellites":
+                    fx["sats"] = r.sk[1]
+                else:
+                    fx["hdop"] = r.sk[2]
+                gnss.dr_chain(r.fixes[-2] if len(r.fixes) > 1 else None, fx)
+                if fx["fix"] == 6:
+                    if r.dr is None:
+                        r.dr = fx["t"]
+                else:
+                    r.dr = None
+                fx["dr"] = r.dr if fx["fix"] == 6 else None
+                if gnss.valid(fx):
+                    r.ref = fx
+                select(recv)
+                sync()
+            if code >= 0 and code not in gnss.VALID:
+                r.lost = recv
+                select(recv)
+                sync()
+            return
+        if path == "navigation.position":
+            if not isinstance(val, dict):
+                return
+            la, lo = val.get("latitude"), val.get("longitude")
+            if not all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in (la, lo)):
+                return
+            if d["first"] < 0:
+                d["first"] = recv
+            r = receiver(key)
+            if nmea and d["ep_nmea"] and recv - d["ep_recv"] < SK_MERGE_NS and sentence != d["ep_origin"]:
+                return
+            code = r.sk[0]
+            if not d["quality"]:
+                if not nmea and recv - d["first"] < SK_QUALITY_WAIT_NS:
+                    return
+                code = 1
+            d["ep_recv"], d["ep_origin"], d["ep_nmea"], d["ep_acc"] = recv, origin, nmea, False
+            tau = recv - lsk
+            if r.fixes and tau < r.fixes[-1]["t"]:
+                cnt["time_backwards"] += 1
+                return
+            fx = fix_dict(tau, recv, float(la), float(lo), code, gga=True,
+                          sats=r.sk[1] if d["quality"] else None, hdop=r.sk[2] if d["quality"] else None)
+            d["ep_acc"] = add_position(r, fx, recv)
+            return
+        if path in ("navigation.courseOverGroundTrue", "navigation.speedOverGround"):
+            if not num:
+                return
+            if path == "navigation.speedOverGround":
+                d["sog"], d["sog_recv"] = float(val), recv
+            else:
+                d["cog"], d["cog_recv"] = math.fmod(float(val) * RAD_TO_DEG + 360.0, 360.0), recv
+            if d["cog_recv"] >= 0 and d["sog_recv"] >= 0 and d["sog"] >= 0 and \
+                    abs(d["cog_recv"] - d["sog_recv"]) < SK_MERGE_NS:
+                r = rxs.get(key)
+                if r is not None:
+                    attach(r, d["cog"], d["sog"], recv)
+                d["cog_recv"] = d["sog_recv"] = -1
+            return
+        if path == "navigation.magneticVariation":
+            if num:
+                d["var"] = float(val) * RAD_TO_DEG
+            return
+        if path == "environment.depth.belowTransducer":
+            if not num:
+                return
+            if sentence == "DBT":  # DPT présent sur la même source (chemin DPT retenu)
+                cnt["other_path"] = cnt.get("other_path", 0) + 1
+                return
+            imm, lever = vessel.sounder("sk", src)
+            lat_s = lat_snd.get("sk/" + src, lat_snd.get("sk", 0))
+            pending.append((recv - lat_s, recv, float(val) + imm, lever, float(val), src, t, ei))
+            return
+        if path in ("navigation.headingTrue", "navigation.headingMagnetic"):
+            if not num:
+                return
+            h = float(val) * RAD_TO_DEG
+            if path == "navigation.headingMagnetic":
+                if d["var"] is None:
+                    return
+                h += d["var"]
+            add_series(series["heading"], recv - lsk, math.fmod(h + 720.0, 360.0))
+            return
+        if path == "navigation.attitude":
+            if not isinstance(val, dict):
+                return
+            ro, pi = val.get("roll"), val.get("pitch")
+            hr = isinstance(ro, (int, float)) and not isinstance(ro, bool)
+            hp = isinstance(pi, (int, float)) and not isinstance(pi, bool)
+            if not hr and not hp:
+                return
+            tau = recv - lsk
+            if (series["roll"].t and tau < series["roll"].t[-1]) or (series["pitch"].t and tau < series["pitch"].t[-1]):
+                cnt["time_backwards"] += 1
+                return
+            if hr:
+                series["roll"].add(tau, float(ro) * RAD_TO_DEG)
+            if hp:
+                series["pitch"].add(tau, float(pi) * RAD_TO_DEG)
+            return
+        if path == "navigation.heave" and num:
+            add_series(series["heave"], recv - lsk, float(val))
+
     ev_mono = []
     for ei, (t, o, m) in enumerate(events):
         st["ev"] = ei
-        recv = t10.mono(c2.ns(t))
+        recv = ev_ns(t)
         ev_mono.append(recv)
+        if o == "sk":
+            kind, values = m
+            if kind == "hello":
+                skc["cache_until"] = recv + SK_CACHE_NS
+            elif kind == "delta":
+                if skc["cache_until"] is not None and recv < skc["cache_until"]:
+                    cnt["sk_cached"] += len(values)
+                    continue
+                for v in values:
+                    sk_value(recv, v, t * 1e-9, ei)  # t : ns ; sondes : temps de la capture (s)
+            continue
         if o == "sonde0183":
             if not c2.checksum_ok(m):
                 continue
@@ -627,6 +826,13 @@ def compute(rows, gateway="yd", cfg=None):
     times = [x["t"] for x in track]
     ins = [x["ins"] for x in track]
 
+    def known_at(fx, ev):
+        """Position telle qu'elle était à l'événement `ev` (corrections Signal K de la même seconde, T12)."""
+        for e, old in fx.get("snap", ()):
+            if e > ev:
+                return old
+        return fx
+
     def state(fx, tau):
         if fx["fix"] in (0, 7):
             s = 2
@@ -668,7 +874,12 @@ def compute(rows, gateway="yd", cfg=None):
             f1 = f2
         solved = max(recv, f2["recv"] if f2 is not None else tau + t10.POS_WAIT_NS)
 
+        # résolution effective : la recette attend aussi la mesure de cap, d'assiette et de pilonnement qui suit
+        r_eff = max([rr] + [series[k].ready(tau) for k in ("heading", "roll", "pitch") + (("heave",) if use_heave
+                                                                                           else ())])
+
         def asof(fx):
+            fx = known_at(fx, r_eff)
             if fx["cog_ev"] <= rr:
                 return fx
             return dict(fx, cog=None, sog=None)
@@ -677,6 +888,10 @@ def compute(rows, gateway="yd", cfg=None):
 
         def cog(fx):
             return fx["cog"] is not None and fx["cog_recv"] <= solved and fx["cog_ev"] <= rr
+        if f1 is not None:
+            f1 = known_at(f1, r_eff)
+        if f2 is not None:
+            f2 = known_at(f2, r_eff)
         w, doubtful, hb = 0.0, False, None
         if f1 and f2:
             if f2["t"] - f1["t"] <= MAX_GAP:
@@ -701,7 +916,7 @@ def compute(rows, gateway="yd", cfg=None):
             continue
         weak = False
         if hb is not None:
-            a = b = track[base + hb[2]]
+            a = b = known_at(track[base + hb[2]], r_eff)
             lat, lon = hb[0], hb[1]
             weak = gnss.weak(a)
             q = max(state(a, tau), gnss.dr_state(a, tau, t10.DR_MAX_NS), 1 if weak else 0)
@@ -742,10 +957,6 @@ def compute(rows, gateway="yd", cfg=None):
         if hdg is not None:
             h = math.radians(hdg)
             lat, lon = c2.shift(lat, lon, math.cos(h) * x - math.sin(h) * y, math.sin(h) * x + math.cos(h) * y)
-        # résolution effective : la recette attend aussi la mesure de cap, d'assiette et de pilonnement qui suit
-        r_eff = max([rr] + [series[k].ready(tau) for k in ("heading", "roll", "pitch") + (("heave",) if use_heave
-                                                                                           else ())])
-
         def known(fx):  # position telle qu'elle est à la résolution (HDOP fusionné plus tard : pas encore)
             return dict(fx, hdop=fx["hdop_before"]) if fx.get("hdop_ev", -1) > r_eff else fx
         thu = gnss.sounding_thu(known(a), known(b), hb, doubtful, math.hypot(x, y), hdg is not None, sec=NS)
@@ -891,10 +1102,22 @@ def no_fix_periods(faults, setd):
     return sorted(out)
 
 
-def truth_compare(rows, truth_path, faults_path) -> int:
-    setd = json.load(open(SET, encoding="utf-8"))
-    lags = t10.sounder_lags(setd)
-    res, clock, cnt = compute(rows)
+def truth_compare(rows, truth_path, faults_path, case=None) -> int:
+    """`case` (T12, t12_expected.py) : set, calcul des sondes (réglages → résultat de compute), réglages, sondeur de
+    la recette → sondeur de t10.sounder_lags, préfixe des récepteurs du HS75, nom ; facultatif : « excluded » (heure
+    du ping → raison de laisser la sonde hors des seuils, ou None), « dr_allowed » (défauts → périodes où des sondes
+    à l'estime du récepteur sont attendues hors des périodes sans fix)."""
+    case = case or {"set": SET, "compute": lambda cfg: compute(rows, cfg=cfg), "settings": SETTINGS,
+                    "lag_key": lambda k: k, "hs75": "n2k/", "name": "t11"}
+    setd = json.load(open(case["set"], encoding="utf-8"))
+    lags0 = t10.sounder_lags(setd)
+
+    class Lags:  # sondeur de la recette → latence vraie du DST810
+        def __getitem__(self, k):
+            return lags0[case["lag_key"](k)]
+    lags = Lags()
+    settings = case["settings"]
+    res, clock, cnt = case["compute"](settings)
     faults = load_faults(faults_path)
     periods = no_fix_periods(faults, setd)
     pings = [p for p in c2.load_truth(truth_path) if not p["outlier"]]
@@ -918,6 +1141,7 @@ def truth_compare(rows, truth_path, faults_path) -> int:
     bad_edges, missing, big = [], [], []
     n = 0
     over = {g: [0, 0] for g in groups}  # sondes de thu connue, dont l'erreur dépasse thu
+    excluded = {}  # raison → erreurs horizontales
     for t_us, z, lat, lon, q, fx, key, dep, t_rx, dr, rx, _, thu, tvu in res:
         k = ping_of(t_rx, dep, lags[key])
         if k is None:
@@ -926,15 +1150,20 @@ def truth_compare(rows, truth_path, faults_path) -> int:
         p = pings[k]
         tm = tp[k]
         e = math.hypot(*c2.north_east(float(p["transducer_lat"]), float(p["transducer_lon"]), lat, lon))
+        why = case["excluded"](tm) if "excluded" in case else None
+        if why is not None:
+            excluded.setdefault(why, []).append(e)
+            continue
         g = "dr_hb" if dr == 2 else "dr_rx" if dr == 1 else (
-            ("hs75_float" if fx == 5 else "hs75") if names[rx].startswith("n2k/") else "gps19x")
+            ("hs75_float" if fx == 5 else "hs75") if names[rx].startswith(case["hs75"]) else "gps19x")
         groups[g].append(e)
         if thu is not None:
             over[g][0] += 1
             over[g][1] += e > thu
         inside = [pd for pd in periods if pd[0] - EDGE_BEFORE <= tm <= pd[1] + EDGE_AFTER]
         core = [pd for pd in periods if pd[0] + EDGE_BEFORE <= tm <= pd[1] - EDGE_BEFORE]
-        if dr and not inside and tm < end_s:
+        allowed = [pd for pd in case.get("dr_allowed", lambda f: [])(faults) if pd[0] <= tm <= pd[1]]
+        if dr and not inside and not allowed and tm < end_s:
             bad_edges.append((round(tm, 3), dr))
         if dr and inside and ("hb" if dr == 2 else "rx") != inside[0][2] and not core == []:
             bad_edges.append((round(tm, 3), dr, inside[0][2]))
@@ -943,8 +1172,8 @@ def truth_compare(rows, truth_path, faults_path) -> int:
         if q == 0 and e > THRESHOLDS["good_max"]:
             big.append((round(tm, 3), round(e, 2)))
     rms = lambda a: math.sqrt(sum(x * x for x in a) / len(a)) if a else 0.0  # noqa: E731
-    print("vérité t11 : %d sondes comparées à leur ping ; périodes sans fix %s" % (
-        n, ", ".join("%g–%g s (%s)" % pd for pd in periods)))
+    print("vérité %s : %d sondes comparées à leur ping ; périodes sans fix %s" % (
+        case["name"], n, ", ".join("%g–%g s (%s)" % pd for pd in periods)))
     ok = True
     for g, (lim_rms, lim_max) in ((k, THRESHOLDS[k]) for k in ("hs75", "hs75_float", "gps19x", "dr_rx", "dr_hb")):
         a = groups[g]
@@ -960,6 +1189,9 @@ def truth_compare(rows, truth_path, faults_path) -> int:
             over[g][0], over[g][1], 100.0 * frac, 100 * THU_OVER_MAX,
             "contrôlé" if g in THU_CHECKED else "mesuré seulement",
             "" if thu_ok else ("HORS SEUIL" if g in THU_CHECKED else "au-delà")))
+    for why, errs in sorted(excluded.items()):
+        print("  hors seuils (%s) : %d sondes, horizontal %.3f / %.3f m [moyenne quadratique / max ; mesuré "
+              "seulement]" % (why, len(errs), rms(errs), max(errs)))
     print("  sondes à l'estime hors des périodes sans fix : %s" % (bad_edges or "aucune"))
     print("  sondes sans estime au cœur d'une période sans fix : %s" % (missing or "aucune"))
     print("  sondes d'état bon à plus de %.0f m : %s" % (THRESHOLDS["good_max"], big or "aucune"))
@@ -967,9 +1199,9 @@ def truth_compare(rows, truth_path, faults_path) -> int:
         cnt["gnss_jumps"], cnt["gnss_frozen"], cnt["gnss_switches"]))
     ok = ok and not bad_edges and not missing and not big and cnt["gnss_jumps"] == 1 and cnt["gnss_frozen"] == 1
     # tvu (recette 0.9) : pilonnement appliqué, puis réglage « ne pas corriger »
-    for label, cfg in (("pilonnement appliqué", SETTINGS),
-                       ("pilonnement non corrigé", dict(SETTINGS, attitude={"heave": "none"}))):
-        rv = res if cfg is SETTINGS else compute(rows, cfg=cfg)[0]
+    for label, cfg in (("pilonnement appliqué", settings),
+                       ("pilonnement non corrigé", dict(settings, attitude={"heave": "none"}))):
+        rv = res if cfg is settings else case["compute"](cfg)[0]
         vert = {}
         for t_us, z, lat, lon, q, fx, key, dep, t_rx, dr, rx, _, thu, tvu in rv:
             k = ping_of(t_rx, dep, lags[key])

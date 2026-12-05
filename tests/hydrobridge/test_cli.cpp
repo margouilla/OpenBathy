@@ -43,6 +43,7 @@
 
 #include "bathycore/c2/Client.h"
 #include "bathycore/model/Hbj.h"
+#include "bathycore/net/WebSocket.h"
 #include "bathycore/util/FileOpen.h"
 #include "bathycore/util/Json.h"
 #include "bathycore/util/Text.h"
@@ -630,7 +631,7 @@ int TestVesselSession(const fs::path& base, const std::vector<Line>& capture) {
   std::string e;
   CHECK(cli::ReadSoundings(live, a, ha, e));
   CHECK(a.size() > 80);
-  CHECK(ha[0].recipe.compare(0, 11, "direct-0.9-") == 0);
+  CHECK(ha[0].recipe.compare(0, 12, "direct-0.10-") == 0);
   Cli c;
   CHECK(c.run({"rejeu", dir.u8string()}) == 0);
   // En direct, chaque connexion a son fil : au tout début, une sonde peut être reçue avant la première mesure de
@@ -680,7 +681,7 @@ int TestVesselSession(const fs::path& base, const std::vector<Line>& capture) {
   for (size_t i = 0; i < b.size(); ++i) CHECK(SameSounding(s1[i], b[i]));
   CHECK(c.run({"replay", dir.u8string(), "--output", other.u8string(), "--pashr", "gnss=novatel"}) == 0);
   CHECK(cli::ReadSoundings(Glob(other, ".hbj"), s2, h2, e) && s2.size() == b.size());
-  CHECK(h2[0].recipe != hb[0].recipe && h2[0].recipe.compare(0, 11, "direct-0.9-") == 0);
+  CHECK(h2[0].recipe != hb[0].recipe && h2[0].recipe.compare(0, 12, "direct-0.10-") == 0);
   size_t heaveChanged = 0;
   for (size_t i = 0; i < b.size(); ++i) {
     CHECK(s2[i].t_us == b[i].t_us && s2[i].lat == b[i].lat && s2[i].lon == b[i].lon);
@@ -795,7 +796,7 @@ int TestN2kSession(const fs::path& base, const std::vector<Line>& capture, const
   std::vector<cli::JournalFile> ha, hb;
   std::string e;
   CHECK(cli::ReadSoundings(live, a, ha, e));
-  CHECK(ha[0].recipe.compare(0, 11, "direct-0.9-") == 0);
+  CHECK(ha[0].recipe.compare(0, 12, "direct-0.10-") == 0);
   CHECK(a.size() > (t10 ? 120u : 700u));  // T09 : ≈ 600 sondes PGN 128267 + 240 DPT ; T10 : 20 s
   if (t10) {  // heure GNSS : première mesure à ≈ 0,25 s (horloge du HS75) ; heure du PC : ≥ 2 s
     const int64_t first = std::min_element(a.begin(), a.end(), [](const model::Sounding& x, const model::Sounding& y) {
@@ -1035,11 +1036,118 @@ int TestGnssSession(const fs::path& base, const std::vector<Line>& capture) {
   return 0;
 }
 
+// Session Signal K (consigne T12, A-VALIDER Q42) : un serveur WebSocket local joue le serveur Signal K de la capture
+// T12 (hello à l'ouverture, puis les messages reçus du vrai serveur, 60 premières secondes à ×20) vers une connexion
+// « signalk » ; rejeu = direct ; info : encodage signalk-delta
+int TestSignalKSession(const fs::path& base, const std::vector<Line>& capture) {
+  const fs::path dir = base / "session_t12";
+  fs::create_directories(dir);
+  std::string hello;
+  std::vector<const Line*> msgs;
+  for (const Line& l : capture) {
+    if (l.output != "sk" || l.t >= 60.0) continue;
+    if (hello.empty()) hello = l.bytes;  // première ligne : hello du serveur
+    else msgs.push_back(&l);
+  }
+  CHECK(hello.find("\"self\"") != std::string::npos && msgs.size() > 3000);
+  bathycore::net::WsServer srv;
+  std::mutex m;
+  std::vector<bathycore::net::WsServer::ClientId> clients;
+  bathycore::net::WsServer::Options wo;
+  wo.address = "127.0.0.1";
+  wo.port = 0;
+  wo.path = "/signalk/v1/stream";
+  wo.threads = 4;
+  bathycore::net::WsServer::Handlers wh;
+  wh.onOpen = [&](bathycore::net::WsServer::ClientId c, const bathycore::net::WsPeer&) {
+    std::lock_guard<std::mutex> lk(m);
+    clients.push_back(c);
+    srv.sendText(c, hello);
+  };
+  std::string err;
+  CHECK(srv.start(wo, wh, err));
+  const std::string registry =
+      R"({"format":"hydrobridge-config/1","simulation":true,"connections":[{"name":"sk","kind":"signalk",)"
+      R"("address":"127.0.0.1","port":)" + std::to_string(srv.port()) +
+      R"(,"latency_s":0.05}],"sounders":[{"key":"sk/n2k.c078880010efade2","transducer_depth_m":0.6,)"
+      R"("offset_m":[1.0,0.3,3.8],"latency_s":0.05},{"key":"sk/sonde0183.SD","transducer_depth_m":0.6,)"
+      R"("offset_m":[1.0,0.3,3.8],"latency_s":0.2}]})";
+  app::AppConfig rc;
+  bool isConfig = false;
+  std::vector<std::string> errs;
+  CHECK(app::RegistryConfig(registry, rc, isConfig, errs) && isConfig && rc.connections.size() == 1);
+  service::ServiceOptions so;
+  so.raw.dir = dir.u8string();
+  so.raw.hbVersion = "0.0.0-essai";
+  so.raw.simulated = true;
+  so.raw.hydrosimSession = "T12";
+  so.raw.registryJson = registry;
+  so.recipe = app::RecipeFromConfig(rc);
+  so.connections = rc.connections;
+  so.wsAddress = "127.0.0.1";
+  so.wsPort = 0;
+  so.forward.enabled = false;
+  service::Service svc;
+  CHECK(svc.start(so));
+  CHECK(WaitFor([&] {
+    std::lock_guard<std::mutex> lk(m);
+    return !clients.empty();
+  }));
+  bathycore::net::WsServer::ClientId client;
+  {
+    std::lock_guard<std::mutex> lk(m);
+    client = clients[0];
+  }
+  const double speed = 20.0;
+  const int64_t t0 = MonoNs() + 300000000;
+  for (const Line* l : msgs) {
+    const int64_t wait = t0 + static_cast<int64_t>(std::max(0.0, l->t) * 1e9 / speed) - MonoNs();
+    if (wait > 0) std::this_thread::sleep_for(std::chrono::nanoseconds(wait));
+    CHECK(srv.sendText(client, l->bytes));
+  }
+  SleepMs(500);
+  for (const auto& c : svc.connections())
+    CHECK(c.name == "sk" && c.sentences == msgs.size() + 1 && c.skServer == "signalk-server 2.38.0" &&
+          c.skSources.size() == 4 && c.skUnreadable == 0);
+  CHECK(svc.stop());
+  srv.stop();
+
+  const auto live = Glob(dir, ".hbj");
+  CHECK(live.size() == 1);
+  std::vector<model::Sounding> a, b;
+  std::vector<cli::JournalFile> ha, hb;
+  std::string e;
+  CHECK(cli::ReadSoundings(live, a, ha, e));
+  CHECK(ha[0].recipe == service::DirectRecipeId(so.recipe));
+  CHECK(a.size() > 300u && std::all_of(a.begin(), a.end(), [](const model::Sounding& x) { return x.simulated; }));
+  Cli c;
+  CHECK(c.run({"rejeu", dir.u8string()}) == 0);
+  const auto rj = Glob(dir / "rejeu", ".hbj");
+  CHECK(rj.size() == 1);
+  CHECK(cli::ReadSoundings(rj, b, hb, e));
+  CHECK(hb[0].recipe == ha[0].recipe);
+  if (a.size() != b.size()) {
+    std::printf("rejeu T12 : %zu sondes, direct : %zu\n", b.size(), a.size());
+    c.dump();
+    return 1;
+  }
+  size_t diff = 0;
+  for (size_t i = 0; i < a.size(); ++i)
+    if (!SameSounding(a[i], b[i]) && diff++ < 5)
+      std::printf("sonde %zu : direct z=%.4f lat=%.9f, rejeu z=%.4f lat=%.9f\n", i, a[i].z, a[i].lat, b[i].z, b[i].lat);
+  CHECK(diff == 0);
+  CHECK(c.run({"info", dir.u8string(), "--json"}) == 0 && c.said("\"encoding\":\"signalk-delta\""));
+  std::printf("Signal K (T12) : %zu messages d'un serveur rejoués, %zu sondes, rejeu identique au direct : OK\n",
+              msgs.size() + 1, a.size());
+  return 0;
+}
+
+
 int Run(const std::vector<std::string>& args) {
   app::SetLanguage(app::Language::Fr);
   bathycore::util::SetTranslator(&app::Translate);
   fs::path dir = fs::current_path() / "hb_test_cli", fixture;
-  std::string capturePath, captureT08Path, captureT09Path, captureT10Path, captureT11Path, expectedCsv;
+  std::string capturePath, captureT08Path, captureT09Path, captureT10Path, captureT11Path, captureT12Path, expectedCsv;
   bool regenerate = false;
   for (size_t i = 1; i < args.size(); ++i) {
     if (args[i] == "--dir" && i + 1 < args.size()) dir = fs::u8path(args[++i]);
@@ -1048,16 +1156,21 @@ int Run(const std::vector<std::string>& args) {
     else if (args[i] == "--capture-t09" && i + 1 < args.size()) captureT09Path = args[++i];
     else if (args[i] == "--capture-t10" && i + 1 < args.size()) captureT10Path = args[++i];
     else if (args[i] == "--capture-t11" && i + 1 < args.size()) captureT11Path = args[++i];
+    else if (args[i] == "--capture-t12" && i + 1 < args.size()) captureT12Path = args[++i];
     else if (args[i] == "--expected-csv" && i + 1 < args.size()) expectedCsv = args[++i];
     else if (args[i] == "--fixture" && i + 1 < args.size()) fixture = fs::u8path(args[++i]);
     else if (args[i] == "--regenerate") regenerate = true;
     else {
       std::printf("usage : test_cli --capture <capture.tsv> --expected-csv <export_attendu.csv> [--dir <dossier>] "
-                  "[--fixture <dossier>] [--capture-t08 <capture.tsv>] [--capture-t09 <capture.tsv>] [--capture-t10 <capture.tsv>] [--capture-t11 <capture.tsv>] [--regenerate]\n");
+                  "[--fixture <dossier>] [--capture-t08 <capture.tsv>] [--capture-t09 <capture.tsv>] [--capture-t10 <capture.tsv>] [--capture-t11 <capture.tsv>] [--capture-t12 <capture.tsv>] [--regenerate]\n");
       return 2;
     }
   }
-  std::vector<Line> capture, captureT08, captureT09, captureT10, captureT11;
+  std::vector<Line> capture, captureT08, captureT09, captureT10, captureT11, captureT12;
+  if (!captureT12Path.empty() && !LoadCapture(captureT12Path, captureT12)) {
+    std::printf("capture HydroSim illisible : %s\n", captureT12Path.c_str());
+    return 1;
+  }
   if (!captureT11Path.empty() && !LoadCapture(captureT11Path, captureT11)) {
     std::printf("capture HydroSim illisible : %s\n", captureT11Path.c_str());
     return 1;
@@ -1097,6 +1210,7 @@ int Run(const std::vector<std::string>& args) {
     if (!fail && !captureT09.empty()) fail = TestN2kSession(dir, captureT09, g);
   if (!fail && !captureT10.empty()) fail = TestN2kSession(dir, captureT10, "yd", true);
   if (!fail && !captureT11.empty()) fail = TestGnssSession(dir, captureT11);
+  if (!fail && !captureT12.empty()) fail = TestSignalKSession(dir, captureT12);
   if (fail) {
     std::printf("ÉCHEC : fichiers gardés dans %s\n", dir.u8string().c_str());
     return 1;

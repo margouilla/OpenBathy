@@ -69,6 +69,8 @@ periods, discarded positions, receiver changes). `info --json`: object `gnss` (`
 `dead_reckoning`: `by`, `receiver`, `start_ns`, `end_ns`; `discarded`: `jumps`, `frozen`; `switches`: `t_ns`, `from`,
 `to`). Recipe 0.8 (A-VALIDER Q40 a): RTK fixed 0.10 m and `thu` + speed × 0.02 s. Recipe 0.9 (A-VALIDER Q41):
 `tvu` of each sounding (C2 contract § 2 bis), `tvu` settings of `hydrobridge.json` read back from the raw files.
+Recipe 0.10 (A-VALIDER Q42): Signal K connections (`signalk-delta` channel of the raw files read as live), ignored
+sources (`ignore`) read back from the raw files.
 The result is a new
 `.hbj` journal, same name as the live one,
 whose soundings carry the **'replay'** flag (simulated data stay flagged). On a complete session these are the

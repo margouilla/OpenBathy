@@ -17,7 +17,8 @@
 //  - série : Windows (`\\.\COMn`, ouverture exclusive) ; Linux / macOS (termios brut, accès exclusif TIOCEXCL) ;
 //    8N1 sans contrôle de flux (A-VALIDER Q11) ;
 //  - UDP : écoute d'un port sur une adresse (défaut : toutes les interfaces, A-VALIDER Q12), port exclusif ;
-//  - TCP : client vers hôte:port.
+//  - TCP : client vers hôte:port ;
+//  - Signal K (consigne T12, A-VALIDER Q42 a) : client WebSocket d'un serveur Signal K, un message par lecture.
 // Chaque lecture attend au plus `timeoutMs` pour que le fil de la connexion puisse s'arrêter vite. Les motifs
 // d'échec (`reason`) sont ceux des événements source_lost (note fichiers § 2.7).
 // Envoi (renvoi de la navigation vers OpenCPN, consigne T04b) : UdpSender, adresses numériques et adresses des
@@ -63,6 +64,7 @@ bool SerialBaudOk(int baud);
 std::unique_ptr<Transport> MakeSerial(const std::string& device, int baud);
 std::unique_ptr<Transport> MakeUdp(const std::string& bindAddress, int port);
 std::unique_ptr<Transport> MakeTcpClient(const std::string& host, int port, int connectTimeoutMs);
+std::unique_ptr<Transport> MakeSignalK(const std::string& host, int port, int connectTimeoutMs);
 
 // ---------------------------------------------------------------- envoi (renvoi de la navigation, consigne T04b)
 

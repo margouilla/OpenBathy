@@ -72,7 +72,9 @@ C2 § 2 bis). Recette 0.7 (T11b) : `thu` de chaque sonde (contrat C2 § 2 bis), 
 (temps par code `fix`, périodes d'estime, positions écartées, changements de récepteur). `info --json` : objet
 `gnss` (`fix_s` : code → s ; `dead_reckoning` : `by`, `receiver`, `start_ns`, `end_ns` ; `discarded` : `jumps`,
 `frozen` ; `switches` : `t_ns`, `from`, `to`). Recette 0.8 (A-VALIDER Q40 a) : RTK fixe 0,10 m et `thu` + vitesse × 0,02 s. Recette 0.9 (A-VALIDER Q41) :
-`tvu` de chaque sonde (contrat C2 § 2 bis), réglages `tvu` de `hydrobridge.json` relus dans le brut. Le
+`tvu` de chaque sonde (contrat C2 § 2 bis), réglages `tvu` de `hydrobridge.json` relus dans le brut. Recette 0.10
+(A-VALIDER Q42) : connexions Signal K (canal `signalk-delta` du brut relu comme en direct), sources ignorées
+(`ignore`) relues dans le brut. Le
 résultat est un nouveau journal `.hbj`,
 de même nom que celui du direct, dont les sondes portent la marque **« rejeu »** (données simulées : toujours
 marquées). Sur une session complète, ce sont les mêmes sondes que celles du direct ; c'est la base du

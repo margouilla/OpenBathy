@@ -18,7 +18,9 @@
 // GNSS de /hb/clock. Passerelle NMEA 2000 (consigne T09, A-VALIDER Q36 : réglage `format`) : unités de transport
 // découpées par N2kFramer (lignes YD RAW / Actisense ASCII, trames BST du NGT-1), écrites telles quelles dans un canal
 // d'encodage `n2k-…` ; messages réassemblés (decode::N2kStream) pour les repères (PGN 126992 / 129029) et la liste
-// des appareils vus (adresse, modèle du PGN 126996, PGN reçus). Rien n'est jamais émis vers la passerelle. États : en attente (rien reçu encore) → active → perdue → active… ; la perte (silence plus
+// des appareils vus (adresse, modèle du PGN 126996, PGN reçus). Signal K (consigne T12, A-VALIDER Q42) : client
+// WebSocket d'un serveur, un message JSON par enregistrement (encodage `signalk-delta`), repères tirés de
+// `navigation.datetime`, sources vues (`$source`). Rien n'est jamais émis vers la passerelle. États : en attente (rien reçu encore) → active → perdue → active… ; la perte (silence plus
 // long que le délai, transport tombé) et le retour sont notés dans /hb/events (source_lost avec motif,
 // source_back). Le transport est rouvert périodiquement tant que la connexion tourne.
 // Réglages et valeurs par défaut : A-VALIDER Q11 (débit 4800, 8N1, délai de silence 5 s, nouvel essai toutes les
@@ -45,16 +47,22 @@ namespace hb::io {
 class RawRecorder;
 class Transport;
 
-enum class ConnectionKind { Serial, Udp, Tcp };
+enum class ConnectionKind { Serial, Udp, Tcp, SignalK };
 
 // Format reçu (A-VALIDER Q36 b) : NMEA 0183, ou NMEA 2000 par une passerelle
-enum class ConnectionFormat { Nmea0183, YdRaw, ActisenseAscii, Ngt1 };
+// Signal K : format imposé par le type de connexion « signalk » (A-VALIDER Q42 a)
+enum class ConnectionFormat { Nmea0183, YdRaw, ActisenseAscii, Ngt1, SignalK };
 // Nom du réglage (« nmea0183 », « yd_raw », « actisense_n2k_ascii », « actisense_ngt1 ») et l'inverse
 const char* FormatName(ConnectionFormat f);
 bool ParseFormatName(const std::string& s, ConnectionFormat& f);
-// Encodage du canal du brut (note fichiers § 2.2) : nmea0183, n2k-ydraw, n2k-actisense-ascii, n2k-actisense-ngt1
+// Encodage du canal du brut (note fichiers § 2.2) : nmea0183, n2k-ydraw, n2k-actisense-ascii, n2k-actisense-ngt1,
+// signalk-delta
 const char* FormatEncoding(ConnectionFormat f);
-inline bool IsN2k(ConnectionFormat f) { return f != ConnectionFormat::Nmea0183; }
+inline bool IsN2k(ConnectionFormat f) {
+  return f == ConnectionFormat::YdRaw || f == ConnectionFormat::ActisenseAscii || f == ConnectionFormat::Ngt1;
+}
+// Seules les connexions NMEA 0183 sont renvoyées vers OpenCPN (NMEA 2000 : Q36 ; Signal K : Q42 e)
+inline bool IsNmea0183(ConnectionFormat f) { return f == ConnectionFormat::Nmea0183; }
 
 struct ConnectionConfig {
   std::string name;  // canal /raw/<name> : lettres, chiffres, « _ », « - », « . »
@@ -62,8 +70,8 @@ struct ConnectionConfig {
   ConnectionFormat format = ConnectionFormat::Nmea0183;
   std::string device;   // série : « COM3 », « /dev/ttyUSB0 »
   int baud = 4800;      // série : 4800, 9600, 19200, 38400, 57600, 115200 ; 8N1 fixe
-  std::string address;  // UDP : adresse d'écoute (vide : toutes les interfaces) ; TCP : hôte (obligatoire)
-  int port = 10110;     // UDP, TCP ; 0 en UDP : port tiré par le système (essais)
+  std::string address;  // UDP : adresse d'écoute (vide : toutes les interfaces) ; TCP, Signal K : hôte (obligatoire)
+  int port = 10110;     // UDP, TCP, Signal K (3000 en général) ; 0 en UDP : port tiré par le système (essais)
   int64_t silenceNs = 5LL * 1000000000LL;  // rien reçu pendant ce délai : source perdue
   int64_t retryNs = 2LL * 1000000000LL;    // nouvel essai d'ouverture / de connexion
 };
@@ -77,6 +85,12 @@ struct N2kDevice {
   // Adresse précédente du même NAME pendant cette connexion (Address Claim à une autre adresse), -1 sinon :
   // réglages d'un sondeur `<connexion>/<ancienne adresse>` à reporter (A-VALIDER Q36 c)
   int movedFrom = -1;
+};
+
+// Source vue sur une connexion Signal K (`$source`)
+struct SignalKSource {
+  std::map<std::string, uint64_t> paths;  // chemins reçus → nombre de valeurs
+  std::string origin;                     // « PGN 128267 », « DPT »… (dernière origine vue)
 };
 
 // Vérifie les réglages ; false et `err` sinon
@@ -108,6 +122,12 @@ struct ConnectionStatus {
   uint64_t n2kUnreadable = 0;   // lignes ou trames illisibles, sommes NGT-1 fausses (enregistrées quand même)
   uint64_t n2kIncomplete = 0;   // fast-packets écartés (trame perdue)
   std::map<int, N2kDevice> devices;  // adresse source → appareil
+  // NMEA 0183 : émetteurs vus (« GP », « PASHR ») → phrases reçues → nombre (A-VALIDER Q42 c bis 3 ; 64 au plus)
+  std::map<std::string, std::map<std::string, uint64_t>> emitters;
+  // Signal K
+  uint64_t skUnreadable = 0;    // messages illisibles (enregistrés quand même)
+  std::string skServer;         // nom et version du serveur (hello)
+  std::map<std::string, SignalKSource> skSources;  // `$source` → chemins reçus
   uint64_t losses = 0;          // événements source_lost
   uint64_t gnssMarks = 0;       // repères GNSS écrits
   int localPort = 0;            // UDP : port réellement écouté
@@ -132,6 +152,8 @@ class Connection {
   void emit(const char* data, size_t size);
   // NMEA 2000 : messages de l'unité reçue (repères, appareils) ; false : unité illisible
   bool n2k(std::string_view unit, int64_t mono, bool& ok);
+  // Signal K : repères (`navigation.datetime`), sources vues
+  void signalK(std::string_view msg, int64_t mono, bool& ok);
   void lose(const std::string& reason, const std::string& detail);
   bool waitStop(int64_t ns);  // vrai si l'arrêt est demandé
 
@@ -148,6 +170,7 @@ class Connection {
   int64_t lastData_ = 0;  // monotone, ns
   std::vector<char> buf_;
   std::unique_ptr<decode::N2kStream> n2k_;  // fil de la connexion seulement
+  std::string skSelf_;                      // contexte du navire (hello), fil de la connexion seulement
 };
 
 }  // namespace hb::io

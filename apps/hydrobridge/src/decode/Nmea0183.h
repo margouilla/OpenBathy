@@ -37,6 +37,13 @@ struct NmeaSentence {
 // Les vues renvoient dans `data`, qui doit rester valable.
 bool ParseNmea(std::string_view data, NmeaSentence& out);
 
+// Émetteur d'une phrase (A-VALIDER Q42 c bis 3 : source ignorable) : « GP » pour $GPGGA, l'adresse entière pour une
+// phrase propriétaire (« PASHR ») ; `sentence` : « GGA », « PASHR ». false : pas une phrase ($ ou ! puis adresse)
+bool NmeaEmitter(std::string_view s, std::string& emitter, std::string& sentence);
+
+// Jours depuis 1970-01-01 (calendrier grégorien proleptique ; aussi pour les dates de Signal K)
+int64_t DaysFromCivil(int64_t y, unsigned m, unsigned d);
+
 // Somme de contrôle présente et juste
 bool NmeaChecksumOk(std::string_view data);
 

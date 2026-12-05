@@ -53,6 +53,18 @@ simulée changés pendant un enregistrement ⇒ session fermée et nouvelle sess
 adresse de sondeur NMEA 2000 hors de 0 à 251 (ou écrite autrement qu'en chiffres sans zéro devant), choix de phrases
 du renvoi (`forward.filters`) pour une connexion NMEA 2000 (jamais renvoyée).
 
+Connexion Signal K (T12, A-VALIDER Q42) : `"kind": "signalk"`, `address` (hôte du serveur, obligatoire), `port`
+(3000 par défaut) ; pas de `format` (refusé), ni `pashr` ; jamais renvoyée vers OpenCPN (choix de phrases du
+renvoi refusé). Lecture anonyme : le serveur doit l'autoriser (signalk-server : *Security* → *Allow Readonly
+Access*) ; sinon motif « accès refusé » et détail qui le dit. Sources ignorées (A-VALIDER Q42 c bis 3, toutes
+connexions) : `connections[].ignore`, liste de noms — émetteur NMEA 0183 (`GP`, adresse entière d'une phrase
+propriétaire : `PASHR`), adresse NMEA 2000 (`35`), `$source` Signal K (`n2k.c078880010efade2`) ; absente : aucune.
+Sur la page : éditeur de la connexion, liste des sources vues (onglet État) avec une case « Ignorer » chacune ;
+une source ignorée mais pas vue reste dans la liste (« non vue »). Conseils pour signalk-server : ne pas classer
+les sources dans *Priorities* (HydroBridge lit chaque source et choisit lui-même), laisser *No correction* dans
+les positions d'antenne GNSS (*Preferences*) ; une source qui arrive aussi par une connexion directe peut être
+ignorée d'un côté.
+
 Section `gnss` (T11, A-VALIDER Q39 b ; **fichier seulement**, aucun champ sur la page) : `dr_max_s` (durée d'estime
 après laquelle les sondes passent « rejetées », 10 s par défaut, 0 à 60) et `k` (croissance de `thu` pendant
 l'estime, 0,05 par défaut, 0 à 1) ; refusés hors bornes ; enregistrés dans le brut, relus par `rejeu` ; changés
@@ -83,7 +95,11 @@ port occupé, disque…) ; `message` dans la langue du service.
   NMEA 2000 seulement, `n2k` : `messages` (messages complets), `incomplete` (fast-packets écartés), `unreadable`
   (unités illisibles, sommes NGT-1 fausses), `devices` (appareils vus sur la dorsale, par adresse croissante :
   `address`, `model` (PGN 126996, vide s'il n'est pas encore reçu), `simulated`, `moved_from` (adresse précédente
-  du même NAME 60928 pendant la session, ou `null`), `pgns` : [`pgn`, `count`]) ;
+  du même NAME 60928 pendant la session, ou `null`), `pgns` : [`pgn`, `count`]) ; connexion NMEA 0183 (T12),
+  `emitters` : émetteurs vus (`emitter` : `GP`, `PASHR`… ; `sentences` : [`sentence`, `count`] ; 64 émetteurs et
+  32 phrases chacun au plus) ; connexion Signal K (T12), `signalk` : `server` (nom et version du hello),
+  `unreadable` (messages illisibles), `sources` : [`source` (`$source`), `origin` (`PGN 128267`, `DPT`… : dernière
+  vue), `paths` : [`path`, `count`]] ; `forwarded` `false` ;
   `forward` : `enabled`, `destination`, `open`, `sent`, `filtered`, `bad_checksum`, `dropped`, `send_errors`,
   `last_error` ; `live` : `clients`, `soundings`, `batches`, `streams` (`id`, `sensor`, `rate_hz`, `simulated`,
   `order_refused`), `journal` (fichier en cours), `nav` (T08, recette 0.2) : `heading`, `attitude`, `heave` —

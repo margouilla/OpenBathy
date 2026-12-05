@@ -16,6 +16,7 @@
 #include "cli/RawSession.h"
 
 #include "decode/Nmea2000.h"
+#include "decode/SignalK.h"
 #include "io/RawReader.h"
 
 #include "bathycore/util/FileOpen.h"
@@ -181,7 +182,9 @@ service::ReplayFeed MakeReplayFeed(const RawSessionInfo& s, const std::atomic<bo
       }
       auto it = index.find(m.channel->topic);
       decode::N2kFormat nf = decode::N2kFormat::YdRaw;
-      if (it == index.end() || (m.channel->encoding != "nmea0183" && !decode::N2kFormatOfEncoding(m.channel->encoding, nf)))
+      // encodages lus par la recette : NMEA 0183, NMEA 2000, Signal K (T12)
+      if (it == index.end() || (m.channel->encoding != "nmea0183" && m.channel->encoding != decode::kSignalKEncoding &&
+                                !decode::N2kFormatOfEncoding(m.channel->encoding, nf)))
         return true;
       const std::string_view text(reinterpret_cast<const char*>(m.data), static_cast<size_t>(m.size));
       if (!sink(it->second, static_cast<int64_t>(m.logTime), text)) {

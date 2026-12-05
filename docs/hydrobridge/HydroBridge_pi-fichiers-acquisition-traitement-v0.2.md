@@ -73,7 +73,7 @@ robotique. L'essai de compilation (MSVC x86 avec la `msvcp140.dll` d'OpenCPN, Li
 | `n2k-actisense-ngt1` | un message binaire NGT-1 (BST) tel que reçu, DLE/STX compris |
 | `n2k-socketcan` | une trame CAN (identifiant 29 bits + 0 à 8 octets) |
 | `n2k-ocpn` | PGN + source + priorité + charge utile reçus par l'API d'OpenCPN (mode `via = opencpn`) |
-| `signalk-delta` | un delta JSON |
+| `signalk-delta` | un message JSON d'un serveur Signal K tel que reçu : delta, ou « hello » du serveur (un à chaque connexion) |
 | `bytes` | octets lus tels quels, sans découpage connu (sondeurs propriétaires, format à décoder plus tard) |
 
 On garde le **niveau transport** : les trames N2K ne sont pas réassemblées (fast-packet) dans le brut ; le
@@ -85,7 +85,9 @@ réassemblage est un traitement (L0 → L1). Les décodeurs se branchent sur l'e
 doublés). Une ligne coupée en fin de datagramme est enregistrée telle quelle, sans `
 ` : le décodeur la compte
 illisible. Les octets hors trame (avant DLE STX, fins de ligne isolées) ne sont pas enregistrés ; ils sont comptés.
-`n2k-socketcan`, `n2k-ocpn`, `signalk-delta` : pas encore écrits.
+`signalk-delta` : écrit depuis T12 (connexion « signalk », A-VALIDER Q42 e) : chaque message texte reçu de la
+WebSocket du serveur, tel quel (le `timestamp` des deltas n'est jamais utilisé : l'heure du message est sa
+réception). `n2k-socketcan`, `n2k-ocpn` : pas encore écrits.
 
 ### 2.3 Temps des messages
 - `log_time` : heure de réception en **ns UTC**, calculée à partir de l'horloge monotone (§ 3) ; elle ne recule

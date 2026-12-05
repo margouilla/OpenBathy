@@ -283,8 +283,31 @@ struct App::Impl {
       w.key("losses").value(s.losses).key("gnss_marks").value(s.gnssMarks);
       // T09b (A-VALIDER Q36) : format reçu ; NMEA 2000 : compteurs et appareils vus, jamais renvoyé à OpenCPN
       io::ConnectionFormat fmt = io::ConnectionFormat::Nmea0183;
-      io::ParseFormatName(s.format, fmt);
-      w.key("format").value(s.format).key("forwarded").value(!io::IsN2k(fmt));
+      if (s.format == io::FormatName(io::ConnectionFormat::SignalK)) fmt = io::ConnectionFormat::SignalK;
+      else io::ParseFormatName(s.format, fmt);
+      w.key("format").value(s.format).key("forwarded").value(io::IsNmea0183(fmt));
+      if (fmt == io::ConnectionFormat::Nmea0183) {  // émetteurs vus (A-VALIDER Q42 c bis 3 : case « Ignorer »)
+        w.key("emitters").beginArray();
+        for (const auto& kv : s.emitters) {
+          w.beginObject().key("emitter").value(kv.first).key("sentences").beginArray();
+          for (const auto& p : kv.second)
+            w.beginObject().key("sentence").value(p.first).key("count").value(p.second).endObject();
+          w.endArray().endObject();
+        }
+        w.endArray();
+      }
+      if (fmt == io::ConnectionFormat::SignalK) {  // T12 (A-VALIDER Q42) : serveur, sources vues et leurs chemins
+        w.key("signalk").beginObject().key("server").value(s.skServer).key("unreadable").value(s.skUnreadable);
+        w.key("sources").beginArray();
+        for (const auto& kv : s.skSources) {
+          w.beginObject().key("source").value(kv.first).key("origin").value(kv.second.origin).key("paths");
+          w.beginArray();
+          for (const auto& p : kv.second.paths)
+            w.beginObject().key("path").value(p.first).key("count").value(p.second).endObject();
+          w.endArray().endObject();
+        }
+        w.endArray().endObject();
+      }
       if (io::IsN2k(fmt)) {
         w.key("n2k").beginObject().key("messages").value(s.n2kMessages).key("incomplete").value(s.n2kIncomplete);
         w.key("unreadable").value(s.n2kUnreadable).key("devices").beginArray();

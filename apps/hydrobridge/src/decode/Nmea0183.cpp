@@ -49,15 +49,6 @@ std::string_view Trim(std::string_view s) {
   return s;
 }
 
-// Jours depuis 1970-01-01 (calendrier grégorien proleptique, H. Hinnant « days_from_civil »)
-int64_t DaysFromCivil(int64_t y, unsigned m, unsigned d) {
-  y -= m <= 2;
-  const int64_t era = (y >= 0 ? y : y - 399) / 400;
-  const unsigned yoe = static_cast<unsigned>(y - era * 400);
-  const unsigned doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
-  const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-  return era * 146097 + static_cast<int64_t>(doe) - 719468;
-}
 
 bool ValidDate(int y, int m, int d) {
   if (m < 1 || m > 12 || d < 1) return false;
@@ -388,6 +379,31 @@ bool NmeaAttitude(std::string_view data, NmeaAttitudeReading& out) {
   if (Real(f[4], out.pitchDeg) && std::fabs(out.pitchDeg) <= 90) out.hasPitch = true;
   if (Real(f[5], out.heaveSentenceM) && std::fabs(out.heaveSentenceM) <= 100) out.hasHeave = true;
   return out.hasHeading || out.hasRoll || out.hasPitch;
+}
+
+bool NmeaEmitter(std::string_view s, std::string& emitter, std::string& sentence) {
+  if (s.size() < 4 || (s[0] != '$' && s[0] != '!')) return false;
+  size_t end = 1;
+  while (end < s.size() && end < 12 && ((s[end] >= 'A' && s[end] <= 'Z') || (s[end] >= '0' && s[end] <= '9'))) ++end;
+  if (end < 4 || (end < s.size() && s[end] != ',' && s[end] != '*')) return false;
+  const std::string_view a = s.substr(1, end - 1);
+  if (a[0] == 'P') {
+    emitter = sentence = std::string(a);
+  } else {
+    emitter = std::string(a.substr(0, 2));
+    sentence = std::string(a.substr(2));
+  }
+  return true;
+}
+
+// Jours depuis 1970-01-01 (calendrier grégorien proleptique, H. Hinnant « days_from_civil »)
+int64_t DaysFromCivil(int64_t y, unsigned m, unsigned d) {
+  y -= m <= 2;
+  const int64_t era = (y >= 0 ? y : y - 399) / 400;
+  const unsigned yoe = static_cast<unsigned>(y - era * 400);
+  const unsigned doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+  const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+  return era * 146097 + static_cast<int64_t>(doe) - 719468;
 }
 
 }  // namespace hb::decode

@@ -2,6 +2,25 @@
 
 ## Non publié
 
+### 2026-12-05 — T12 : lecture d'un serveur Signal K, sources ignorées, recette « direct » 0.10 (A-VALIDER Q42)
+
+- **Connexion « Signal K »** (`"kind": "signalk"`, hôte, port 3000) : HydroBridge est client WebSocket du serveur
+  (`/signalk/v1/stream?subscribe=none`, abonnement « instant » aux 14 chemins lus), reconnexion toutes les
+  `retry_s` ; lecture anonyme, un refus est dit clairement (« Allow Readonly Access » du serveur). Messages
+  enregistrés tels que reçus dans le brut (canal `signalk-delta`, format C1 inchangé), relus par `rejeu` ; jamais
+  renvoyés vers OpenCPN.
+- Chaque `$source` est un appareil : sondeur `<connexion>/<$source>` ; l'état de la connexion donne le serveur, les
+  sources vues et leurs chemins ; celui d'une connexion NMEA 0183, ses émetteurs et leurs phrases.
+- **Sources ignorées** (réglage `ignore` de chaque connexion ; case « Ignorer » par source vue sur la page) :
+  émetteur NMEA 0183, adresse NMEA 2000, `$source` Signal K ; gardées dans le brut, hors de la recette.
+- **Recette « direct » 0.10** (contrat C2 v0.16 ; identifiant `direct-0.10-<empreinte>`) : instant = réception −
+  latence ; cache du serveur (1 s après le hello) écarté ; qualité GNSS reçue après sa position (0,3 s) appliquée à
+  celle-ci ; profondeur sous le transducteur seulement (DPT préférée à DBT) ; pilonnement positif vers le haut.
+  Sans Signal K ni source ignorée : mêmes sondes qu'en 0.9.
+- Essai T12 avec un vrai signalk-server 2.38.0 alimenté par HydroSim : sondes égales au calcul indépendant
+  (`tools/t12_expected.py`), rejeu = direct, vérité conforme hors des arrêts du flux (0,3 à 0,65 s toutes les 60 s,
+  mesurés pendant l'essai).
+
 ### 2026-12-04 — Recette « direct » 0.9 : incertitude verticale `tvu` (A-VALIDER Q41)
 
 - **Recette « direct » 0.9** (contrat C2 v0.15 ; identifiant `direct-0.9-<empreinte>`) : `tvu` (m, 95 %) de chaque

@@ -158,6 +158,19 @@ std::string DirectRecipeJson(const process::RecipeOptions& o) {
   }
   j.endObject().key("heave_m").value(o.tvuHeaveM).key("heave_missing_m").value(o.tvuHeaveMissingM);
   j.key("attitude_missing_deg").value(o.tvuAttitudeMissingDeg).key("draft_unknown").value("unknown").endObject();
+  // recette 0.10 (consigne T12, A-VALIDER Q42) : sources Signal K, sources ignorées
+  j.key("signal_k").beginObject().key("time").value("reception - connection latency").key("cache_s");
+  j.value(double(o.signalKCacheNs) * 1e-9).key("quality_wait_s").value(double(o.signalKQualityWaitNs) * 1e-9);
+  j.key("merge_s").value(double(o.signalKMergeNs) * 1e-9).key("paths").beginArray();
+  for (size_t i = 0; i < decode::kSignalKPathCount; ++i) j.value(decode::kSignalKPaths[i]);
+  j.endArray().endObject();
+  j.key("ignored").beginObject();
+  for (const auto& kv : o.ignoredSources) {
+    j.key(kv.first).beginArray();
+    for (const auto& n : kv.second) j.value(n);
+    j.endArray();
+  }
+  j.endObject();
   j.endObject();
   return j.str();
 }

@@ -119,6 +119,7 @@ const char* KindText(io::ConnectionKind k) {
   switch (k) {
     case io::ConnectionKind::Serial: return "serial";
     case io::ConnectionKind::Tcp: return "tcp";
+    case io::ConnectionKind::SignalK: return "signalk";
     case io::ConnectionKind::Udp: break;
   }
   return "udp";
@@ -183,11 +184,12 @@ bool ReadConfig(const Json& j, const AppConfig& base, AppConfig& out, std::vecto
       c.connections.clear();
       c.pashrVariant.clear();
       c.connectionLatencyS.clear();
+      c.ignoredSources.clear();
       for (size_t i = 0; i < a.size(); ++i) {
         Reader x(a[i], "connections[" + std::to_string(i) + "]", errors);
         if (!x.object()) continue;
         x.only({"name", "kind", "format", "device", "baud", "address", "port", "silence_s", "retry_s", "pashr",
-                "latency_s"});
+                "latency_s", "ignore"});
         io::ConnectionConfig cc;
         x.str("name", cc.name);
         if (x.has("format")) {  // A-VALIDER Q36 b ; défaut nmea0183
@@ -198,7 +200,16 @@ bool ReadConfig(const Json& j, const AppConfig& base, AppConfig& out, std::vecto
                 Tr("{0} : « nmea0183 », « yd_raw », « actisense_n2k_ascii » ou « actisense_ngt1 » attendu"),
                 {x.sub("format")}));
         }
-        if (x.has("pashr") && io::IsN2k(cc.format))
+        std::string kind = "udp";
+        x.str("kind", kind);
+        if (kind == "signalk") {  // A-VALIDER Q42 a : format imposé, port 3000 par défaut
+          cc.kind = io::ConnectionKind::SignalK;
+          cc.port = 3000;
+          if (x.has("format"))
+            errors.push_back(Format(Tr("{0} : pas de format pour une connexion Signal K"), {x.sub("format")}));
+          cc.format = io::ConnectionFormat::SignalK;
+        }
+        if (x.has("pashr") && !io::IsNmea0183(cc.format))
           errors.push_back(Format(Tr("{0} : variante de $PASHR réservée aux connexions NMEA 0183"), {x.sub("pashr")}));
         if (x.has("pashr")) {
           std::string v;
@@ -206,12 +217,22 @@ bool ReadConfig(const Json& j, const AppConfig& base, AppConfig& out, std::vecto
           if (process::PashrVariant(v)) c.pashrVariant[cc.name] = v;
           else errors.push_back(Format(Tr("{0} : « novatel », « sbg » ou « sbg_wassp » attendu"), {x.sub("pashr")}));
         }
-        std::string kind = "udp";
-        x.str("kind", kind);
         if (kind == "serial") cc.kind = io::ConnectionKind::Serial;
         else if (kind == "tcp") cc.kind = io::ConnectionKind::Tcp;
         else if (kind == "udp") cc.kind = io::ConnectionKind::Udp;
-        else errors.push_back(Format(Tr("{0} : « serial », « udp » ou « tcp » attendu"), {x.sub("kind")}));
+        else if (kind != "signalk")
+          errors.push_back(Format(Tr("{0} : « serial », « udp », « tcp » ou « signalk » attendu"), {x.sub("kind")}));
+        if (x.has("ignore")) {  // sources ignorées par la recette (A-VALIDER Q42 c bis 3)
+          const Json& ig = x.at("ignore");
+          bool ok = ig.isArray();
+          std::vector<std::string> names;
+          for (size_t k = 0; ok && k < ig.size(); ++k) {
+            ok = ig[k].type() == Json::String && !ig[k].str().empty();
+            if (ok) names.push_back(ig[k].str());
+          }
+          if (!ok) errors.push_back(Format(Tr("{0} : liste de noms de sources attendue"), {x.sub("ignore")}));
+          else if (!names.empty()) c.ignoredSources[cc.name] = names;
+        }
         x.str("device", cc.device);
         x.integer("baud", cc.baud, 1, 10000000);
         x.str("address", cc.address);
@@ -420,6 +441,7 @@ process::RecipeOptions RecipeFromConfig(const AppConfig& c) {
     if (s.latencyS > 0) o.sounderLatencyNs[s.key] = static_cast<int64_t>(std::llround(s.latencyS * 1e9));
     if (s.hasTvu) o.tvu[s.key] = s.tvu;
   }
+  for (const auto& kv : c.ignoredSources) o.ignoredSources[kv.first].insert(kv.second.begin(), kv.second.end());
   o.tvuDefault = c.tvu;
   o.tvuHeaveM = c.tvuHeaveM;
   o.tvuHeaveMissingM = c.tvuHeaveMissingM;
@@ -523,6 +545,12 @@ std::string ConfigToJson(const AppConfig& c, bool pretty, bool withDataDir, bool
     if (pv != c.pashrVariant.end()) w.key("pashr").value(pv->second);
     auto lt = c.connectionLatencyS.find(cc.name);
     if (lt != c.connectionLatencyS.end() && lt->second > 0) w.key("latency_s").value(lt->second);
+    auto ig = c.ignoredSources.find(cc.name);
+    if (ig != c.ignoredSources.end() && !ig->second.empty()) {
+      w.key("ignore").beginArray();
+      for (const auto& n : ig->second) w.value(n);
+      w.endArray();
+    }
     w.endObject();
   }
   w.endArray();

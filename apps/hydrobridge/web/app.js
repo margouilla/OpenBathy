@@ -256,6 +256,7 @@
           body.push(el('tr', null, el('td', { colspan: 6, class: 'reason' }, F(T('motif : {0}'), x.reason) +
                                        (x.detail ? ' (' + x.detail + ')' : ''))));
         if (x.n2k) body.push(el('tr', null, el('td', { colspan: 6, class: 'n2k' }, n2kBlock(x))));
+        if (x.signalk) body.push(el('tr', null, el('td', { colspan: 6, class: 'n2k' }, signalKBlock(x))));
       }
       s.append(el('table', null,
         el('thead', null, el('tr', null, el('th', null, T('Nom')), el('th', null, T('Transport')),
@@ -413,6 +414,32 @@
     return parts;
   }
 
+  // sources ignorées d'une connexion (réglages enregistrés, A-VALIDER Q42 c bis 3)
+  function ignoredOf(name) {
+    const c = config ? (config.connections || []).find((x) => x.name === name) : null;
+    return c && Array.isArray(c.ignore) ? c.ignore : [];
+  }
+  // Connexion Signal K (T12, A-VALIDER Q42 c) : serveur, sources vues (`$source`), origine et chemins reçus
+  function signalKBlock(x) {
+    const k = x.signalk;
+    const ign = ignoredOf(x.name);
+    const parts = [el('div', { class: k.unreadable ? 'warn' : '' }, el('b', null, T('Signal K')),
+      k.server ? ' · ' + k.server : null, ' · ', F(T('{0} messages illisibles'), numFmt(k.unreadable)))];
+    if (!k.sources.length) {
+      parts.push(el('p', { class: 'muted' }, T('Aucune source vue sur le serveur')));
+    } else {
+      const rows = k.sources.map((s) => el('tr', { class: ign.includes(s.source) ? 'muted' : '' },
+        el('td', null, s.source + (ign.includes(s.source) ? ' [' + T('ignorée') + ']' : '')),
+        el('td', null, s.origin || ''),
+        el('td', { class: 'pgns' }, s.paths.map((p) => p.path.replace(/^(navigation|environment)\./, '')).join(', '))));
+      parts.push(el('table', { class: 'devs' },
+        el('thead', null, el('tr', null, el('th', null, T('Source')), el('th', null, T('Origine')),
+          el('th', null, T('Chemins reçus')))),
+        el('tbody', null, rows)));
+    }
+    return parts;
+  }
+
   // « Cap : HDT (nmea, 10 Hz) — Assiette : $PASHR SBG (nmea, 10 Hz) — Pilonnement : aucun » (Q34 f) ;
   // NMEA 2000 : « Cap : PGN 127250 (n2k, HS75, 10 Hz) » (Q36 e)
   function navLine(n) {
@@ -476,10 +503,12 @@
     });
     return el('label', null, out);
   }
-  function isN2k(c) { return !!c.format && c.format !== 'nmea0183'; }
-  function kindText(k) { return { serial: T('Série'), udp: T('UDP'), tcp: T('TCP') }[k] || k; }
+  function isN2k(c) { return c.kind !== 'signalk' && !!c.format && c.format !== 'nmea0183'; }
+  function isSk(c) { return c.kind === 'signalk'; }
+  function kindText(k) { return { serial: T('Série'), udp: T('UDP'), tcp: T('TCP'), signalk: T('Signal K') }[k] || k; }
   function connText(c) {
     if (c.kind === 'serial') return c.device + ' ' + c.baud;
+    if (c.kind === 'signalk') return c.address + ':' + c.port;
     const a = c.address ? c.address : T('toutes les interfaces');
     return c.kind === 'tcp' ? c.address + ':' + c.port : a + ' : ' + c.port;
   }
@@ -519,6 +548,9 @@
       el('p', { class: 'muted' }, T('Position du transducteur par rapport au point de position GNSS (antenne ou centrale)')),
       m.connections.some(isN2k)
         ? el('p', { class: 'muted' }, T("NMEA 2000 : connexion/adresse de l'appareil, par exemple n2k/35 (adresses vues dans l'onglet État)"))
+        : null,
+      m.connections.some(isSk)
+        ? el('p', { class: 'muted' }, T("Signal K : connexion/source, par exemple sk/n2k.c078880010efade2 (sources vues dans l'onglet État)"))
         : null);
     if (m.sounders.length) {
       const rows = m.sounders.map((s, i) => {
@@ -564,6 +596,11 @@
          lbl(input(fw, 'hbsim', { check: true }), T('Renvoyer $PHBSIM (marque de simulation)'))),
       el('h3', null, T('Par connexion')));
     for (const c of m.connections) {
+      if (isSk(c)) {  // A-VALIDER Q42 e : jamais renvoyée, pas de choix
+        fwd.append(el('div', { class: 'row' }, el('b', null, c.name),
+          el('span', { class: 'muted' }, T('Signal K : jamais renvoyée (OpenCPN se connecte lui-même au serveur)'))));
+        continue;
+      }
       if (isN2k(c)) {  // A-VALIDER Q36 d : jamais renvoyée, pas de choix
         fwd.append(el('div', { class: 'row' }, el('b', null, c.name),
           el('span', { class: 'muted' }, T('NMEA 2000 : jamais renvoyée (OpenCPN se connecte lui-même à la passerelle)'))));
@@ -611,13 +648,49 @@
     form.replaceChildren(...[g, conns, snd, att, fwd, raw, live, net, msg, actions].filter((x) => x));
   }
 
+  // Sources vues sur la connexion (onglet État) avec une case « Ignorer » chacune (A-VALIDER Q42 c bis 3) : une
+  // source ignorée reste dans le brut, la recette ne la lit pas. Sources ignorées non vues : gardées dans la liste.
+  function sourcesEditor(c) {
+    const x = st ? st.sources.find((s) => s.name === c.name) : null;
+    const seen = [];  // [nom, description]
+    if (x && x.signalk) for (const s of x.signalk.sources) seen.push([s.source, s.origin || '']);
+    else if (x && x.n2k) for (const d of x.n2k.devices)
+      seen.push([String(d.address), (d.model || T('modèle inconnu')) + ' · PGN ' + d.pgns.map((p) => p.pgn).join(', ')]);
+    else if (x && x.emitters) for (const e of x.emitters) seen.push([e.emitter, e.sentences.map((p) => p.sentence).join(', ')]);
+    const ign = Array.isArray(c.ignore) ? c.ignore : [];
+    for (const n of ign) if (!seen.some((s) => s[0] === n)) seen.push([n, T('non vue')]);
+    const box = el('div', { class: 'line' }, el('h3', null, T('Sources vues')));
+    if (!seen.length) {
+      box.append(el('p', { class: 'muted' }, T("Aucune source vue (connexion à enregistrer et à démarrer d'abord)")));
+      return box;
+    }
+    box.append(el('p', { class: 'muted' }, T("Source ignorée : gardée dans le brut, ni sondes ni position ni cap tirés d'elle")));
+    for (const [name, desc] of seen) {
+      const cb = el('input', { type: 'checkbox', disabled: !canCommand() });
+      cb.checked = ign.includes(name);
+      cb.addEventListener('change', () => {
+        const l = (Array.isArray(c.ignore) ? c.ignore : []).filter((n) => n !== name);
+        if (cb.checked) l.push(name);
+        if (l.length) c.ignore = l; else delete c.ignore;
+        touch();
+      });
+      box.append(el('div', null, lbl(cb, T('Ignorer')), ' ', el('b', null, name), desc ? ' · ' + desc : null));
+    }
+    return box;
+  }
+
   function connEditor(c) {
     const box = el('div', { class: 'sub' });
     const draw = () => {
-      const kind = select(c, 'kind', [['serial', T('Série')], ['udp', T('UDP')], ['tcp', T('TCP')]], () => {
+      const wasSk = isSk(c);
+      const kind = select(c, 'kind', [['serial', T('Série')], ['udp', T('UDP')], ['tcp', T('TCP')], ['signalk', T('Signal K')]], () => {
         if (c.kind === 'serial') { delete c.address; delete c.port; c.device = c.device || ''; c.baud = c.baud || 4800; }
-        else { delete c.device; delete c.baud; c.address = c.address || ''; c.port = c.port || 10110; }
-        draw();
+        else if (c.kind === 'signalk') {  // A-VALIDER Q42 a : format imposé, port 3000, jamais renvoyée
+          delete c.device; delete c.baud; delete c.format; delete c.pashr;
+          c.address = c.address || 'localhost'; c.port = 3000;
+          model.forward.filters = model.forward.filters.filter((x) => x.connection !== c.name);
+        } else { delete c.device; delete c.baud; c.address = c.address || ''; c.port = wasSk || !c.port ? 10110 : c.port; }
+        renderSettings();  // renvoi et sondeurs dépendent du type
       });
       // format (A-VALIDER Q36 b) : choisir une passerelle propose son transport habituel
       const fv = { format: c.format || 'nmea0183' };
@@ -639,8 +712,11 @@
         }
         renderSettings();  // renvoi et sondeurs dépendent du format
       });
-      const parts = [lbl(T('Nom'), input(c, 'name')), lbl(T('Format'), format), lbl(T('Type'), kind)];
-      if (c.kind === 'serial') {
+      const parts = [lbl(T('Nom'), input(c, 'name')), isSk(c) ? null : lbl(T('Format'), format), lbl(T('Type'), kind)];
+      if (isSk(c)) {
+        parts.push(lbl(T('Hôte du serveur'), input(c, 'address', { placeholder: 'localhost, 192.168.1.10' })),
+                   lbl(T('Port'), input(c, 'port', { num: true, int: true })));
+      } else if (c.kind === 'serial') {
         parts.push(lbl(T('Port série'), input(c, 'device', { placeholder: 'COM3, /dev/ttyUSB0' })),
                    lbl(T('Débit'), select(c, 'baud', [4800, 9600, 19200, 38400, 57600, 115200].map((b) => [b, String(b)]),
                                           () => { c.baud = Number(c.baud); })));
@@ -654,14 +730,15 @@
       parts.push(lbl(T('Délai de silence (s)'), input(c, 'silence_s', { num: true })),
                  lbl(T('Nouvel essai (s)'), input(c, 'retry_s', { num: true })),
                  lbl(T('Latence (s)'), input(c, 'latency_s', { num: true })));
-      if (!isN2k(c))  // variante de $PASHR : NMEA 0183 seulement (Q36 b)
+      if (!isN2k(c) && !isSk(c))  // variante de $PASHR : NMEA 0183 seulement (Q36 b)
         parts.push(lbl(T('Variante de $PASHR'), select(pv, 'pashr', [['', T('— non réglée —')],
           ['novatel', T('NovAtel / Trimble (pilonnement vers le haut)')],
           ['sbg', T('SBG Ellipse (pilonnement vers le bas)')],
           ['sbg_wassp', T('SBG, sortie WASSP (pilonnement vers le haut)')]],
           () => { if (pv.pashr) c.pashr = pv.pashr; else delete c.pashr; })));
+      parts.push(sourcesEditor(c));
       parts.push(el('button', { type: 'button', onclick: () => { editing = -1; renderSettings(); } }, T('Valider')));
-      box.replaceChildren(...parts);
+      box.replaceChildren(...parts.filter((x) => x));
     };
     draw();
     return box;

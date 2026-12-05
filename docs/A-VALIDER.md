@@ -1425,3 +1425,8 @@ NMEA 0183 et en NMEA 2000 ; l'écart entre ces chemins est mesuré, T10b).
      comptée comme perdue. Vaut pour toutes les connexions (Signal K, NMEA 2000, émetteurs NMEA 0183).
 - **Recommandation** : c bis 3.
 - **Réponse** (2026-12-05) : **c bis 3** (case « Ignorer » par source, réglage `ignore` de la connexion).
+- **Fait** (2026-12-05, T12) : connexion Signal K, sources ignorées, recette 0.10, contrat C2 v0.16 ; essai sur la
+  capture du vrai serveur. Constat : le flux s'arrête 0,3 à 0,65 s toutes les 60 s (serveur ou HydroSim) ; les
+  sondes proches sont alors datées en retard (jusqu'à 1,9 m à 3 m/s). Le `timestamp` du serveur ne réparerait que
+  la moitié des chemins (horloge du serveur pour NMEA 2000, DPT, DBT, GGA) ; d1 reste donc en vigueur. À vérifier
+  par l'auteur, quand il le voudra : décocher « Allow Readonly Access » et lire le motif affiché par HydroBridge.

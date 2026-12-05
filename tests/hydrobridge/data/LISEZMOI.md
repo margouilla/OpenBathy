@@ -232,3 +232,40 @@ $py = "..\HydroSim\.venv\Scripts\python.exe"; $d = "tests\hydrobridge\data"
 py -3 tools\t11_expected.py                                                        # écrit (--check : vérifie)
 py -3 tools\t11_expected.py --verite $d\hydrosim_verite_t11.tsv --defauts $d\hydrosim_defauts_t11.tsv
 ```
+
+## T12 : lecture d'un serveur Signal K (recette 0.10, A-VALIDER Q42)
+
+Capture d'un **vrai serveur Signal K** (signalk-server 2.38.0, sur la machine de l'auteur) alimenté par HydroSim
+(données SIMULÉES), outil `tools/capture_signalk.py` : `set_t12.json` (celui de T11, sorties UDP vers le serveur :
+`yd` → 10140, `sonde0183` → 10141, `gnss0183` → 10142), 240 s en temps réel ; en même temps, abonnement WebSocket au
+serveur (chemins lus par HydroBridge, sans jeton).
+
+- `hydrosim_signalk_t12.tsv` : format de `make_nmea_capture.py` ; lignes `yd`, `sonde0183`, `gnss0183` : écritures de
+  HydroSim vers le serveur (jamais lues par HydroBridge) ; lignes `sk` : messages reçus du serveur, au µs (heure de
+  réception ramenée au temps simulé), dont le « hello » et les 12 valeurs du cache du serveur avant le départ (t < 0).
+- `hydrosim_verite_t12.tsv`, `hydrosim_defauts_t12.tsv` : vérité et défauts (ceux de T11).
+- `hydrosim_c2_attendu_t12.tsv` : sondes attendues (`tools/t12_expected.py`, règles en tête du script ; le reste :
+  `t11_expected.py`) ; sondeurs `n2k.c078880010efade2` (DST810 en NMEA 2000) et `sonde0183.SD`.
+
+Essais : `hydrobridge_recette_t12` (C++ = calcul indépendant, à la ns près pour l'horloge et les compteurs :
+`hydrobridge_t12_compteurs`), `hydrobridge_t12_attendu` (reproduit), `hydrobridge_verite_t12` (seuils de T11 ; à
+part, comptées et affichées sans seuil : les sondes des 2 premières secondes — 1 s de cache du serveur écartée — et
+celles à moins de 0,5 s d'un arrêt mesuré : positions 129025 reçues du serveur plus de 0,1 s après leur écriture par
+HydroSim, 0,3 à 0,65 s toutes les 60 s à 18, 78, 138 et 198 s, sinon 11 ms en médiane), `hydrobridge_signalk`
+(messages, réglages, recette sur des messages fabriqués, connexion à un serveur WebSocket local), `hydrobridge_cli`
+(messages de la capture rejoués par un serveur WebSocket local : rejeu = direct).
+
+Mesuré (`hydrobridge_verite_t12`) : RTK fixe 0,074 / 0,60 m (moyenne quadratique / maximum), RTK flottant 0,34 /
+0,51 m, Garmin 2,2 / 3,5 m, estime du Garmin 1,7 / 2,4 m, estime de HydroBridge 0,15 / 0,28 m ; près des arrêts :
+1,0 / 1,9 m (29 sondes) ; `tvu` dépassée par 1,1 % (NMEA 2000) et 1,7 % (NMEA 0183) des sondes (pilonnement du HS75 absent du flux du
+serveur : forfait de 0,25 m).
+
+Refaire la capture (serveur Signal K démarré, connexions UDP 10140 « yd » au format YD RAW, 10141 et 10142 en
+NMEA 0183, « Allow Readonly Access » coché) :
+
+```powershell
+$py = "..\HydroSim\.venv\Scripts\python.exe"; $d = "tests\hydrobridge\data"
+& $py tools\capture_signalk.py --hydrosim ..\HydroSim --serveur 127.0.0.1:3000 --duree 240
+py -3 tools\t12_expected.py                                                        # écrit (--check : vérifie)
+py -3 tools\t12_expected.py --verite $d\hydrosim_verite_t12.tsv --defauts $d\hydrosim_defauts_t12.tsv
+```

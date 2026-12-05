@@ -465,12 +465,12 @@ int TestRecipeVessel() {
     o5.transducerDepth.clear();  // immersion inconnue : profondeur sous le transducteur, tvu inconnue
     CHECK(std::isnan(run(o5).tvu) && single == 4);
   }
-  {  // identifiant de la recette : version 0.9 (Q41), réglages du navire et latences dans la description
+  {  // identifiant de la recette : version 0.10 (Q42), réglages du navire et latences dans la description
     process::RecipeOptions o2 = o;
     o2.offset["sonde/SD"] = {{1.0, 0.3, 3.8}};
     o2.pashrVariant["gnss"] = "sbg";
     const std::string js = service::DirectRecipeJson(o2);
-    CHECK(js.find("\"version\":\"0.9\"") != std::string::npos);
+    CHECK(js.find("\"version\":\"0.10\"") != std::string::npos);
     // recettes 0.7 (T11b), 0.8 (Q40) : table de précision, termes de cap et de temps de thu décrits
     CHECK(js.find("\"thu\":{\"confidence\":0.95") != std::string::npos &&
           js.find("\"heading_error_deg\":1") != std::string::npos &&
@@ -495,7 +495,7 @@ int TestRecipeVessel() {
     CHECK(js.find("\"clock\":{\"reference\":\"gnss\"") != std::string::npos);
     CHECK(js.find("\"offset_m\":{\"sonde/SD\":[1,0.3,3.8]}") != std::string::npos);
     CHECK(js.find("\"pashr\":{\"gnss\":\"sbg\"}") != std::string::npos);
-    CHECK(service::DirectRecipeId(o2).compare(0, 11, "direct-0.9-") == 0);
+    CHECK(service::DirectRecipeId(o2).compare(0, 12, "direct-0.10-") == 0);
     process::RecipeOptions o3 = o2;  // latence réglée : autre recette
     o3.sounderLatencyNs["sonde/SD"] = 200000000;
     CHECK(service::DirectRecipeJson(o3).find("\"latency_s\":{\"sounders\":{\"sonde/SD\":0.2}") !=
@@ -1040,7 +1040,7 @@ int TestService(const fs::path& base, const std::vector<Line>& capture, const Ex
   bathycore::model::HbjReader rd;
   CHECK(rd.open(files[0], err));
   CHECK(rd.count() == sa.size() && rd.header().simulated && !rd.header().zrefDatum);
-  CHECK(rd.header().json.find("\"recipe\":\"direct-0.9-") != std::string::npos);
+  CHECK(rd.header().json.find("\"recipe\":\"direct-0.10-") != std::string::npos);
   // thu dans le journal : bit 7 du masque, enregistrements de 56 octets (contrat C2 v0.13) ; tvu : bit 0 (v0.15)
   CHECK((rd.header().fieldMask & bathycore::model::mask::kThu) && rd.header().recordSize == 56);
   CHECK(rd.header().fieldMask & bathycore::model::mask::kTvu);

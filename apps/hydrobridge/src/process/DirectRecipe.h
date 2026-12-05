@@ -116,6 +116,24 @@
 //    (`tvu`, sinon `tvuDefault`) ; pilonnement : `tvuHeaveM` s'il est appliqué, sinon `tvuHeaveMissingM` —, plus
 //    le bras de levier horizontal du sondeur × sin(`tvuAttitudeMissingDeg`) quand l'assiette n'est pas appliquée ;
 //    inconnue si l'immersion l'est (profondeur sous le transducteur).
+// Recette 0.10 (consigne T12, A-VALIDER Q42) : sources Signal K (connexion d'encodage `signalk-delta`). Chaque
+//    `$source` est un appareil (clé de sondeur, récepteur GNSS : `<connexion>/<$source>`). Instant de chaque valeur :
+//    réception − latence de la connexion (le `timestamp` du serveur n'est pas lu) ; `navigation.datetime` : repère
+//    d'horloge. Valeurs reçues moins de `signalKCacheNs` après le « hello » d'une connexion : dernières valeurs gardées
+//    par le serveur, écartées et comptées. Position : qualité (`methodQuality`, satellites, HDOP) de la dernière reçue
+//    de la même source ; le serveur envoie la qualité d'un message après sa position (129029, GGA) : chaque position
+//    ouvre une « seconde » de `signalKMergeNs`, et une qualité reçue dans cette seconde corrige la position retenue
+//    si elle vient du même PGN ou, venue de NMEA 0183 (`source.sentence`), de n'importe quelle phrase (GGA après RMC,
+//    comme la fusion de RMC et GGA) ; une position d'une autre phrase NMEA 0183 dans la seconde (GGA après RMC) est
+//    écartée. Sans qualité encore reçue : NMEA 0183, code 1 en attendant ; sinon (129025 avant tout 129029), position
+//    écartée jusqu'à `signalKQualityWaitNs` après la première, puis code 1. Qualité de code non valable : fix perdu
+//    annoncé.
+//    Route et vitesse fond (valeurs séparées) rattachées à la dernière position quand les deux sont reçues à moins
+//    de `signalKMergeNs` (comme 129026). Profondeur :
+//    `belowTransducer` ; chemin DPT, DBT (DPT remplace DBT, `source.sentence`) ou unique. Cap vrai (rang 0), sinon
+//    magnétique + déclinaison de la même source (rang 2) ; assiette et pilonnement (positif vers le haut).
+//    Sources ignorées (`ignoredSources`, A-VALIDER Q42 c bis 3, toutes connexions : émetteur NMEA 0183, adresse
+//    NMEA 2000, `$source`) : rien n'en est lu (comptées).
 // Phrases à somme fausse ou absente, unités N2K illisibles : jamais utilisées (elles sont dans le brut).
 // onSentence : fils des connexions ; poll et lectures d'état : fil du service. Toutes les méthodes sont sûres entre
 // fils.
@@ -124,6 +142,7 @@
 #include "bathycore/model/Hbj.h"
 
 #include "decode/Nmea2000.h"
+#include "decode/SignalK.h"
 #include "process/Clock.h"
 #include "process/PathOffset.h"
 
@@ -134,6 +153,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -179,6 +199,11 @@ struct RecipeOptions {
   double tvuHeaveM = 0.05;            // pilonnement appliqué (écart-type, m)
   double tvuHeaveMissingM = 0.25;     // pilonnement non appliqué : forfait (écart-type, m)
   double tvuAttitudeMissingDeg = 5;   // assiette non appliquée : bras de levier horizontal × sin(cet angle)
+  // recette 0.10 (A-VALIDER Q42) : sources ignorées par connexion (émetteur 0183, adresse N2K, `$source`)
+  std::map<std::string, std::set<std::string>> ignoredSources;
+  int64_t signalKCacheNs = 1000000000LL;        // après le « hello » : valeurs du cache du serveur, écartées
+  int64_t signalKQualityWaitNs = 3000000000LL;  // position sans `methodQuality` : code 1 après ce délai
+  int64_t signalKMergeNs = 300000000LL;         // RMC et GGA d'une même seconde (positions de phrases différentes)
   bool useHeading = true, useAttitude = true, useHeave = true;  // « auto » / « none » (Q34 b)
   // variante de $PASHR par connexion : « novatel », « sbg », « sbg_wassp » ; absente : pilonnement écarté
   std::map<std::string, std::string> pashrVariant;
@@ -300,6 +325,10 @@ struct RecipeCounters {
   uint64_t gnssSwitches = 0;    // changements de récepteur
   uint64_t hbDeadReckoning = 0; // sondes à l'estime de HydroBridge
   uint64_t weakGeometry = 0;    // sondes douteuses : HDOP élevé ou trop peu de satellites
+  // recette 0.10 (A-VALIDER Q42)
+  uint64_t ignored = 0;            // messages ou valeurs de sources ignorées
+  uint64_t signalKCached = 0;      // valeurs Signal K du cache du serveur (après le « hello »), écartées
+  uint64_t signalKUnreadable = 0;  // messages Signal K illisibles
 };
 
 // Horloge de la recette (état visible, info, rejeu)
@@ -451,6 +480,9 @@ class DirectRecipe {
   void onDepth(int source, const std::string& talker, int path, int64_t mono, double below, bool hasOffset,
                double offset);
   void onN2k(int source, int64_t mono, const decode::N2kMessage& m);
+  void onSignalK(int source, int64_t mono, std::string_view msg);
+  void onSignalKValue(int source, int64_t mono, const decode::SignalKValue& v);
+  bool ignoredSource(int source, const std::string& name) const;
   void addN2kSample(int source, const decode::N2kMessage& m, Quantity q, int64_t mono);
   bool resolve(const Pending& p, int64_t nowMono, bathycore::model::Sounding& out, bool& wait, bool& system);
   // Recette 0.6 : position reçue d'un récepteur (contrôles, piste, choix) ; `merge` : même seconde 0183 (RMC + GGA)
@@ -538,6 +570,27 @@ class DirectRecipe {
   std::vector<std::deque<int64_t>> recent_;    // par flux : mono des sondes des 10 dernières s
   std::vector<bool> simSource_;                // $PHBSIM vu sur la connexion (N2K : produit HydroSim, 126996)
   std::vector<std::unique_ptr<decode::N2kStream>> n2k_;  // par source ; nul pour NMEA 0183
+  // Signal K (recette 0.10) : état par connexion et par `$source`
+  struct SkDevice {
+    bool hasVar = false;
+    double varDeg = 0;                  // déclinaison (magneticVariation)
+    double cog = -1, sog = -1;          // route (°) et vitesse fond (m/s) reçues séparément
+    int64_t cogRecv = -1, sogRecv = -1;
+    int64_t firstPos = -1;              // réception de la première position (attente de la qualité)
+    bool quality = false;               // `methodQuality` reçue
+    // « seconde » ouverte par la dernière position : réception, origine (phrase ou PGN), position retenue
+    int64_t epochRecv = -1;
+    std::string epochOrigin;
+    bool epochNmea = false, epochAccepted = false;
+  };
+  struct SkConn {
+    bool sk = false;                    // connexion Signal K
+    std::string self;                   // contexte du navire (hello)
+    int64_t cacheUntil = 0;             // fin des valeurs du cache après le hello
+    bool hello = false;
+    std::map<std::string, SkDevice> dev;
+  };
+  std::vector<SkConn> sk_;
   RecipeCounters cnt_;
   std::map<ProviderKey, Provider> providers_;
   ProviderKey sel_[kQuantities] = {{-1, std::string()}, {-1, std::string()}, {-1, std::string()}};

@@ -153,7 +153,16 @@ DirectRecipe::DirectRecipe(const RecipeOptions& o, std::vector<RecipeSource> sou
   for (const auto& sc : src_) {
     decode::N2kFormat f = decode::N2kFormat::YdRaw;
     n2k_.push_back(decode::N2kFormatOfEncoding(sc.encoding, f) ? std::make_unique<decode::N2kStream>(f) : nullptr);
+    SkConn c;
+    c.sk = sc.encoding == decode::kSignalKEncoding;
+    sk_.push_back(c);
   }
+}
+
+bool DirectRecipe::ignoredSource(int source, const std::string& name) const {
+  if (o_.ignoredSources.empty() || source < 0 || source >= static_cast<int>(src_.size())) return false;
+  auto it = o_.ignoredSources.find(src_[static_cast<size_t>(source)].name);
+  return it != o_.ignoredSources.end() && it->second.count(name) > 0;
 }
 
 double DirectRecipe::draft(int source, const std::string& talker, bool& known, std::array<double, 3>& offset) const {
@@ -1000,7 +1009,13 @@ void DirectRecipe::onSentence(int source, int64_t mono, std::string_view s) {
   if (decode::N2kStream* ns = n2k_[static_cast<size_t>(source)].get()) {
     std::vector<decode::N2kMessage> msgs;
     ns->push(s, msgs);
-    for (const auto& m : msgs) onN2k(source, mono, m);
+    for (const auto& m : msgs) {
+      if (ignoredSource(source, std::to_string(m.source))) {  // A-VALIDER Q42 c bis 3
+        ++cnt_.ignored;
+        continue;
+      }
+      onN2k(source, mono, m);
+    }
     cnt_.n2kMessages = cnt_.n2kIncomplete = cnt_.n2kUnreadable = 0;
     for (const auto& x : n2k_)
       if (x) {
@@ -1010,10 +1025,21 @@ void DirectRecipe::onSentence(int source, int64_t mono, std::string_view s) {
       }
     return;
   }
+  if (sk_[static_cast<size_t>(source)].sk) {
+    onSignalK(source, mono, s);
+    return;
+  }
   if (s.size() > 8 && s.compare(0, 8, "$PHBSIM,") == 0 && decode::NmeaChecksumOk(s)) {
     if (!simSource_[source]) changed_ = true;
     simSource_[source] = true;
     return;
+  }
+  if (!o_.ignoredSources.empty()) {  // A-VALIDER Q42 c bis 3 : émetteur de la phrase (« GP », « PASHR »)
+    std::string emitter, sentence;
+    if (decode::NmeaEmitter(s, emitter, sentence) && ignoredSource(source, emitter)) {
+      ++cnt_.ignored;
+      return;
+    }
   }
   int64_t gnssUtc = 0;
   std::string kind;
@@ -1099,6 +1125,209 @@ void DirectRecipe::onSentence(int source, int64_t mono, std::string_view s) {
   }
   onDepth(source, d.talker, d.kind == decode::DepthSentence::Dpt ? 1 : 2, mono, d.belowTransducer, d.hasOffset,
           d.offset);
+}
+
+void DirectRecipe::onSignalK(int source, int64_t mono, std::string_view msg) {
+  SkConn& c = sk_[static_cast<size_t>(source)];
+  std::vector<decode::SignalKValue> values;
+  const decode::SignalKKind k = decode::ReadSignalK(msg, c.self, values);
+  if (k == decode::SignalKKind::Unreadable) {
+    ++cnt_.signalKUnreadable;
+    return;
+  }
+  if (k == decode::SignalKKind::Hello) {  // (re)connexion : les valeurs qui suivent aussitôt viennent du cache
+    c.hello = true;
+    c.cacheUntil = mono + o_.signalKCacheNs;
+    return;
+  }
+  if (k != decode::SignalKKind::Delta) return;
+  if (c.hello && mono < c.cacheUntil) {
+    cnt_.signalKCached += values.size();
+    return;
+  }
+  for (const auto& v : values) {
+    if (ignoredSource(source, v.source)) {
+      ++cnt_.ignored;
+      continue;
+    }
+    onSignalKValue(source, mono, v);
+  }
+}
+
+void DirectRecipe::onSignalKValue(int source, int64_t mono, const decode::SignalKValue& v) {
+  constexpr double kRadToDeg = 180.0 / 3.14159265358979323846;
+  SkDevice& d = sk_[static_cast<size_t>(source)].dev[v.source];
+  const auto key = std::make_pair(source, v.source);
+  const std::string origin = v.pgn >= 0 ? "PGN " + std::to_string(v.pgn) : v.sentence;
+  const std::string label = "Signal K" + (origin.empty() ? std::string() : " (" + origin + ")");
+  const std::string& p = v.path;
+  const bool num = v.value.type() == bathycore::util::Json::Number;
+  if (p == "navigation.datetime") {
+    int64_t utc = 0;
+    if (decode::SignalKTime(v.value.str(), utc)) clockMark(source, v.source, label, mono, utc);
+    return;
+  }
+  const bool nmea = !v.sentence.empty();  // venue d'une phrase NMEA 0183
+  if (p == "navigation.gnss.methodQuality" || p == "navigation.gnss.satellites" ||
+      p == "navigation.gnss.horizontalDilution") {
+    int code = -1;
+    if (p == "navigation.gnss.methodQuality") {
+      code = decode::SignalKMethodQuality(v.value.str());
+      if (code < 0) return;
+    } else if (!num) {
+      return;
+    }
+    Gnss& g = receiver(key);
+    g.n2kQuality = true;
+    if (code >= 0) {
+      d.quality = true;
+      g.n2kFix = code;
+    } else if (p == "navigation.gnss.satellites") {
+      g.n2kSats = static_cast<int>(v.value.num());
+    } else {
+      g.n2kHdop = v.value.num();
+    }
+    // qualité de la seconde ouverte par la dernière position (même PGN, ou NMEA 0183 : fusion de GGA) : la corrige
+    if (d.epochAccepted && mono - d.epochRecv < o_.signalKMergeNs && (nmea ? d.epochNmea : origin == d.epochOrigin) &&
+        !g.fixes.empty() && g.fixes.back().recv == d.epochRecv) {
+      Fix& f = g.fixes.back();
+      if (code >= 0) f.fix = code;
+      else if (p == "navigation.gnss.satellites") f.sats = g.n2kSats;
+      else f.hdop = g.n2kHdop;
+      mergePosition(key, g, mono);
+    }
+    if (code >= 0 && !ValidCode(code)) {  // fix perdu annoncé (comme un 129029 sans position)
+      g.lostRecv = mono;
+      selectReceiver(mono);
+      syncTrack(primary_);
+    }
+    return;
+  }
+  if (p == "navigation.position") {
+    const auto& lat = v.value["latitude"];
+    const auto& lon = v.value["longitude"];
+    if (lat.type() != bathycore::util::Json::Number || lon.type() != bathycore::util::Json::Number) return;
+    if (d.firstPos < 0) d.firstPos = mono;
+    Gnss& g = receiver(key);
+    // RMC et GGA d'une même seconde : la première position reçue est retenue, l'autre écartée
+    if (nmea && d.epochNmea && mono - d.epochRecv < o_.signalKMergeNs && v.sentence != d.epochOrigin) return;
+    int code = g.n2kFix;
+    if (!d.quality) {
+      if (!nmea && mono - d.firstPos < o_.signalKQualityWaitNs) return;  // qualité attendue (NMEA 2000)
+      code = 1;  // autonome en attendant (NMEA 0183 : qualité de la même seconde reçue ensuite)
+    }
+    d.epochRecv = mono;
+    d.epochOrigin = origin;
+    d.epochNmea = nmea;
+    d.epochAccepted = false;
+    const int64_t tau = mono - connLatency(source);
+    if (!g.fixes.empty() && tau < g.fixes.back().mono) {
+      ++cnt_.timeBackwards;
+      return;
+    }
+    Fix f;
+    f.mono = tau;
+    f.recv = mono;
+    f.lat = lat.num();
+    f.lon = lon.num();
+    f.fix = code;
+    f.fromGga = true;
+    f.sats = d.quality ? g.n2kSats : -1;
+    f.hdop = d.quality ? g.n2kHdop : -1;
+    g.sentence = label;
+    d.epochAccepted = addPosition(key, g, f, mono);
+    return;
+  }
+  if (p == "navigation.courseOverGroundTrue" || p == "navigation.speedOverGround") {
+    if (!num) return;
+    if (p == "navigation.speedOverGround") {
+      d.sog = v.value.num();
+      d.sogRecv = mono;
+    } else {
+      d.cog = std::fmod(v.value.num() * kRadToDeg + 360.0, 360.0);
+      d.cogRecv = mono;
+    }
+    // les deux de la même seconde (129026, RMC) : rattachées à la dernière position de la source
+    if (d.cogRecv >= 0 && d.sogRecv >= 0 && d.sog >= 0 && std::llabs(d.cogRecv - d.sogRecv) < o_.signalKMergeNs) {
+      auto it = gnss_.find(key);
+      if (it != gnss_.end()) attachCourse(it->second, d.cog, d.sog, mono);
+      d.cogRecv = d.sogRecv = -1;  // une fois
+    }
+    return;
+  }
+  if (p == "navigation.speedThroughWater") {
+    if (!num) return;
+    const int64_t tau = mono - connLatency(source);
+    if (stw_.empty() || tau >= stw_.back().mono) stw_.push_back({tau, v.value.num()});
+    while (!stw_.empty() && tau - stw_.front().mono > kKeepFixesNs) stw_.pop_front();
+    return;
+  }
+  if (p == "navigation.magneticVariation") {
+    if (num) {
+      d.hasVar = true;
+      d.varDeg = v.value.num() * kRadToDeg;
+    }
+    return;
+  }
+  if (p == "environment.depth.belowTransducer") {
+    if (!num) return;
+    const int path = v.sentence == "DPT" ? 1 : v.sentence == "DBT" ? 2 : 3;
+    onDepth(source, v.source, path, mono, v.value.num(), false, 0);
+    return;
+  }
+  // cap, assiette, pilonnement : instant = réception − latence de la connexion ; jamais avant le précédent
+  const int64_t tau = mono - connLatency(source);
+  const auto later = [&](const std::deque<Sample>& q) {
+    if (q.empty() || tau >= q.back().mono) return true;
+    ++cnt_.timeBackwards;
+    return false;
+  };
+  Quantity q = kHeading;
+  int rank = 0;
+  std::string what;
+  if (p == "navigation.headingTrue" || p == "navigation.headingMagnetic") {
+    if (!o_.useHeading || !num) return;
+    double h = v.value.num() * kRadToDeg;
+    if (p == "navigation.headingMagnetic") {
+      if (!d.hasVar) return;  // magnétique sans déclinaison : inutilisable
+      h += d.varDeg;
+      rank = 2;
+    }
+    h = std::fmod(h + 720.0, 360.0);
+    what = rank == 0 ? ":headingTrue" : ":headingMagnetic";
+    auto& dq = providers_[ProviderKey(source, v.source + what)].heading;
+    if (!later(dq)) return;
+    dq.push_back({tau, h});
+  } else if (p == "navigation.attitude") {
+    if (!o_.useAttitude) return;
+    const auto& r = v.value["roll"];
+    const auto& pt = v.value["pitch"];
+    const bool hr = r.type() == bathycore::util::Json::Number, hp = pt.type() == bathycore::util::Json::Number;
+    if (!hr && !hp) return;
+    what = ":attitude";
+    Provider& pv = providers_[ProviderKey(source, v.source + what)];
+    if (!later(pv.roll) || !later(pv.pitch)) return;
+    if (hr) pv.roll.push_back({tau, r.num() * kRadToDeg});
+    if (hp) pv.pitch.push_back({tau, pt.num() * kRadToDeg});
+    q = kAttitude;
+  } else if (p == "navigation.heave") {
+    if (!o_.useHeave || !num) return;
+    what = ":heave";
+    auto& dq = providers_[ProviderKey(source, v.source + what)].heave;
+    if (!later(dq)) return;
+    dq.push_back({tau, v.value.num()});  // positif vers le haut (comme le PGN 127252)
+    heaveSeen_ = true;
+    q = kHeave;
+  } else {
+    return;
+  }
+  const ProviderKey pk(source, v.source + what);
+  Provider& pv = providers_[pk];
+  pv.source = source;
+  pv.sentence = label;
+  addSample(pk, q, rank, mono);
+  for (auto* dq : {&pv.heading, &pv.roll, &pv.pitch, &pv.heave})
+    while (!dq->empty() && mono - dq->front().mono > kKeepFixesNs) dq->pop_front();
 }
 
 int DirectRecipe::stateOf(const Fix& f, int64_t mono, bool& dr, bool& weak) const {

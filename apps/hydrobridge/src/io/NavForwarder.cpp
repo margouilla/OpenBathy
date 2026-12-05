@@ -101,7 +101,16 @@ bool CheckForwardConfig(const ForwardConfig& f, const std::vector<ConnectionConf
       err = Format(Tr("renvoi : connexion inconnue « {0} »"), {r.connection});
       return false;
     }
-    // A-VALIDER Q36 d : une connexion NMEA 2000 n'est jamais renvoyée, un choix de phrases n'y a pas de sens
+    // A-VALIDER Q36 d, Q42 e : une connexion NMEA 2000 ou Signal K n'est jamais renvoyée, un choix de phrases n'y a
+    // pas de sens
+    const bool sk = std::any_of(conns.begin(), conns.end(), [&](const ConnectionConfig& c) {
+      return c.name == r.connection && c.format == ConnectionFormat::SignalK;
+    });
+    if (sk) {
+      err = Format(Tr("renvoi : la connexion Signal K « {0} » n'est jamais renvoyée (pas de choix de phrases)"),
+                   {r.connection});
+      return false;
+    }
     const bool n2k = std::any_of(conns.begin(), conns.end(), [&](const ConnectionConfig& c) {
       return c.name == r.connection && IsN2k(c.format);
     });

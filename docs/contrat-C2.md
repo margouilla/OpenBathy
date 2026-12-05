@@ -1,12 +1,17 @@
-# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.15)
+# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.16)
 
-Statut : **v0.15 du 2026-12-04** (incertitudes `thu` et `tvu`, recette 0.9). Protocole **2.0** inchangé pour BathyView ; les commandes
+Statut : **v0.16 du 2026-12-05** (sources Signal K, recette 0.10). Protocole **2.0** inchangé pour BathyView ; les commandes
 de la page web (types ajoutés, `proto` 2.1) sont décrites à part : [`hydrobridge/interface-commande.md`](hydrobridge/interface-commande.md).
 Implémenté :
 `hello`, `status`, `soundings`, `journal`, `session_end`, `fetch` (sondes), `fetch_end`, `error` — messages dans
 `libs/c2` (une seule implémentation pour les deux produits), transport WebSocket dans `libs/net` (CivetWeb 1.16),
 service dans `apps/hydrobridge/src/service/`, client du direct dans BathyView. `tiles` et `contacts` : pas encore
 (un `fetch` de tuiles ou de contacts reçoit seulement `fetch_end`).
+
+Changements de la v0.16 depuis la v0.15 (T12, A-VALIDER Q42 ; aucun changement de format des messages ni du `.hbj`) :
+- Recette « direct » **0.10** (§ 3 bis) : sources lues sur un **serveur Signal K** (connexion « signalk », une source
+  par `$source` ; flux de sondes « Sondeur `<$source>` ») et **sources ignorées** par connexion (réglage `ignore`) ;
+  identifiant `direct-0.10-<empreinte>`. Sans connexion Signal K ni source ignorée : mêmes sondes qu'en 0.9.
 
 Changements de la v0.15 depuis la v0.14 (A-VALIDER Q41 ; aucun changement de format des messages ni du `.hbj`) :
 - Recette « direct » **0.9** (§ 2 bis, § 3 bis) : **`tvu`** (incertitude verticale à 95 %) calculée pour chaque
@@ -320,7 +325,7 @@ Valeurs par défaut : `tvu` ≈ 0,26 m à 10 m, 0,28 m à 15 m ; 0,56 m à 15 m 
 - Option : HydroBridge réduit lui-même (`zref = datum`, `datum` = « ZH », « IGN69 »…) quand il dispose d'une meilleure information (marégraphe en direct, GNSS RTK en hauteur ellipsoïdale). BathyView n'applique alors aucune marée. Cette option exige un fix 4 (RTK fixe) ; en 5 la réduction est faite mais la sonde passe « douteux » ; en dessous, retour à `zref = surface`.
 - BathyView ne doit jamais deviner : sans `zref`, le message est refusé.
 
-## 3 bis. Recette « direct » (v0.6 à v0.15)
+## 3 bis. Recette « direct » (v0.6 à v0.16)
 
 Première production de sondes en direct, à partir des phrases NMEA 0183 des connexions directes (identifiant
 `direct-0.1-<empreinte>`, description JSON dans l'entête du `.hbj`) :
@@ -463,6 +468,32 @@ octets, masque `tvu`, `fix`, `thu`). Description JSON : `tvu` (`confidence` 0,95
 vérité) au-delà de `tvu` pour 3,3 % des sondes du DST810 en NMEA 2000 et 2,1 % en NMEA 0183, pilonnement appliqué
 (médiane 0,09 m, p95 0,27 m) ; 1,1 % et 0,8 % avec le pilonnement « ne pas corriger » (au plus 5 % demandé dans les
 deux cas).
+
+**Recette « direct » 0.10** (v0.16, T12, A-VALIDER Q42 ; identifiant `direct-0.10-<empreinte>`) : la 0.9 plus les
+sources Signal K et les sources ignorées.
+- **Signal K** : HydroBridge est client WebSocket d'un serveur (`ws://hôte:port/signalk/v1/stream?subscribe=none`,
+  puis abonnement « instant » aux chemins lus) ; lecture anonyme. Chemins : `navigation.position`,
+  `navigation.gnss.methodQuality` (→ `fix`, § 2 bis), `.satellites`, `.horizontalDilution`,
+  `navigation.courseOverGroundTrue`, `navigation.speedOverGround`, `navigation.headingTrue` (sinon
+  `headingMagnetic` + `magneticVariation` de la même source), `navigation.attitude`, `navigation.heave` (positif
+  vers le haut), `navigation.speedThroughWater`, `navigation.datetime` (repère d'horloge),
+  `environment.depth.belowTransducer` (seulement : immersion et bras de levier de HydroBridge). Chaque `$source`
+  est un appareil : sondeur et récepteur GNSS `<connexion>/<$source>`. Instant d'une mesure : réception − latence
+  de la connexion (sondes : − latence du sondeur) ; le `timestamp` des deltas n'est jamais lu. Les valeurs reçues
+  moins de 1 s après le « hello » d'une connexion (cache du serveur) sont écartées. Le serveur envoie la qualité d'un
+  message après sa position (129029, GGA) : chaque position ouvre une « seconde » de 0,3 s où une qualité du même
+  PGN (ou, venue de NMEA 0183, de n'importe quelle phrase) la corrige ; une position d'une autre phrase NMEA 0183
+  dans la seconde (GGA après RMC) est écartée. DPT et DBT d'une même source : DPT retenue (chemins de § 3 bis).
+  Jamais renvoyées vers OpenCPN.
+- **Sources ignorées** (`connections[].ignore`, toutes connexions) : émetteur NMEA 0183 (`GP` ; adresse entière
+  d'une phrase propriétaire, `PASHR`), adresse NMEA 2000 (`35`), `$source` Signal K ; ce qui en vient reste dans le
+  brut mais n'entre pas dans la recette (ni sonde, ni position, ni cap…) ; compté. Description JSON : `signal_k`
+  (`time`, `cache_s`, `quality_wait_s`, `merge_s`, `paths`) et `ignored` (connexion → sources) ; changer les
+  sources ignorées change l'identifiant.
+- Essai T12 (vrai signalk-server 2.38.0 alimenté par HydroSim, défauts de T11) : sondes du C++ égales au calcul
+  indépendant ; erreur horizontale RTK fixe 0,074 / 0,60 m (moyenne quadratique / maximum), comme en T11, sauf près
+  des arrêts du flux mesurés pendant l'essai (0,3 à 0,65 s toutes les 60 s) : jusqu'à 1,9 m à 3 m/s, les
+  messages retardés étant datés à leur réception.
 
 **Écart entre deux chemins** (consigne T10 point 4, A-VALIDER Q37 b ; information, jamais appliqué, hors des
 sondes) : quand un même transducteur arrive par deux chemins (DST810 en NMEA 0183 et en NMEA 2000), le décalage

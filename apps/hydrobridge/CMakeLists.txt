@@ -20,12 +20,14 @@ set(HB_MCAP_INCLUDE ${OPENBATHY_ROOT}/deps/mcap-cpp-2.2.0/cpp/mcap/include)
 
 find_package(Threads REQUIRED)
 
-# ---- hb_decode : décodeurs par encodage (NMEA 0183 : heures ZDA / RMC, profondeurs DPT / DBT, positions RMC / GGA)
+# ---- hb_decode : décodeurs par encodage (NMEA 0183, NMEA 2000, Signal K)
 add_library(hb_decode STATIC
   src/decode/Nmea0183.h
   src/decode/Nmea0183.cpp
   src/decode/Nmea2000.h
-  src/decode/Nmea2000.cpp)
+  src/decode/Nmea2000.cpp
+  src/decode/SignalK.h
+  src/decode/SignalK.cpp)
 target_include_directories(hb_decode PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(hb_decode PRIVATE bathycore::util)
 set_target_properties(hb_decode PROPERTIES POSITION_INDEPENDENT_CODE ON
@@ -46,6 +48,7 @@ add_library(hb_io STATIC
   src/io/N2kFramer.cpp
   src/io/Transport.h
   src/io/Transport.cpp
+  src/io/SignalKTransport.cpp
   src/io/Connection.h
   src/io/Connection.cpp
   src/io/NavForwarder.h
@@ -54,7 +57,7 @@ add_library(hb_io STATIC
   src/io/Acquisition.cpp)
 target_include_directories(hb_io PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_include_directories(hb_io SYSTEM PUBLIC ${HB_MCAP_INCLUDE})
-target_link_libraries(hb_io PUBLIC bathycore::util hb_decode Threads::Threads)
+target_link_libraries(hb_io PUBLIC bathycore::util bathycore::net hb_decode Threads::Threads)
 if(WIN32)
   target_link_libraries(hb_io PUBLIC ws2_32 iphlpapi)
 endif()
@@ -265,6 +268,20 @@ if(HB_BUILD_TESTS)
       --compteurs ${_hb_t10}/compteurs_t11_${_gw}.txt)
     set_tests_properties(hydrobridge_recette_t11_${_gw} PROPERTIES FIXTURES_SETUP hb_t11_${_gw})
   endforeach()
+  # recette 0.10 (T12, A-VALIDER Q42) : capture d'un vrai serveur Signal K alimenté par HydroSim (défauts de T11) :
+  # messages reçus du serveur lus par une connexion Signal K, sondes comparées au calcul indépendant
+  # (tools/t12_expected.py) ; compteurs écrits pour hydrobridge_t12_compteurs
+  add_test(NAME hydrobridge_recette_t12 COMMAND test_recipe_capture
+    --capture ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_signalk_t12.tsv
+    --expected ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_c2_attendu_t12.tsv
+    --nav "Signal K (PGN 127250),Signal K (PGN 127257),-" --horloge gnss --pc-decalage 2.1 --pc-derive 30
+    --compteurs ${_hb_t10}/compteurs_t12.txt)
+  set_tests_properties(hydrobridge_recette_t12 PROPERTIES FIXTURES_SETUP hb_t12)
+  # Signal K et sources ignorées (T12, A-VALIDER Q42) : messages, dates, réglages, recette sur des messages
+  # fabriqués, connexion à un serveur WebSocket local qui joue un serveur Signal K (brut, repères, reconnexion, refus)
+  add_executable(test_signalk ${OPENBATHY_ROOT}/tests/hydrobridge/test_signalk.cpp)
+  target_link_libraries(test_signalk PRIVATE hb_app)
+  add_test(NAME hydrobridge_signalk COMMAND test_signalk --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_signalk)
   # modèle d'horloge et latences (T10) : enveloppe basse, sauts, source, recette 0.4 sur des phrases fabriquées
   # (heure GNSS, rejeu = direct, heure du PC, $PASHR, saut), réglages latency_s
   add_executable(test_clock ${OPENBATHY_ROOT}/tests/hydrobridge/test_clock.cpp)
@@ -297,7 +314,8 @@ if(HB_BUILD_TESTS)
     --capture-t08 ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_nmea0183_t08.tsv
     --capture-t09 ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_n2k_t09.tsv
     --capture-t10 ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_n2k_t10.tsv
-    --capture-t11 ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_n2k_t11.tsv)
+    --capture-t11 ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_n2k_t11.tsv
+    --capture-t12 ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_signalk_t12.tsv)
   set_tests_properties(hydrobridge_cli PROPERTIES TIMEOUT 300 FIXTURES_SETUP hb_cli_csv)
 
   # page web : syntaxe du JavaScript (Node.js, s'il est là ; présent sur les machines de la CI)
@@ -367,6 +385,18 @@ if(HB_BUILD_TESTS)
       COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/t11_expected.py
               --verite ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_verite_t11.tsv
               --defauts ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_defauts_t11.tsv)
+    # recette 0.10 (T12) : sondes attendues reproduites ; horloge et compteurs GNSS de l'essai C++ identiques au calcul
+    # indépendant ; vérité : seuils de T11, hors arrêts mesurés du serveur Signal K et début de la lecture
+    add_test(NAME hydrobridge_t12_attendu
+      COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/t12_expected.py --check)
+    add_test(NAME hydrobridge_t12_compteurs
+      COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/t12_expected.py
+              --compteurs ${_hb_t10}/compteurs_t12.txt)
+    set_tests_properties(hydrobridge_t12_compteurs PROPERTIES FIXTURES_REQUIRED hb_t12)
+    add_test(NAME hydrobridge_verite_t12
+      COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/t12_expected.py
+              --verite ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_verite_t12.tsv
+              --defauts ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_defauts_t12.tsv)
     add_test(NAME hydrobridge_verite_t08
       COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/c2_expected.py --cas t08
               --verite ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_verite_t08.tsv)

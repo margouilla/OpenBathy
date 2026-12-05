@@ -61,7 +61,7 @@ bool Acquisition::start(const RawSessionOptions& session, const std::vector<Conn
   for (size_t i = 0; i < connections.size(); ++i) {
     SentenceSink s;
     // connexion NMEA 2000 : jamais renvoyée vers OpenCPN, qui se connecte lui-même à la passerelle (A-VALIDER Q36 d)
-    NavForwarder* f = IsN2k(connections[i].format) ? nullptr : fwd;
+    NavForwarder* f = IsNmea0183(connections[i].format) ? fwd : nullptr;
     if (sink || f) {
       const int index = static_cast<int>(i);
       s = [sink, fwd = f, index](int, int64_t mono, std::string_view sentence) {
