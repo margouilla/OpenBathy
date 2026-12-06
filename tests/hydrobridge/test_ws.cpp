@@ -909,6 +909,13 @@ int TestService(const fs::path& base, const std::vector<Line>& capture, const Ex
   }
   CloseSock(udp);
   SleepMs(static_cast<int>(scale(so.recipe.positionWaitNs) / 1000000) + 1500);  // dernières sondes, derniers lots
+  // et toutes les sondes attendues reçues par A avant le fetch complet (CI macOS : la dernière sonde sortie après
+  // l'attente fixe, fetch à 378 sur 379)
+  CHECK(WaitFor([&] {
+    std::vector<c2::LiveSounding> v;
+    A.copy(0, 0, v);
+    return v.size() >= ex.s.size();
+  }));
 
   // client brut : version refusée
   {
