@@ -9,6 +9,8 @@
   sur une machine chargée). L'écriture au brut et la livraison à la recette se font désormais d'un seul tenant.
 - Essai T12 : les arrêts du flux de 0,3 à 0,65 s toutes les 60 s viennent de signalk-server, pas de HydroSim
   (`tools/hydrosim_retard.py`).
+- Essai : lecture d'un serveur Signal K et de la dorsale NMEA 2000 en même temps (capture T12) : sources du
+  serveur ignorées, pas de doublon, pilonnement pris sur la dorsale, rejeu identique au direct (A-VALIDER Q44).
 
 ### 2026-12-06 — T13 : SocketCAN, NMEA 2000 lu sur un bus CAN de Linux (A-VALIDER Q43)
 

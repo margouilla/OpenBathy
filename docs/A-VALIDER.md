@@ -1517,3 +1517,64 @@ connexion SocketCAN étant une connexion NMEA 2000 de plus).
   sur bus virtuel `vcan` (CI). **Reste à faire : essai sur une vraie carte CAN** (matériel emprunté, acheté ou essai
   par une tierce personne), quand l'auteur aura un Raspberry Pi. Écart avec la question : l'instant de réception
   n'est pas l'horodatage du noyau mais la lecture par HydroBridge, comme pour les autres connexions (DECISIONS).
+
+## Q44 — 2026-12-06 — Signal K : arrêts du serveur, pilonnement absent, double lecture (§ 6.2, points 1 et 4)
+
+Suite de Q42 (essai T12 avec un vrai signalk-server 2.38.0, données SIMULÉES par HydroSim). Trois constats :
+
+- **Arrêts** : le serveur retient tous ses messages 0,3 à 0,65 s toutes les 60 s, puis les livre d'un coup
+  (4 positions en 7 ms). Rien n'est perdu. Ils viennent du serveur : HydroSim seul ne prend jamais plus de 23,5 ms
+  de retard (`tools/hydrosim_retard.py`). L'horodatage `timestamp` du serveur ne sert à rien ici : il est posé après
+  l'arrêt (écart à la médiane au plus 27 ms pendant les arrêts). HydroBridge date chaque mesure à sa réception
+  (Q42 d 1) : une profondeur retenue est placée là où le bateau sera 0,3 à 0,65 s plus tard (jusqu'à 1,9 m à
+  3 m/s). Sur la capture T12, 29 sondes en 4 minutes.
+- **Pilonnement** : le serveur ne convertit pas le PGN 127252 en `navigation.heave`. Par Signal K seul, les
+  profondeurs ne sont pas corrigées de la houle (`tvu` : forfait de 0,25 m, Q41 c).
+- **Double lecture vérifiée** (essai `hydrobridge_cli`, capture T12, sans matériel) : connexion Signal K et
+  connexion NMEA 2000 directe (passerelle YD RAW) sur la même dorsale, sources NMEA 2000 du serveur ignorées sur
+  la connexion Signal K (`"ignore"`, Q42 c bis 3). Résultat : deux flux seulement (DST810 par la dorsale, sondeur
+  NMEA 0183 par le serveur), aucun doublon, pilonnement pris sur la dorsale, rejeu identique au direct. Cela marche
+  donc déjà ; il faut seulement le savoir et écrire la liste des sources à ignorer.
+
+**a) Arrêts du serveur** (recette « direct » 0.11 ; le brut ne change pas et le rejeu reste identique au direct,
+quel que soit le choix) :
+  1. **Redater** (recommandé) : HydroBridge reconnaît un arrêt (connexion Signal K muette plus de 0,25 s alors
+     qu'elle reçoit d'habitude plusieurs messages par dixième de seconde, puis rafale). Chaque valeur reçue dans la
+     rafale (profondeur, position, cap, assiette) est redatée à la cadence de sa source : la précédente plus
+     l'intervalle habituel, jamais après son arrivée. Le retard qui reste (irrégularité de la cadence, quelques
+     millisecondes) est ajouté à `thu`. Une source sans cadence régulière n'est pas redatée : ses sondes prennent
+     l'état « douteuse » (2).
+  2. **Marquer** : sondes reçues dans une rafale gardées mais à l'état « douteuse » (visible dans BathyView) ;
+     environ 2 par minute et par sondeur.
+  3. **Élargir seulement `thu`** du retard estimé × vitesse : sondes gardées telles quelles, incertitude honnête.
+  4. **Rien** : la parade est de lire la dorsale en direct (c) ; Signal K reste pour ce qui n'existe que là.
+
+**b) Pilonnement absent par Signal K : avertissement sur la carte *Direct*** (ligne « Cap — Assiette —
+Pilonnement »), quand une connexion Signal K est active, le pilonnement réglé sur « automatique » et aucune source
+de pilonnement vue depuis 30 s :
+```
+Pilonnement : aucun — le serveur Signal K ne le transmet pas ; pour l'avoir, lisez aussi la dorsale NMEA 2000
+(passerelle ou SocketCAN)
+Heave: none — the Signal K server does not provide it; to get it, also read the NMEA 2000 backbone (gateway or SocketCAN)
+```
+  1. **Comme montré** (recommandé ; vous l'avez accepté en principe le 2026-12-06, il reste le texte).
+  2. Autre texte (à écrire).
+  3. Documentation seulement.
+
+**c) Double lecture : choix automatique de la connexion directe.** Un appareil NMEA 2000 lu à la fois en direct et
+par le serveur a le même identifiant des deux côtés : le serveur le nomme `n2k.<NAME>` (`n2k.c078880010efade2`
+pour le DST810), et HydroBridge lit ce même NAME sur la dorsale (PGN 60928, appareils vus de T09b). HydroBridge
+peut donc reconnaître seul le doublon.
+  1. **Automatique** (recommandé si la double lecture est courante à bord) : les valeurs d'un appareil vu en direct
+     sont écartées de la connexion Signal K ; la page le dit dans les appareils vus (« lu en direct sur n2k ») ;
+     `"ignore"` reste pour les cas particuliers.
+  2. **À la main seulement** (comme aujourd'hui) : liste `"ignore"` à écrire ; la documentation explique comment.
+- La double lecture (serveur Signal K et passerelle ou carte CAN sur la même dorsale) est-elle selon vous un cas
+  courant à bord ?
+
+**d) Signaler les deux constats aux développeurs de signalk-server** (arrêts de 60 s, PGN 127252 non converti) :
+un ticket public sur leur dépôt GitHub, rédigé par moi en anglais, envoyé par vous (publication : votre accord).
+  1. Oui, préparer le texte.
+  2. Non.
+- Sur votre installation, des greffons (plugins) de signalk-server sont-ils actifs ? Un traitement périodique
+  (enregistrement, statistiques) pourrait expliquer l'arrêt toutes les 60 s.

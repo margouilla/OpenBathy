@@ -1164,8 +1164,154 @@ int TestSignalKSession(const fs::path& base, const std::vector<Line>& capture) {
       PrintDiff(i, a[i], b[i]);
   CHECK(diff == 0);
   CHECK(c.run({"info", dir.u8string(), "--json"}) == 0 && c.said("\"encoding\":\"signalk-delta\""));
-  std::printf("Signal K (T12) : %zu messages d'un serveur rejoués, %zu sondes, rejeu identique au direct : OK\n",
-              msgs.size() + 1, a.size());
+  std::string names;
+  for (const auto& kv : ha[0].streams) {
+    const auto n = std::count_if(a.begin(), a.end(), [&](const model::Sounding& x) { return x.stream == kv.first; });
+    names += kv.second + " : " + std::to_string(n) + " ; ";
+  }
+  std::printf("Signal K (T12) : %zu messages d'un serveur rejoués, flux %s%zu sondes, rejeu identique au direct : OK\n",
+              msgs.size() + 1, names.c_str(), a.size());
+  return 0;
+}
+
+
+// Double lecture (A-VALIDER Q44, vérification) : serveur Signal K ET dorsale NMEA 2000 lue en direct (passerelle YD
+// RAW en UDP), la même capture T12 (le serveur était alimenté par la sortie « yd »). Sources NMEA 2000 ignorées sur la
+// connexion Signal K (HS75, DST810) : pas de doublon, le pilonnement vient de la dorsale (le serveur ne le convertit
+// pas), le sondeur 0183 vient toujours du serveur ; rejeu = direct.
+int TestDualSession(const fs::path& base, const std::vector<Line>& capture) {
+  const fs::path dir = base / "session_t12_double";
+  fs::create_directories(dir);
+  std::string hello;
+  std::vector<const Line*> lines;  // « sk » et « yd », dans l'ordre de la capture
+  size_t skCount = 0;
+  for (const Line& l : capture) {
+    if (l.t >= 60.0 || (l.output != "sk" && l.output != "yd")) continue;
+    if (l.output == "sk" && hello.empty()) {
+      hello = l.bytes;  // première ligne : hello du serveur
+      continue;
+    }
+    if (l.output == "sk") ++skCount;
+    lines.push_back(&l);
+  }
+  std::stable_sort(lines.begin(), lines.end(), [](const Line* a, const Line* b) { return a->t < b->t; });
+  CHECK(hello.find("\"self\"") != std::string::npos && skCount > 3000);
+  bathycore::net::WsServer srv;
+  std::mutex m;
+  std::vector<bathycore::net::WsServer::ClientId> clients;
+  bathycore::net::WsServer::Options wo;
+  wo.address = "127.0.0.1";
+  wo.port = 0;
+  wo.path = "/signalk/v1/stream";
+  wo.threads = 4;
+  bathycore::net::WsServer::Handlers wh;
+  wh.onOpen = [&](bathycore::net::WsServer::ClientId c, const bathycore::net::WsPeer&) {
+    std::lock_guard<std::mutex> lk(m);
+    clients.push_back(c);
+    srv.sendText(c, hello);
+  };
+  std::string err;
+  CHECK(srv.start(wo, wh, err));
+  const std::string registry =
+      R"({"format":"hydrobridge-config/1","simulation":true,"connections":[{"name":"sk","kind":"signalk",)"
+      R"("address":"127.0.0.1","port":)" + std::to_string(srv.port()) +
+      R"(,"latency_s":0.05,"ignore":["n2k.c0789100e82c18d6","n2k.c078880010efade2"]},)"
+      R"({"name":"n2k","port":1457,"format":"yd_raw"}],"sounders":[{"key":"n2k/35","transducer_depth_m":0.6,)"
+      R"("offset_m":[1.0,0.3,3.8]},{"key":"sk/sonde0183.SD","transducer_depth_m":0.6,)"
+      R"("offset_m":[1.0,0.3,3.8],"latency_s":0.2}]})";
+  app::AppConfig rc;
+  bool isConfig = false;
+  std::vector<std::string> errs;
+  CHECK(app::RegistryConfig(registry, rc, isConfig, errs) && isConfig && rc.connections.size() == 2);
+  service::ServiceOptions so;
+  so.raw.dir = dir.u8string();
+  so.raw.hbVersion = "0.0.0-essai";
+  so.raw.simulated = true;
+  so.raw.hydrosimSession = "T12";
+  so.raw.registryJson = registry;
+  so.recipe = app::RecipeFromConfig(rc);
+  for (auto c : rc.connections) {
+    if (c.name == "n2k") {
+      c.kind = io::ConnectionKind::Udp;
+      c.address = "127.0.0.1";
+      c.port = 0;
+      c.retryNs = 500000000;
+    }
+    so.connections.push_back(c);
+  }
+  so.wsAddress = "127.0.0.1";
+  so.wsPort = 0;
+  so.forward.enabled = false;
+  service::Service svc;
+  CHECK(svc.start(so));
+  int n2kPort = 0;
+  CHECK(WaitFor([&] {
+    for (const auto& c : svc.connections())
+      if (c.name == "n2k" && c.localPort > 0) n2kPort = c.localPort;
+    std::lock_guard<std::mutex> lk(m);
+    return n2kPort > 0 && !clients.empty();
+  }));
+  bathycore::net::WsServer::ClientId client;
+  {
+    std::lock_guard<std::mutex> lk(m);
+    client = clients[0];
+  }
+  Sock udp = socket(AF_INET, SOCK_DGRAM, 0);
+  CHECK(udp != kNoSock);
+  const sockaddr_in to = Loopback(n2kPort);
+  const double speed = 20.0;
+  const int64_t t0 = MonoNs() + 300000000;
+  for (const Line* l : lines) {
+    const int64_t wait = t0 + static_cast<int64_t>(std::max(0.0, l->t) * 1e9 / speed) - MonoNs();
+    if (wait > 0) std::this_thread::sleep_for(std::chrono::nanoseconds(wait));
+    if (l->output == "sk") {
+      CHECK(srv.sendText(client, l->bytes));
+      continue;
+    }
+    for (size_t p = 0; p < l->bytes.size();) {  // une trame YD RAW par datagramme
+      const size_t q = l->bytes.find('\n', p) + 1;
+      sendto(udp, l->bytes.data() + p, static_cast<int>(q - p), 0, reinterpret_cast<const sockaddr*>(&to), sizeof to);
+      p = q;
+    }
+  }
+  CloseSock(udp);
+  SleepMs(500);
+  const process::RecipeNav nav = svc.recipeNav();
+  CHECK(nav.heave.known && nav.heave.source == 1);  // pilonnement : connexion n2k (dorsale)
+  CHECK(svc.stop());
+  srv.stop();
+
+  const auto live = Glob(dir, ".hbj");
+  CHECK(live.size() == 1);
+  std::vector<model::Sounding> a, b;
+  std::vector<cli::JournalFile> ha, hb;
+  std::string e;
+  CHECK(cli::ReadSoundings(live, a, ha, e));
+  CHECK(a.size() > 300u);
+  // deux flux seulement : DST810 par la dorsale, sondeur 0183 par le serveur ; aucun par les sources ignorées
+  std::string names;
+  for (const auto& kv : ha[0].streams) {
+    const auto n = std::count_if(a.begin(), a.end(), [&](const model::Sounding& x) { return x.stream == kv.first; });
+    names += kv.second + " : " + std::to_string(n) + " ; ";
+  }
+  CHECK(ha[0].streams.size() == 2 && names.find("n2k.c07") == std::string::npos);
+  Cli c;
+  CHECK(c.run({"rejeu", dir.u8string()}) == 0);
+  const auto rj = Glob(dir / "rejeu", ".hbj");
+  CHECK(rj.size() == 1);
+  CHECK(cli::ReadSoundings(rj, b, hb, e));
+  if (a.size() != b.size()) {
+    std::printf("rejeu double lecture : %zu sondes, direct : %zu\n", b.size(), a.size());
+    c.dump();
+    return 1;
+  }
+  size_t diff = 0;
+  for (size_t i = 0; i < a.size(); ++i)
+    if (!SameSounding(a[i], b[i]) && diff++ < 5)
+      PrintDiff(i, a[i], b[i]);
+  CHECK(diff == 0);
+  std::printf("Signal K + dorsale (T12) : flux %s%zu sondes, pilonnement de la dorsale, rejeu identique au direct : OK\n",
+              names.c_str(), a.size());
   return 0;
 }
 
@@ -1372,6 +1518,7 @@ int Run(const std::vector<std::string>& args) {
   if (!fail && !captureT10.empty()) fail = TestN2kSession(dir, captureT10, "yd", true);
   if (!fail && !captureT11.empty()) fail = TestGnssSession(dir, captureT11);
   if (!fail && !captureT12.empty()) fail = TestSignalKSession(dir, captureT12);
+  if (!fail && !captureT12.empty()) fail = TestDualSession(dir, captureT12);
   if (fail) {
     std::printf("ÉCHEC : fichiers gardés dans %s\n", dir.u8string().c_str());
     return 1;
