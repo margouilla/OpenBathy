@@ -239,6 +239,9 @@ void Connection::lose(const std::string& reason, const std::string& detail) {
 }
 
 void Connection::emit(const char* data, size_t size) {
+  // écriture et livraison à la recette d'un seul tenant (voir RawRecorder::deliveryMutex) : sans lui, une autre
+  // connexion pouvait livrer un message plus récent entre l'horodatage et la livraison (rejeu ≠ direct)
+  std::lock_guard<std::mutex> order(rec_.deliveryMutex());
   bool back = false;
   {
     std::lock_guard<std::mutex> lk(m_);

@@ -27,6 +27,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -113,9 +114,15 @@ class RawRecorder {
   // Essais : arrêt brutal simulé (plus rien n'atteint le disque : ni bloc en cours, ni résumé, ni pied)
   void crashForTests();
 
+  // Ordre de livraison : tenu par une connexion de l'écriture d'un message (write, repères) jusqu'à sa livraison à
+  // la recette, pour que la recette du direct reçoive les messages de toutes les connexions dans l'ordre de leurs
+  // heures du brut, comme le rejeu. Pris avant tout autre verrou du recorder ou de la recette.
+  std::mutex& deliveryMutex() { return delivery_; }
+
  private:
   struct Impl;
   std::unique_ptr<Impl> d_;
+  std::mutex delivery_;
 };
 
 }  // namespace hb::io

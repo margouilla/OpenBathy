@@ -2,6 +2,14 @@
 
 ## Non publié
 
+### 2026-12-06 — Direct : messages livrés à la recette dans l'ordre du brut
+
+- Correction : avec plusieurs connexions, la recette du direct pouvait recevoir un message avant un plus ancien
+  d'une autre connexion, et écarter alors une mesure que le rejeu gardait (rejeu différent du direct, rarement,
+  sur une machine chargée). L'écriture au brut et la livraison à la recette se font désormais d'un seul tenant.
+- Essai T12 : les arrêts du flux de 0,3 à 0,65 s toutes les 60 s viennent de signalk-server, pas de HydroSim
+  (`tools/hydrosim_retard.py`).
+
 ### 2026-12-06 — T13 : SocketCAN, NMEA 2000 lu sur un bus CAN de Linux (A-VALIDER Q43)
 
 - **Connexion « SocketCAN (Linux) »** (`"kind": "socketcan"`, `interface` : `can0` par défaut) : lecture d'un bus

@@ -52,6 +52,7 @@
 #include <map>
 #include <string>
 #include <system_error>
+#include <mutex>
 #include <thread>
 #include <vector>
 
@@ -822,6 +823,67 @@ int TestFailures(const fs::path& base) {
 }
 
 // ================================================================ 5. outil mcap
+// Ordre de livraison (échec intermittent de la CI macOS, rejeu ≠ direct) : plusieurs connexions inondées en même
+// temps ; la recette (sink) doit recevoir les messages dans l'ordre de leurs heures du brut, comme le rejeu qui relit
+// le brut dans cet ordre. Avant la correction, l'heure était prise dans RawRecorder::write et le message livré
+// après, hors verrou : une autre connexion pouvait livrer entre les deux un message plus récent.
+int TestDeliveryOrder(const fs::path& dir) {
+  constexpr int kConns = 4, kEach = 3000;
+  std::vector<ConnectionConfig> cfg;
+  for (int i = 0; i < kConns; ++i) {
+    ConnectionConfig u;
+    u.name = "u" + std::to_string(i);
+    u.kind = ConnectionKind::Udp;
+    u.address = "127.0.0.1";
+    u.port = 0;
+    cfg.push_back(u);
+  }
+  fs::create_directories(dir / "ordre");
+  std::mutex sm;
+  std::vector<std::pair<int, int64_t>> got;  // (connexion, heure du brut) dans l'ordre de livraison
+  got.reserve(kConns * kEach);
+  Acquisition acq;
+  CHECK(acq.start(Session(dir / "ordre"), cfg, [&](int conn, int64_t mono, std::string_view) {
+    std::lock_guard<std::mutex> lk(sm);
+    got.emplace_back(conn, mono);
+  }));
+  std::vector<int> ports(kConns, 0);
+  for (int k = 0; k < 200; ++k) {
+    const auto st = acq.status();
+    bool all = true;
+    for (int i = 0; i < kConns; ++i) {
+      ports[static_cast<size_t>(i)] = Find(st, cfg[static_cast<size_t>(i)].name)->localPort;
+      all = all && ports[static_cast<size_t>(i)] > 0;
+    }
+    if (all) break;
+    SleepMs(10);
+  }
+  for (int p : ports) CHECK(p > 0);
+  std::vector<std::thread> th;
+  for (int i = 0; i < kConns; ++i)
+    th.emplace_back([&, i] {
+      Sock u = socket(AF_INET, SOCK_DGRAM, 0);
+      const sockaddr_in to = Loopback(ports[static_cast<size_t>(i)]);
+      const std::string msg = "$GPZDA,100000.00,26,11,2026,00,00*65\r\n";
+      for (int k = 0; k < kEach; ++k) {
+        sendto(u, msg.data(), static_cast<int>(msg.size()), 0, reinterpret_cast<const sockaddr*>(&to), sizeof to);
+        if (k % 20 == 19) std::this_thread::sleep_for(std::chrono::microseconds(200));
+      }
+      CloseSock(u);
+    });
+  for (auto& t : th) t.join();
+  SleepMs(500);
+  CHECK(acq.stop());
+  size_t backwards = 0;
+  for (size_t k = 1; k < got.size(); ++k)
+    if (got[k].second < got[k - 1].second) ++backwards;
+  std::printf("ordre de livraison : %zu messages de %d connexions, %zu livrés avant un plus ancien\n", got.size(),
+              kConns, backwards);
+  // datagrammes perdus par le noyau quand sa file de réception déborde (vu sous Linux) : sans effet sur l'ordre
+  CHECK(got.size() > static_cast<size_t>(kConns * kEach / 10) && backwards == 0);
+  return 0;
+}
+
 int RunTool(const std::string& tool, const std::string& verb, const std::string& file) {
 #if defined(_WIN32)
   const std::string cmd = "\"\"" + tool + "\" " + verb + " \"" + file + "\"\"";
@@ -889,6 +951,7 @@ int Run(const std::vector<std::string>& args) {
   if (!fail) fail = TestAttitudeDecode();
   if (!fail) fail = TestReplay(dir, capture, isLight ? 4.0 : 8.0);
   if (!fail) fail = TestFailures(dir);
+  if (!fail) fail = TestDeliveryOrder(dir);
   if (!fail) fail = TestTool(tool);
   if (fail) {
     std::printf("ÉCHEC : fichiers gardés dans %s\n", U8(dir).c_str());

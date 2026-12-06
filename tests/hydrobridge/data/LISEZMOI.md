@@ -251,7 +251,8 @@ Essais : `hydrobridge_recette_t12` (C++ = calcul indépendant, à la ns près po
 `hydrobridge_t12_compteurs`), `hydrobridge_t12_attendu` (reproduit), `hydrobridge_verite_t12` (seuils de T11 ; à
 part, comptées et affichées sans seuil : les sondes des 2 premières secondes — 1 s de cache du serveur écartée — et
 celles à moins de 0,5 s d'un arrêt mesuré : positions 129025 reçues du serveur plus de 0,1 s après leur écriture par
-HydroSim, 0,3 à 0,65 s toutes les 60 s à 18, 78, 138 et 198 s, sinon 11 ms en médiane), `hydrobridge_signalk`
+HydroSim, 0,3 à 0,65 s toutes les 60 s à 18, 78, 138 et 198 s, sinon 11 ms en médiane ; ils viennent du serveur :
+HydroSim seul ne prend jamais plus de 23,5 ms de retard, `tools/hydrosim_retard.py`), `hydrobridge_signalk`
 (messages, réglages, recette sur des messages fabriqués, connexion à un serveur WebSocket local), `hydrobridge_cli`
 (messages de la capture rejoués par un serveur WebSocket local : rejeu = direct).
 
