@@ -74,7 +74,8 @@ C2 § 2 bis). Recette 0.7 (T11b) : `thu` de chaque sonde (contrat C2 § 2 bis), 
 `frozen` ; `switches` : `t_ns`, `from`, `to`). Recette 0.8 (A-VALIDER Q40 a) : RTK fixe 0,10 m et `thu` + vitesse × 0,02 s. Recette 0.9 (A-VALIDER Q41) :
 `tvu` de chaque sonde (contrat C2 § 2 bis), réglages `tvu` de `hydrobridge.json` relus dans le brut. Recette 0.10
 (A-VALIDER Q42) : connexions Signal K (canal `signalk-delta` du brut relu comme en direct), sources ignorées
-(`ignore`) relues dans le brut. Le
+(`ignore`) relues dans le brut. SocketCAN (T13, A-VALIDER Q43) : canal `n2k-socketcan` relu comme une passerelle
+NMEA 2000, sur toute machine (le rejeu n'ouvre pas le bus). Le
 résultat est un nouveau journal `.hbj`,
 de même nom que celui du direct, dont les sondes portent la marque **« rejeu »** (données simulées : toujours
 marquées). Sur une session complète, ce sont les mêmes sondes que celles du direct ; c'est la base du

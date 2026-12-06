@@ -39,6 +39,7 @@
 #include "app/Lang.h"
 #include "cli/Cli.h"
 #include "cli/Journal.h"
+#include "decode/Nmea2000.h"
 #include "service/Service.h"
 
 #include "bathycore/c2/Client.h"
@@ -80,6 +81,11 @@
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <unistd.h>
+#endif
+#if defined(__linux__)
+#include <linux/can.h>
+#include <net/if.h>
+#include <sys/ioctl.h>
 #endif
 
 #define CHECK(c)                                                  \
@@ -400,6 +406,29 @@ bool SameSounding(const model::Sounding& a, const model::Sounding& b) {
          (a.tvu == b.tvu || (std::isnan(a.tvu) && std::isnan(b.tvu)));    // tvu : recette 0.9
 }
 
+// Champs qui diffèrent entre une sonde du direct et celle du rejeu (diagnostic des échecs intermittents de la CI)
+void PrintDiff(size_t i, const model::Sounding& a, const model::Sounding& b) {
+  std::string d;
+  char x[160];
+  const auto add = [&](const char* name, double va, double vb, const char* fmt) {
+    if (va == vb || (std::isnan(va) && std::isnan(vb))) return;
+    std::snprintf(x, sizeof x, fmt, name, va, vb);
+    d += x;
+  };
+  add("t_us", static_cast<double>(a.t_us), static_cast<double>(b.t_us), " %s %.0f/%.0f");
+  add("lat", a.lat, b.lat, " %s %.9f/%.9f");
+  add("lon", a.lon, b.lon, " %s %.9f/%.9f");
+  add("z", a.z, b.z, " %s %.4f/%.4f");
+  add("état", static_cast<double>(a.state), static_cast<double>(b.state), " %s %.0f/%.0f");
+  add("simulé", a.simulated ? 1 : 0, b.simulated ? 1 : 0, " %s %.0f/%.0f");
+  add("estime", a.deadReckoning ? 1 : 0, b.deadReckoning ? 1 : 0, " %s %.0f/%.0f");
+  add("flux", static_cast<double>(a.stream), static_cast<double>(b.stream), " %s %.0f/%.0f");
+  add("fix", static_cast<double>(a.fix), static_cast<double>(b.fix), " %s %.0f/%.0f");
+  add("thu", a.thu, b.thu, " %s %.4f/%.4f");
+  add("tvu", a.tvu, b.tvu, " %s %.4f/%.4f");
+  std::printf("sonde %zu (direct/rejeu) :%s\n", i, d.c_str());
+}
+
 std::vector<std::string> Glob(const fs::path& dir, const std::string& ext) {
   std::vector<std::string> v;
   std::error_code ec;
@@ -442,9 +471,7 @@ int TestSession(const fs::path& base, const std::vector<Line>& capture, const fs
   for (size_t i = 0; i < a.size(); ++i) {
     if (a[i].replay || !b[i].replay) return std::printf("bit rejeu faux (sonde %zu)\n", i), 1;
     if (!SameSounding(a[i], b[i]) && diff++ < 5)
-      std::printf("sonde %zu : direct t=%lld z=%.3f état %d, rejeu t=%lld z=%.3f état %d\n", i,
-                  static_cast<long long>(a[i].t_us), a[i].z, int(a[i].state), static_cast<long long>(b[i].t_us), b[i].z,
-                  int(b[i].state));
+      PrintDiff(i, a[i], b[i]);
   }
   CHECK(diff == 0);
   // immersion du registre appliquée (0,4 m et non le décalage DPT de 0,6 m)
@@ -655,8 +682,7 @@ int TestVesselSession(const fs::path& base, const std::vector<Line>& capture) {
   size_t diff = 0, corrected = 0;
   for (size_t i = 0; i < a.size(); ++i) {
     if (!SameSounding(a[i], b[i]) && diff++ < 5)
-      std::printf("sonde %zu : direct z=%.4f lat=%.9f, rejeu z=%.4f lat=%.9f\n", i, a[i].z, a[i].lat, b[i].z,
-                  b[i].lat);
+      PrintDiff(i, a[i], b[i]);
     // z corrigé : plus seulement la DPT (2 décimales) + 0,6 m
     const double cm = double(a[i].z) * 100.0;
     if (std::fabs(cm - std::round(cm)) > 0.05) ++corrected;
@@ -821,7 +847,7 @@ int TestN2kSession(const fs::path& base, const std::vector<Line>& capture, const
   size_t diff = 0;
   for (size_t i = 0; i < a.size(); ++i)
     if (!SameSounding(a[i], b[i]) && diff++ < 5)
-      std::printf("sonde %zu : direct z=%.4f lat=%.9f, rejeu z=%.4f lat=%.9f\n", i, a[i].z, a[i].lat, b[i].z, b[i].lat);
+      PrintDiff(i, a[i], b[i]);
   CHECK(diff == 0);
   CHECK(c.run({"info", dir.u8string()}) == 0);
   const std::string enc = gateway == "yd" ? "n2k-ydraw" : gateway == "ascii" ? "n2k-actisense-ascii" : "n2k-actisense-ngt1";
@@ -994,8 +1020,7 @@ int TestGnssSession(const fs::path& base, const std::vector<Line>& capture) {
   size_t diff = 0;
   for (size_t i = 0; i < a.size(); ++i)
     if (!SameSounding(a[i], b[i]) && diff++ < 5)
-      std::printf("sonde %zu : direct lat=%.9f estime %d, rejeu lat=%.9f estime %d\n", i, a[i].lat,
-                  a[i].deadReckoning ? 1 : 0, b[i].lat, b[i].deadReckoning ? 1 : 0);
+      PrintDiff(i, a[i], b[i]);
   CHECK(diff == 0);
   // résumé GNSS (A-VALIDER Q39 f) : rejeu et info rejouent le même brut hors ligne, lignes identiques ; seule leur
   // présence est contrôlée (le brut reçu à ×20 dépend de la vitesse de la machine ; nombres et durées contrôlés sur la
@@ -1136,7 +1161,7 @@ int TestSignalKSession(const fs::path& base, const std::vector<Line>& capture) {
   size_t diff = 0;
   for (size_t i = 0; i < a.size(); ++i)
     if (!SameSounding(a[i], b[i]) && diff++ < 5)
-      std::printf("sonde %zu : direct z=%.4f lat=%.9f, rejeu z=%.4f lat=%.9f\n", i, a[i].z, a[i].lat, b[i].z, b[i].lat);
+      PrintDiff(i, a[i], b[i]);
   CHECK(diff == 0);
   CHECK(c.run({"info", dir.u8string(), "--json"}) == 0 && c.said("\"encoding\":\"signalk-delta\""));
   std::printf("Signal K (T12) : %zu messages d'un serveur rejoués, %zu sondes, rejeu identique au direct : OK\n",
@@ -1144,6 +1169,134 @@ int TestSignalKSession(const fs::path& base, const std::vector<Line>& capture) {
   return 0;
 }
 
+
+#if defined(__linux__)
+// Session SocketCAN (consigne T13, A-VALIDER Q43 ; Linux, bus virtuel HB_VCAN monté par la CI) : trames YD RAW de
+// la capture T09 envoyées comme trames CAN sur le bus, sortie sonde0183 en UDP ; rejeu = direct, info : encodage
+// n2k-socketcan et appareils de la dorsale
+int TestSocketCanSession(const fs::path& base, const std::vector<Line>& capture, const std::string& itf) {
+  const fs::path dir = base / "session_socketcan";
+  fs::create_directories(dir);
+  const std::string registry =
+      R"({"format":"hydrobridge-config/1","connections":[{"name":"can","kind":"socketcan","interface":")" + itf +
+      R"("},{"name":"sonde0183","port":10112}],"sounders":[{"key":"can/35","transducer_depth_m":0.6,)"
+      R"("offset_m":[1.0,0.3,3.8]},{"key":"sonde0183/SD","transducer_depth_m":0.6,"offset_m":[1.0,0.3,3.8]}]})";
+  app::AppConfig rc;
+  bool isConfig = false;
+  std::vector<std::string> errs;
+  CHECK(app::RegistryConfig(registry, rc, isConfig, errs) && isConfig && rc.connections.size() == 2);
+  service::ServiceOptions so;
+  so.raw.dir = dir.u8string();
+  so.raw.hbVersion = "0.0.0-essai";
+  so.raw.simulated = true;
+  so.raw.hydrosimSession = "T09";
+  so.raw.registryJson = registry;
+  so.recipe = app::RecipeFromConfig(rc);
+  for (auto c : rc.connections) {
+    if (c.kind != io::ConnectionKind::SocketCan) {
+      c.kind = io::ConnectionKind::Udp;
+      c.address = "127.0.0.1";
+      c.port = 0;
+    }
+    c.retryNs = 500000000;
+    so.connections.push_back(c);
+  }
+  so.wsAddress = "127.0.0.1";
+  so.wsPort = 0;
+  so.forward.enabled = false;
+  service::Service svc;
+  CHECK(svc.start(so));
+  int sPort = 0;
+  bool canOpen = false;
+  CHECK(WaitFor([&] {
+    for (const auto& c : svc.connections()) {
+      if (c.name == "sonde0183") sPort = c.localPort;
+      if (c.name == "can") canOpen = c.open;
+    }
+    return sPort > 0 && canOpen;
+  }));
+  Sock udp = socket(AF_INET, SOCK_DGRAM, 0);
+  CHECK(udp != kNoSock);
+  const sockaddr_in toS = Loopback(sPort);
+  const int cs = ::socket(PF_CAN, SOCK_RAW, CAN_RAW);
+  CHECK(cs >= 0);
+  ifreq ifr{};
+  std::snprintf(ifr.ifr_name, sizeof ifr.ifr_name, "%s", itf.c_str());
+  CHECK(::ioctl(cs, SIOCGIFINDEX, &ifr) == 0);
+  sockaddr_can ca{};
+  ca.can_family = AF_CAN;
+  ca.can_ifindex = ifr.ifr_ifindex;
+  CHECK(::bind(cs, reinterpret_cast<sockaddr*>(&ca), sizeof ca) == 0);
+  const double speed = 20.0;
+  const int64_t t0 = MonoNs() + 400000000;
+  size_t frames = 0;
+  for (const Line& l : capture) {
+    if (l.output != "yd" && l.output != "sonde0183") continue;
+    const int64_t wait = t0 + static_cast<int64_t>(l.t * 1e9 / speed) - MonoNs();
+    if (wait > 0) std::this_thread::sleep_for(std::chrono::nanoseconds(wait));
+    if (l.output == "sonde0183") {
+      sendto(udp, l.bytes.data(), static_cast<int>(l.bytes.size()), 0, reinterpret_cast<const sockaddr*>(&toS),
+             sizeof toS);
+      continue;
+    }
+    for (size_t p = 0; p < l.bytes.size();) {
+      const size_t q = l.bytes.find('\n', p) + 1;
+      decode::CanFrame f;
+      CHECK(decode::ParseYdRaw(std::string_view(l.bytes).substr(p, q - p), f));
+      can_frame cf{};
+      cf.can_id = f.id | CAN_EFF_FLAG;
+      cf.can_dlc = f.size;
+      std::memcpy(cf.data, f.data, f.size);
+      // file d'émission du bus virtuel pleine : on réessaie (le bus ne perd rien)
+      while (::write(cs, &cf, sizeof cf) != static_cast<ssize_t>(sizeof cf)) SleepMs(1);
+      ++frames;
+      p = q;
+    }
+  }
+  ::close(cs);
+  CloseSock(udp);
+  SleepMs(500);
+  for (const auto& c : svc.connections())
+    if (c.name == "can") {
+      std::printf("SocketCAN : %zu trames envoyées, %llu reçues, %llu messages, %zu appareils\n", frames,
+                  static_cast<unsigned long long>(c.sentences), static_cast<unsigned long long>(c.n2kMessages),
+                  c.devices.size());
+      CHECK(c.sentences == frames && c.n2kUnreadable == 0 && c.n2kIncomplete == 0 && c.devices.size() == 2);
+    }
+  CHECK(svc.stop());
+
+  const auto live = Glob(dir, ".hbj");
+  CHECK(live.size() == 1);
+  std::vector<model::Sounding> a, b;
+  std::vector<cli::JournalFile> ha, hb;
+  std::string e;
+  CHECK(cli::ReadSoundings(live, a, ha, e));
+  CHECK(a.size() > 700u);
+  Cli c;
+  CHECK(c.run({"rejeu", dir.u8string()}) == 0);
+  CHECK(c.said("« Sondeur 35 (PGN 128267, SocketCAN:" + itf + ") »"));
+  const auto rj = Glob(dir / "rejeu", ".hbj");
+  CHECK(rj.size() == 1);
+  CHECK(cli::ReadSoundings(rj, b, hb, e));
+  CHECK(hb[0].recipe == ha[0].recipe);
+  if (a.size() != b.size()) {
+    std::printf("rejeu SocketCAN : %zu sondes, direct : %zu\n", b.size(), a.size());
+    c.dump();
+    return 1;
+  }
+  size_t diff = 0;
+  for (size_t i = 0; i < a.size(); ++i)
+    if (!SameSounding(a[i], b[i]) && diff++ < 5)
+      PrintDiff(i, a[i], b[i]);
+  CHECK(diff == 0);
+  CHECK(c.run({"info", dir.u8string()}) == 0);
+  CHECK(c.said("NMEA 2000 (n2k-socketcan) : ") && c.said("appareil 10 : HS75") && c.said("appareil 35 : DST810"));
+  CHECK(c.run({"info", dir.u8string(), "--json"}) == 0 && c.said("\"encoding\":\"n2k-socketcan\""));
+  std::printf("SocketCAN (%s) : %zu trames, rejeu de %zu sondes identique au direct, info : OK\n", itf.c_str(), frames,
+              a.size());
+  return 0;
+}
+#endif
 
 int Run(const std::vector<std::string>& args) {
   app::SetLanguage(app::Language::Fr);
@@ -1210,6 +1363,12 @@ int Run(const std::vector<std::string>& args) {
   if (!fail && !captureT08.empty()) fail = TestVesselSession(dir, captureT08);
   for (const char* g : {"yd", "ascii", "ngt1"})
     if (!fail && !captureT09.empty()) fail = TestN2kSession(dir, captureT09, g);
+#if defined(__linux__)
+  // bus virtuel monté par la CI (HB_VCAN) ; sans lui : sauté (dit)
+  const char* vcan = std::getenv("HB_VCAN");
+  if (!fail && !captureT09.empty() && vcan && *vcan) fail = TestSocketCanSession(dir, captureT09, vcan);
+  else if (!captureT09.empty()) std::printf("SocketCAN : session sautée (HB_VCAN absent)\n");
+#endif
   if (!fail && !captureT10.empty()) fail = TestN2kSession(dir, captureT10, "yd", true);
   if (!fail && !captureT11.empty()) fail = TestGnssSession(dir, captureT11);
   if (!fail && !captureT12.empty()) fail = TestSignalKSession(dir, captureT12);

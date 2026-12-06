@@ -120,6 +120,7 @@ const char* KindText(io::ConnectionKind k) {
     case io::ConnectionKind::Serial: return "serial";
     case io::ConnectionKind::Tcp: return "tcp";
     case io::ConnectionKind::SignalK: return "signalk";
+    case io::ConnectionKind::SocketCan: return "socketcan";
     case io::ConnectionKind::Udp: break;
   }
   return "udp";
@@ -189,7 +190,7 @@ bool ReadConfig(const Json& j, const AppConfig& base, AppConfig& out, std::vecto
         Reader x(a[i], "connections[" + std::to_string(i) + "]", errors);
         if (!x.object()) continue;
         x.only({"name", "kind", "format", "device", "baud", "address", "port", "silence_s", "retry_s", "pashr",
-                "latency_s", "ignore"});
+                "latency_s", "ignore", "interface"});
         io::ConnectionConfig cc;
         x.str("name", cc.name);
         if (x.has("format")) {  // A-VALIDER Q36 b ; défaut nmea0183
@@ -209,6 +210,15 @@ bool ReadConfig(const Json& j, const AppConfig& base, AppConfig& out, std::vecto
             errors.push_back(Format(Tr("{0} : pas de format pour une connexion Signal K"), {x.sub("format")}));
           cc.format = io::ConnectionFormat::SignalK;
         }
+        if (kind == "socketcan") {  // A-VALIDER Q43 c : format imposé, interface « can0 » par défaut
+          cc.kind = io::ConnectionKind::SocketCan;
+          cc.device = "can0";
+          if (x.has("format"))
+            errors.push_back(Format(Tr("{0} : pas de format pour une connexion SocketCAN"), {x.sub("format")}));
+          cc.format = io::ConnectionFormat::SocketCan;
+        }
+        if (x.has("interface") && kind != "socketcan")
+          errors.push_back(Format(Tr("{0} : réservé aux connexions SocketCAN"), {x.sub("interface")}));
         if (x.has("pashr") && !io::IsNmea0183(cc.format))
           errors.push_back(Format(Tr("{0} : variante de $PASHR réservée aux connexions NMEA 0183"), {x.sub("pashr")}));
         if (x.has("pashr")) {
@@ -220,8 +230,9 @@ bool ReadConfig(const Json& j, const AppConfig& base, AppConfig& out, std::vecto
         if (kind == "serial") cc.kind = io::ConnectionKind::Serial;
         else if (kind == "tcp") cc.kind = io::ConnectionKind::Tcp;
         else if (kind == "udp") cc.kind = io::ConnectionKind::Udp;
-        else if (kind != "signalk")
-          errors.push_back(Format(Tr("{0} : « serial », « udp », « tcp » ou « signalk » attendu"), {x.sub("kind")}));
+        else if (kind != "signalk" && kind != "socketcan")
+          errors.push_back(
+              Format(Tr("{0} : « serial », « udp », « tcp », « signalk » ou « socketcan » attendu"), {x.sub("kind")}));
         if (x.has("ignore")) {  // sources ignorées par la recette (A-VALIDER Q42 c bis 3)
           const Json& ig = x.at("ignore");
           bool ok = ig.isArray();
@@ -233,7 +244,8 @@ bool ReadConfig(const Json& j, const AppConfig& base, AppConfig& out, std::vecto
           if (!ok) errors.push_back(Format(Tr("{0} : liste de noms de sources attendue"), {x.sub("ignore")}));
           else if (!names.empty()) c.ignoredSources[cc.name] = names;
         }
-        x.str("device", cc.device);
+        if (kind == "socketcan") x.str("interface", cc.device);
+        else x.str("device", cc.device);
         x.integer("baud", cc.baud, 1, 10000000);
         x.str("address", cc.address);
         x.integer("port", cc.port, 0, 65535);
@@ -537,8 +549,10 @@ std::string ConfigToJson(const AppConfig& c, bool pretty, bool withDataDir, bool
   w.key("connections").beginArray();
   for (const auto& cc : c.connections) {
     w.beginObject().key("name").value(cc.name).key("kind").value(KindText(cc.kind));
-    if (io::IsN2k(cc.format)) w.key("format").value(io::FormatName(cc.format));
+    if (io::IsN2k(cc.format) && cc.kind != io::ConnectionKind::SocketCan)
+      w.key("format").value(io::FormatName(cc.format));
     if (cc.kind == io::ConnectionKind::Serial) w.key("device").value(cc.device).key("baud").value(cc.baud);
+    else if (cc.kind == io::ConnectionKind::SocketCan) w.key("interface").value(cc.device);
     else w.key("address").value(cc.address).key("port").value(cc.port);
     w.key("silence_s").value(double(cc.silenceNs) * 1e-9).key("retry_s").value(double(cc.retryNs) * 1e-9);
     auto pv = c.pashrVariant.find(cc.name);

@@ -55,9 +55,10 @@ const char* FormatName(ConnectionFormat f) {
     case ConnectionFormat::YdRaw: return "yd_raw";
     case ConnectionFormat::ActisenseAscii: return "actisense_n2k_ascii";
     case ConnectionFormat::Ngt1: return "actisense_ngt1";
-    case ConnectionFormat::SignalK: break;
+    case ConnectionFormat::SignalK: return "signalk";
+    case ConnectionFormat::SocketCan: break;
   }
-  return "signalk";
+  return "socketcan";
 }
 
 bool ParseFormatName(const std::string& s, ConnectionFormat& f) {
@@ -76,9 +77,19 @@ const char* FormatEncoding(ConnectionFormat f) {
     case ConnectionFormat::YdRaw: return decode::N2kEncoding(decode::N2kFormat::YdRaw);
     case ConnectionFormat::ActisenseAscii: return decode::N2kEncoding(decode::N2kFormat::ActisenseAscii);
     case ConnectionFormat::Ngt1: return decode::N2kEncoding(decode::N2kFormat::Ngt1);
+    case ConnectionFormat::SocketCan: return decode::N2kEncoding(decode::N2kFormat::SocketCan);
     case ConnectionFormat::SignalK: break;
   }
   return decode::kSignalKEncoding;
+}
+
+bool SocketCanNameOk(const std::string& s) {
+  if (s.empty() || s.size() > 15) return false;  // IFNAMSIZ − 1
+  for (const char ch : s)
+    if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' ||
+          ch == '-' || ch == '.'))
+      return false;
+  return true;
 }
 
 bool CheckConnectionConfig(const ConnectionConfig& c, std::string& err) {
@@ -124,6 +135,13 @@ bool CheckConnectionConfig(const ConnectionConfig& c, std::string& err) {
         return false;
       }
       return true;
+    case ConnectionKind::SocketCan:
+      if (!SocketCanNameOk(c.device)) {
+        err = Format(Tr("{0} : interface SocketCAN invalide (« can0 » : 1 à 15 lettres, chiffres, « _ », « - », « . »)"),
+                     {c.name});
+        return false;
+      }
+      return true;
   }
   err = Format(Tr("{0} : type de connexion inconnu"), {c.name});
   return false;
@@ -139,6 +157,8 @@ std::string TransportText(const ConnectionConfig& c) {
       return "TCP:" + c.address + ":" + std::to_string(c.port);
     case ConnectionKind::SignalK:
       return "Signal K:" + c.address + ":" + std::to_string(c.port);
+    case ConnectionKind::SocketCan:
+      return "SocketCAN:" + c.device;
   }
   return std::string();
 }
@@ -164,6 +184,9 @@ Connection::Connection(RawRecorder& rec, int id, const ConnectionConfig& cfg, Se
       break;
     case ConnectionKind::SignalK:
       t_ = MakeSignalK(cfg.address, cfg.port, kConnectTimeoutMs);
+      break;
+    case ConnectionKind::SocketCan:
+      t_ = MakeSocketCan(cfg.device);
       break;
   }
 }
@@ -342,9 +365,11 @@ void Connection::signalK(std::string_view msg, int64_t mono, bool& ok) {
 class Connection::Framer {
  public:
   explicit Framer(ConnectionFormat f)
-      : n2k_(f == ConnectionFormat::Ngt1), isN2k_(IsN2k(f)), whole_(f == ConnectionFormat::SignalK) {}
+      : n2k_(f == ConnectionFormat::Ngt1),
+        isN2k_(IsN2k(f)),
+        whole_(f == ConnectionFormat::SignalK || f == ConnectionFormat::SocketCan) {}
   void push(const char* d, size_t n, const NmeaFramer::Sink& out) {
-    if (whole_) out(d, n);  // Signal K : un message WebSocket entier par lecture
+    if (whole_) out(d, n);  // Signal K : un message WebSocket entier par lecture ; SocketCAN : une trame
     else if (isN2k_) n2k_.push(d, n, out);
     else nmea_.push(d, n, out);
   }

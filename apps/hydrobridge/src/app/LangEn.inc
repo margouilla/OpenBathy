@@ -59,7 +59,7 @@
     {"{0} : nombre entier attendu", "{0}: whole number expected"},
     {"format : « {0} » attendu (trouvé : « {1} »)", "format: '{0}' expected (found: '{1}')"},
     {"{0} : liste attendue", "{0}: list expected"},
-    {"{0} : « serial », « udp », « tcp » ou « signalk » attendu", "{0}: 'serial', 'udp', 'tcp' or 'signalk' expected"},
+    {"{0} : « serial », « udp », « tcp », « signalk » ou « socketcan » attendu", "{0}: 'serial', 'udp', 'tcp', 'signalk' or 'socketcan' expected"},
     {"{0} : valeur manquante", "{0}: missing value"},
     {"{0} : « all », « none » ou « types » attendu", "{0}: 'all', 'none' or 'types' expected"},
     {"JSON illisible : {0}", "unreadable JSON: {0}"},
@@ -370,7 +370,7 @@
     {"renvoi : la connexion NMEA 2000 « {0} » n'est jamais renvoyée (pas de choix de phrases)", "forwarding: NMEA 2000 connection '{0}' is never forwarded (no sentence choice)"},
 
 // ---- NMEA 2000 sur la page web (T09b)
-    {"Non renvoyées (NMEA 2000) : {0} — OpenCPN se connecte lui-même à la passerelle", "Not forwarded (NMEA 2000): {0} — OpenCPN connects to the gateway itself"},
+    {"Non renvoyées : {0} — OpenCPN lit lui-même la passerelle, le serveur Signal K ou le bus CAN", "Not forwarded: {0} — OpenCPN reads the gateway, the Signal K server or the CAN bus itself"},
     {"NMEA 0183", "NMEA 0183"},
     {"NMEA 2000 — Yacht Devices RAW", "NMEA 2000 — Yacht Devices RAW"},
     {"NMEA 2000 — Actisense ASCII", "NMEA 2000 — Actisense ASCII"},
@@ -459,6 +459,14 @@
     {"Chemins reçus", "Paths received"},
     {"Signal K : connexion/source, par exemple sk/n2k.c078880010efade2 (sources vues dans l'onglet État)", "Signal K: connection/source, for example sk/n2k.c078880010efade2 (sources seen in the Status tab)"},
     {"Signal K : jamais renvoyée (OpenCPN se connecte lui-même au serveur)", "Signal K: never forwarded (OpenCPN connects to the server itself)"},
+    // ---- SocketCAN (T13, A-VALIDER Q43)
+    {"{0} : pas de format pour une connexion SocketCAN", "{0}: no format for a SocketCAN connection"},
+    {"{0} : réservé aux connexions SocketCAN", "{0}: SocketCAN connections only"},
+    {"{0} : interface SocketCAN invalide (« can0 » : 1 à 15 lettres, chiffres, « _ », « - », « . »)", "{0}: invalid SocketCAN interface ('can0': 1 to 15 letters, digits, '_', '-', '.')"},
+    {"SocketCAN n'existe que sous Linux", "SocketCAN exists on Linux only"},
+    {"SocketCAN (Linux)", "SocketCAN (Linux)"},
+    {"Interface", "Interface"},
+    {"SocketCAN : jamais renvoyée (OpenCPN lit lui-même le bus CAN)", "SocketCAN: never forwarded (OpenCPN reads the CAN bus itself)"},
     {"Hôte du serveur", "Server host"},
     {"Sources vues", "Sources seen"},
     {"Aucune source vue (connexion à enregistrer et à démarrer d'abord)", "No source seen (save and start the connection first)"},

@@ -47,19 +47,21 @@ namespace hb::io {
 class RawRecorder;
 class Transport;
 
-enum class ConnectionKind { Serial, Udp, Tcp, SignalK };
+enum class ConnectionKind { Serial, Udp, Tcp, SignalK, SocketCan };
 
 // Format reçu (A-VALIDER Q36 b) : NMEA 0183, ou NMEA 2000 par une passerelle
-// Signal K : format imposé par le type de connexion « signalk » (A-VALIDER Q42 a)
-enum class ConnectionFormat { Nmea0183, YdRaw, ActisenseAscii, Ngt1, SignalK };
+// Signal K : format imposé par le type de connexion « signalk » (A-VALIDER Q42 a) ; SocketCan : par le type
+// « socketcan » (A-VALIDER Q43 c)
+enum class ConnectionFormat { Nmea0183, YdRaw, ActisenseAscii, Ngt1, SignalK, SocketCan };
 // Nom du réglage (« nmea0183 », « yd_raw », « actisense_n2k_ascii », « actisense_ngt1 ») et l'inverse
 const char* FormatName(ConnectionFormat f);
 bool ParseFormatName(const std::string& s, ConnectionFormat& f);
 // Encodage du canal du brut (note fichiers § 2.2) : nmea0183, n2k-ydraw, n2k-actisense-ascii, n2k-actisense-ngt1,
-// signalk-delta
+// signalk-delta, n2k-socketcan
 const char* FormatEncoding(ConnectionFormat f);
 inline bool IsN2k(ConnectionFormat f) {
-  return f == ConnectionFormat::YdRaw || f == ConnectionFormat::ActisenseAscii || f == ConnectionFormat::Ngt1;
+  return f == ConnectionFormat::YdRaw || f == ConnectionFormat::ActisenseAscii || f == ConnectionFormat::Ngt1 ||
+         f == ConnectionFormat::SocketCan;
 }
 // Seules les connexions NMEA 0183 sont renvoyées vers OpenCPN (NMEA 2000 : Q36 ; Signal K : Q42 e)
 inline bool IsNmea0183(ConnectionFormat f) { return f == ConnectionFormat::Nmea0183; }
@@ -68,7 +70,7 @@ struct ConnectionConfig {
   std::string name;  // canal /raw/<name> : lettres, chiffres, « _ », « - », « . »
   ConnectionKind kind = ConnectionKind::Udp;
   ConnectionFormat format = ConnectionFormat::Nmea0183;
-  std::string device;   // série : « COM3 », « /dev/ttyUSB0 »
+  std::string device;   // série : « COM3 », « /dev/ttyUSB0 » ; SocketCAN : interface (« can0 », réglage `interface`)
   int baud = 4800;      // série : 4800, 9600, 19200, 38400, 57600, 115200 ; 8N1 fixe
   std::string address;  // UDP : adresse d'écoute (vide : toutes les interfaces) ; TCP, Signal K : hôte (obligatoire)
   int port = 10110;     // UDP, TCP, Signal K (3000 en général) ; 0 en UDP : port tiré par le système (essais)
@@ -93,6 +95,8 @@ struct SignalKSource {
   std::string origin;                     // « PGN 128267 », « DPT »… (dernière origine vue)
 };
 
+// Nom d'interface SocketCAN : 1 à 15 lettres, chiffres, « _ », « - », « . »
+bool SocketCanNameOk(const std::string& s);
 // Vérifie les réglages ; false et `err` sinon
 bool CheckConnectionConfig(const ConnectionConfig& c, std::string& err);
 // Description du transport pour les métadonnées du canal : « COM3 4800 8N1 », « UDP:0.0.0.0:10110 »,

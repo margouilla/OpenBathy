@@ -44,6 +44,8 @@ inline constexpr const char* kReadError = "erreur de lecture";
 inline constexpr const char* kSettings = "réglage refusé";
 // détail d'une connexion TCP ou Signal K refusée (A-VALIDER Q42, essai de l'auteur : serveur arrêté)
 inline constexpr const char* kNoListener = "aucun serveur n'écoute sur ce port : serveur arrêté ou mauvais port";
+// détail d'une connexion SocketCAN hors de Linux (A-VALIDER Q43 c)
+inline constexpr const char* kSocketCanLinuxOnly = "SocketCAN n'existe que sous Linux";
 }  // namespace reason
 
 class Transport {
@@ -67,6 +69,9 @@ std::unique_ptr<Transport> MakeSerial(const std::string& device, int baud);
 std::unique_ptr<Transport> MakeUdp(const std::string& bindAddress, int port);
 std::unique_ptr<Transport> MakeTcpClient(const std::string& host, int port, int connectTimeoutMs);
 std::unique_ptr<Transport> MakeSignalK(const std::string& host, int port, int connectTimeoutMs);
+// Bus CAN de Linux (`can0`) ; hors de Linux, l'ouverture échoue (« réglage refusé ») : SocketCanAvailable() faux
+std::unique_ptr<Transport> MakeSocketCan(const std::string& itf);
+bool SocketCanAvailable();
 
 // ---------------------------------------------------------------- envoi (renvoi de la navigation, consigne T04b)
 

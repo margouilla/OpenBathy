@@ -1508,3 +1508,10 @@ connexion SocketCAN étant une connexion NMEA 2000 de plus).
 - **Recommandation** : **a 1** (code et essais sur `vcan` maintenant ; c'est l'essentiel du travail et il ne
   coûte rien) ; **b 1** pour l'instant, puis b 2 si vous voulez un essai réel et avez un Raspberry Pi ; **c 1** ;
   **d 1**.
+- **Réponse** (2026-12-06) : **a 1** (maintenant, sans matériel) ; **b 1** (pas d'achat prévu ; l'essai sur du
+  vrai matériel reste à faire plus tard : matériel emprunté, acheté, ou essai par une tierce personne) ; **c 1** ;
+  **d 1**. Pas de Raspberry Pi pour l'instant (l'auteur préviendra quand il en aura un).
+- **Fait** (2026-12-06, T13) : connexion SocketCAN, brut `n2k-socketcan`, page (type proposé sous Linux), essais
+  sur bus virtuel `vcan` (CI). **Reste à faire : essai sur une vraie carte CAN** (matériel emprunté, acheté ou essai
+  par une tierce personne), quand l'auteur aura un Raspberry Pi. Écart avec la question : l'instant de réception
+  n'est pas l'horodatage du noyau mais la lecture par HydroBridge, comme pour les autres connexions (DECISIONS).

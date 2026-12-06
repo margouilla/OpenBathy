@@ -253,6 +253,7 @@ struct App::Impl {
     w.key("session_start").value(svc.sessionStartUs()).key("simulated").value(svc.simulated());
     w.key("now").value(NowUtcUs());  // heure du service : durée juste même si l'horloge de l'appareil est fausse
     w.key("network_next_launch").value(netPending);
+    w.key("socketcan").value(io::SocketCanAvailable());  // type « SocketCAN » proposé par la page (Linux, Q43 c)
     w.key("error").value(svc.error());
     // brut : fichiers fermés, octets du dossier de la session, place libre
     uint64_t bytes = 0;
@@ -284,6 +285,7 @@ struct App::Impl {
       // T09b (A-VALIDER Q36) : format reçu ; NMEA 2000 : compteurs et appareils vus, jamais renvoyé à OpenCPN
       io::ConnectionFormat fmt = io::ConnectionFormat::Nmea0183;
       if (s.format == io::FormatName(io::ConnectionFormat::SignalK)) fmt = io::ConnectionFormat::SignalK;
+      else if (s.format == io::FormatName(io::ConnectionFormat::SocketCan)) fmt = io::ConnectionFormat::SocketCan;
       else io::ParseFormatName(s.format, fmt);
       w.key("format").value(s.format).key("forwarded").value(io::IsNmea0183(fmt));
       if (fmt == io::ConnectionFormat::Nmea0183) {  // émetteurs vus (A-VALIDER Q42 c bis 3 : case « Ignorer »)

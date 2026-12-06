@@ -53,6 +53,16 @@ simulée changés pendant un enregistrement ⇒ session fermée et nouvelle sess
 adresse de sondeur NMEA 2000 hors de 0 à 251 (ou écrite autrement qu'en chiffres sans zéro devant), choix de phrases
 du renvoi (`forward.filters`) pour une connexion NMEA 2000 (jamais renvoyée).
 
+Connexion SocketCAN (T13, A-VALIDER Q43 ; **Linux seulement**) : `"kind": "socketcan"`, `interface` (`can0` par
+défaut ; 1 à 15 lettres, chiffres, « _ », « - », « . ») ; pas de `format` (refusé, format imposé : NMEA 2000), ni
+`port`, ni `pashr` ; `interface` refusée pour un autre type ; jamais renvoyée vers OpenCPN (Q43 d). Le bus est monté
+par le système (`ip link set can0 up type can bitrate 250000`) ; HydroBridge n'émet jamais rien dessus. Interface
+absente ou arrêtée : motif « port absent », détail « interface can0 absente ou arrêtée (ip link set can0 up type
+can bitrate 250000) ». Hors de Linux : un fichier qui en contient une est accepté, la connexion reste « perdue »,
+motif « réglage refusé », détail « SocketCAN n'existe que sous Linux ». Page : type « SocketCAN (Linux) » proposé
+seulement quand l'état dit `socketcan` vrai (ou si la connexion en est déjà une), champ « Interface ». Sondeurs,
+appareils vus, sources ignorées et état : comme une connexion NMEA 2000 (`can/35`).
+
 Connexion Signal K (T12, A-VALIDER Q42) : `"kind": "signalk"`, `address` (hôte du serveur, obligatoire), `port`
 (3000 par défaut) ; pas de `format` (refusé), ni `pashr` ; jamais renvoyée vers OpenCPN (choix de phrases du
 renvoi refusé). Lecture anonyme : le serveur doit l'autoriser (signalk-server : *Security* → *Allow Readonly
@@ -88,7 +98,8 @@ port occupé, disque…) ; `message` dans la langue du service.
 
 - **`state`** (abonnés `state`, toutes les secondes et après chaque commande) :
   `hb_version`, `host` (identifiant anonyme), `language`, `recording`, `session` (en cours ou dernière),
-  `session_start` (µs UTC), `now` (heure du service, µs UTC : durée juste même si l'horloge de l'appareil est fausse), `simulated`, `network_next_launch`, `error` (dernière erreur du service) ;
+  `session_start` (µs UTC), `now` (heure du service, µs UTC : durée juste même si l'horloge de l'appareil est fausse), `simulated`, `network_next_launch`, `socketcan` (T13 : SocketCAN possible sur cette machine, Linux), `error`
+  (dernière erreur du service) ;
   `raw` : `files_closed`, `bytes` (dossier de la session), `free_bytes` (place libre, −1 inconnue) ;
   `sources` : `name`, `transport`, `state` (`waiting` | `active` | `lost`), `open`, `reason` (motif de la perte,
   traduit), `detail`, `sentences` (unités reçues : phrases, lignes ou trames de la passerelle), `bytes`,

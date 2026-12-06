@@ -49,6 +49,7 @@ add_library(hb_io STATIC
   src/io/Transport.h
   src/io/Transport.cpp
   src/io/SignalKTransport.cpp
+  src/io/SocketCanTransport.cpp
   src/io/Connection.h
   src/io/Connection.cpp
   src/io/NavForwarder.h
@@ -282,6 +283,12 @@ if(HB_BUILD_TESTS)
   add_executable(test_signalk ${OPENBATHY_ROOT}/tests/hydrobridge/test_signalk.cpp)
   target_link_libraries(test_signalk PRIVATE hb_app)
   add_test(NAME hydrobridge_signalk COMMAND test_signalk --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_signalk)
+  # SocketCAN (T13, A-VALIDER Q43) : n2k-socketcan = YD RAW sur la capture T09, réglages, refus hors Linux ;
+  # bus virtuel si HB_VCAN est donné (CI Linux : vcan0)
+  add_executable(test_socketcan ${OPENBATHY_ROOT}/tests/hydrobridge/test_socketcan.cpp)
+  target_link_libraries(test_socketcan PRIVATE hb_app)
+  add_test(NAME hydrobridge_socketcan COMMAND test_socketcan
+    --capture ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_n2k_t09.tsv)
   # modèle d'horloge et latences (T10) : enveloppe basse, sauts, source, recette 0.4 sur des phrases fabriquées
   # (heure GNSS, rejeu = direct, heure du PC, $PASHR, saut), réglages latency_s
   add_executable(test_clock ${OPENBATHY_ROOT}/tests/hydrobridge/test_clock.cpp)

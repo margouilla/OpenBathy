@@ -70,7 +70,8 @@ periods, discarded positions, receiver changes). `info --json`: object `gnss` (`
 `to`). Recipe 0.8 (A-VALIDER Q40 a): RTK fixed 0.10 m and `thu` + speed × 0.02 s. Recipe 0.9 (A-VALIDER Q41):
 `tvu` of each sounding (C2 contract § 2 bis), `tvu` settings of `hydrobridge.json` read back from the raw files.
 Recipe 0.10 (A-VALIDER Q42): Signal K connections (`signalk-delta` channel of the raw files read as live), ignored
-sources (`ignore`) read back from the raw files.
+sources (`ignore`) read back from the raw files. SocketCAN (T13, A-VALIDER Q43): `n2k-socketcan` channel read like a
+NMEA 2000 gateway, on any computer (replay does not open the bus).
 The result is a new
 `.hbj` journal, same name as the live one,
 whose soundings carry the **'replay'** flag (simulated data stay flagged). On a complete session these are the

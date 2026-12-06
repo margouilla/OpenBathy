@@ -269,3 +269,18 @@ $py = "..\HydroSim\.venv\Scripts\python.exe"; $d = "tests\hydrobridge\data"
 py -3 tools\t12_expected.py                                                        # écrit (--check : vérifie)
 py -3 tools\t12_expected.py --verite $d\hydrosim_verite_t12.tsv --defauts $d\hydrosim_defauts_t12.tsv
 ```
+
+## T13 : SocketCAN (A-VALIDER Q43)
+
+Pas de nouvelle capture : les trames YD RAW de `hydrosim_n2k_t09.tsv` sont de vraies trames CAN (HydroSim).
+`hydrobridge_socketcan` les convertit au format du brut `n2k-socketcan` et vérifie qu'elles donnent exactement les
+mêmes messages NMEA 2000 que YD RAW (5 044 messages, fast-packet compris) ; réglages ; refus hors de Linux. Sous
+Linux, avec la variable `HB_VCAN` (bus virtuel monté, ex. `vcan0`, comme sur la CI) : `hydrobridge_socketcan` lit
+une trame envoyée sur le bus, et `hydrobridge_cli` envoie la capture T09 trame par trame sur le bus (×20) : rejeu =
+direct, info. Sans `HB_VCAN` (Windows, macOS, WSL dont le noyau n'a pas CAN) : ces essais sur bus sont sautés et le
+disent. Monter le bus à la main (Linux, administrateur) :
+
+```bash
+sudo modprobe vcan && sudo ip link add dev vcan0 type vcan && sudo ip link set up vcan0
+HB_VCAN=vcan0 ctest --test-dir build -R "socketcan|hydrobridge_cli$" --output-on-failure
+```

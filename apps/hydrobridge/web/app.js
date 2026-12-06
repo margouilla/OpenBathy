@@ -278,10 +278,10 @@
                                       numFmt(fw.send_errors) + (fw.last_error ? ' (' + fw.last_error + ')' : ''))]]));
     }
 
-    // connexions NMEA 2000 : jamais renvoyées (A-VALIDER Q36 d)
+    // connexions NMEA 2000, Signal K, SocketCAN : jamais renvoyées (A-VALIDER Q36 d, Q42 e, Q43 d)
     const notFwd = st.sources.filter((x) => x.forwarded === false).map((x) => x.name);
     if (notFwd.length)
-      f.append(el('p', { class: 'muted' }, F(T('Non renvoyées (NMEA 2000) : {0} — OpenCPN se connecte lui-même à la passerelle'),
+      f.append(el('p', { class: 'muted' }, F(T('Non renvoyées : {0} — OpenCPN lit lui-même la passerelle, le serveur Signal K ou le bus CAN'),
                                              notFwd.join(', '))));
 
     const l = $('cardLive');
@@ -503,11 +503,16 @@
     });
     return el('label', null, out);
   }
-  function isN2k(c) { return c.kind !== 'signalk' && !!c.format && c.format !== 'nmea0183'; }
+  // SocketCAN (A-VALIDER Q43) : NMEA 2000 lu sur un bus CAN de Linux, sans format à choisir
+  function isCan(c) { return c.kind === 'socketcan'; }
+  function isN2k(c) { return isCan(c) || (c.kind !== 'signalk' && !!c.format && c.format !== 'nmea0183'); }
   function isSk(c) { return c.kind === 'signalk'; }
-  function kindText(k) { return { serial: T('Série'), udp: T('UDP'), tcp: T('TCP'), signalk: T('Signal K') }[k] || k; }
+  function kindText(k) {
+    return { serial: T('Série'), udp: T('UDP'), tcp: T('TCP'), signalk: T('Signal K'), socketcan: T('SocketCAN (Linux)') }[k] || k;
+  }
   function connText(c) {
     if (c.kind === 'serial') return c.device + ' ' + c.baud;
+    if (isCan(c)) return c.interface;
     if (c.kind === 'signalk') return c.address + ':' + c.port;
     const a = c.address ? c.address : T('toutes les interfaces');
     return c.kind === 'tcp' ? c.address + ':' + c.port : a + ' : ' + c.port;
@@ -601,6 +606,11 @@
           el('span', { class: 'muted' }, T('Signal K : jamais renvoyée (OpenCPN se connecte lui-même au serveur)'))));
         continue;
       }
+      if (isCan(c)) {  // A-VALIDER Q43 d : jamais renvoyée, pas de choix
+        fwd.append(el('div', { class: 'row' }, el('b', null, c.name),
+          el('span', { class: 'muted' }, T('SocketCAN : jamais renvoyée (OpenCPN lit lui-même le bus CAN)'))));
+        continue;
+      }
       if (isN2k(c)) {  // A-VALIDER Q36 d : jamais renvoyée, pas de choix
         fwd.append(el('div', { class: 'row' }, el('b', null, c.name),
           el('span', { class: 'muted' }, T('NMEA 2000 : jamais renvoyée (OpenCPN se connecte lui-même à la passerelle)'))));
@@ -683,13 +693,26 @@
     const box = el('div', { class: 'sub' });
     const draw = () => {
       const wasSk = isSk(c);
-      const kind = select(c, 'kind', [['serial', T('Série')], ['udp', T('UDP')], ['tcp', T('TCP')], ['signalk', T('Signal K')]], () => {
+      const wasCan = isCan(c);
+      // SocketCAN proposé sous Linux seulement (A-VALIDER Q43 c), ou si le fichier en a déjà une
+      const kinds = [['serial', T('Série')], ['udp', T('UDP')], ['tcp', T('TCP')], ['signalk', T('Signal K')]];
+      if ((st && st.socketcan) || wasCan) kinds.push(['socketcan', T('SocketCAN (Linux)')]);
+      const kind = select(c, 'kind', kinds, () => {
+        delete c.interface;
+        if (wasCan) delete c.format;
         if (c.kind === 'serial') { delete c.address; delete c.port; c.device = c.device || ''; c.baud = c.baud || 4800; }
         else if (c.kind === 'signalk') {  // A-VALIDER Q42 a : format imposé, port 3000, jamais renvoyée
           delete c.device; delete c.baud; delete c.format; delete c.pashr;
           c.address = c.address || 'localhost'; c.port = 3000;
           model.forward.filters = model.forward.filters.filter((x) => x.connection !== c.name);
-        } else { delete c.device; delete c.baud; c.address = c.address || ''; c.port = wasSk || !c.port ? 10110 : c.port; }
+        } else if (c.kind === 'socketcan') {  // A-VALIDER Q43 c : interface seulement, jamais renvoyée
+          delete c.device; delete c.baud; delete c.address; delete c.port; delete c.format; delete c.pashr;
+          c.interface = 'can0';
+          model.forward.filters = model.forward.filters.filter((x) => x.connection !== c.name);
+        } else {
+          delete c.device; delete c.baud; c.address = c.address || '';
+          c.port = wasSk || wasCan || !c.port ? 10110 : c.port;
+        }
         renderSettings();  // renvoi et sondeurs dépendent du type
       });
       // format (A-VALIDER Q36 b) : choisir une passerelle propose son transport habituel
@@ -712,8 +735,11 @@
         }
         renderSettings();  // renvoi et sondeurs dépendent du format
       });
-      const parts = [lbl(T('Nom'), input(c, 'name')), isSk(c) ? null : lbl(T('Format'), format), lbl(T('Type'), kind)];
-      if (isSk(c)) {
+      const parts = [lbl(T('Nom'), input(c, 'name')), isSk(c) || isCan(c) ? null : lbl(T('Format'), format),
+                     lbl(T('Type'), kind)];
+      if (isCan(c)) {
+        parts.push(lbl(T('Interface'), input(c, 'interface', { placeholder: 'can0' })));
+      } else if (isSk(c)) {
         parts.push(lbl(T('Hôte du serveur'), input(c, 'address', { placeholder: 'localhost, 192.168.1.10' })),
                    lbl(T('Port'), input(c, 'port', { num: true, int: true })));
       } else if (c.kind === 'serial') {

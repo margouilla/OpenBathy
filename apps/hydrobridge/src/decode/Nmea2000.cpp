@@ -148,16 +148,36 @@ const char* N2kEncoding(N2kFormat f) {
   switch (f) {
     case N2kFormat::YdRaw: return "n2k-ydraw";
     case N2kFormat::ActisenseAscii: return "n2k-actisense-ascii";
-    case N2kFormat::Ngt1: break;
+    case N2kFormat::Ngt1: return "n2k-actisense-ngt1";
+    case N2kFormat::SocketCan: break;
   }
-  return "n2k-actisense-ngt1";
+  return "n2k-socketcan";
 }
 
 bool N2kFormatOfEncoding(std::string_view e, N2kFormat& f) {
   if (e == "n2k-ydraw") f = N2kFormat::YdRaw;
   else if (e == "n2k-actisense-ascii") f = N2kFormat::ActisenseAscii;
   else if (e == "n2k-actisense-ngt1") f = N2kFormat::Ngt1;
+  else if (e == "n2k-socketcan") f = N2kFormat::SocketCan;
   else return false;
+  return true;
+}
+
+void WriteSocketCan(const CanFrame& f, std::string& out) {
+  out.clear();
+  for (int k = 3; k >= 0; --k) out.push_back(static_cast<char>((f.id >> (8 * k)) & 0xFF));
+  const uint8_t n = f.size <= 8 ? f.size : 8;
+  out.append(reinterpret_cast<const char*>(f.data), n);
+}
+
+bool ParseSocketCan(std::string_view unit, CanFrame& out) {
+  if (unit.size() < kSocketCanHeader || unit.size() > kSocketCanHeader + 8) return false;
+  uint32_t id = 0;
+  for (size_t k = 0; k < kSocketCanHeader; ++k) id = (id << 8) | static_cast<uint8_t>(unit[k]);
+  if (id > 0x1FFFFFFFu) return false;
+  out.id = id;
+  out.size = static_cast<uint8_t>(unit.size() - kSocketCanHeader);
+  for (size_t k = 0; k < out.size; ++k) out.data[k] = static_cast<uint8_t>(unit[kSocketCanHeader + k]);
   return true;
 }
 
@@ -321,7 +341,7 @@ bool N2kStream::push(std::string_view unit, std::vector<N2kMessage>& out) {
   ++units_;
   // ligne sans fin de ligne : coupée (fin de datagramme, transport fermé) ; une trame CAN peut avoir moins de 8
   // octets, une ligne YD RAW coupée serait donc lisible et fausse
-  const bool line = f_ != N2kFormat::Ngt1;
+  const bool line = f_ != N2kFormat::Ngt1 && f_ != N2kFormat::SocketCan;
   if (line && (unit.empty() || unit.back() != '\n')) {
     ++unreadable_;
     return false;
@@ -345,6 +365,12 @@ bool N2kStream::push(std::string_view unit, std::vector<N2kMessage>& out) {
       if (!ParseNgt1(unit, m)) break;
       ++messages_;
       out.push_back(std::move(m));
+      return true;
+    }
+    case N2kFormat::SocketCan: {
+      CanFrame f;
+      if (!ParseSocketCan(unit, f)) break;
+      frame(f, out);
       return true;
     }
   }

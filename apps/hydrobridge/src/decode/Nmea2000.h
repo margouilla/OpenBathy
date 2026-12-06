@@ -33,7 +33,8 @@
 
 namespace hb::decode {
 
-enum class N2kFormat { YdRaw, ActisenseAscii, Ngt1 };
+// SocketCan : trame lue sur un bus CAN de Linux (T13, A-VALIDER Q43)
+enum class N2kFormat { YdRaw, ActisenseAscii, Ngt1, SocketCan };
 
 // Encodage du canal du brut (note fichiers § 2.2) d'un format ; et l'inverse (false : pas un format N2K lu ici)
 const char* N2kEncoding(N2kFormat f);
@@ -55,6 +56,12 @@ struct CanFrame {
 };
 // « hh:mm:ss.sss R|T <id hex> <octets hex> » (fin de ligne facultative) ; false : ligne illisible
 bool ParseYdRaw(std::string_view line, CanFrame& out);
+// Message `n2k-socketcan` du brut (note fichiers § 2.2) : identifiant 29 bits sur 4 octets gros-boutistes (3 bits
+// hauts à 0), puis les 0 à 8 octets de données ; 4 à 12 octets en tout
+constexpr size_t kSocketCanHeader = 4;
+void WriteSocketCan(const CanFrame& f, std::string& out);
+// false : taille hors de 4 à 12 octets, ou bits hauts de l'identifiant non nuls
+bool ParseSocketCan(std::string_view unit, CanFrame& out);
 // PGN, priorité, source, destination d'un identifiant CAN 29 bits (ISO 11783 : PDU1 si PF < 240)
 void CanIdFields(uint32_t id, uint32_t& pgn, uint8_t& priority, uint8_t& source, uint8_t& destination);
 // « Ahhmmss.sss SSDDP PPPPP 0102… » ; false : ligne illisible

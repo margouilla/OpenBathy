@@ -2,6 +2,20 @@
 
 ## Non publié
 
+### 2026-12-06 — T13 : SocketCAN, NMEA 2000 lu sur un bus CAN de Linux (A-VALIDER Q43)
+
+- **Connexion « SocketCAN (Linux) »** (`"kind": "socketcan"`, `interface` : `can0` par défaut) : lecture d'un bus
+  NMEA 2000 branché sur l'ordinateur (carte CAN de Raspberry Pi, adaptateur USB), sans passerelle ; rien n'est
+  jamais émis sur le bus ; jamais renvoyée vers OpenCPN. Trames enregistrées au brut (canal `n2k-socketcan`, format
+  C1 inchangé), relues par `rejeu` sur toute machine. Sondeurs, appareils vus et sources ignorées comme pour une
+  passerelle NMEA 2000 (`can/35`) ; même recette « direct » 0.10.
+- Interface absente ou arrêtée : motif « port absent » et la commande qui la monte. Sous Windows et macOS : type non
+  proposé par la page ; un fichier qui en contient une est accepté, la connexion reste « perdue » (« SocketCAN
+  n'existe que sous Linux »).
+- Essais sur bus virtuel `vcan` (CI Linux) ; essai sur une vraie carte à faire.
+- Page : la ligne « Non renvoyées » de la carte du renvoi nomme aussi le serveur Signal K et le bus CAN (elle
+  disait « NMEA 2000 » pour une connexion Signal K).
+
 ### 2026-12-06 — Connexion TCP ou Signal K refusée : message clair (A-VALIDER Q42)
 
 - Serveur arrêté ou mauvais port : motif « connexion refusée », détail « aucun serveur n'écoute sur ce port :
