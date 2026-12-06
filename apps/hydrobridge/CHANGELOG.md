@@ -2,6 +2,12 @@
 
 ## Non publié
 
+### 2026-12-06 — Connexion TCP ou Signal K refusée : message clair (A-VALIDER Q42)
+
+- Serveur arrêté ou mauvais port : motif « connexion refusée », détail « aucun serveur n'écoute sur ce port :
+  serveur arrêté ou mauvais port » (au lieu de « hôte injoignable (pas de réponse) » sous Windows). Délai de
+  connexion porté de 1,5 à 3 s : Windows met environ 2 s à refuser une connexion locale.
+
 ### 2026-12-05 — T12 : lecture d'un serveur Signal K, sources ignorées, recette « direct » 0.10 (A-VALIDER Q42)
 
 - **Connexion « Signal K »** (`"kind": "signalk"`, hôte, port 3000) : HydroBridge est client WebSocket du serveur

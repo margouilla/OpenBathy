@@ -282,7 +282,7 @@ class TcpTransport final : public Transport {
 #else
         reason = e == ECONNREFUSED ? reason::kRefused : reason::kUnreachable;
 #endif
-        detail = SockMessage(e);
+        detail = reason == reason::kRefused ? std::string(reason::kNoListener) : SockMessage(e);
       }
     }
     freeaddrinfo(res);

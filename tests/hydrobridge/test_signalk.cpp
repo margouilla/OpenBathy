@@ -455,7 +455,16 @@ int TestConnection(const fs::path& dir) {
   std::printf("refus : motif « %s », détail « %s »\n", st2.reason.c_str(), st2.detail.c_str());
   CHECK(st2.reason == io::reason::kDenied && st2.detail.find("Allow Readonly Access") != std::string::npos &&
         !st2.open);
-  std::printf("connexion Signal K : abonnement, brut octet pour octet, repères, sources vues, reconnexion, refus : "
+  // serveur arrêté (port fermé) : « connexion refusée », détail clair ; Windows met ≈ 2 s à refuser une connexion
+  // locale, le délai de 3 s doit le laisser voir
+  {
+    auto t = io::MakeSignalK("127.0.0.1", cfg[0].port, 3000);
+    std::string reason, detail;
+    CHECK(!t->open(reason, detail));
+    std::printf("serveur arrêté : motif « %s », détail « %s »\n", reason.c_str(), detail.c_str());
+    CHECK(reason == io::reason::kRefused && detail == io::reason::kNoListener);
+  }
+  std::printf("connexion Signal K : abonnement, brut octet pour octet, repères, sources vues, reconnexion, refus, serveur arrêté : "
               "OK\n");
   return 0;
 }

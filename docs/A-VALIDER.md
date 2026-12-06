@@ -1430,3 +1430,7 @@ NMEA 0183 et en NMEA 2000 ; l'écart entre ces chemins est mesuré, T10b).
   sondes proches sont alors datées en retard (jusqu'à 1,9 m à 3 m/s). Le `timestamp` du serveur ne réparerait que
   la moitié des chemins (horloge du serveur pour NMEA 2000, DPT, DBT, GGA) ; d1 reste donc en vigueur. À vérifier
   par l'auteur, quand il le voudra : décocher « Allow Readonly Access » et lire le motif affiché par HydroBridge.
+- **Vérifié par l'auteur** (2026-12-06) : lecture d'un vrai signalk-server et refus « Allow Readonly Access »
+  fonctionnent. Serveur arrêté : « hôte injoignable (pas de réponse) » trompeur sous Windows ; correction acceptée
+  (motif « connexion refusée », détail « aucun serveur n'écoute sur ce port : serveur arrêté ou mauvais port »,
+  délai de 3 s).

@@ -36,7 +36,9 @@ using bathycore::util::Tr;
 namespace {
 
 constexpr int kReadTimeoutMs = 200;      // le fil vérifie l'arrêt au moins toutes les 200 ms
-constexpr int kConnectTimeoutMs = 1500;  // connexion TCP
+// connexion TCP et Signal K : Windows met ≈ 2 s à refuser une connexion locale (port fermé) ; en deçà, le refus
+// passerait pour « hôte injoignable »
+constexpr int kConnectTimeoutMs = 3000;
 constexpr const char* kSilence = "silence";
 
 int64_t MonoNs() {

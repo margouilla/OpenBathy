@@ -85,6 +85,7 @@
     {"port absent", "port missing"},
     {"port occupé", "port busy"},
     {"accès refusé", "access denied"},
+    {"aucun serveur n'écoute sur ce port : serveur arrêté ou mauvais port", "no server is listening on this port: server stopped or wrong port"},
     {"connexion refusée", "connection refused"},
     {"connexion fermée", "connection closed"},
     {"hôte injoignable", "host unreachable"},

@@ -74,7 +74,7 @@ class SignalKTransport final : public Transport {
         detail = std::string(kRefusal) + " (" + err + ")";
       } else {
         reason = err == reason::kRefused ? reason::kRefused : reason::kUnreachable;
-        detail = err;
+        detail = err == reason::kRefused ? std::string(reason::kNoListener) : err;
       }
       return false;
     }

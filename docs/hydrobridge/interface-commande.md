@@ -56,7 +56,9 @@ du renvoi (`forward.filters`) pour une connexion NMEA 2000 (jamais renvoyée).
 Connexion Signal K (T12, A-VALIDER Q42) : `"kind": "signalk"`, `address` (hôte du serveur, obligatoire), `port`
 (3000 par défaut) ; pas de `format` (refusé), ni `pashr` ; jamais renvoyée vers OpenCPN (choix de phrases du
 renvoi refusé). Lecture anonyme : le serveur doit l'autoriser (signalk-server : *Security* → *Allow Readonly
-Access*) ; sinon motif « accès refusé » et détail qui le dit. Sources ignorées (A-VALIDER Q42 c bis 3, toutes
+Access*) ; sinon motif « accès refusé » et détail qui le dit. Serveur arrêté ou mauvais port (connexions TCP et
+Signal K) : motif « connexion refusée », détail « aucun serveur n'écoute sur ce port : serveur arrêté ou mauvais
+port » (délai de connexion 3 s). Sources ignorées (A-VALIDER Q42 c bis 3, toutes
 connexions) : `connections[].ignore`, liste de noms — émetteur NMEA 0183 (`GP`, adresse entière d'une phrase
 propriétaire : `PASHR`), adresse NMEA 2000 (`35`), `$source` Signal K (`n2k.c078880010efade2`) ; absente : aucune.
 Sur la page : éditeur de la connexion, liste des sources vues (onglet État) avec une case « Ignorer » chacune ;

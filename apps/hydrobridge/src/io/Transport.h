@@ -42,6 +42,8 @@ inline constexpr const char* kClosed = "connexion fermée";
 inline constexpr const char* kUnreachable = "hôte injoignable";
 inline constexpr const char* kReadError = "erreur de lecture";
 inline constexpr const char* kSettings = "réglage refusé";
+// détail d'une connexion TCP ou Signal K refusée (A-VALIDER Q42, essai de l'auteur : serveur arrêté)
+inline constexpr const char* kNoListener = "aucun serveur n'écoute sur ce port : serveur arrêté ou mauvais port";
 }  // namespace reason
 
 class Transport {

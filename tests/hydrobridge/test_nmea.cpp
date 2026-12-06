@@ -35,6 +35,7 @@
 #include "io/Acquisition.h"
 #include "io/NmeaFramer.h"
 #include "io/RawReader.h"
+#include "io/Transport.h"
 
 #include "bathycore/util/FileOpen.h"
 #include "bathycore/util/Json.h"
@@ -809,13 +810,10 @@ int TestFailures(const fs::path& base) {
   CHECK(SourceEvents(rb, "udp-pris") == std::vector<std::string>{"lost:port occupé"});
   CHECK(SourceEvents(rb, "serie-absente") == std::vector<std::string>{"lost:port absent"});
   const auto tcpEv = SourceEvents(rb, "tcp-refus");
-#if defined(_WIN32)
-  // Windows réessaie la connexion locale refusée : selon la version, refus ou délai dépassé
-  CHECK(tcpEv == std::vector<std::string>{"lost:connexion refusée"} ||
-        tcpEv == std::vector<std::string>{"lost:hôte injoignable"});
-#else
+  // Windows met ≈ 2 s à refuser une connexion locale : le délai de 3 s doit le laisser voir (motif et détail)
   CHECK(tcpEv == std::vector<std::string>{"lost:connexion refusée"});
-#endif
+  for (const auto& s : st)
+    if (s.name == "tcp-refus") CHECK(s.detail == reason::kNoListener);
   CHECK(rb.meta["/raw/udp-pris"]["transport"] == "UDP:127.0.0.1:" + std::to_string(cfg[0].port));
   CHECK(rb.meta["/raw/serie-absente"]["transport"] == cfg[2].device + " 4800 8N1");
   for (const auto& s : st) CHECK(s.losses == 1 && s.sentences == 0);
