@@ -79,11 +79,9 @@ robotique. L'essai de compilation (MSVC x86 avec la `msvcp140.dll` d'OpenCPN, Li
 On garde le **niveau transport** : les trames N2K ne sont pas réassemblées (fast-packet) dans le brut ; le
 réassemblage est un traitement (L0 → L1). Les décodeurs se branchent sur l'encodage.
 
-Écrits depuis T09 (réglage `format` de la connexion) : `n2k-ydraw` (une ligne, `
-` compris, telle que reçue),
+Écrits depuis T09 (réglage `format` de la connexion) : `n2k-ydraw` (une ligne, `\n` compris, telle que reçue),
 `n2k-actisense-ascii` (une ligne), `n2k-actisense-ngt1` (une trame BST, de DLE STX à DLE ETX, octets 0x10 encore
-doublés). Une ligne coupée en fin de datagramme est enregistrée telle quelle, sans `
-` : le décodeur la compte
+doublés). Une ligne coupée en fin de datagramme est enregistrée telle quelle, sans `\n` : le décodeur la compte
 illisible. Les octets hors trame (avant DLE STX, fins de ligne isolées) ne sont pas enregistrés ; ils sont comptés.
 `signalk-delta` : écrit depuis T12 (connexion « signalk », A-VALIDER Q42 e) : chaque message texte reçu de la
 WebSocket du serveur, tel quel (le `timestamp` des deltas n'est jamais utilisé : l'heure du message est sa

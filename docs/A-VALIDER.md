@@ -1434,3 +1434,77 @@ NMEA 0183 et en NMEA 2000 ; l'écart entre ces chemins est mesuré, T10b).
   fonctionnent. Serveur arrêté : « hôte injoignable (pas de réponse) » trompeur sous Windows ; correction acceptée
   (motif « connexion refusée », détail « aucun serveur n'écoute sur ce port : serveur arrêté ou mauvais port »,
   délai de 3 s).
+
+## Q43 — 2026-12-06 — SocketCAN : lecture directe d'un bus NMEA 2000 sous Linux (§ 6.2, points 1, 2 et 4)
+
+Dernière entrée de la V1 (conception § 12). Aujourd'hui HydroBridge lit la dorsale NMEA 2000 par une passerelle
+(Yacht Devices RAW, Actisense ASCII / NGT-1 ; T09) ou par un serveur Signal K (T12). **SocketCAN** est la façon
+dont Linux présente un bus CAN branché directement sur l'ordinateur : une carte CAN sur un Raspberry Pi (par
+exemple PiCAN-M) ou un adaptateur USB. Le bus devient une interface réseau (`can0`) que tout programme peut lire.
+C'est le montage d'OpenPlotter et de beaucoup de bateaux équipés d'un Raspberry Pi.
+
+**Ce que HydroBridge y gagnerait** par rapport aux deux chemins qu'il connaît déjà :
+- **pas de passerelle à acheter** quand le bord a déjà un Raspberry Pi avec une carte CAN ;
+- **un instant de réception plus juste** : le noyau date chaque trame à son arrivée, sans passer par le Wi-Fi d'une
+  passerelle ni par un serveur Signal K. L'essai T12 a montré qu'un serveur peut arrêter le flux 0,3 à 0,65 s toutes
+  les 60 s (jusqu'à 1,9 m d'erreur de position à 3 m/s) ;
+- les trames telles qu'elles passent sur le bus, comme YD RAW (même décodage : fast-packet, NAME, PGN).
+
+**Limites** :
+- **Linux seulement** : Windows et macOS n'ont pas SocketCAN. HydroBridge pour Raspberry Pi est déjà compilé
+  (Debian arm64) ;
+- le **bus doit être monté par le système** (`ip link set can0 up type can bitrate 250000`, une ligne dans la
+  configuration du Raspberry Pi, droits d'administrateur) : HydroBridge ne le ferait pas lui-même ;
+- HydroBridge **n'émet jamais rien** sur le bus (comme pour les passerelles) : pas de revendication d'adresse, et
+  la lecture ne gêne pas les autres appareils ;
+- **essai** : ni HydroSim ni WSL ne savent produire un bus CAN. Le noyau de WSL n'a pas CAN (vérifié). Un essai
+  sans matériel passe par un **bus virtuel `vcan`** sur un Linux ordinaire : les trames YD RAW des captures T09 à
+  T11 (de vraies trames CAN, produites par HydroSim) y seraient rejouées par un outil, puis lues par HydroBridge.
+  **HydroSim n'a pas besoin d'être modifié.** Sur la CI, `vcan` est probable mais pas certain : les essais Linux
+  tournent dans des conteneurs Docker ; s'il est impossible, la CI n'essaierait que le décodage. Seule une vraie
+  carte prouve le montage complet.
+
+**a) Faire SocketCAN** :
+  1. **Maintenant, sans matériel** : connexion SocketCAN, brut, recette, essais sur `vcan` (CI si possible, sinon
+     essais de décodage seulement) ; essai sur une vraie carte plus tard, quand vous en aurez une.
+  2. Maintenant, avec une carte achetée pour l'essai (voir b).
+  3. Plus tard (V2 d'abord) : en attendant, un bord avec un Raspberry Pi passe par signalk-server (T12).
+  4. Jamais (retirer SocketCAN de la V1).
+
+**b) Matériel** (seulement si a 2, ou pour l'essai final de a 1 ; rien d'autre n'est exigé de l'utilisateur) :
+  1. **Aucun achat** pour l'instant.
+  2. Une **carte CAN pour Raspberry Pi** avec prise NMEA 2000 (type PiCAN-M, environ 100 €, prix à vérifier),
+     montée sur un Raspberry Pi que vous avez déjà, branchée sur une dorsale (la vôtre, ou une petite dorsale
+     d'essai avec un instrument).
+  3. Un **adaptateur USB-CAN** reconnu par Linux (pilote `gs_usb`, type CANable, environ 30 à 40 €), plus un câble
+     vers la dorsale à faire soi-même : moins cher, mais câblage à votre charge.
+- Avez-vous déjà un Raspberry Pi à bord ou à la maison, avec ou sans carte CAN ?
+
+**c) Réglage de la connexion** (`hydrobridge.json` et éditeur de connexion de la page) :
+```
+"connections": [{"name": "can", "kind": "socketcan", "interface": "can0"}]
+ Type [ SocketCAN (Linux) v]   Interface [ can0 ]
+```
+  1. **Comme montré** : type « SocketCAN (Linux) », un seul champ « Interface » (`can0` par défaut) ; pas de
+     format, de port ni de `$PASHR` ; le type n'est proposé sur la page que sous Linux. Sous Windows et macOS, un
+     fichier qui le contient est accepté mais la connexion reste « perdue », motif « réglage refusé », détail
+     « SocketCAN n'existe que sous Linux ». Interface absente ou arrêtée : motif « port absent », détail « interface
+     can0 absente ou arrêtée (ip link set can0 up type can bitrate 250000) ».
+  2. Le même, mais le type caché aussi dans le fichier hors Linux (refusé au chargement) : un fichier de
+     configuration copié d'un Raspberry Pi vers un PC serait alors refusé en entier.
+- Sondeurs : clé `<connexion>/<adresse>` comme en NMEA 2000 (`can/35`) ; appareils vus, sources ignorées
+  (A-VALIDER Q42 c bis 3) et état comme une connexion NMEA 2000.
+
+**d) Renvoi vers OpenCPN** : comme les autres connexions NMEA 2000 (A-VALIDER Q36 d 1), **jamais renvoyée**.
+OpenCPN sous Linux lit lui-même `can0`, et plusieurs programmes peuvent lire le même bus en même temps.
+  1. Comme dit.
+
+**Décisions techniques** (notées dans DECISIONS, pas à valider) : encodage du brut `n2k-socketcan` (déjà réservé
+par la note des fichiers § 2.2 : identifiant 29 bits + 0 à 8 octets ; format C1 inchangé) ; instant de réception
+donné par le noyau (horodatage de la trame), ramené à l'horloge de HydroBridge ; trames d'erreur du bus comptées,
+jamais enregistrées comme données ; recette « direct » 0.11 seulement si une règle change (sinon même recette, la
+connexion SocketCAN étant une connexion NMEA 2000 de plus).
+
+- **Recommandation** : **a 1** (code et essais sur `vcan` maintenant ; c'est l'essentiel du travail et il ne
+  coûte rien) ; **b 1** pour l'instant, puis b 2 si vous voulez un essai réel et avez un Raspberry Pi ; **c 1** ;
+  **d 1**.
