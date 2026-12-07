@@ -159,7 +159,7 @@ class Service {
 // Identifiant de la recette « direct » (empreinte de sa description) et sa description JSON
 // 0.2 : corrections navire (T08) ; 0.3 : NMEA 2000 (T09) ; 0.4 : horloge et latences (T10) ; 0.5 : écart
 // d'interpolation selon la cadence de la source (T10b) ; 0.6 : qualité GNSS et estime (T11a) ; 0.7 : thu (T11b)
-constexpr const char* kDirectRecipeVersion = "0.10";
+constexpr const char* kDirectRecipeVersion = "0.11";
 std::string DirectRecipeJson(const process::RecipeOptions& o);
 std::string DirectRecipeId(const process::RecipeOptions& o);
 

@@ -233,7 +233,7 @@ py -3 tools\t11_expected.py                                                     
 py -3 tools\t11_expected.py --verite $d\hydrosim_verite_t11.tsv --defauts $d\hydrosim_defauts_t11.tsv
 ```
 
-## T12 : lecture d'un serveur Signal K (recette 0.10, A-VALIDER Q42)
+## T12 : lecture d'un serveur Signal K (recettes 0.10 et 0.11, A-VALIDER Q42 et Q44)
 
 Capture d'un **vrai serveur Signal K** (signalk-server 2.38.0, sur la machine de l'auteur) alimenté par HydroSim
 (données SIMULÉES), outil `tools/capture_signalk.py` : `set_t12.json` (celui de T11, sorties UDP vers le serveur :
@@ -249,16 +249,18 @@ serveur (chemins lus par HydroBridge, sans jeton).
 
 Essais : `hydrobridge_recette_t12` (C++ = calcul indépendant, à la ns près pour l'horloge et les compteurs :
 `hydrobridge_t12_compteurs`), `hydrobridge_t12_attendu` (reproduit), `hydrobridge_verite_t12` (seuils de T11 ; à
-part, comptées et affichées sans seuil : les sondes des 2 premières secondes — 1 s de cache du serveur écartée — et
-celles à moins de 0,5 s d'un arrêt mesuré : positions 129025 reçues du serveur plus de 0,1 s après leur écriture par
-HydroSim, 0,3 à 0,65 s toutes les 60 s à 18, 78, 138 et 198 s, sinon 11 ms en médiane ; ils viennent du serveur :
-HydroSim seul ne prend jamais plus de 23,5 ms de retard, `tools/hydrosim_retard.py`), `hydrobridge_signalk`
+part, comptées et affichées sans seuil : les sondes des 2 premières secondes — 1 s de cache du serveur écartée ;
+arrêts mesurés affichés : positions 129025 reçues du serveur plus de 0,1 s après leur écriture par HydroSim, 0,3 à
+0,65 s toutes les 60 s à 18, 78, 138 et 198 s, sinon 11 ms en médiane ; ils viennent du serveur : HydroSim seul ne
+prend jamais plus de 23,5 ms de retard, `tools/hydrosim_retard.py` ; depuis la recette 0.11, les sondes voisines
+sont redatées et soumises aux seuils ordinaires), `hydrobridge_signalk`
 (messages, réglages, recette sur des messages fabriqués, connexion à un serveur WebSocket local), `hydrobridge_cli`
 (messages de la capture rejoués par un serveur WebSocket local : rejeu = direct).
 
-Mesuré (`hydrobridge_verite_t12`) : RTK fixe 0,074 / 0,60 m (moyenne quadratique / maximum), RTK flottant 0,34 /
-0,51 m, Garmin 2,2 / 3,5 m, estime du Garmin 1,7 / 2,4 m, estime de HydroBridge 0,15 / 0,28 m ; près des arrêts :
-1,0 / 1,9 m (29 sondes) ; `tvu` dépassée par 1,1 % (NMEA 2000) et 1,7 % (NMEA 0183) des sondes (pilonnement du HS75 absent du flux du
+Mesuré (`hydrobridge_verite_t12`, recette 0.11) : RTK fixe 0,076 / 0,60 m (moyenne quadratique / maximum), RTK
+flottant 0,36 / 0,77 m, Garmin 2,2 / 3,5 m, estime du Garmin 1,7 / 2,4 m, estime de HydroBridge 0,15 / 0,28 m,
+sondes voisines des arrêts comprises (4 arrêts, 146 valeurs redatées ; recette 0.10 : jusqu'à 1,5 m près des
+arrêts, hors seuils) ; `tvu` dépassée par 1,1 % (NMEA 2000) et 1,7 % (NMEA 0183) des sondes (pilonnement du HS75 absent du flux du
 serveur : forfait de 0,25 m).
 
 Refaire la capture (serveur Signal K démarré, connexions UDP 10140 « yd » au format YD RAW, 10141 et 10142 en

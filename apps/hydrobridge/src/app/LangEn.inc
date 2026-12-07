@@ -394,6 +394,7 @@
     {"  {0} sondes datées à l'heure de l'ordinateur (aucune heure GNSS)", "  {0} soundings dated with the computer time (no GNSS time)"},
     {"  {0} mesures datées à leur réception (heure GNSS en désaccord avec l'horloge)", "  {0} measurements dated at reception (GNSS time disagreeing with the clock)"},
     {"  {0} mesures écartées (instant antérieur à la précédente)", "  {0} measurements discarded (instant earlier than the previous one)"},
+    {"  serveur Signal K : {0} arrêts, {1} valeurs redatées, {2} profondeurs douteuses", "  Signal K server: {0} stalls, {1} values redated, {2} doubtful depths"},
     {"  --latence <clé>=<s>  latence essayée pour ce rejeu (0 à 5 s) au lieu de celle enregistrée : clé d'un", "  --latency <key>=<s>  latency tried for this replay (0 to 5 s) instead of the recorded one: key of a"},
     {"                       sondeur (n2k/35, nmea/SD) ou connexion (n2k : cap, assiette, pilonnement) ;", "                       sounder (n2k/35, nmea/SD) or connection (n2k: heading, attitude, heave);"},
     {"                       répétable, une clé à la fois", "                       repeatable, one key at a time"},

@@ -255,7 +255,8 @@ v0.14, A-VALIDER Q40 ; recette 0.9 : incertitude verticale `tvu` de chaque sonde
 contrat C2 v0.15, A-VALIDER Q41 ; **T12 fait** le 2026-12-05 : lecture d'un serveur Signal K (client WebSocket,
 une source par `$source`), sources ignorées par connexion, recette 0.10, contrat C2 v0.16, A-VALIDER Q42 ;
 **T13 fait** le 2026-12-06 : SocketCAN, NMEA 2000 lu sur un bus CAN de Linux, essais sur bus virtuel `vcan`, essai
-sur une vraie carte à faire, A-VALIDER Q43), recette
+sur une vraie carte à faire, A-VALIDER Q43 ; recette 0.11 le 2026-12-07 : arrêts d'un serveur Signal K
+redatés à la cadence des sources, contrat C2 v0.17, A-VALIDER Q44 a), recette
 « direct », service autonome |
 | V2 | **reprise du code sonar de PersonalDepth** (§ 7.4) : `bathycore/sonar` à l'identique, lecteur unique `SonarLog`, recalage journal ↔ navigation, mosaïque en post-traitement avec la navigation HydroBridge, attributs de fond (`proto` 1.2), base `.pdi` de session + `TILES`, panneau échogramme en relecture |
 | V3 | mosaïque en direct (égalisation causale), sonars ouverts en direct (Omniscan, Ping), contacts + `CONTACTS`, Humminbird / `.RSD` puis XTF / JSF, exports recherche, classification |

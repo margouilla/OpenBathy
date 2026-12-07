@@ -841,6 +841,10 @@ int CmdReplayOffline(const Parsed& p, const CliContext& c, const RawSessionInfo&
   if (r.counters.timeBackwards)
     c.out(Format(Tr("  {0} mesures écartées (instant antérieur à la précédente)"),
                  {std::to_string(r.counters.timeBackwards)}));
+  if (r.counters.signalKStalls)  // recette 0.11 (A-VALIDER Q44 a)
+    c.out(Format(Tr("  serveur Signal K : {0} arrêts, {1} valeurs redatées, {2} profondeurs douteuses"),
+                 {std::to_string(r.counters.signalKStalls), std::to_string(r.counters.signalKRedated),
+                  std::to_string(r.counters.signalKDoubtful)}));
   for (const auto& f : r.files) c.out(Format(Tr("journal : {0}"), {f}));
   if (r.simulated) c.out(Tr("SIMULATION : données simulées (HydroSim)"));
   return kOk;

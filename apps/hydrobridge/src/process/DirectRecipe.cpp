@@ -784,6 +784,9 @@ void DirectRecipe::onDepth(int source, const std::string& talker, int path, int6
   Pending p;
   p.recv = mono;
   p.below = below;
+  p.timeErrS = skDepthErrS_;     // Signal K redaté (recette 0.11)
+  p.shift = skDepthShift_;
+  p.lateDoubtful = skDepthDoubtful_;
   p.mono = mono - sounderLatency(source, talker);  // instant de la mesure (Q37 b)
   bool known = false;
   const double dr = draft(source, talker, known, p.offset);
@@ -1129,6 +1132,25 @@ void DirectRecipe::onSentence(int source, int64_t mono, std::string_view s) {
 
 void DirectRecipe::onSignalK(int source, int64_t mono, std::string_view msg) {
   SkConn& c = sk_[static_cast<size_t>(source)];
+  // arrêt du serveur (recette 0.11) : connexion active muette plus de skStallNs ; tous les messages comptent
+  if (c.lastArr >= 0) {
+    const int64_t gap = mono - c.lastArr;
+    if (gap > o_.skStallNs) {
+      if (c.msgGaps.size() >= o_.skBusyMessages) {
+        std::vector<int64_t> g(c.msgGaps.begin(), c.msgGaps.end());
+        std::sort(g.begin(), g.end());
+        if (g[(g.size() - 1) / 2] <= o_.skStallNs / 5) {
+          c.stallFrom = c.lastArr;
+          c.stallAt = mono;
+          ++cnt_.signalKStalls;
+        }
+      }
+    } else {
+      c.msgGaps.push_back(gap);
+      while (c.msgGaps.size() > o_.skBusyMessages) c.msgGaps.pop_front();
+    }
+  }
+  c.lastArr = mono;
   std::vector<decode::SignalKValue> values;
   const decode::SignalKKind k = decode::ReadSignalK(msg, c.self, values);
   if (k == decode::SignalKKind::Unreadable) {
@@ -1150,8 +1172,69 @@ void DirectRecipe::onSignalK(int source, int64_t mono, std::string_view msg) {
       ++cnt_.ignored;
       continue;
     }
-    onSignalKValue(source, mono, v);
+    double errS = 0;
+    bool doubtful = false;
+    const int64_t t = skValueTime(c, v, mono, errS, doubtful);
+    skDepthErrS_ = errS;
+    skDepthDoubtful_ = doubtful;
+    skDepthShift_ = mono - t;
+    onSignalKValue(source, t, v);
+    skDepthErrS_ = 0;
+    skDepthDoubtful_ = false;
+    skDepthShift_ = 0;
   }
+}
+
+// Recette 0.11 (A-VALIDER Q44 a) : instant d'une valeur Signal K, redatée à la cadence de sa source après un arrêt
+// du serveur (règles en tête de DirectRecipe.h)
+int64_t DirectRecipe::skValueTime(SkConn& c, const decode::SignalKValue& v, int64_t mono, double& errS,
+                                  bool& doubtful) {
+  errS = 0;
+  doubtful = false;
+  SkConn::Timing& k = c.timing[v.source + '\x1f' + v.path];
+  const int64_t stallLen = c.stallAt >= 0 ? c.stallAt - c.stallFrom : 0;
+  const bool afterStall = c.stallFrom >= 0 && k.lastArr >= 0 && k.lastArr <= c.stallFrom;
+  const bool inBurst = c.stallAt >= 0 && mono - c.stallAt <= stallLen;
+  int64_t t = mono;
+  bool redated = false;
+  if (inBurst && (afterStall || k.redating)) {
+    std::vector<int64_t> g(k.gaps.begin(), k.gaps.end());
+    std::sort(g.begin(), g.end());
+    const size_t n = g.size();
+    const int64_t period = n ? g[(n - 1) / 2] : 0;
+    const int64_t spread = n ? g[3 * n / 4] - g[n / 4] : 0;
+    if (n >= 8 && 4 * spread <= period) {
+      const int64_t cand = k.lastT + period;
+      const int64_t minShift = std::max<int64_t>(10000000, 3 * spread / 2);
+      if (cand < mono - minShift && mono - cand <= stallLen + period) {
+        t = cand;
+        redated = true;
+        ++k.steps;
+        errS = std::sqrt(double(k.steps)) * double(spread) * 1e-9 / 1.349;
+        ++cnt_.signalKRedated;
+      }
+    } else {
+      doubtful = true;
+    }
+  } else if (inBurst && k.gaps.size() >= 8) {
+    std::vector<int64_t> g(k.gaps.begin(), k.gaps.end());
+    std::sort(g.begin(), g.end());
+    const size_t n = g.size();
+    if (4 * (g[3 * n / 4] - g[n / 4]) > g[(n - 1) / 2]) doubtful = true;  // source irrégulière dans la rafale
+  }
+  if (!redated) {
+    k.redating = false;
+    k.steps = 0;
+  } else {
+    k.redating = true;
+  }
+  if (k.lastArr >= 0 && !afterStall && !redated && !inBurst) {
+    k.gaps.push_back(mono - k.lastArr);
+    while (k.gaps.size() > o_.skCadenceGaps) k.gaps.pop_front();
+  }
+  k.lastArr = mono;
+  k.lastT = t;
+  return t;
 }
 
 void DirectRecipe::onSignalKValue(int source, int64_t mono, const decode::SignalKValue& v) {
@@ -1271,6 +1354,7 @@ void DirectRecipe::onSignalKValue(int source, int64_t mono, const decode::Signal
   }
   if (p == "environment.depth.belowTransducer") {
     if (!num) return;
+    if (skDepthDoubtful_) ++cnt_.signalKDoubtful;
     const int path = v.sentence == "DPT" ? 1 : v.sentence == "DBT" ? 2 : 3;
     onDepth(source, v.source, path, mono, v.value.num(), false, 0);
     return;
@@ -1354,8 +1438,10 @@ bool DirectRecipe::resolve(const Pending& p, int64_t now, Sounding& out, bool& w
     wait = true;  // premier repère d'horloge attendu (début de session)
     return false;
   }
+  // attentes depuis la réception d'une sonde Signal K redatée (recette 0.11)
+  const int64_t waitNow = now - p.shift;
   if (track_.empty()) {
-    wait = now - p.mono < o_.positionWaitNs;
+    wait = waitNow - p.mono < o_.positionWaitNs;
     return false;
   }
   const std::deque<Fix>& fx = track_;
@@ -1368,7 +1454,7 @@ bool DirectRecipe::resolve(const Pending& p, int64_t now, Sounding& out, bool& w
   if (it2 != fx.end()) f2 = &*it2;
   if (it2 != fx.begin()) f1 = &*std::prev(it2);
   if (f2 && f2->mono == p.mono) f1 = f2;
-  bool doubtful = p.doubtful;
+  bool doubtful = p.doubtful || p.lateDoubtful;
   bool nearest = false;  // position la plus proche faute de positions encadrantes : thu inconnue
   const Fix* a = nullptr;
   const Fix* b = nullptr;
@@ -1385,7 +1471,7 @@ bool DirectRecipe::resolve(const Pending& p, int64_t now, Sounding& out, bool& w
       doubtful = nearest = true;
     }
   } else if (f1) {
-    if (now - p.mono < o_.positionWaitNs) {
+    if (waitNow - p.mono < o_.positionWaitNs) {
       wait = true;  // position suivante attendue (jamais d'extrapolation avant)
       return false;
     }
@@ -1432,13 +1518,13 @@ bool DirectRecipe::resolve(const Pending& p, int64_t now, Sounding& out, bool& w
   // instant de la résolution, indépendant du rythme des appels : sonde et position suivante reçues, sinon fin de
   // l'attente de la position
   const int64_t solved = std::max(p.recv, f2 ? f2->recv : p.mono + o_.positionWaitNs);
-  const int rh = any ? heading(p.mono, now, a, b, w, solved, hdg) : 0;
+  const int rh = any ? heading(p.mono, waitNow, a, b, w, solved, hdg) : 0;
   int ra = 0;
   if (any && o_.useAttitude && sel_[kAttitude].first >= 0) {
     auto it = providers_.find(sel_[kAttitude]);
     if (it != providers_.end()) {
-      const int r1 = interp(it->second.roll, p.mono, now, false, roll);
-      const int r2 = interp(it->second.pitch, p.mono, now, false, pitch);
+      const int r1 = interp(it->second.roll, p.mono, waitNow, false, roll);
+      const int r2 = interp(it->second.pitch, p.mono, waitNow, false, pitch);
       if (r1 < 0 || r2 < 0) ra = -1;
       else if (r1 > 0 || r2 > 0) ra = 1;
       if (r1 <= 0) roll = 0;
@@ -1448,7 +1534,7 @@ bool DirectRecipe::resolve(const Pending& p, int64_t now, Sounding& out, bool& w
   int rv = 0;
   if (o_.useHeave && sel_[kHeave].first >= 0) {
     auto it = providers_.find(sel_[kHeave]);
-    if (it != providers_.end()) rv = interp(it->second.heave, p.mono, now, false, heave);
+    if (it != providers_.end()) rv = interp(it->second.heave, p.mono, waitNow, false, heave);
   }
   if (rh < 0 || ra < 0 || rv < 0) {
     wait = true;  // mesure suivante attendue
@@ -1486,7 +1572,7 @@ bool DirectRecipe::resolve(const Pending& p, int64_t now, Sounding& out, bool& w
         speed = a->sog;
       }
     }
-    if (thu >= 0) thu += std::max(0.0, speed) * o_.timeErrS;
+    if (thu >= 0) thu += std::max(0.0, speed) * (o_.timeErrS + p.timeErrS);
   }
   const double lever = std::sqrt(xl * xl + yl * yl);
   if (xl != 0 || yl != 0) {

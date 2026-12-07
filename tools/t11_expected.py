@@ -93,6 +93,10 @@ JUMP_CONFIRM = 3
 RANK = {4: 5, 5: 4, 3: 3, 2: 2, 1: 1, 8: 1}
 # Signal K (recette 0.10, T12 : règles dans t12_expected.py)
 SK_CACHE_NS = NS                 # après le « hello » : valeurs du cache du serveur
+# recette 0.11 (A-VALIDER Q44 a) : arrêts du serveur Signal K, valeurs redatées (DirectRecipe.h)
+SK_STALL_NS = 250000000          # connexion active muette au-delà : arrêt
+SK_BUSY = 20                     # intervalles entre messages gardés (connexion active)
+SK_CADENCE = 15                  # intervalles gardés par valeur (cadence)
 SK_QUALITY_WAIT_NS = 3 * NS      # position venue de NMEA 2000 sans qualité : code 1 après ce délai
 SK_MERGE_NS = 300000000          # « seconde » d'une position venue de NMEA 0183 ; route et vitesse ensemble
 RAD_TO_DEG = 180.0 / 3.14159265358979323846
@@ -294,9 +298,62 @@ def compute(rows, gateway="yd", cfg=None, sk_events=None):
     ev_ns = (lambda t: t10.mono(t)) if sk_events is not None else (lambda t: t10.mono(c2.ns(t)))
     first_recv = ev_ns(events[0][0])
     lsk = lat_conn.get("sk", 0)
-    skc = {"cache_until": None}
+    skc = {"cache_until": None, "last": None, "gaps": [], "stall_from": None, "stall_at": None}
     skd = {}
+    skt = {}  # instants des valeurs Signal K (recette 0.11) : par $source + chemin
     cnt["sk_cached"] = 0
+    cnt["sk_stalls"] = cnt["sk_redated"] = cnt["sk_doubtful"] = 0
+    cnt["signal_k"] = sk_events is not None
+
+    def sk_stall(recv):
+        """Arrêt du serveur (recette 0.11) : connexion active muette plus de SK_STALL_NS (tous les messages)."""
+        if skc["last"] is not None:
+            gap = recv - skc["last"]
+            if gap > SK_STALL_NS:
+                if len(skc["gaps"]) >= SK_BUSY:
+                    g = sorted(skc["gaps"])
+                    if g[(len(g) - 1) // 2] <= SK_STALL_NS // 5:
+                        skc["stall_from"], skc["stall_at"] = skc["last"], recv
+                        cnt["sk_stalls"] += 1
+            else:
+                skc["gaps"].append(gap)
+                del skc["gaps"][:-SK_BUSY]
+        skc["last"] = recv
+
+    def sk_time(v, recv):
+        """(instant, erreur de temps (s), douteuse) d'une valeur Signal K (DirectRecipe::skValueTime)."""
+        k = skt.setdefault(v["source"] + "\x1f" + v["path"],
+                           {"last_arr": None, "last_t": None, "gaps": [], "redating": False, "steps": 0})
+        sf, sa = skc["stall_from"], skc["stall_at"]
+        stall_len = sa - sf if sa is not None else 0
+        after = sf is not None and k["last_arr"] is not None and k["last_arr"] <= sf
+        burst = sa is not None and recv - sa <= stall_len
+        t, err, doubt, redated = recv, 0.0, False, False
+        g = sorted(k["gaps"])
+        n = len(g)
+        if burst and (after or k["redating"]):
+            period = g[(n - 1) // 2] if n else 0
+            spread = g[3 * n // 4] - g[n // 4] if n else 0
+            if n >= 8 and 4 * spread <= period:
+                cand = k["last_t"] + period
+                if cand < recv - max(10000000, 3 * spread // 2) and recv - cand <= stall_len + period:
+                    t, redated = cand, True
+                    k["steps"] += 1
+                    err = math.sqrt(float(k["steps"])) * float(spread) * 1e-9 / 1.349
+                    cnt["sk_redated"] += 1
+            else:
+                doubt = True
+        elif burst and n >= 8 and 4 * (g[3 * n // 4] - g[n // 4]) > g[(n - 1) // 2]:
+            doubt = True
+        if redated:
+            k["redating"] = True
+        else:
+            k["redating"], k["steps"] = False, 0
+        if k["last_arr"] is not None and not after and not redated and not burst:
+            k["gaps"].append(recv - k["last_arr"])
+            del k["gaps"][:-SK_CADENCE]
+        k["last_arr"], k["last_t"] = recv, t
+        return t, err, doubt
 
     def receiver(key):
         if key not in rxs:
@@ -520,7 +577,7 @@ def compute(rows, gateway="yd", cfg=None, sk_events=None):
         résolues avant la correction ont vu la position d'avant."""
         fx.setdefault("snap", []).append((st["ev"], {k: v for k, v in fx.items() if k != "snap"}))
 
-    def sk_value(recv, v, t, ei):
+    def sk_value(recv, v, t, ei, err=0.0, doubt=False, shift=0):
         src, sentence, path, val = v["source"], v["sentence"], v["path"], v["value"]
         key = ("sk", src)
         d = skd.setdefault(src, {"var": None, "cog": -1.0, "sog": -1.0, "cog_recv": -1, "sog_recv": -1,
@@ -624,12 +681,14 @@ def compute(rows, gateway="yd", cfg=None, sk_events=None):
         if path == "environment.depth.belowTransducer":
             if not num:
                 return
+            if doubt:  # profondeurs reçues (DBT compris, comme DirectRecipe)
+                cnt["sk_doubtful"] += 1
             if sentence == "DBT":  # DPT présent sur la même source (chemin DPT retenu)
                 cnt["other_path"] = cnt.get("other_path", 0) + 1
                 return
             imm, lever = vessel.sounder("sk", src)
             lat_s = lat_snd.get("sk/" + src, lat_snd.get("sk", 0))
-            pending.append((recv - lat_s, recv, float(val) + imm, lever, float(val), src, t, ei))
+            pending.append((recv - lat_s, recv, float(val) + imm, lever, float(val), src, t, ei, err, doubt, shift))
             return
         if path in ("navigation.headingTrue", "navigation.headingMagnetic"):
             if not num:
@@ -668,6 +727,7 @@ def compute(rows, gateway="yd", cfg=None, sk_events=None):
         ev_mono.append(recv)
         if o == "sk":
             kind, values = m
+            sk_stall(recv)
             if kind == "hello":
                 skc["cache_until"] = recv + SK_CACHE_NS
             elif kind == "delta":
@@ -675,7 +735,9 @@ def compute(rows, gateway="yd", cfg=None, sk_events=None):
                     cnt["sk_cached"] += len(values)
                     continue
                 for v in values:
-                    sk_value(recv, v, t * 1e-9, ei)  # t : ns ; sondes : temps de la capture (s)
+                    tv, err, doubt = sk_time(v, recv)
+                    # t : ns ; sondes : temps de la capture (s), redaté comme l'instant (vérité : ping retrouvé)
+                    sk_value(tv, v, (t - (recv - tv)) * 1e-9, ei, err, doubt, recv - tv)
             continue
         if o == "sonde0183":
             if not c2.checksum_ok(m):
@@ -684,7 +746,8 @@ def compute(rows, gateway="yd", cfg=None, sk_events=None):
             if addr[2:] == "DPT":
                 d = float(f[0])
                 imm, lever = vessel.sounder("sonde0183", addr[:2])
-                pending.append((recv - lat_snd.get("sonde0183/SD", 0), recv, d + imm, lever, d, "SD", t, ei))
+                pending.append((recv - lat_snd.get("sonde0183/SD", 0), recv, d + imm, lever, d, "SD", t, ei, 0.0,
+                                False, 0))
             continue
         if o == "gnss0183":
             if not c2.checksum_ok(m):
@@ -807,7 +870,8 @@ def compute(rows, gateway="yd", cfg=None, sk_events=None):
                 attach(r, v["cog"], v["sog"], recv)
         elif pgn == 128267 and src == 35:
             imm, lever = vessel.sounder("n2k", "35")
-            pending.append((recv - lat_snd.get("n2k/35", 0), recv, v["depth"] + imm, lever, v["depth"], "35", t, ei))
+            pending.append((recv - lat_snd.get("n2k/35", 0), recv, v["depth"] + imm, lever, v["depth"], "35", t, ei,
+                            0.0, False, 0))
         elif pgn == 127250:
             add_series(series["heading"], recv - lc, v["heading"])
         elif pgn == 127257:
@@ -857,10 +921,11 @@ def compute(rows, gateway="yd", cfg=None, sk_events=None):
     res = []
     last_t = {}
     refused = 0
-    for tau, recv, z, lever, dep, key, t_rx, ip in pending:
+    for tau, recv, z, lever, dep, key, t_rx, ip, terr, late, shift in pending:
         j = bisect.bisect_left(times, tau)
         ins_f2 = ins[j] if j < len(track) else n_ev + 1
-        estar = bisect.bisect_left(ev_mono, tau + t10.POS_WAIT_NS, lo=ip)  # attente dépassée (n_ev : fin)
+        # attente dépassée (n_ev : fin) ; sonde Signal K redatée : comptée depuis sa réception (recette 0.11)
+        estar = bisect.bisect_left(ev_mono, tau + shift + t10.POS_WAIT_NS, lo=ip)
         rr = max(ip, min(ins_f2, estar))
         r_recv = ev_mono[rr] if rr < n_ev else None
         if ins_f2 <= rr:
@@ -919,14 +984,14 @@ def compute(rows, gateway="yd", cfg=None, sk_events=None):
             a = b = known_at(track[base + hb[2]], r_eff)
             lat, lon = hb[0], hb[1]
             weak = gnss.weak(a)
-            q = max(state(a, tau), gnss.dr_state(a, tau, t10.DR_MAX_NS), 1 if weak else 0)
+            q = max(state(a, tau), gnss.dr_state(a, tau, t10.DR_MAX_NS), 1 if weak or late else 0)
             fixc, dr = 6, 2
         else:
             lat = a["lat"] + w * (b["lat"] - a["lat"])
             lon = a["lon"] + w * (b["lon"] - a["lon"])
             sa, sb = state(a, tau), state(b, tau)
             weak = gnss.weak(a) or gnss.weak(b)
-            q = max(sa, sb, 1 if doubtful or weak else 0)
+            q = max(sa, sb, 1 if doubtful or weak or late else 0)
             fixc = b["fix"] if sb > sa else a["fix"]
             dr = 1 if 6 in (a["fix"], b["fix"]) else 0
         ox, oy, oz = lever
@@ -959,7 +1024,8 @@ def compute(rows, gateway="yd", cfg=None, sk_events=None):
             lat, lon = c2.shift(lat, lon, math.cos(h) * x - math.sin(h) * y, math.sin(h) * x + math.cos(h) * y)
         def known(fx):  # position telle qu'elle est à la résolution (HDOP fusionné plus tard : pas encore)
             return dict(fx, hdop=fx["hdop_before"]) if fx.get("hdop_ev", -1) > r_eff else fx
-        thu = gnss.sounding_thu(known(a), known(b), hb, doubtful, math.hypot(x, y), hdg is not None, sec=NS)
+        thu = gnss.sounding_thu(known(a), known(b), hb, doubtful, math.hypot(x, y), hdg is not None, sec=NS,
+                                time_err=terr)
         tvu = tvu_rules.sounding_tvu(z, True, heave is not None, roll is not None or pitch is not None, lever)
         if hb is not None:
             cnt["hb_dr"] += 1
@@ -1040,6 +1106,8 @@ def compare_counters(path, clock, cnt) -> int:
             "jumps": len(clock.jumps), "gnss_jumps": cnt["gnss_jumps"], "gnss_new_tracks": cnt["gnss_new_tracks"],
             "gnss_frozen": cnt["gnss_frozen"], "gnss_switches": cnt["gnss_switches"], "hb_dr": cnt["hb_dr"],
             "weak_geometry": cnt["weak_geometry"]}
+    if cnt.get("signal_k"):  # recette 0.11 : arrêts du serveur Signal K
+        want.update({"sk_stalls": cnt["sk_stalls"], "sk_redated": cnt["sk_redated"], "sk_doubtful": cnt["sk_doubtful"]})
     bad = [k for k, v in want.items() if got.get(k) != v]
     if jumps != [(g - START_NS, s) for g, s in clock.jumps]:
         bad.append("jump")

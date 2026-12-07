@@ -307,6 +307,89 @@ int TestRecipe() {
   return 0;
 }
 
+// Recette 0.11 (A-VALIDER Q44 a) : arrêt du serveur. Positions (GGA) et caps à 10 Hz, sondeur régulier à 5 Hz
+// (profondeur = son numéro, pour retrouver l'instant vrai), sondeur irrégulier ; reçus 3 ms après leur instant vrai,
+// sauf de 20,0 à 20,5 s : retenus par le serveur puis livrés d'un coup à 20,5 s (0,5 ms d'écart). Attendu : les
+// sondes du sondeur régulier à leur instant vrai (à 2 ms près) et à leur position vraie, celles du sondeur irrégulier
+// reçues dans la rafale douteuses ; sans arrêt (même flux à 3 ms), rien n'est redaté.
+int TestStall() {
+  const std::string cfg =
+      R"({"simulation":true,"connections":[{"name":"sk","kind":"signalk","address":"localhost","latency_s":0}],
+          "sounders":[{"key":"sk/reg.SD","transducer_depth_m":0.5,"offset_m":[0,0,0],"latency_s":0},
+                      {"key":"sk/irr.SD","transducer_depth_m":0.5,"offset_m":[0,0,0],"latency_s":0}]})";
+  struct Msg {
+    double t;  // instant vrai (s)
+    std::string text;
+  };
+  std::vector<Msg> v;
+  const auto latAt = [](double t) { return 48.38 + 1e-5 * t; };  // vers le nord, 1,1 m/s
+  for (int j = 0; j < 400; ++j) {  // 1 s à 41 s
+    const double t = 1.0 + 0.1 * j;
+    char pos[96];
+    std::snprintf(pos, sizeof pos, R"({"longitude":-4.49,"latitude":%.9f})", latAt(t));
+    v.push_back({t, Delta("gnss.GP", "sentence:GGA", "navigation.position", pos)});
+    v.push_back({t + 0.05, Delta("hdg.HE", "sentence:HDT", "navigation.headingTrue", "0")});
+  }
+  for (int k = 0; k < 195; ++k) {  // sondeur régulier, 5 Hz ; profondeur 10 m + k cm
+    char d[32];
+    std::snprintf(d, sizeof d, "%.2f", 10.0 + 0.01 * k);
+    v.push_back({1.02 + 0.2 * k, Delta("reg.SD", "sentence:DPT", "environment.depth.belowTransducer", d)});
+  }
+  double ti = 1.03;
+  for (int k = 0; ti < 40.0; ++k) {  // sondeur irrégulier : 0,1 s puis 0,4 s
+    v.push_back({ti, Delta("irr.SD", "sentence:DPT", "environment.depth.belowTransducer", "30")});
+    ti += k % 2 ? 0.4 : 0.1;
+  }
+  std::stable_sort(v.begin(), v.end(), [](const Msg& a, const Msg& b) { return a.t < b.t; });
+  std::vector<std::pair<int64_t, std::pair<int, std::string>>> stalled, steady;
+  stalled.push_back({0, {0, kHello}});
+  steady.push_back({0, {0, kHello}});
+  int burst = 0;
+  double prev = 0;
+  for (const Msg& m : v) {  // le serveur livre dans l'ordre : rien ne passe avant la fin de la rafale
+    double arr = m.t + 0.003;
+    if (m.t >= 20.0 && m.t < 20.5) {
+      arr = 20.5;
+      ++burst;
+    }
+    arr = std::max(arr, prev + 0.0005);
+    prev = arr;
+    stalled.push_back({std::llround(arr * 1e9), {0, m.text}});
+    steady.push_back({std::llround((m.t + 0.003) * 1e9), {0, m.text}});
+  }
+  RecipeRun a = RunRecipe(cfg, stalled), b = RunRecipe(cfg, steady);
+  CHECK(burst > 10 && a.cnt.signalKStalls == 1 && a.cnt.signalKRedated > 10 && a.cnt.signalKDoubtful >= 1);
+  CHECK(b.cnt.signalKStalls == 0 && b.cnt.signalKRedated == 0 && b.cnt.signalKDoubtful == 0);
+  size_t reg = 0, around = 0, irrBurst = 0, irrDoubtful = 0;
+  double worstT = 0, worstM = 0;
+  for (const auto& s : a.got) {
+    const double t = double(s.t_us) * 1e-6 - double(kStartUtcNs) * 1e-9;
+    if (a.talker[s.stream] == "irr.SD") {
+      if (t >= 20.0 && t < 20.52) {  // reçues dans la rafale, datées à leur réception (source irrégulière)
+        ++irrBurst;
+        irrDoubtful += s.state == bathycore::model::SoundingState::Doubtful;
+      }
+      continue;
+    }
+    ++reg;
+    const int k = static_cast<int>(std::lround((double(s.z) - 10.5) / 0.01));
+    const double tTrue = 1.02 + 0.2 * k;
+    const double dm = std::fabs(s.lat - latAt(tTrue)) * 111195.0;  // m
+    if (tTrue >= 19.8 && tTrue < 20.8) {
+      ++around;
+      worstT = std::max(worstT, std::fabs(t - tTrue));
+      worstM = std::max(worstM, dm);
+    }
+  }
+  std::printf("arrêt du serveur : %d messages retenus 0,5 s, %llu valeurs redatées ; %zu sondes autour de l'arrêt, "
+              "écart au plus %.1f ms et %.3f m ; sondeur irrégulier : %zu sondes de la rafale, %zu douteuses\n",
+              burst, static_cast<unsigned long long>(a.cnt.signalKRedated), around, worstT * 1e3, worstM, irrBurst,
+              irrDoubtful);
+  CHECK(reg > 150 && around >= 4 && worstT < 0.004 && worstM < 0.01);
+  CHECK(irrBurst >= 1 && irrDoubtful >= 1);
+  return 0;
+}
+
 const io::ConnectionStatus* Find(const std::vector<io::ConnectionStatus>& v, const std::string& name) {
   for (const auto& s : v)
     if (s.name == name) return &s;
@@ -479,6 +562,7 @@ int Run(const std::vector<std::string>& args) {
   int rc = TestDecode();
   if (!rc) rc = TestConfig();
   if (!rc) rc = TestRecipe();
+  if (!rc) rc = TestStall();
   if (!rc) rc = TestConnection(dir);
   if (rc) {
     std::printf("ÉCHEC : fichiers gardés dans %s\n", dir.u8string().c_str());

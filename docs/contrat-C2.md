@@ -1,12 +1,19 @@
-# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.16)
+# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.17)
 
-Statut : **v0.16 du 2026-12-05** (sources Signal K, recette 0.10). Protocole **2.0** inchangé pour BathyView ; les commandes
+Statut : **v0.17 du 2026-12-07** (arrêts d'un serveur Signal K redatés, recette 0.11). Protocole **2.0** inchangé pour BathyView ; les commandes
 de la page web (types ajoutés, `proto` 2.1) sont décrites à part : [`hydrobridge/interface-commande.md`](hydrobridge/interface-commande.md).
 Implémenté :
 `hello`, `status`, `soundings`, `journal`, `session_end`, `fetch` (sondes), `fetch_end`, `error` — messages dans
 `libs/c2` (une seule implémentation pour les deux produits), transport WebSocket dans `libs/net` (CivetWeb 1.16),
 service dans `apps/hydrobridge/src/service/`, client du direct dans BathyView. `tiles` et `contacts` : pas encore
 (un `fetch` de tuiles ou de contacts reçoit seulement `fetch_end`).
+
+Changements de la v0.17 depuis la v0.16 (A-VALIDER Q44 a ; aucun changement de format des messages ni du `.hbj`) :
+- Recette « direct » **0.11** (§ 3 bis) : **arrêts d'un serveur Signal K** reconnus (connexion active muette plus de
+  0,25 s, puis rafale) ; les valeurs reçues dans la rafale sont **redatées à la cadence de leur source** (positions,
+  caps, assiettes, pilonnements, profondeurs, repères d'horloge) ; erreur de temps restante ajoutée à `thu` ;
+  profondeurs d'une source irrégulière reçues dans la rafale : état douteux. Identifiant `direct-0.11-<empreinte>`.
+  Sans arrêt reconnu : mêmes sondes qu'en 0.10.
 
 Changements de la v0.16 depuis la v0.15 (T12, A-VALIDER Q42 ; aucun changement de format des messages ni du `.hbj`) :
 - Recette « direct » **0.10** (§ 3 bis) : sources lues sur un **serveur Signal K** (connexion « signalk », une source
@@ -493,7 +500,25 @@ sources Signal K et les sources ignorées.
 - Essai T12 (vrai signalk-server 2.38.0 alimenté par HydroSim, défauts de T11) : sondes du C++ égales au calcul
   indépendant ; erreur horizontale RTK fixe 0,074 / 0,60 m (moyenne quadratique / maximum), comme en T11, sauf près
   des arrêts du flux mesurés pendant l'essai (0,3 à 0,65 s toutes les 60 s) : jusqu'à 1,9 m à 3 m/s, les
-  messages retardés étant datés à leur réception.
+  messages retardés étant datés à leur réception (corrigé par la recette 0.11).
+
+**Recette « direct » 0.11** (v0.17, A-VALIDER Q44 a ; identifiant `direct-0.11-<empreinte>`) : la 0.10 plus le
+redatage des valeurs retenues par un serveur Signal K. Un serveur retient parfois tous ses messages puis les livre
+d'un coup (signalk-server 2.38.0 : 0,3 à 0,65 s toutes les 60 s ; son `timestamp` est posé après l'arrêt et ne sert
+pas).
+- **Arrêt** : connexion Signal K active (médiane des 20 derniers intervalles entre messages ≤ 50 ms) muette plus de
+  0,25 s. **Rafale** : messages reçus moins de la durée de l'arrêt après sa fin.
+- **Cadence** d'une valeur (`$source` + chemin) : médiane de ses 15 derniers intervalles de réception hors arrêt ;
+  régulière si au moins 8 intervalles et 4 × (q3 − q1) ≤ médiane.
+- **Redatage** : dans la rafale, une valeur régulière dont la précédente est arrivée avant l'arrêt prend l'instant
+  « précédent + cadence », de même pour les suivantes, tant qu'il reste avant la réception de plus de
+  max(10 ms, 1,5 × (q3 − q1)) ; au-delà (ou si l'écart dépasse durée de l'arrêt + cadence : cycles manqués),
+  instant = réception. Sonde redatée : `thu` += vitesse × √(pas) × (q3 − q1) / 1,349 ; ses attentes (position,
+  cap… suivants) comptent depuis sa réception.
+- **Source irrégulière** : ses profondeurs reçues dans la rafale sont douteuses (état 1).
+- Description JSON : `signal_k.stall` (`silence_s`, `busy_messages`, `cadence_gaps`).
+- Essai T12 : 4 arrêts, 146 valeurs redatées ; les sondes voisines des arrêts passent les seuils ordinaires
+  (RTK fixe 0,076 / 0,60 m, RTK flottant 0,36 / 0,77 m), contre 0,085 / 1,02 m et 0,39 / 1,53 m sans redatage.
 
 **Écart entre deux chemins** (consigne T10 point 4, A-VALIDER Q37 b ; information, jamais appliqué, hors des
 sondes) : quand un même transducteur arrive par deux chemins (DST810 en NMEA 0183 et en NMEA 2000), le décalage

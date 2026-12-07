@@ -95,11 +95,12 @@ def fix_thu(fx, k=K):
     return None
 
 
-def sounding_thu(a, b, hb, nearest, lever_h, heading_applied, k=K, sec=1.0, rate=1.0):
+def sounding_thu(a, b, hb, nearest, lever_h, heading_applied, k=K, sec=1.0, rate=1.0, time_err=0.0):
     """thu d'une sonde : positions a et b qui l'encadrent, ou estime de HydroBridge hb (tuple de dead_reckon, a = sa
     position de départ) ; nearest : position la plus proche faute de position encadrante ; lever_h : bras de levier
     horizontal (m) ; sec : unités de temps par seconde ; rate : accélération d'un rejeu cadencé (la recette compte la
-    vitesse entre deux positions en temps réel)."""
+    vitesse entre deux positions en temps réel) ; time_err : erreur de temps ajoutée (s, redatage Signal K, recette
+    0.11)."""
     if nearest:
         return None
     if hb is not None:
@@ -116,7 +117,7 @@ def sounding_thu(a, b, hb, nearest, lever_h, heading_applied, k=K, sec=1.0, rate
             speed = a["sog"] if a.get("sog") is not None else 0.0
     if u is None:
         return None
-    u += max(0.0, speed) * TIME_ERR
+    u += max(0.0, speed) * (TIME_ERR + time_err)
     if lever_h > 0:
         u += lever_h * HEADING_ERR if heading_applied else lever_h
     return u

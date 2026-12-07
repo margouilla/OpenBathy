@@ -2,6 +2,15 @@
 
 ## Non publié
 
+### 2026-12-07 — Recette « direct » 0.11 : arrêts d'un serveur Signal K redatés
+
+- Un serveur Signal K qui retient ses messages puis les livre d'un coup (signalk-server : 0,3 à 0,65 s toutes les
+  minutes) ne déplace plus les sondes : les valeurs de la rafale sont replacées à la cadence de leur source
+  (A-VALIDER Q44 a). Essai T12 : les sondes voisines des arrêts passent les seuils ordinaires (au plus 0,60 m en
+  RTK fixe, contre 1,02 m avant). Sources irrégulières : profondeurs de la rafale marquées douteuses.
+- `rejeu` : ligne « serveur Signal K : arrêts, valeurs redatées, profondeurs douteuses ».
+- Contrat C2 v0.17 (aucun changement de format).
+
 ### 2026-12-06 — Direct : messages livrés à la recette dans l'ordre du brut
 
 - Correction : avec plusieurs connexions, la recette du direct pouvait recevoir un message avant un plus ancien

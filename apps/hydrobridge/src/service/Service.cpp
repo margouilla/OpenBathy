@@ -161,7 +161,12 @@ std::string DirectRecipeJson(const process::RecipeOptions& o) {
   // recette 0.10 (consigne T12, A-VALIDER Q42) : sources Signal K, sources ignorées
   j.key("signal_k").beginObject().key("time").value("reception - connection latency").key("cache_s");
   j.value(double(o.signalKCacheNs) * 1e-9).key("quality_wait_s").value(double(o.signalKQualityWaitNs) * 1e-9);
-  j.key("merge_s").value(double(o.signalKMergeNs) * 1e-9).key("paths").beginArray();
+  j.key("merge_s").value(double(o.signalKMergeNs) * 1e-9);
+  // recette 0.11 (A-VALIDER Q44 a) : arrêts du serveur, valeurs redatées à la cadence de leur source
+  j.key("stall").beginObject().key("silence_s").value(double(o.skStallNs) * 1e-9);
+  j.key("busy_messages").value(static_cast<int64_t>(o.skBusyMessages));
+  j.key("cadence_gaps").value(static_cast<int64_t>(o.skCadenceGaps)).endObject();
+  j.key("paths").beginArray();
   for (size_t i = 0; i < decode::kSignalKPathCount; ++i) j.value(decode::kSignalKPaths[i]);
   j.endArray().endObject();
   j.key("ignored").beginObject();

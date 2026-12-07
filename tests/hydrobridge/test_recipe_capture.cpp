@@ -36,7 +36,7 @@
 // Recette 0.6 (consigne T11, A-VALIDER Q39) : capture T11 (second récepteur NMEA 0183, défauts GNSS) ; 8e colonne
 // facultative du fichier attendu : estime (0 non, 1 du récepteur, 2 de HydroBridge), comparée au drapeau estime ;
 // --compteurs écrit aussi les compteurs GNSS et les changements de récepteur (tools/t11_expected.py --compteurs).
-// Recette 0.10 (consigne T12, A-VALIDER Q42) : capture d'un vrai serveur Signal K (hydrosim_signalk_t12.tsv) ; seules
+// Recette 0.10 (consigne T12, A-VALIDER Q42), 0.11 (arrêts du serveur redatés, Q44 a) : capture d'un vrai serveur Signal K (hydrosim_signalk_t12.tsv) ; seules
 // les lignes « sk » (messages reçus du serveur, temps au µs) sont lues, par la connexion Signal K du réglage ; les
 // écritures de HydroSim vers le serveur sont ignorées. Sondeurs : « <$source> » (tools/t12_expected.py).
 
@@ -307,9 +307,11 @@ int Run(const std::vector<std::string>& args) {
     for (size_t i = 0; i < got.size(); ++i) CHECK(talker[got[i].stream] == expected[i].sounder);
   }
   if (signalK)
-    std::printf("Signal K : %llu valeurs du cache du serveur écartées, %llu messages illisibles, %llu ignorées\n",
+    std::printf("Signal K : %llu valeurs du cache du serveur écartées, %llu messages illisibles, %llu ignorées ; "
+                "%llu arrêts du serveur, %llu valeurs redatées, %llu profondeurs douteuses\n",
                 static_cast<unsigned long long>(n.signalKCached), static_cast<unsigned long long>(n.signalKUnreadable),
-                static_cast<unsigned long long>(n.ignored));
+                static_cast<unsigned long long>(n.ignored), static_cast<unsigned long long>(n.signalKStalls),
+                static_cast<unsigned long long>(n.signalKRedated), static_cast<unsigned long long>(n.signalKDoubtful));
   if (n2kSource >= 0) {
     std::printf("NMEA 2000 (%s) : %llu messages, %llu fast-packets incomplets, %llu illisibles\n", gateway.c_str(),
                 static_cast<unsigned long long>(n.n2kMessages), static_cast<unsigned long long>(n.n2kIncomplete),
@@ -379,6 +381,9 @@ int Run(const std::vector<std::string>& args) {
     f << "gnss_jumps\t" << n.gnssJumps << "\ngnss_new_tracks\t" << n.gnssNewTracks << "\ngnss_frozen\t"
       << n.gnssFrozen << "\ngnss_switches\t" << n.gnssSwitches << "\nhb_dr\t" << n.hbDeadReckoning
       << "\nweak_geometry\t" << n.weakGeometry << "\n";
+    if (signalK)  // recette 0.11 (A-VALIDER Q44 a)
+      f << "sk_stalls\t" << n.signalKStalls << "\nsk_redated\t" << n.signalKRedated << "\nsk_doubtful\t"
+        << n.signalKDoubtful << "\n";
     for (const auto& sw : r.gnssSwitches())
       f << "switch\t" << sw.utcNs - kStartUtcNs << "\t" << sw.from << "\t" << sw.to << "\n";
     // résumé GNSS (recette 0.7 : info, rejeu) : durée par code fix (s), périodes d'estime (1 : HydroBridge)

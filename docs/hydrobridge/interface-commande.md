@@ -77,6 +77,20 @@ les sources dans *Priorities* (HydroBridge lit chaque source et choisit lui-mêm
 les positions d'antenne GNSS (*Preferences*) ; une source qui arrive aussi par une connexion directe peut être
 ignorée d'un côté.
 
+**Serveur Signal K et dorsale NMEA 2000 lus ensemble** (A-VALIDER Q44 c ; vérifié par l'essai `hydrobridge_cli`
+« Signal K + dorsale », capture T12) : une connexion Signal K et une connexion NMEA 2000 directe (passerelle ou
+SocketCAN) sur la même dorsale. Le serveur publie chaque appareil NMEA 2000 sous `n2k.<NAME>` ; pour ne pas le
+lire deux fois, l'ignorer sur la connexion Signal K et le garder sur la connexion directe (date de réception sans
+les arrêts du serveur, pilonnement que signalk-server ne convertit pas) :
+```
+"connections": [
+  {"name": "sk", "kind": "signalk", "address": "192.168.1.20", "ignore": ["n2k.c0789100e82c18d6", "n2k.c078880010efade2"]},
+  {"name": "n2k", "kind": "tcp", "address": "192.168.1.30", "port": 1457, "format": "yd_raw"}]
+```
+Les sources NMEA 0183 du serveur (`sonde0183.SD`…) restent lues par Signal K. Pas de choix automatique : HydroBridge
+n'émet rien sur la dorsale et ne peut pas demander les NAME des appareils ; il ne les connaîtrait qu'au gré des
+annonces, parfois en cours de session.
+
 Section `gnss` (T11, A-VALIDER Q39 b ; **fichier seulement**, aucun champ sur la page) : `dr_max_s` (durée d'estime
 après laquelle les sondes passent « rejetées », 10 s par défaut, 0 à 60) et `k` (croissance de `thu` pendant
 l'estime, 0,05 par défaut, 0 à 1) ; refusés hors bornes ; enregistrés dans le brut, relus par `rejeu` ; changés

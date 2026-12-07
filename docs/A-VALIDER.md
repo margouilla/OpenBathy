@@ -1578,3 +1578,58 @@ un ticket public sur leur dépôt GitHub, rédigé par moi en anglais, envoyé p
   2. Non.
 - Sur votre installation, des greffons (plugins) de signalk-server sont-ils actifs ? Un traitement périodique
   (enregistrement, statistiques) pourrait expliquer l'arrêt toutes les 60 s.
+
+**Réponse de l'auteur (2026-12-07)** : a **Redater** ; b : « sur la carte Direct : tu parles de BathyView ? Si oui,
+y a-t-il un intérêt d'avoir le pilonnement pour la navigation sur OpenCPN ? » ; c : « je ne sais pas si la double
+lecture est courante à bord, je te laisse le choix » ; d **oui** ; aucun greffon actif sur son signalk-server.
+
+**Fait** (2026-12-07) :
+- a : recette « direct » 0.11, contrat C2 v0.17 (règles : contrat § 3 bis, `DirectRecipe.h`). Essai T12 : 4 arrêts,
+  146 valeurs redatées ; les sondes voisines des arrêts passent les seuils ordinaires (RTK fixe au plus 0,60 m,
+  contre 1,02 m sans redatage). `rejeu` affiche les arrêts et valeurs redatées.
+- b : réponse à la question — la carte *Direct* est celle de la **page de HydroBridge** (onglet État), pas de
+  BathyView ; le pilonnement ne sert **pas** à la navigation d'OpenCPN, seulement aux profondeurs (bathymétrie).
+  L'avertissement reste donc utile à la bathymétrie. **Texte à confirmer** (b 1 ou b 2).
+- c : choix de Claude : **à la main** (liste `ignore`), exemple dans `interface-commande.md`. Le NAME lu sur la
+  dorsale est bien celui de `n2k.<NAME>`, mais HydroBridge n'émet jamais et ne peut pas demander les NAME : il ne
+  les connaîtrait qu'au gré des annonces, parfois en cours de session (doublon qui apparaît puis disparaît).
+- d : textes des deux tickets ci-dessous, en anglais, à envoyer par vous sur
+  <https://github.com/SignalK/signalk-server/issues> (le second concerne le convertisseur
+  <https://github.com/SignalK/n2k-signalk>). Constatés dans le code installé chez vous (signalk-server 2.38.0,
+  `@signalk/n2k-signalk` 4.7.0) : aucun module pour le PGN 127252 ; deux tâches toutes les 60 s
+  (`pruneContexts` du modèle et du cache des deltas, `dist/index.js`), suspectes pour les arrêts, sans preuve.
+
+Ticket 1 (signalk-server) :
+```
+Title: WebSocket stream stalls for 0.3–0.65 s every 60 s
+
+signalk-server 2.38.0 on Windows 11, Node.js, no plugins enabled. Data comes in through three UDP
+inputs (NMEA 2000 YD RAW, two NMEA 0183 streams), about 60 messages per second. A WebSocket client
+subscribed with policy "instant" on vessels.self.
+
+Every 60 s (at 18, 78, 138 and 198 s after start in a 240 s test), the server delivers nothing for
+0.3 to 0.65 s, then sends all held deltas at once (e.g. 4 position deltas within 7 ms). Nothing is
+lost. Outside these stalls, the latency from UDP input to WebSocket output is 11 ms (median).
+The "timestamp" of the delayed deltas is also late (set after the stall), so a client cannot
+recover the true time.
+
+The input side was checked: the program writing the UDP data never falls more than 23.5 ms behind
+during the same run. The 60 s period matches the two pruneContexts timers started in
+dist/index.js (signalk and deltaCache, setInterval 60 * 1000), but this is a guess.
+
+For a client that dates measurements by reception (e.g. hydrographic logging), such stalls move a
+sounding by up to 2 m at 3 m/s. Is this known, and could the pruning be made non-blocking?
+```
+
+Ticket 2 (n2k-signalk) :
+```
+Title: PGN 127252 (Heave) is not converted to navigation.heave
+
+@signalk/n2k-signalk 4.7.0 (bundled with signalk-server 2.38.0) has no converter for PGN 127252
+(Heave). A device sending 127252 (here a simulated GNSS compass) shows the PGN on the
+data stream, but navigation.heave never appears. Other attitude PGNs (127250, 127251, 127257) are
+converted.
+
+Heave is needed to correct depths for vessel motion (hydrographic surveys). Could a converter be
+added (127252 field "Heave", metres, to navigation.heave)?
+```

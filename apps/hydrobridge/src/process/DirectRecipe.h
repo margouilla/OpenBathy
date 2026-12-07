@@ -134,6 +134,21 @@
 //    magnétique + déclinaison de la même source (rang 2) ; assiette et pilonnement (positif vers le haut).
 //    Sources ignorées (`ignoredSources`, A-VALIDER Q42 c bis 3, toutes connexions : émetteur NMEA 0183, adresse
 //    NMEA 2000, `$source`) : rien n'en est lu (comptées).
+// Recette 0.11 (A-VALIDER Q44 a) : arrêts d'un serveur Signal K. Un serveur retient parfois tous ses messages
+//    (signalk-server 2.38.0 : 0,3 à 0,65 s toutes les 60 s) puis les livre d'un coup ; son `timestamp` est posé après
+//    l'arrêt. Connexion « active » : au moins `skBusyMessages` intervalles entre messages connus (les `skBusyMessages`
+//    derniers, ceux d'au plus `skStallNs`), de médiane au plus `skStallNs` / 5. Arrêt : connexion active muette plus
+//    de `skStallNs` (de la réception d'avant, `stallFrom`, à celle d'après, `stallAt`). Pour chaque valeur (clé
+//    `$source` + chemin), cadence = médiane des `skCadenceGaps` derniers intervalles de réception hors arrêt
+//    (élément (n − 1) / 2 du tri), dispersion = q3 − q1 (éléments 3n / 4 et n / 4) ; régulière si n ≥ 8 et
+//    4 × dispersion ≤ cadence. Rafale : réceptions moins de la durée de l'arrêt après `stallAt`. Dans la rafale,
+//    valeur dont la précédente est arrivée avant l'arrêt, puis les suivantes de la même clé : instant = précédent
+//    (redaté) + cadence, tant qu'il reste avant la réception de plus de max(10 ms, 3 × dispersion / 2) ; sinon
+//    réception (fin du redatage, comme après la rafale). Pas de redatage si l'écart à la réception dépasse
+//    la durée de l'arrêt + cadence (cycles manqués). Sonde redatée : thu += vitesse × √(pas) × dispersion / 1,349.
+//    Source irrégulière : ses profondeurs reçues dans la rafale (moins de la durée de l'arrêt après `stallAt`) sont
+//    douteuses. Sonde redatée : ses attentes (position, cap, assiette, pilonnement suivants) comptent depuis sa
+//    réception, pas depuis son instant redaté (les mesures suivantes arrivent dans la même rafale). Instants redatés : aussi ceux des positions, caps, assiettes, pilonnements et repères d'horloge.
 // Phrases à somme fausse ou absente, unités N2K illisibles : jamais utilisées (elles sont dans le brut).
 // onSentence : fils des connexions ; poll et lectures d'état : fil du service. Toutes les méthodes sont sûres entre
 // fils.
@@ -204,6 +219,10 @@ struct RecipeOptions {
   int64_t signalKCacheNs = 1000000000LL;        // après le « hello » : valeurs du cache du serveur, écartées
   int64_t signalKQualityWaitNs = 3000000000LL;  // position sans `methodQuality` : code 1 après ce délai
   int64_t signalKMergeNs = 300000000LL;         // RMC et GGA d'une même seconde (positions de phrases différentes)
+  // recette 0.11 (A-VALIDER Q44 a) : arrêts d'un serveur Signal K, valeurs redatées à la cadence de leur source
+  int64_t skStallNs = 250000000LL;  // connexion active muette au-delà : arrêt
+  size_t skBusyMessages = 20;       // intervalles entre messages gardés pour juger la connexion active
+  size_t skCadenceGaps = 15;        // intervalles gardés par valeur (cadence)
   bool useHeading = true, useAttitude = true, useHeave = true;  // « auto » / « none » (Q34 b)
   // variante de $PASHR par connexion : « novatel », « sbg », « sbg_wassp » ; absente : pilonnement écarté
   std::map<std::string, std::string> pashrVariant;
@@ -329,6 +348,10 @@ struct RecipeCounters {
   uint64_t ignored = 0;            // messages ou valeurs de sources ignorées
   uint64_t signalKCached = 0;      // valeurs Signal K du cache du serveur (après le « hello »), écartées
   uint64_t signalKUnreadable = 0;  // messages Signal K illisibles
+  // recette 0.11 (A-VALIDER Q44 a)
+  uint64_t signalKStalls = 0;      // arrêts du serveur Signal K reconnus
+  uint64_t signalKRedated = 0;     // valeurs redatées à la cadence de leur source
+  uint64_t signalKDoubtful = 0;    // profondeurs d'une source irrégulière reçues dans une rafale : douteuses
 };
 
 // Horloge de la recette (état visible, info, rejeu)
@@ -445,6 +468,9 @@ class DirectRecipe {
     double z = 0;
     double below = 0;       // profondeur sous le transducteur reçue
     bool doubtful = false;  // immersion inconnue
+    bool lateDoubtful = false;  // source Signal K irrégulière reçue après un arrêt du serveur (recette 0.11)
+    double timeErrS = 0;    // erreur de temps ajoutée par le redatage (recette 0.11)
+    int64_t shift = 0;      // réception − instant redaté : attentes comptées depuis la réception (recette 0.11)
     std::array<double, 3> offset{{0, 0, 0}};
     TvuParams tvu;  // réglages d'incertitude verticale du sondeur (recette 0.9)
   };
@@ -586,10 +612,28 @@ class DirectRecipe {
   struct SkConn {
     bool sk = false;                    // connexion Signal K
     std::string self;                   // contexte du navire (hello)
-    int64_t cacheUntil = 0;             // fin des valeurs du cache après le hello
+    int64_t cacheUntil = 0;             // fin des valeurs du cache après le « hello »
     bool hello = false;
     std::map<std::string, SkDevice> dev;
+    // arrêts du serveur (recette 0.11)
+    int64_t lastArr = -1;                // réception du message précédent
+    std::deque<int64_t> msgGaps;         // derniers intervalles entre messages (hors arrêts)
+    int64_t stallFrom = -1, stallAt = -1;  // dernier arrêt : réception d'avant, réception d'après
+    struct Timing {
+      int64_t lastArr = -1, lastT = -1;  // réception et instant retenu de la valeur précédente
+      std::deque<int64_t> gaps;          // derniers intervalles de réception hors arrêt
+      bool redating = false;
+      int steps = 0;                     // valeurs redatées à la suite
+    };
+    std::map<std::string, Timing> timing;  // par `$source` + chemin
   };
+  // Instant d'une valeur Signal K reçue à `mono` (recette 0.11) ; `errS` : erreur de temps ajoutée ; `doubtful` :
+  // profondeur d'une source irrégulière dans une rafale
+  int64_t skValueTime(SkConn& c, const decode::SignalKValue& v, int64_t mono, double& errS, bool& doubtful);
+  // erreur de temps et doute de la profondeur Signal K en cours (onSignalKValue → onDepth)
+  double skDepthErrS_ = 0;
+  bool skDepthDoubtful_ = false;
+  int64_t skDepthShift_ = 0;
   std::vector<SkConn> sk_;
   RecipeCounters cnt_;
   std::map<ProviderKey, Provider> providers_;

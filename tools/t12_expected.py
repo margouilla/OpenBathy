@@ -13,7 +13,7 @@
 # GNU General Public License for more details.
 #
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Calcule, indépendamment du code C++ de HydroBridge, les sondes que la recette « direct » 0.10 doit produire à
+"""Calcule, indépendamment du code C++ de HydroBridge, les sondes que la recette « direct » 0.11 doit produire à
 partir des messages reçus d'un vrai serveur Signal K (signalk-server) alimenté par HydroSim : lignes « sk » de
 tests/hydrobridge/data/hydrosim_signalk_t12.tsv (données SIMULÉES ; consigne T12, A-VALIDER Q42). Les autres lignes
 de la capture (ce que HydroSim a envoyé au serveur) ne sont pas lues par HydroBridge.
@@ -23,7 +23,8 @@ NMEA 2000 (passerelle YD), DST810 aussi en NMEA 0183 (sonde0183 : DPT et DBT), G
 (gnss0183 : RMC et GGA) ; défauts de T11. Le serveur les publie sous les sources `n2k.c0789100e82c18d6` (HS75),
 `n2k.c078880010efade2` (DST810), `sonde0183.SD`, `gnss0183.GP`.
 
-Règles de la recette 0.10 (écrites d'après A-VALIDER Q42) ; le reste : t11_expected.py (récepteurs, contrôles des
+Règles de la recette 0.10 (écrites d'après A-VALIDER Q42) et 0.11 (arrêts du serveur, A-VALIDER Q44 a : règles
+dans DirectRecipe.h et t11_expected.sk_time) ; le reste : t11_expected.py (récepteurs, contrôles des
 positions, choix du récepteur, estime, sondes, horloge) :
 - message « hello » (à chaque connexion) : les valeurs reçues moins de 1 s après sont celles du cache du serveur,
   écartées ; delta : valeurs du navire (contexte absent, « vessels.self » ou celui du hello), dans l'ordre ;
@@ -137,18 +138,16 @@ def sk_events(rows):
 # Comparaison à la vérité : seuils de T11 (t11_expected.THRESHOLDS), sauf pour les sondes
 # - du début de la lecture (ping avant START_EDGE_S) : 1 s de valeurs du cache du serveur écartées, premières
 #   positions ;
-# - proches (STALL_EDGE_S) d'un arrêt mesuré : position 129025 du HS75 reçue du serveur plus de STALL_S après son
-#   écriture par HydroSim. Mesuré sur la capture : 0,3 à 0,65 s toutes les 60 s (18, 78, 138, 198 s), sinon 11 ms
-#   (médiane) ; arrêt du serveur ou de la boucle temps réel de HydroSim (l'outil de capture ne les distingue pas).
-#   Les messages arrivent alors en paquet et, datés à leur réception (A-VALIDER Q42 d), déplacent les sondes voisines
-#   (jusqu'à 1,5 m à 3 m/s).
 # Ces sondes sont comptées et leurs erreurs affichées, sans seuil.
+# Arrêts du serveur (position 129025 du HS75 reçue plus de STALL_S après son écriture par HydroSim ; capture : 0,3 à
+# 0,65 s toutes les 60 s, à 18, 78, 138 et 198 s, sinon 11 ms en médiane ; ils viennent de signalk-server,
+# tools/hydrosim_retard.py) : affichés seulement. Recette 0.10 : les sondes voisines, datées à la réception, étaient
+# hors seuils (jusqu'à 1,5 m) ; recette 0.11 (redatage, A-VALIDER Q44 a) : elles sont dans les seuils ordinaires.
 # Sondes à l'estime du récepteur attendues aussi dans les 1,3 s (t11_expected.EDGE_AFTER) qui suivent le début de
 # l'estime du HS75 (60 s) : le serveur envoie la position du 129029 avant sa qualité ; la position, d'abord de la
 # qualité précédente, entre dans la piste, puis sa qualité (estime) la corrige et fait passer au Garmin.
 START_EDGE_S = 2.0
 STALL_S = 0.1
-STALL_EDGE_S = 0.5
 
 
 def stalls(rows):
@@ -187,15 +186,17 @@ def compute(rows, cfg=None):
 
 
 def expected_text(res, clock, cnt) -> str:
-    lines = ["# OpenBathy - sondes attendues de la recette « direct » 0.10 (données SIMULÉES), tools/t12_expected.py",
+    lines = ["# OpenBathy - sondes attendues de la recette « direct » 0.11 (données SIMULÉES), tools/t12_expected.py",
              "# capture tests/hydrobridge/data/%s (lignes sk : serveur Signal K) ; sondeurs sk/%s et sk/sonde0183.SD ;"
              " horloge du PC +%.1f s, %d ppm" % (os.path.basename(CAPTURE), DST810, t10.PC_OFFSET_NS / 1e9,
                                                  t10.PC_DRIFT_PPM),
              "# reglages\t" + json.dumps(SETTINGS, separators=(",", ":")),
              "# horloge\trepères %d, écartés %d, sauts %s ; sondes à l'heure du PC %d, mesures datées par leur réception"
-             " %d, écartées %d, refusées (ordre) %d ; valeurs du cache du serveur écartées %d" % (
+             " %d, écartées %d, refusées (ordre) %d ; valeurs du cache du serveur écartées %d ; arrêts du serveur %d, valeurs redatées %d,"
+             " profondeurs douteuses %d" % (
                  clock.marks, clock.rejected, ",".join("%+.4f s" % (j / 1e9) for _, j in clock.jumps),
-                 cnt["system_time"], cnt["clock_fallback"], cnt["time_backwards"], cnt["refused"], cnt["sk_cached"]),
+                 cnt["system_time"], cnt["clock_fallback"], cnt["time_backwards"], cnt["refused"], cnt["sk_cached"],
+                 cnt["sk_stalls"], cnt["sk_redated"], cnt["sk_doubtful"]),
              "# gnss\tpositions écartées (saut) %d, nouvelles traces %d, positions figées %d, changements de récepteur"
              " %d, sondes à l'estime de HydroBridge %d, géométrie faible %d" % (
                  cnt["gnss_jumps"], cnt["gnss_new_tracks"], cnt["gnss_frozen"], cnt["gnss_switches"], cnt["hb_dr"],
@@ -225,8 +226,6 @@ def main() -> int:
         def excluded(tm):
             if tm < START_EDGE_S:
                 return "début de la lecture"
-            if any(a - STALL_EDGE_S <= tm <= b + STALL_EDGE_S for a, b in st):
-                return "arrêt mesuré"
             return None
         case = {"set": SET, "compute": lambda cfg: compute(rows, cfg), "settings": SETTINGS,
                 "lag_key": lambda k: "35" if k == DST810 else "SD", "hs75": "sk/" + HS75, "name": "t12",
