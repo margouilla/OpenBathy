@@ -12,6 +12,8 @@
 - **Serveur Signal K protégé** : bouton « Demander l'accès » dans l'éditeur de la connexion ; l'administrateur du
   serveur approuve la demande « HydroBridge », HydroBridge garde le jeton dans `hydrobridge.json` et reprend la
   lecture sans changer de session. Le jeton n'est jamais montré par la page ni écrit dans le brut.
+- Serveur Signal K qui accepte la connexion sans rien envoyer (signalk-server sans lecture anonyme) : « accès
+  refusé » au bout de 3 s, et non plus « silence ».
 
 ### 2026-12-07 — Recette « direct » 0.11 : arrêts d'un serveur Signal K redatés
 

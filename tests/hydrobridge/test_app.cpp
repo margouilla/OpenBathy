@@ -681,7 +681,7 @@ int TestN2kState(const fs::path& dir, const std::vector<Line>& cap) {
 
 // ================================================================ 3 bis. jeton d'accès Signal K (A-VALIDER Q45 c)
 // Faux serveur Signal K : demande d'accès (POST), suivi (GET : deux fois « PENDING », puis la réponse), flux qui
-// ferme toute connexion sans jeton. Jeton accordé : écrit dans hydrobridge.json, jamais dans l'état, la
+// accepte une connexion sans jeton mais n'envoie rien (comme signalk-server 2.38.0) : « accès refusé ». Jeton accordé : écrit dans hydrobridge.json, jamais dans l'état, la
 // configuration lue par les pages ni le brut ; donné à la connexion sans changer de session. Puis refus.
 int TestSignalKAccess(const fs::path& dir) {
   const std::string kToken = "eyJhbGciOiJIUzI1NiJ9.essai-jeton.signature";
@@ -714,10 +714,7 @@ int TestSignalKAccess(const fs::path& dir) {
   net::WsServer::Handlers sh;
   sh.onOpen = [&](net::WsServer::ClientId c, const net::WsPeer& p) {
     std::lock_guard<std::mutex> lk(m);
-    if (p.query.find("token=") == std::string::npos) {
-      srv.close(c);  // lecture anonyme refusée
-      return;
-    }
+    if (p.query.find("token=") == std::string::npos) return;  // lecture anonyme refusée : rien envoyé
     wsQuery = p.query;
     srv.sendText(c, R"({"name":"signalk-server","version":"2.38.0","self":"vessels.urn:mrn:imo:mmsi:0","roles":["main"]})");
   };
@@ -774,6 +771,7 @@ int TestSignalKAccess(const fs::path& dir) {
   RawClient P;
   CHECK(P.connect(a.port()));
   CHECK(P.hello({"state", "config"}));
+  CHECK(WaitFor([&] { return P.find("state", 0, u8"\"reason\":\"accès refusé\"") >= 0; }, 10000));
   Json r = P.call("signalk_access", R"("connection":"inconnue")");
   CHECK(r["type"].str() == "error" && r["code"].str() == "invalid");
   r = P.call("signalk_access", R"("connection":"sk")");

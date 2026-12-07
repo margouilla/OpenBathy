@@ -20,7 +20,9 @@
 // Poignée de main refusée (CivetWeb ne rend pas le code HTTP : 401, 403 d'un serveur qui exige un jeton ou refuse
 // le jeton, ou 404 d'un serveur qui n'est pas Signal K) : motif « accès refusé », détail qui nomme les causes
 // possibles (sans jeton : lecture anonyme refusée ; avec : jeton expiré ou révoqué) ; connexion fermée par le
-// serveur avant tout message : motif « connexion fermée », même détail.
+// serveur avant tout message : motif « connexion fermée », même détail. signalk-server 2.38.0 accepte aussi la
+// connexion sans jeton (pour une authentification par la WebSocket) mais n'envoie alors rien, pas même son hello :
+// rien reçu kHelloWaitMs après l'ouverture : motif « accès refusé », même détail.
 
 #include "io/Transport.h"
 
@@ -62,6 +64,7 @@ std::string UrlEncode(const std::string& s) {
   }
   return r;
 }
+constexpr int kHelloWaitMs = 3000;  // le hello arrive aussitôt d'un serveur qui accepte la lecture
 constexpr size_t kMaxQueued = 10000;  // messages en attente au plus (fil de la connexion trop lent : plus anciens perdus)
 
 class SignalKTransport final : public Transport {
@@ -106,6 +109,7 @@ class SignalKTransport final : public Transport {
       return false;
     }
     received_ = false;
+    opened_ = std::chrono::steady_clock::now();
     if (!ws_->sendText(decode::SignalKSubscription())) {
       close();
       reason = reason::kClosed;
@@ -121,6 +125,13 @@ class SignalKTransport final : public Transport {
       std::unique_lock<std::mutex> lk(q_->m);
       q_->cv.wait_for(lk, std::chrono::milliseconds(timeoutMs), [&] { return !q_->msgs.empty() || q_->closed; });
       if (q_->msgs.empty()) {
+        if (!q_->closed && !received_ &&
+            std::chrono::steady_clock::now() - opened_ >= std::chrono::milliseconds(kHelloWaitMs)) {
+          reason = reason::kDenied;
+          detail = std::string("aucun message du serveur, pas même son hello : ") +
+                   (withToken_ ? kTokenRefusal : kRefusal);
+          return -1;
+        }
         if (!q_->closed) return 0;
         reason = reason::kClosed;
         detail = received_ ? std::string("fermée par le serveur Signal K")
@@ -161,6 +172,7 @@ class SignalKTransport final : public Transport {
   std::shared_ptr<Queue> q_;
   std::unique_ptr<bathycore::net::WsClient> ws_;
   bool received_ = false;  // un message reçu depuis l'ouverture
+  std::chrono::steady_clock::time_point opened_;
   std::mutex tm_;          // token_ (changé depuis un autre fil)
   std::string token_;
   bool withToken_ = false;  // dernière ouverture faite avec un jeton
