@@ -179,6 +179,12 @@ Purement technique, sans changement de comportement. Ne pas attendre les répons
 | **T14f** | attributs de fond `bi`, `e1`, `e2` | `sonar/BottomAttributes` : fenêtre autour du fond détecté (voie primaire : `bi`, `e1`, `e2` ; DownScan : `bi`), 2e écho vers deux fois la profondeur ; normalisation nommée (Q46 d) ; détection du fond de PersonalDepth comme base, contrôle par celle de l'appareil | sondes du journal (voies 0 et 2) positionnées avec sa navigation, écrites dans un `.hbj` de post-traitement avec `bi`, `e1`, `e2`, `chan`, `f_khz` (masque bits 2 à 6) et dans les messages `soundings` | couches d'attributs mises en grille à partir des sondes (contrat § 4 bis point 5), affichage selon **Q46 c** | HydroSim : la dureté du set (fond dur / meuble, si le set en a ; sinon synthétique) se retrouve dans `e1` / `e2` ; `.hbj` relu par `tools/hbj.py` (lecture croisée) | sondes avec attributs dans le `.hbj` et le direct rejoué ; couches visibles dans BathyView |
 | **T14g** | échogramme en relecture | `sonar/Echogram` : colonnes d'un intervalle de temps pour une voie (rééchantillonnage, palette), fond détecté | lieu et commandes selon **Q46 b** (proposé : page web, panneau « Échogramme » ; images servies par l'interface de commande) | selon Q46 b (curseur sur la carte : message de curseur, conception § 13 A7) | rendu d'un journal HydroSim comparé à des images de référence ; essai de la page (`hydrobridge_page_js`) | panneau utilisable sur les journaux HydroSim, curseur temporel |
 
+**Prérequis HydroSim** (A-VALIDER Q46 j ; faits **dans une session Claude Code à part, sur HydroSim**, pas dans
+une session OpenBathy) : **avant T14d**, cibles du sonar latéral (épave, roche, avec ombre) listées dans la
+vérité ; **avant T14f**, nature du fond par ping dans la vérité (classe, rétrodiffusion à 45°, `hardness`) et un
+set qui traverse deux classes de fond ; horloge de l'écran : seulement si les essais réels le demandent. La
+session de T14d (et de T14f) commence par vérifier que c'est fait, sinon le rappelle à l'auteur et s'arrête.
+
 Chaque étape : 0 avertissement (MSVC x86 et x64, WSL GCC et Clang), CI verte, `docs/libs/sonar.md`, journaux
 « Non publié » et `DECISIONS.md` à jour. Traductions : dès que HydroBridge appelle `libs/sonar` (T14c), ses
 tables `LangEn.inc` / `LangRu.inc` reçoivent les messages de `libs/sonar` et `tools/check_lang.py` lit aussi
@@ -196,3 +202,5 @@ T14f peut passer avant T14d si l'auteur préfère les attributs à la mosaïque.
   vert sur le même code de `libs/sonar`). Q46 : **recommandations acceptées** par l'auteur (f, matériel, à donner) ;
   Q46 j (améliorations de HydroSim : vérité de la nature du fond, cibles du sonar latéral, horloge de l'écran)
   proposée, à valider, faite par l'auteur dans une session à part. Étape suivante : **T14b**.
+- **2026-12-07** : modifications de HydroSim : **pas maintenant** (T14b et T14c n'en ont pas besoin) ; faites dans
+  une session Claude Code à part, avant T14d (cibles) et avant T14f (nature du fond) ; voir « Prérequis HydroSim ».

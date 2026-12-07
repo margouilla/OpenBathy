@@ -1835,3 +1835,9 @@ la profondeur vraie, l'attitude. Ce qui manque pour vérifier la V2 :
      décaler une copie du journal (h 1, retenu). Recommandé : **plus tard**, si les journaux réels montrent des
      horloges d'écran plus capricieuses.
 - **Recommandation** : 1 et 2 oui (dans une session HydroSim avant T14d), 3 plus tard.
+
+**Réponse de l'auteur (2026-12-07) à Q46 j** : Claude Code décide quand les modifications de HydroSim sont
+nécessaires. **Décision** : pas maintenant (T14b et T14c n'en ont pas besoin). Elles seront faites **dans une
+session Claude Code à part, sur HydroSim**, au moment indiqué : **j 2 (cibles du sonar latéral) avant T14d**,
+**j 1 (nature du fond dans la vérité) avant T14f**, **j 3 (horloge de l'écran) seulement si les essais réels le
+demandent**. La session de l'étape qui en a besoin le rappelle à l'auteur avant de commencer.
