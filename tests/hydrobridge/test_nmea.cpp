@@ -33,6 +33,7 @@
 
 #include "decode/Nmea0183.h"
 #include "io/Acquisition.h"
+#include "io/Message.h"
 #include "io/NmeaFramer.h"
 #include "io/RawReader.h"
 #include "io/Transport.h"
@@ -807,14 +808,14 @@ int TestFailures(const fs::path& base) {
   if (ReadSession(dir, sid, rb)) return 1;
   for (const auto& f : rb.files) g_toolFiles.push_back(f);
   for (const auto& s : st)
-    std::printf("%-13s : %s (%s)\n", s.name.c_str(), s.reason.c_str(), s.detail.c_str());
+    std::printf("%-13s : %s (%s)\n", s.name.c_str(), s.reason.c_str(), Render(s.detail).c_str());
   CHECK(SourceEvents(rb, "udp-pris") == std::vector<std::string>{"lost:port occupé"});
   CHECK(SourceEvents(rb, "serie-absente") == std::vector<std::string>{"lost:port absent"});
   const auto tcpEv = SourceEvents(rb, "tcp-refus");
   // Windows met ≈ 2 s à refuser une connexion locale : le délai de 3 s doit le laisser voir (motif et détail)
   CHECK(tcpEv == std::vector<std::string>{"lost:connexion refusée"});
   for (const auto& s : st)
-    if (s.name == "tcp-refus") CHECK(s.detail == reason::kNoListener);
+    if (s.name == "tcp-refus") CHECK(Render(s.detail) == reason::kNoListener);
   CHECK(rb.meta["/raw/udp-pris"]["transport"] == "UDP:127.0.0.1:" + std::to_string(cfg[0].port));
   CHECK(rb.meta["/raw/serie-absente"]["transport"] == cfg[2].device + " 4800 8N1");
   for (const auto& s : st) CHECK(s.losses == 1 && s.sentences == 0);

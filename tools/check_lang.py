@@ -4,7 +4,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Contrôle de apps/hydrobridge/src/app/LangEn.inc et LangRu.inc (consigne T05a, A-VALIDER Q25, Q45 b).
 
-Toute chaîne passée à Tr("…") dans apps/hydrobridge/src, tout motif de perte de source (constantes de
+Toute chaîne passée à Tr("…") ou à Msg("…") (io/Message.h : texte traduit à l'affichage) dans apps/hydrobridge/src,
+tout motif de perte de source (constantes de
 `namespace reason` de io/Transport.h, kSilence de io/Connection.cpp, affichés traduits) et tout texte de la page web
 (apps/hydrobridge/web : T('…') ou T('…', 'contexte') du JavaScript, data-t="…" [data-c="contexte"] du HTML ; clé
 « contexte|texte » dans la table) doit avoir sa traduction anglaise et russe ; aucune entrée inutile ; mêmes {0}, {1}… des
@@ -19,7 +20,9 @@ import re
 import sys
 
 LIT = r'"((?:[^"\\]|\\.)*)"'
-TR = re.compile(r'\bTr\(\s*' + LIT + r'\s*\)')
+# Tr("…") ou Msg("…", …) ; littéraux voisins réunis : Msg("a" "b")
+TR = re.compile(r'\b(?:Tr|Msg)\(\s*((?:' + LIT + r'\s*)+)[,)]')
+PIECE = re.compile(LIT)
 REASON = re.compile(r'constexpr const char\* k\w+ = ' + LIT + ';')
 ENTRY = re.compile(r'^\s*\{\s*' + LIT + r'\s*,\s*' + LIT + r'\s*\},\s*$')
 PH = re.compile(r'\{(\d+)\}')
@@ -42,7 +45,8 @@ def main():
         # lignes de commentaire écartées (exemples « Tr("…") » dans les explications)
         text = '\n'.join(l for l in p.read_text(encoding='utf-8').splitlines() if not l.lstrip().startswith('//'))
         for m in TR.finditer(text):
-            used.setdefault(m.group(1), str(p.relative_to(root)))
+            fr = ''.join(x.group(1) for x in PIECE.finditer(m.group(1)))
+            used.setdefault(fr, str(p.relative_to(root)))
         if p.name == 'Transport.h' or p.name == 'Connection.cpp':
             for m in REASON.finditer(text):
                 used.setdefault(m.group(1), str(p.relative_to(root)))

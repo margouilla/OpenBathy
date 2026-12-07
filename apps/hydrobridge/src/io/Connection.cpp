@@ -18,6 +18,7 @@
 #include "decode/Nmea0183.h"
 #include "decode/Nmea2000.h"
 #include "decode/SignalK.h"
+#include "io/Message.h"
 #include "io/N2kFramer.h"
 #include "io/NmeaFramer.h"
 #include "io/RawRecorder.h"
@@ -446,9 +447,9 @@ void Connection::run() {
     }
     const int64_t quiet = MonoNs() - lastData_;
     if (quiet >= cfg_.silenceNs) {
-      char b[96];
-      std::snprintf(b, sizeof b, "rien reçu depuis %.1f s", static_cast<double>(quiet) / 1e9);
-      lose(kSilence, b);
+      char b[32];
+      std::snprintf(b, sizeof b, "%.1f", static_cast<double>(quiet) / 1e9);
+      lose(kSilence, Msg("rien reçu depuis {0} s", {b}));
     }
   }
   framer.flush(out);

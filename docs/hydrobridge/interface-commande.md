@@ -110,7 +110,11 @@ changés pendant un enregistrement ⇒ nouvelle session. Règle : contrat C2 § 
 **`error`** (format du contrat C2) : `code` parmi `refused` (non appairé, code faux, autre site), `busy` (trop de
 codes faux), `invalid` (type inconnu, réglages refusés : `errors`), `failed` (commande acceptée mais impossible :
 port occupé, disque…) ; `message` dans la langue de l'appareil (`set_language`), sinon celle du service. Les
-détails venus des couches basses (message du système, d'un fichier) restent dans la langue du service.
+détails des couches basses (détail d'une connexion perdue, erreur d'enregistrement, demande d'accès Signal K) sont
+gardés sous forme de modèle français et traduits au moment de les montrer (`io/Message.h`), donc eux aussi dans la
+langue de l'appareil. Restent tels quels : le texte venu d'une bibliothèque après « : » (CivetWeb, MCAP : en
+anglais), un nom de fichier ou d'hôte, et le message du système pour un code rare (dans la langue du système si
+elle n'a pas celle de l'appareil ; code toujours donné).
 
 **Jeton d'accès Signal K** (A-VALIDER Q45 c) : `signalk_access` envoie au serveur de la connexion une demande
 d'accès d'appareil (`POST /signalk/v1/access/requests`, `clientId` `hydrobridge-<identifiant anonyme de

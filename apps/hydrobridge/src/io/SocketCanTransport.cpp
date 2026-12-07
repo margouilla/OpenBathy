@@ -22,6 +22,8 @@
 
 #include "io/Transport.h"
 
+#include "io/Message.h"
+
 #include "decode/Nmea2000.h"
 
 #include <cstring>
@@ -47,7 +49,7 @@ namespace {
 #if defined(__linux__)
 
 std::string AbsentDetail(const std::string& itf) {
-  return "interface " + itf + " absente ou arrêtée (ip link set " + itf + " up type can bitrate 250000)";
+  return Msg("interface {0} absente ou arrêtée : ip link set {0} up type can bitrate 250000", {itf});
 }
 
 class SocketCanTransport final : public Transport {
@@ -60,14 +62,14 @@ class SocketCanTransport final : public Transport {
     const int s = ::socket(PF_CAN, SOCK_RAW, CAN_RAW);
     if (s < 0) {
       reason = reason::kPortAbsent;
-      detail = "CAN absent du noyau (modules can et can_raw) : " + std::string(std::strerror(errno));
+      detail = Msg("CAN absent du noyau, modules can et can_raw : {0}", {SysMsg(errno)});
       return false;
     }
     ifreq ifr{};
     if (itf_.size() >= sizeof ifr.ifr_name) {
       ::close(s);
       reason = reason::kSettings;
-      detail = "nom d'interface trop long : " + itf_;
+      detail = Msg("nom d'interface trop long : {0}", {itf_});
       return false;
     }
     std::memcpy(ifr.ifr_name, itf_.c_str(), itf_.size() + 1);
@@ -96,7 +98,7 @@ class SocketCanTransport final : public Transport {
       const int e = errno;
       ::close(s);
       reason = reason::kPortAbsent;
-      detail = AbsentDetail(itf_) + " : " + std::strerror(e);
+      detail = AbsentDetail(itf_) + " — " + SysMsg(e);
       return false;
     }
     s_ = s;
@@ -110,7 +112,7 @@ class SocketCanTransport final : public Transport {
     if (n < 0) {
       if (errno == EINTR) return 0;
       reason = reason::kReadError;
-      detail = std::strerror(errno);
+      detail = SysMsg(errno);
       return -1;
     }
     can_frame cf{};
@@ -119,7 +121,7 @@ class SocketCanTransport final : public Transport {
       if (errno == EINTR || errno == EAGAIN) return 0;
       const int e = errno;
       reason = e == ENETDOWN ? reason::kPortAbsent : reason::kReadError;
-      detail = e == ENETDOWN ? AbsentDetail(itf_) : std::string(std::strerror(e));
+      detail = e == ENETDOWN ? AbsentDetail(itf_) : SysMsg(e);
       return -1;
     }
     if (r != static_cast<ssize_t>(sizeof cf)) return 0;  // trame CAN FD : le bus NMEA 2000 n'en porte pas
@@ -153,12 +155,12 @@ class SocketCanTransport final : public Transport {
   explicit SocketCanTransport(const std::string&) {}
   bool open(std::string& reason, std::string& detail) override {
     reason = reason::kSettings;
-    detail = reason::kSocketCanLinuxOnly;
+    detail = Msg(reason::kSocketCanLinuxOnly);
     return false;
   }
   long read(char*, size_t, int, std::string& reason, std::string& detail) override {
     reason = reason::kSettings;
-    detail = reason::kSocketCanLinuxOnly;
+    detail = Msg(reason::kSocketCanLinuxOnly);
     return -1;
   }
   void close() override {}

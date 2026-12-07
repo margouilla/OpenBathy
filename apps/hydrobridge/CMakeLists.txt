@@ -55,7 +55,9 @@ add_library(hb_io STATIC
   src/io/NavForwarder.h
   src/io/NavForwarder.cpp
   src/io/Acquisition.h
-  src/io/Acquisition.cpp)
+  src/io/Acquisition.cpp
+  src/io/Message.h
+  src/io/Message.cpp)
 target_include_directories(hb_io PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_include_directories(hb_io SYSTEM PUBLIC ${HB_MCAP_INCLUDE})
 target_link_libraries(hb_io PUBLIC bathycore::util bathycore::net hb_decode Threads::Threads)

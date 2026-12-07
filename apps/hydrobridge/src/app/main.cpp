@@ -22,6 +22,7 @@
 #include "app/App.h"
 #include "app/Lang.h"
 #include "cli/Cli.h"
+#include "io/Message.h"
 
 #include "bathycore/util/Text.h"
 
@@ -58,13 +59,24 @@ std::condition_variable g_doneCv;
 bool g_done = false;
 
 std::mutex g_printM;
-void Print(const std::string& s) {
+
+// Langue courante du fil, pour les messages du système (io::SetMessageLanguage)
+const char* CurrentLanguageCode() {
+  switch (hb::app::CurrentLanguage()) {
+    case hb::app::Language::En: return "en";
+    case hb::app::Language::Ru: return "ru";
+    default: return "fr";
+  }
+}
+void Print(const std::string& raw) {
+  const std::string s = hb::io::Render(raw);  // langue du service
   std::lock_guard<std::mutex> lk(g_printM);
   std::fwrite(s.data(), 1, s.size(), stdout);
   std::fputc('\n', stdout);
   std::fflush(stdout);
 }
-void PrintErr(const std::string& s) {
+void PrintErr(const std::string& raw) {
+  const std::string s = hb::io::Render(raw);
   std::lock_guard<std::mutex> lk(g_printM);
   std::fwrite(s.data(), 1, s.size(), stderr);
   std::fputc('\n', stderr);
@@ -101,6 +113,7 @@ void InstallStopHandlers() {
 int Run(const std::vector<std::string>& args) {
   hb::app::SetLanguage(hb::app::SystemLanguage());
   bathycore::util::SetTranslator(&hb::app::Translate);
+  hb::io::SetMessageLanguage(&CurrentLanguageCode);
   if (hb::cli::IsCliCommand(args)) {
     InstallStopHandlers();  // Ctrl+C : rejeu interrompu proprement
     hb::cli::CliContext c;

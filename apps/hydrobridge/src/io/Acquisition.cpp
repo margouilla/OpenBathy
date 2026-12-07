@@ -15,6 +15,8 @@
 
 #include "io/Acquisition.h"
 
+#include "io/Message.h"
+
 namespace hb::io {
 
 Acquisition::~Acquisition() { stop(); }
@@ -29,7 +31,7 @@ bool Acquisition::start(const RawSessionOptions& session, const std::vector<Conn
     if (!CheckConnectionConfig(connections[i], err_)) return false;
     for (size_t k = 0; k < i; ++k)
       if (connections[k].name == connections[i].name) {
-        err_ = "connexion en double : " + connections[i].name;
+        err_ = Msg("connexion en double : {0}", {connections[i].name});
         return false;
       }
   }

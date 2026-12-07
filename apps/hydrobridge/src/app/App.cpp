@@ -19,6 +19,7 @@
 #include "app/Platform.h"
 #include "app/WebFiles.h"
 #include "io/Connection.h"
+#include "io/Message.h"
 #include "io/Transport.h"
 #include "service/Service.h"
 
@@ -222,7 +223,7 @@ struct App::Impl {
     l.level = level;
     for (Language g : AllLanguages()) {
       ScopedLanguage sl(g);
-      l.text[static_cast<int>(g)] = make();
+      l.text[static_cast<int>(g)] = io::Render(make());
     }
     {
       std::lock_guard<std::mutex> lk(logM);
@@ -251,11 +252,11 @@ struct App::Impl {
                  const std::vector<std::string>& errors = {}) {
     JsonWriter w;
     w.beginObject().key("type").value("error").key("proto").value(c2::kProto).key("code").value(code);
-    w.key("message").value(text);
+    w.key("message").value(io::Render(text));
     if (req >= 0) w.key("req").value(req);
     if (!errors.empty()) {
       w.key("errors").beginArray();
-      for (const auto& e : errors) w.value(e);
+      for (const auto& e : errors) w.value(io::Render(e));
       w.endArray();
     }
     w.endObject();
@@ -282,7 +283,7 @@ struct App::Impl {
     w.key("now").value(NowUtcUs());  // heure du service : durée juste même si l'horloge de l'appareil est fausse
     w.key("network_next_launch").value(netPending);
     w.key("socketcan").value(io::SocketCanAvailable());  // type « SocketCAN » proposé par la page (Linux, Q43 c)
-    w.key("error").value(svc.error());
+    w.key("error").value(io::Render(svc.error()));
     // brut : fichiers fermés, octets du dossier de la session, place libre
     uint64_t bytes = 0;
     int64_t freeBytes = -1;
@@ -306,7 +307,7 @@ struct App::Impl {
         if (cc.name == s.name) w.key("transport").value(io::TransportText(cc));
       w.key("state").value(StateText(s.state)).key("open").value(s.open);
       w.key("reason").value(s.reason.empty() ? std::string() : std::string(Tr(s.reason.c_str())));
-      w.key("detail").value(s.detail);
+      w.key("detail").value(io::Render(s.detail));
       w.key("sentences").value(s.sentences).key("bytes").value(s.bytes).key("bad_checksum").value(s.badChecksum);
       w.key("discarded_bytes").value(s.discardedBytes).key("cut").value(s.cutSentences);
       w.key("losses").value(s.losses).key("gnss_marks").value(s.gnssMarks);
@@ -469,7 +470,7 @@ struct App::Impl {
       w.key("signalk_access").beginArray();
       for (const auto& kv : skAccess)
         w.beginObject().key("connection").value(kv.first).key("state").value(kv.second.state)
-            .key("detail").value(kv.second.detail).endObject();
+            .key("detail").value(io::Render(kv.second.detail)).endObject();
       w.endArray();
     }
     if (withLog) {
@@ -902,7 +903,7 @@ struct App::Impl {
     } else {
       const std::string m = r["message"].str();
       skAccessDone(cc.name, "failed",
-                   Format(Tr("refusée par le serveur (code {0}{1})"),
+                   io::Msg("refusée par le serveur, code {0}{1}",
                           {std::to_string(code), m.empty() ? std::string() : " : " + m}));
     }
     return true;
@@ -919,28 +920,28 @@ struct App::Impl {
     std::string resp, err, href;
     if (!bathycore::net::HttpFetch(cc.address, cc.port, "POST", "/signalk/v1/access/requests", b.str(),
                                    "application/json", kTimeoutMs, status, resp, err)) {
-      skAccessDone(cc.name, "failed", Format(Tr("serveur Signal K injoignable : {0}"), {err}));
+      skAccessDone(cc.name, "failed", io::Msg("serveur Signal K injoignable : {0}", {io::NetMsg(err)}));
       return;
     }
     if (status == 404) {
       skAccessDone(cc.name, "failed",
-                   Tr("le serveur n'a pas de sécurité activée (aucun jeton nécessaire), ou n'est pas un serveur Signal K"));
+                   io::Msg("le serveur n'a pas de sécurité activée (aucun jeton nécessaire), ou n'est pas un serveur Signal K"));
       return;
     }
     Json r;
     std::string e;
     if (!Json::Parse(resp, r, e) || !r.isObject()) {
-      skAccessDone(cc.name, "failed", Format(Tr("réponse inattendue du serveur Signal K (HTTP {0})"),
+      skAccessDone(cc.name, "failed", io::Msg("réponse inattendue du serveur Signal K (HTTP {0})",
                                              {std::to_string(status)}));
       return;
     }
     if (status == 403 || (r["state"].str() == "COMPLETED" && r["statusCode"].integer() == 403)) {
-      skAccessDone(cc.name, "failed", Tr("le serveur refuse les demandes d'accès d'appareils (réglage du serveur)"));
+      skAccessDone(cc.name, "failed", io::Msg("le serveur refuse les demandes d'accès d'appareils (réglage du serveur)"));
       return;
     }
     if (skReply(cc, r, href)) return;
     if (href.empty() || href[0] != '/') {
-      skAccessDone(cc.name, "failed", Format(Tr("réponse inattendue du serveur Signal K (HTTP {0})"),
+      skAccessDone(cc.name, "failed", io::Msg("réponse inattendue du serveur Signal K (HTTP {0})",
                                              {std::to_string(status)}));
       return;
     }
@@ -955,12 +956,12 @@ struct App::Impl {
                                      status, resp, err))
         continue;  // serveur momentanément injoignable : on attend encore
       if (status != 200 || !Json::Parse(resp, r, e) || !r.isObject()) {
-        skAccessDone(cc.name, "failed", Tr("demande oubliée par le serveur (redémarré ?) : redemander l'accès"));
+        skAccessDone(cc.name, "failed", io::Msg("demande oubliée par le serveur (redémarré ?) : redemander l'accès"));
         return;
       }
       if (skReply(cc, r, href)) return;
     }
-    skAccessDone(cc.name, "failed", Tr("pas de réponse de l'administrateur du serveur en 15 min : redemander l'accès"));
+    skAccessDone(cc.name, "failed", io::Msg("pas de réponse de l'administrateur du serveur en 15 min : redemander l'accès"));
   }
 
   // Jeton accordé : écrit dans hydrobridge.json et donné à la connexion (sans changer de session)
@@ -979,11 +980,11 @@ struct App::Impl {
         found = true;
       }
     if (!found) {
-      err = Tr("connexion changée pendant la demande : redemander l'accès");
+      err = io::Msg("connexion changée pendant la demande : redemander l'accès");
       return false;
     }
     if (!util::WriteFileReplace(configPath, ConfigToJson(next, true, true, true, true), err)) {
-      err = Format(Tr("écriture impossible de {0} : {1}"), {configPath, err});
+      err = io::Msg("écriture impossible de {0} : {1}", {configPath, err});
       return false;
     }
     {
@@ -1159,7 +1160,7 @@ bool App::start(const AppOptions& o, std::vector<std::string>& errors) {
     p->clientLang.erase(c);
   };
   if (!d.svc.start(so)) {
-    errors.push_back(d.svc.error());
+    errors.push_back(io::Render(d.svc.error()));
     return false;
   }
   d.portUsed = d.svc.wsPort();

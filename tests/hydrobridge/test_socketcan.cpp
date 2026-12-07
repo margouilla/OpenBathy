@@ -26,6 +26,7 @@
 #include "app/Config.h"
 #include "decode/Nmea2000.h"
 #include "io/Connection.h"
+#include "io/Message.h"
 #include "io/NavForwarder.h"
 #include "io/Transport.h"
 
@@ -221,13 +222,13 @@ int TestTransport() {
   auto t = io::MakeSocketCan("obnocan0");
   std::string reason, detail;
   CHECK(!t->open(reason, detail));
-  std::printf("interface absente : motif « %s », détail « %s »\n", reason.c_str(), detail.c_str());
+  std::printf("interface absente : motif « %s », détail « %s »\n", reason.c_str(), io::Render(detail).c_str());
 #if defined(__linux__)
   CHECK(io::SocketCanAvailable() && reason == io::reason::kPortAbsent);
   // noyau sans CAN (WSL) : détail qui le dit ; sinon : interface nommée
   CHECK(detail.find("obnocan0") != std::string::npos || detail.find("CAN absent du noyau") != std::string::npos);
 #else
-  CHECK(!io::SocketCanAvailable() && reason == io::reason::kSettings && detail == io::reason::kSocketCanLinuxOnly);
+  CHECK(!io::SocketCanAvailable() && reason == io::reason::kSettings && io::Render(detail) == io::reason::kSocketCanLinuxOnly);
 #endif
   return 0;
 }

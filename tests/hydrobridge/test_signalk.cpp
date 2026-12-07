@@ -29,6 +29,7 @@
 #include "decode/Nmea0183.h"
 #include "decode/SignalK.h"
 #include "io/Acquisition.h"
+#include "io/Message.h"
 #include "io/NavForwarder.h"
 #include "io/RawReader.h"
 #include "io/Transport.h"
@@ -535,7 +536,7 @@ int TestConnection(const fs::path& dir) {
   const io::ConnectionStatus st2 = *Find(acq2.status(), "sk");
   CHECK(acq2.stop());
   other.stop();
-  std::printf("refus : motif « %s », détail « %s »\n", st2.reason.c_str(), st2.detail.c_str());
+  std::printf("refus : motif « %s », détail « %s »\n", st2.reason.c_str(), io::Render(st2.detail).c_str());
   CHECK(st2.reason == io::reason::kDenied && st2.detail.find("Allow Readonly Access") != std::string::npos &&
         !st2.open);
   // serveur arrêté (port fermé) : « connexion refusée », détail clair ; Windows met ≈ 2 s à refuser une connexion
@@ -544,8 +545,8 @@ int TestConnection(const fs::path& dir) {
     auto t = io::MakeSignalK("127.0.0.1", cfg[0].port, 3000);
     std::string reason, detail;
     CHECK(!t->open(reason, detail));
-    std::printf("serveur arrêté : motif « %s », détail « %s »\n", reason.c_str(), detail.c_str());
-    CHECK(reason == io::reason::kRefused && detail == io::reason::kNoListener);
+    std::printf("serveur arrêté : motif « %s », détail « %s »\n", reason.c_str(), io::Render(detail).c_str());
+    CHECK(reason == io::reason::kRefused && io::Render(detail) == io::reason::kNoListener);
   }
   std::printf("connexion Signal K : abonnement, brut octet pour octet, repères, sources vues, reconnexion, refus, serveur arrêté : "
               "OK\n");

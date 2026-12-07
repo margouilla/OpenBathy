@@ -24,6 +24,8 @@
 //    (nouvelle session, Q23) ; révocation ; nouveau code ; page web (fichiers servis identiques à web/,
 //    types, en-têtes, /lang.json) ; whoami ; redémarrage : identifiant et jeton gardés,
 //    machine locale sans code (Q24).
+// 3 b. Détails traduits à l'affichage (io/Message.h, A-VALIDER Q45 b) : modèles, texte brut, erreurs de
+//    bathycore::net, messages du système, imbrication, dans les trois langues.
 // 4. Exécutable `hydrobridge` lancé par l'essai : page, WebSocket, arrêt propre (Ctrl+Break sous Windows, SIGTERM
 //    ailleurs) avec un brut complet.
 
@@ -31,6 +33,7 @@
 #include "app/Config.h"
 #include "app/Lang.h"
 #include "app/Pairing.h"
+#include "io/Message.h"
 #include "io/RawReader.h"
 
 #include "bathycore/c2/Messages.h"
@@ -41,6 +44,7 @@
 #include "bathycore/util/Uuid.h"
 
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -683,6 +687,54 @@ int TestN2kState(const fs::path& dir, const std::vector<Line>& cap) {
 // Faux serveur Signal K : demande d'accès (POST), suivi (GET : deux fois « PENDING », puis la réponse), flux qui
 // accepte une connexion sans jeton mais n'envoie rien (comme signalk-server 2.38.0) : « accès refusé ». Jeton accordé : écrit dans hydrobridge.json, jamais dans l'état, la
 // configuration lue par les pages ni le brut ; donné à la connexion sans changer de session. Puis refus.
+int TestMessages() {
+  using app::Language;
+  using app::ScopedLanguage;
+  const std::string d = io::Msg("rien reçu depuis {0} s", {"8.0"}) + " — " +
+                        io::NetMsg("poignée de main WebSocket refusée : Unexpected server reply") + " ; " +
+                        io::NetMsg("hôte inconnu (bateau.local)") + " ; " + io::NetMsg("texte inconnu");
+  {
+    ScopedLanguage l(Language::Fr);
+    CHECK(io::Render(d) == u8"rien reçu depuis 8.0 s — poignée de main WebSocket refusée : Unexpected server reply ; "
+                           u8"hôte inconnu : bateau.local ; texte inconnu");
+  }
+  {
+    ScopedLanguage l(Language::En);
+    CHECK(io::Render(d) == u8"nothing received for 8.0 s — WebSocket handshake refused: Unexpected server reply ; "
+                           u8"unknown host: bateau.local ; texte inconnu");
+  }
+  {
+    ScopedLanguage l(Language::Ru);
+    std::printf("détail en russe : %s\n", io::Render(d).c_str());
+    CHECK(io::Render(d).find(u8"ничего не получено уже 8.0 с — рукопожатие WebSocket отклонено") == 0);
+  }
+  // imbrication : un argument lui-même à traduire
+  const std::string n = io::Msg("CAN absent du noyau, modules can et can_raw : {0}", {io::Msg("appareil absent")});
+  {
+    ScopedLanguage l(Language::En);
+    CHECK(io::Render(n) == "CAN missing from the kernel, modules can and can_raw: device absent");
+  }
+  // messages du système : texte d'HydroBridge pour un code courant, sinon celui du système ; code toujours donné
+#if defined(_WIN32)
+  const long refused = WSAECONNREFUSED;
+#else
+  const long refused = ECONNREFUSED;
+#endif
+  {
+    ScopedLanguage l(Language::En);
+    CHECK(io::Render(io::SysMsg(refused)) ==
+          "connection refused by the other machine (" + std::to_string(refused) + ")");
+    const std::string other = io::Render(io::SysMsg(99991));
+    CHECK(other.size() >= 8 && other.compare(other.size() - 8, 8, " (99991)") == 0);
+  }
+  {
+    ScopedLanguage l(Language::Ru);
+    CHECK(io::Render(io::SysMsg(refused)).find(u8"подключение отклонено другим компьютером") == 0);
+  }
+  CHECK(io::Render("texte brut") == "texte brut" && io::Render("") == "");
+  return 0;
+}
+
 int TestSignalKAccess(const fs::path& dir) {
   const std::string kToken = "eyJhbGciOiJIUzI1NiJ9.essai-jeton.signature";
   std::mutex m;
@@ -822,6 +874,21 @@ int TestSignalKAccess(const fs::path& dir) {
                st["sources"][i]["detail"].str().find("jeton") != std::string::npos;
     return false;
   }, 15000));
+  {  // le même détail pour un appareil en russe et un en anglais (A-VALIDER Q45 b)
+    for (const char* lang : {"ru", "en"}) {
+      RawClient R;
+      CHECK(R.connect(a.port()));
+      CHECK(R.hello({"state"}));
+      CHECK(R.call("set_language", std::string("\"language\":\"") + lang + "\"")["type"].str() == "set_language_ok");
+      Json st = R.call("get_state");
+      std::string detail;
+      for (size_t i = 0; i < st["sources"].size(); ++i)
+        if (st["sources"][i]["name"].str() == "sk") detail = st["sources"][i]["detail"].str();
+      std::printf("détail (%s) : %s\n", lang, detail.c_str());
+      CHECK(detail.find(std::string(lang) == "ru" ? u8"сервер отклоняет токен доступа" : "the server refuses the access token") == 0);
+      CHECK(detail.find('\x01') == std::string::npos);
+    }
+  }
   const std::string sdir = a.sessionDir();
   a.stop();
   srv.stop();
@@ -1213,6 +1280,7 @@ int Run(const std::vector<std::string>& args) {
   if (TestBricks(work)) return 1;
   if (TestFirstLaunch(work)) return 1;
   if (TestService(work, cap, webDir)) return 1;
+  if (TestMessages()) return 1;
   if (TestSignalKAccess(work)) return 1;
   if (!n2kCapture.empty()) {
     std::vector<Line> n2k;

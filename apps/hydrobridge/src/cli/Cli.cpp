@@ -20,6 +20,7 @@
 #include "app/Lang.h"
 #include "cli/Journal.h"
 #include "cli/RawSession.h"
+#include "io/Message.h"
 #include "io/NavForwarder.h"
 #include "service/Service.h"
 
@@ -992,7 +993,11 @@ bool IsCliCommand(const std::vector<std::string>& args) {
   return args[1] == "--aide" || args[1] == "--help" || args[1] == "-h";
 }
 
-int RunCli(const std::vector<std::string>& args, const CliContext& c) {
+int RunCli(const std::vector<std::string>& args, const CliContext& given) {
+  // sorties traduites à l'écriture (détails et erreurs des couches basses : io::Msg)
+  CliContext c = given;
+  if (given.out) c.out = [f = given.out](const std::string& l) { f(io::Render(l)); };
+  if (given.err) c.err = [f = given.err](const std::string& l) { f(io::Render(l)); };
   const Parsed p = Parse(args);
   SetCliLanguage(p);
   if (!p.bad.empty()) {

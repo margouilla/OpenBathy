@@ -16,6 +16,7 @@
 #include "io/RawRecorder.h"
 
 #include "io/McapFile.h"
+#include "io/Message.h"
 
 #include "bathycore/util/JsonWriter.h"
 #include "bathycore/util/Sha256.h"
@@ -165,7 +166,7 @@ struct RawRecorder::Impl {
   bool checkSink() {
     if (file && file->failed()) {
       failed = true;
-      err = "écriture impossible dans " + path + " (disque plein ?) : enregistrement arrêté";
+      err = Msg("écriture impossible dans {0} : disque plein ? Enregistrement arrêté", {path});
     }
     return !failed;
   }
@@ -181,7 +182,7 @@ struct RawRecorder::Impl {
     const auto st = w->write(msg);
     if (!st.ok()) {
       failed = true;
-      err = "écriture MCAP : " + st.message;
+      err = Msg("écriture MCAP : {0}", {st.message});
       return false;
     }
     return checkSink();
@@ -218,7 +219,7 @@ struct RawRecorder::Impl {
     const auto st = w->write(a);
     if (!st.ok()) {
       failed = true;
-      err = "écriture MCAP : " + st.message;
+      err = Msg("écriture MCAP : {0}", {st.message});
       return false;
     }
     return checkSink();
@@ -251,7 +252,7 @@ struct RawRecorder::Impl {
     file = std::make_unique<HbFileWriter>();
     if (!file->open(path)) {
       failed = true;
-      err = "création impossible : " + path;
+      err = Msg("création impossible : {0}", {path});
       return false;
     }
     sink = std::make_unique<Sink>(*file);
@@ -275,7 +276,7 @@ struct RawRecorder::Impl {
     const auto st = w->write(meta);
     if (!st.ok()) {
       failed = true;
-      err = "écriture MCAP : " + st.message;
+      err = Msg("écriture MCAP : {0}", {st.message});
       return false;
     }
     if (!attachRegistry(t0)) return false;
@@ -335,7 +336,7 @@ struct RawRecorder::Impl {
     lk.lock();
     if (!ok && !failed) {
       failed = true;
-      err = "écriture sur le support impossible (" + path + ") : enregistrement arrêté";
+      err = Msg("écriture sur le support impossible : {0} ; enregistrement arrêté", {path});
     }
   }
 
@@ -583,7 +584,7 @@ bool RawRecorder::close(std::vector<RawFileInfo>* files) {
   Impl& d = *d_;
   if (d.syncFd >= 0 && !HbFileWriter::SyncAndClose(d.syncFd) && !d.failed) {
     d.failed = true;
-    d.err = "écriture sur le support impossible (" + d.path + ")";
+    d.err = Msg("écriture sur le support impossible : {0}", {d.path});
   }
   d.syncFd = -1;
   bool ok = !d.failed;
@@ -605,7 +606,7 @@ bool RawRecorder::close(std::vector<RawFileInfo>* files) {
   for (const auto& f : d.done)
     if (f.sha256.empty()) {
       ok = false;
-      d.err = "empreinte impossible, fichier illisible : " + f.path;
+      d.err = Msg("empreinte impossible, fichier illisible : {0}", {f.path});
     }
   if (files) *files = d.done;
   return ok;

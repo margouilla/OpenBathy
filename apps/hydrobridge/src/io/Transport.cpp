@@ -15,6 +15,8 @@
 
 #include "io/Transport.h"
 
+#include "io/Message.h"
+
 #include <cstring>
 #include <mutex>
 #include <string>
@@ -48,23 +50,9 @@ namespace hb::io {
 
 namespace {
 
-// ---------------------------------------------------------------- messages du système (UTF-8)
+// ---------------------------------------------------------------- messages du système (traduits à l'affichage)
 #if defined(_WIN32)
-std::string SysMessage(DWORD code) {
-  wchar_t* w = nullptr;
-  const DWORD n = FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM |
-                                     FORMAT_MESSAGE_IGNORE_INSERTS,
-                                 nullptr, code, 0, reinterpret_cast<wchar_t*>(&w), 0, nullptr);
-  std::string s;
-  if (n && w) {
-    const int len = WideCharToMultiByte(CP_UTF8, 0, w, static_cast<int>(n), nullptr, 0, nullptr, nullptr);
-    s.resize(static_cast<size_t>(len));
-    WideCharToMultiByte(CP_UTF8, 0, w, static_cast<int>(n), s.data(), len, nullptr, nullptr);
-    LocalFree(w);
-  }
-  while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' ' || s.back() == '.')) s.pop_back();
-  return s + " (" + std::to_string(code) + ")";
-}
+std::string SysMessage(DWORD code) { return SysMsg(static_cast<long>(code)); }
 using Sock = SOCKET;
 constexpr Sock kNoSock = INVALID_SOCKET;
 int SockErr() { return WSAGetLastError(); }
@@ -79,11 +67,11 @@ bool NetInit(std::string& detail) {
     WSADATA w;
     rc = WSAStartup(MAKEWORD(2, 2), &w);
   });
-  if (rc != 0) detail = "WSAStartup : " + SockMessage(rc);
+  if (rc != 0) detail = Msg("WSAStartup : {0}", {SockMessage(rc)});
   return rc == 0;
 }
 #else
-std::string SysMessage(int e) { return std::string(std::strerror(e)) + " (" + std::to_string(e) + ")"; }
+std::string SysMessage(int e) { return SysMsg(e); }
 using Sock = int;
 constexpr Sock kNoSock = -1;
 int SockErr() { return errno; }
@@ -148,7 +136,7 @@ class UdpTransport final : public Transport {
     const int g = getaddrinfo(bind_.empty() ? nullptr : bind_.c_str(), port.c_str(), &hints, &res);
     if (g != 0 || !res) {
       reason = reason::kSettings;
-      detail = "adresse d'écoute invalide : " + bind_;
+      detail = Msg("adresse d'écoute invalide : {0}", {bind_});
       return false;
     }
     s_ = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
@@ -241,11 +229,11 @@ class TcpTransport final : public Transport {
     const std::string port = std::to_string(port_);
     if (getaddrinfo(host_.c_str(), port.c_str(), &hints, &res) != 0 || !res) {
       reason = reason::kUnreachable;
-      detail = "nom inconnu : " + host_;
+      detail = Msg("nom inconnu : {0}", {host_});
       return false;
     }
     reason = reason::kUnreachable;
-    detail = "aucune adresse";
+    detail = Msg("aucune adresse");
     for (addrinfo* a = res; a; a = a->ai_next) {
       Sock s = socket(a->ai_family, a->ai_socktype, a->ai_protocol);
       if (s == kNoSock) continue;
@@ -275,14 +263,14 @@ class TcpTransport final : public Transport {
       CloseSock(s);
       if (e == -1) {
         reason = reason::kUnreachable;
-        detail = "pas de réponse en " + std::to_string(cto_) + " ms";
+        detail = Msg("pas de réponse en {0} ms", {std::to_string(cto_)});
       } else {
 #if defined(_WIN32)
         reason = e == WSAECONNREFUSED ? reason::kRefused : reason::kUnreachable;
 #else
         reason = e == ECONNREFUSED ? reason::kRefused : reason::kUnreachable;
 #endif
-        detail = reason == reason::kRefused ? std::string(reason::kNoListener) : SockMessage(e);
+        detail = reason == reason::kRefused ? Msg(reason::kNoListener) : SockMessage(e);
       }
     }
     freeaddrinfo(res);
@@ -296,7 +284,7 @@ class TcpTransport final : public Transport {
     if (n > 0) return static_cast<long>(n);
     if (n == 0) {
       reason = reason::kClosed;
-      detail = "fermée par l'autre bout";
+      detail = Msg("fermée par l'autre bout");
       return -1;
     }
     const int e = SockErr();
@@ -482,11 +470,11 @@ class SerialTransport final : public Transport {
       if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) return 0;
       const int e = n < 0 ? errno : ENXIO;
       reason = (e == EIO || e == ENXIO || e == ENODEV) ? reason::kPortAbsent : reason::kReadError;
-      detail = n == 0 ? "fin du flux (appareil débranché ?)" : SysMessage(e);
+      detail = n == 0 ? Msg("fin du flux : appareil débranché ?") : SysMessage(e);
       return -1;
     }
     reason = (p.revents & POLLHUP) ? reason::kPortAbsent : reason::kReadError;
-    detail = (p.revents & POLLHUP) ? "appareil débranché" : "erreur du port";
+    detail = (p.revents & POLLHUP) ? Msg("appareil débranché") : Msg("erreur du port");
     return -1;
   }
 
@@ -668,7 +656,7 @@ bool UdpSender::open(const NetAddress& to, int port, std::string& detail) {
     std::memcpy(&a->sin6_addr, to.bytes, 16);
     d_->toLen = sizeof(sockaddr_in6);
   } else {
-    detail = "adresse vide";
+    detail = Msg("adresse vide");
     return false;
   }
   d_->s = socket(to.family == 4 ? AF_INET : AF_INET6, SOCK_DGRAM, 0);
@@ -692,7 +680,7 @@ bool UdpSender::open(const NetAddress& to, int port, std::string& detail) {
 
 int UdpSender::send(const char* data, size_t size, int timeoutMs, std::string& detail) {
   if (d_->s == kNoSock) {
-    detail = "socket fermée";
+    detail = Msg("socket fermée");
     return -1;
   }
   for (int pass = 0; pass < 2; ++pass) {
