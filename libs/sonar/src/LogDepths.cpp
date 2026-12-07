@@ -13,18 +13,15 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// Repris à l'identique de BathyView core/Tracks.cpp (T14a) : espace de noms, traduction (util::Tr) et taille
-// du fichier (util::FileSize) seulement.
+// Repris de BathyView core/Tracks.cpp (T14a) ; lecture par le lecteur unique SonarLog (T14b), calcul inchangé.
 #include "bathycore/sonar/LogDepths.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
-#include <cstring>
 #include <map>
 
-#include "bathycore/util/FileOpen.h"
+#include "bathycore/sonar/SonarLog.h"
 #include "bathycore/util/Text.h"
 
 #ifndef M_PI
@@ -35,32 +32,7 @@ namespace bathycore::sonar {
 
 using util::Tr;
 
-// ---------------------------------------------------- journaux sonar SL2 / SL3
-// Entête de fichier : format (2 = SL2, 3 = SL3), version, taille de bloc (u16).
-// Trames : entête fixe puis image sonar ; champs petit-boutistes.
-//                         SL2   SL3
-//   position de la trame    0     0   (u32, contrôle)
-//   taille de la trame     28     8   (u16)
-//   canal                  32    12   (u16 : 0 primaire, 1 secondaire, 2 DownScan…)
-//   date (1re trame)       60    40   (u32, secondes UTC ; ensuite : ms)
-//   profondeur             64    48   (f32, pieds ; 0 : fond non trouvé)
-//   Est, Nord              108   92   (i32, Mercator sphérique Lowrance, m)
-//   heure relative         140  124   (i32, ms depuis l'ouverture)
 namespace {
-struct SlLayout {
-  int size, chan, date, depth, east, time, header;
-};
-constexpr SlLayout kSl2{28, 32, 60, 64, 108, 140, 144};
-constexpr SlLayout kSl3{8, 12, 40, 48, 92, 124, 128};
-constexpr double kLowranceR = 6356752.3142;  // rayon polaire WGS84 (Mercator Lowrance)
-
-template <class T>
-T Get(const uint8_t* p, int off) {
-  T v;
-  std::memcpy(&v, p + off, sizeof v);
-  return v;
-}
-
 struct RawPing {
   int32_t e, n;
   float depthFt;
@@ -72,56 +44,26 @@ bool ReadSonarLogSamples(const std::string& path, std::vector<TrackSample>& out,
                          std::string& err, const ProgressFn& progress,
                          const std::atomic<bool>* cancel) {
   info = TrackInfo();
-  FILE* f = util::OpenUtf8(path, "rb");
-  if (!f) { err = Tr("Impossible d'ouvrir ") + path; return false; }
-  const long long total = (long long)util::FileSize(path);
-  uint8_t fh[8];
-  if (std::fread(fh, 1, 8, f) != 8 || (Get<uint16_t>(fh, 0) != 2 && Get<uint16_t>(fh, 0) != 3)) {
-    std::fclose(f);
-    err = Tr("Journal sonar non reconnu (formats SL2 et SL3)");
-    return false;
-  }
-  const bool sl3 = Get<uint16_t>(fh, 0) == 3;
-  const SlLayout L = sl3 ? kSl3 : kSl2;
-  info.kind = sl3 ? "SL3" : "SL2";
-  // lecture séquentielle par grands blocs (cartes SD : pas de petits accès)
-  const size_t BUF = 8u << 20;
-  std::vector<uint8_t> buf(BUF);
-  long long base = 8, have = 0;  // buf[0..have) = fichier[base..base+have)
-  auto window = [&](long long pos, size_t need) -> const uint8_t* {
-    if (pos < base || pos + (long long)need > base + have) {
-      util::Seek64(f, pos, SEEK_SET);
-      base = pos;
-      have = (long long)std::fread(buf.data(), 1, BUF, f);
-      if (have < (long long)need) return nullptr;
-    }
-    return buf.data() + (pos - base);
-  };
+  SonarLog log;
+  if (!log.Open(path, err)) return false;
+  const long long total = log.FileSize();
+  info.kind = log.Kind();
   std::map<int, std::vector<RawPing>> byChan;  // canaux candidats
   long long t0 = 0;
-  long long pos = 8, frames = 0;
+  long long frames = 0;
   bool stop = false;
-  while (pos + L.header <= total) {
-    const uint8_t* h = window(pos, (size_t)L.header);
-    if (!h) break;
-    if (Get<uint32_t>(h, 0) != (uint32_t)pos) break;  // fin tronquée ou format inattendu
-    const uint16_t size = Get<uint16_t>(h, L.size);
-    if (size < L.header) break;
-    const int ch = Get<uint16_t>(h, L.chan);
-    if (frames == 0) t0 = Get<uint32_t>(h, L.date);
+  SonarFrame fr;
+  while (log.Next(fr)) {  // une dernière trame coupée compte encore (entête lisible)
+    const int ch = fr.channel;
+    if (frames == 0) t0 = fr.date;
     ++frames;
-    if (ch == 0 || ch == 1 || ch == 2) {
-      RawPing r{Get<int32_t>(h, L.east), Get<int32_t>(h, L.east + 4), Get<float>(h, L.depth),
-                Get<int32_t>(h, L.time)};
-      byChan[ch].push_back(r);
-    }
-    pos += size;
+    if (ch == 0 || ch == 1 || ch == 2) byChan[ch].push_back(RawPing{fr.east, fr.north, fr.depthFt, fr.timeMs});
     if ((frames & 4095) == 0) {
-      if (progress && total > 0) progress((float)pos / (float)total);
+      if (progress && total > 0) progress((float)log.Position() / (float)total);
       if (cancel && *cancel) { stop = true; break; }
     }
   }
-  std::fclose(f);
+  log.Close();
   info.records = frames;
   if (stop) { err = "Annulé"; return false; }
   if (!frames) { err = Tr("Journal sonar non reconnu (formats SL2 et SL3)"); return false; }
@@ -148,8 +90,8 @@ bool ReadSonarLogSamples(const std::string& path, std::vector<TrackSample>& out,
     if (!d.empty() && !(P[i].e == 0 && P[i].n == 0)) {
       std::nth_element(d.begin(), d.begin() + d.size() / 2, d.end());
       TrackSample t;
-      t.lon = P[i].e / kLowranceR * 180.0 / M_PI;
-      t.lat = (2.0 * std::atan(std::exp(P[i].n / kLowranceR)) - M_PI / 2) * 180.0 / M_PI;
+      t.lon = P[i].e / kLowranceRadius * 180.0 / M_PI;
+      t.lat = (2.0 * std::atan(std::exp(P[i].n / kLowranceRadius)) - M_PI / 2) * 180.0 / M_PI;
       t.depth = (float)(d[d.size() / 2] * 0.3048);
       t.hasT = t0 > 0;
       t.t = t.hasT ? t0 + (long long)std::llround(P[(i + j - 1) / 2].ms / 1000.0) : 0;

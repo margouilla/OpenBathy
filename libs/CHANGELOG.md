@@ -2,6 +2,25 @@
 
 ## Non publié
 
+### 2026-12-07 — `sonar` : lecteur unique `SonarLog`, ping par ping (T14b)
+
+- `SonarLog.h` : **`SonarLog`** lit les journaux `.sl2` et `.sl3` trame par trame (`Next`), avec un index de toutes
+  les trames (`BuildIndex`, `Frames`, `Channels`, `ChannelFrames`) et l'accès par heure (`Nearest`) ;
+  **`SonarFrame`** donne tous les champs connus : voie du journal et code de voie C2 (`ChanCode` : 0 à 5, autres
+  → 255), n° de trame, limites haute et basse, fréquence (`FreqKHzOfCode`), date, profondeur, quille (SL2),
+  vitesses GPS et surface, température, position (Mercator Lowrance et degrés), route, altitude, cap, drapeaux,
+  heure relative, échantillons (`Samples`) ; heure absolue `UtcUs` (date de la 1re trame + heure relative).
+  Valeurs brutes dans leurs unités (pieds, nœuds) et méthodes en SI. Champs lus octet par octet, petit-boutiens.
+- Fin de lecture expliquée (`End` : fin, trame coupée, taille ou position de trame fausse, lecture impossible) ;
+  une dernière trame coupée est rendue marquée `truncated`.
+- `ReadSonarLogSamples` et `BuildSideScanMosaic` lisent par `SonarLog` ; les deux anciens lecteurs sont retirés.
+  Résultats identiques (empreintes T14a inchangées). Seul changement : `.sl3`, l'entête de trame minimal est de
+  128 octets pour les deux (le sonar latéral s'arrêtait à une trame de moins de 168 octets).
+- Essais : `sonar` (champs, ping par ping, index, heure, journaux coupés ou abîmés, voie inconnue, entête SL3
+  court, journaux HydroSim) ; `sonar_sllib` (`tools/sonarlog_check.py`) : chaque champ de chaque trame comparé à
+  `sllib` sur des journaux HydroSim (`.sl2` versions 0 et 1, `.sl3`, copies coupées), lancé quand l'environnement
+  de HydroSim est trouvé (`OPENBATHY_HYDROSIM` ou dossier voisin du dépôt).
+
 ### 2026-12-07 — `sonar` : journaux d'écran `.sl2` / `.sl3` repris de BathyView (T14a)
 
 - Nouvelle bibliothèque **`bathycore::sonar`** (`libs/sonar`, dépend de `util`), reprise **à l'identique** du code

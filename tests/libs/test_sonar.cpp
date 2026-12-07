@@ -19,11 +19,17 @@
 //     plateformes où elles ont été relevées (deux familles d'arrondis, voir kRef) ; ailleurs, empreintes
 //     affichées seulement, les contrôles de fond restant obligatoires ;
 //   - journaux HydroSim (SIMULÉS, tests/libs/data/sonar) : nombre de pings comparé à `hydrosim sonarlog` ;
-//   - messages traduits par util::Tr.
+//   - messages traduits par util::Tr ;
+//   - lecteur unique SonarLog (T14b) : champs de chaque trame, ping par ping et par heure, journaux tronqués,
+//     trames de taille ou de position fausse, voie inconnue (-> 255), entête SL3 court (128 octets).
 // Usage : test_sonar [--dir <dossier temporaire>]
+//         test_sonar --dump <journal>   (trames en texte, pour tools/sonarlog_check.py)
 
 #include "bathycore/sonar/LogDepths.h"
 #include "bathycore/sonar/SideScan.h"
+#include "bathycore/sonar/SonarLog.h"
+#include "bathycore/util/FileOpen.h"
+#include "bathycore/util/Sha256.h"
 #include "bathycore/util/Text.h"
 #include "sonar_synth.h"
 
@@ -124,6 +130,76 @@ const char* FakeTr(const char* fr) {
     return "EN: no side-scan";
   if (std::strcmp(fr, "Journal sonar non reconnu (formats SL2 et SL3)") == 0) return "EN: not a sonar log";
   return fr;
+}
+
+std::vector<uint8_t> ReadAll(const std::string& path) {
+  std::vector<uint8_t> v;
+  if (FILE* f = bathycore::util::OpenUtf8(path, "rb")) {
+    uint8_t b[65536];
+    size_t n;
+    while ((n = std::fread(b, 1, sizeof b, f)) > 0) v.insert(v.end(), b, b + n);
+    std::fclose(f);
+  }
+  return v;
+}
+
+void Put16(std::vector<uint8_t>& v, size_t o, uint16_t x) { v[o] = (uint8_t)x; v[o + 1] = (uint8_t)(x >> 8); }
+void Put32(std::vector<uint8_t>& v, size_t o, uint32_t x) {
+  for (int i = 0; i < 4; ++i) v[o + i] = (uint8_t)(x >> (8 * i));
+}
+void PutF(std::vector<uint8_t>& v, size_t o, float f) { uint32_t u; std::memcpy(&u, &f, 4); Put32(v, o, u); }
+
+// toutes les trames lues une à une (la dernière peut être coupée)
+std::vector<SonarFrame> AllFrames(const std::string& path, LogEnd& end) {
+  std::vector<SonarFrame> out;
+  SonarLog log;
+  std::string err;
+  end = LogEnd::kReadError;
+  if (!log.Open(path, err)) return out;
+  SonarFrame fr;
+  while (log.Next(fr)) out.push_back(fr);
+  end = log.End();
+  return out;
+}
+
+const char* EndName(LogEnd e) {
+  switch (e) {
+    case LogEnd::kNone: return "en cours";
+    case LogEnd::kEnd: return "fin";
+    case LogEnd::kTruncated: return "tronqué";
+    case LogEnd::kBadOffset: return "position";
+    case LogEnd::kBadSize: return "taille";
+    case LogEnd::kReadError: return "lecture";
+    case LogEnd::kCancelled: return "annulé";
+  }
+  return "?";
+}
+
+// --dump : une ligne par trame, champs bruts (flottants à 9 chiffres : valeur f32 exacte), position calculée,
+// empreinte des échantillons ; lu par tools/sonarlog_check.py
+int Dump(const std::string& path) {
+  SonarLog log;
+  std::string err;
+  if (!log.Open(path, err)) { std::printf("erreur\t%s\n", err.c_str()); return 1; }
+  std::printf("journal\t%d\t%d\t%d\t%lld\t%u\n", log.Format(), log.Version(), log.BlockSize(), log.FileSize(),
+              log.StartDate());
+  SonarFrame f;
+  while (log.Next(f)) {
+    std::string sha = "-";
+    if (const uint8_t* d = log.Samples(f)) {
+      bathycore::util::Sha256 h;
+      h.update(d, f.samples);
+      sha = h.hex();
+    }
+    std::printf("trame\t%lld\t%u\t%u\t%d\t%u\t%u\t%u\t%.9g\t%.9g\t%u\t%u\t%.9g\t%.9g\t%.9g\t%.9g\t%d\t%d\t%.9g\t%.9g\t"
+                "%.9g\t%.9g\t%u\t%d\t%.12f\t%.12f\t%lld\t%lld\t%s\n",
+                f.pos, f.size, (unsigned)f.samples, f.truncated ? 1 : 0, (unsigned)f.channel, (unsigned)f.chan, f.index,
+                f.upperFt, f.lowerFt, (unsigned)f.freqCode, f.date, f.depthFt, f.keelFt, f.gpsSpeedKn, f.tempC, f.east,
+                f.north, f.waterSpeedKn, f.cogRad, f.altitudeFt, f.headingRad, (unsigned)f.flags, f.timeMs, f.Lat(),
+                f.Lon(), f.dataPos, log.UtcUs(f), sha.c_str());
+  }
+  std::printf("fin\t%s\n", EndName(log.End()));
+  return 0;
 }
 
 int Run(const fs::path& dir) {
@@ -263,6 +339,171 @@ int Run(const fs::path& dir) {
           si.pings == 0 && err == "Journal sans sonar latéral (canal SideScan / StructureScan absent)");
     std::printf("Journaux HydroSim (pings comme hydrosim sonarlog) : OK\n");
   }
+  {  // lecteur unique SonarLog (T14b) : sonar latéral SL3 synthétique, ping par ping et par heure
+    const sonar_synth::SideScanTrack s;
+    const std::string f = Tmp("sonar latéral été.sl3");
+    SonarLog log;
+    std::string err;
+    CHECK(log.Open(f, err) && log.Format() == 3 && std::string(log.Kind()) == "SL3" && log.Version() == 1 &&
+          log.BlockSize() == 3200 && log.StartDate() == 0 && log.UtcUs(SonarFrame()) == -1);
+    SonarFrame fr;
+    long long k = 0;
+    while (log.Next(fr)) {
+      CHECK(!fr.truncated && fr.channel == 5 && fr.chan == kChanSideComposite && fr.index == (uint32_t)k);
+      CHECK(fr.size == 168 + 2 * (uint32_t)s.n && fr.samples == 2 * s.n && fr.dataPos == fr.pos + 168);
+      CHECK(fr.timeMs == k * 100 && std::fabs(fr.LowerM() - s.range) < 1e-4 && std::fabs(fr.UpperM() + s.range) < 1e-4);
+      CHECK(std::fabs(fr.DepthM() - s.depth) < 1e-4 && fr.HasPosition());
+      CHECK(std::fabs(fr.Lon() - s.lon0) < 2e-6 && std::fabs((fr.Lat() - s.lat0) * sonar_synth::kDegM - (k / 10)) < 0.5);
+      const uint8_t* d = log.Samples(fr);
+      CHECK(d != nullptr);
+      if (k == 1000) {  // cible à tribord, 20 m au sol (100 m après le départ)
+        int bright = 0;
+        for (int j = 0; j < s.n; ++j) bright += d[s.n + j] == 250;
+        CHECK(bright > 0);
+      }
+      ++k;
+    }
+    CHECK(k == s.pings && log.End() == LogEnd::kEnd && log.Position() == log.FileSize());
+    CHECK(log.BuildIndex(err) && log.Frames().size() == (size_t)s.pings && log.Channels() == std::vector<uint16_t>{5});
+    CHECK(log.ChannelFrames(5).size() == (size_t)s.pings && log.ChannelFrames(0).empty());
+    CHECK(log.Nearest(5, 10049) == 100 && log.Nearest(5, 10051) == 101 && log.Nearest(5, -500) == 0 &&
+          log.Nearest(5, 1 << 30) == s.pings - 1 && log.Nearest(0, 0) == -1);
+    // relecture après l'index : mêmes octets
+    const SonarFrame& f7 = log.Frames()[7];
+    const uint8_t* d7 = log.Samples(f7);
+    CHECK(d7 && d7[s.n + 399] == 4 + (399 + 7) % 3);
+    std::printf("SonarLog : sonar latéral SL3, %lld pings, index, accès par heure : OK\n", k);
+  }
+  {  // SonarLog : SL2 (dates, voies, fond non trouvé, fréquence) ; journaux tronqués ou abîmés
+    const std::string sl2 = Tmp("sondes.sl2");
+    LogEnd end;
+    std::vector<SonarFrame> v = AllFrames(sl2, end);
+    CHECK(v.size() == 6 && end == LogEnd::kEnd);
+    CHECK(v[0].channel == 0 && v[1].channel == 1 && v[1].chan == kChanSecondary && v[1].depthFt == 99.f);
+    CHECK(v[0].date == 1620821817u && v[2].index == 0 && v[0].freqCode == 0 && v[0].FreqKHz() == 200);
+    CHECK(std::isnan(v[4].DepthM()) && std::fabs(v[5].DepthM() - 40 * 0.3048) < 1e-6 && v[5].timeMs == 1600);
+    CHECK(std::fabs(v[0].Lat() - 61.37) < 2e-5 && std::fabs(v[0].Lon() - 31.7) < 2e-5);
+    CHECK(v[0].samples == 0 && v[0].dataPos == v[0].pos + 160);
+    {
+      SonarLog log;
+      std::string err;
+      CHECK(log.Open(sl2, err) && log.StartDate() == 1620821817u && log.UtcUs(v[5]) == 1620821817000000LL + 1600000LL);
+    }
+    const std::vector<uint8_t> F = ReadAll(sl2);
+    CHECK(F.size() == 8 + 6 * 160);
+    // dernière trame coupée dans ses échantillons : rendue marquée, puis fin ; l'index l'écarte
+    {
+      std::vector<uint8_t> T(F.begin(), F.end() - 10);
+      T[8 + 53] = 4;  // fréquence de la 1re trame : 800 kHz
+      const std::string t = Tmp("tronque.sl2");
+      CHECK(sonar_synth::WriteAll(t, T));
+      v = AllFrames(t, end);
+      CHECK(v.size() == 6 && v[5].truncated && !v[4].truncated && end == LogEnd::kTruncated);
+      CHECK(v[0].freqCode == 4 && v[0].FreqKHz() == 800);
+      SonarLog log;
+      std::string err;
+      CHECK(log.Open(t, err) && log.BuildIndex(err) && log.Frames().size() == 5 && !log.Samples(v[5]));
+      std::vector<TrackSample> ts;
+      TrackInfo ti;
+      CHECK(ReadSonarLogSamples(t, ts, ti, err) && ti.records == 6 && ts.size() == 2);  // comme avant T14b
+    }
+    // coupée dans l'entête : trames complètes seulement
+    {
+      std::vector<uint8_t> T(F.begin(), F.begin() + 8 + 2 * 160 + 100);
+      const std::string t = Tmp("tronque_entete.sl2");
+      CHECK(sonar_synth::WriteAll(t, T));
+      v = AllFrames(t, end);
+      CHECK(v.size() == 2 && end == LogEnd::kTruncated);
+    }
+    // taille de trame plus petite que l'entête ; position de trame fausse
+    {
+      std::vector<uint8_t> T = F;
+      Put16(T, 8 + 2 * 160 + 28, 100);
+      const std::string t = Tmp("taille.sl2");
+      CHECK(sonar_synth::WriteAll(t, T));
+      v = AllFrames(t, end);
+      CHECK(v.size() == 2 && end == LogEnd::kBadSize);
+      T = F;
+      Put32(T, 8 + 3 * 160, 12345);
+      CHECK(sonar_synth::WriteAll(t, T));
+      v = AllFrames(t, end);
+      CHECK(v.size() == 3 && end == LogEnd::kBadOffset);
+      std::vector<TrackSample> ts;
+      TrackInfo ti;
+      std::string err;
+      CHECK(ReadSonarLogSamples(t, ts, ti, err) && ti.records == 3 && ti.pings == 2);
+    }
+    // fichiers vide, absent, d'un autre format
+    {
+      SonarLog log;
+      std::string err;
+      CHECK(!log.Open(Tmp("absent.sl3"), err) && err.rfind("Impossible d'ouvrir ", 0) == 0 && !log.IsOpen());
+      CHECK(!log.Open(Tmp("autre.sl2"), err) && err == "Journal sonar non reconnu (formats SL2 et SL3)");
+      const std::string e = Tmp("entete_seul.sl2");
+      CHECK(sonar_synth::WriteAll(e, std::vector<uint8_t>(F.begin(), F.begin() + 8)));
+      CHECK(log.Open(e, err) && !log.BuildIndex(err) && err == "Journal sonar non reconnu (formats SL2 et SL3)");
+      SonarFrame fr;
+      log.Rewind();
+      CHECK(!log.Next(fr) && log.End() == LogEnd::kEnd);
+    }
+    std::printf("SonarLog : SL2, trames coupées, taille et position fausses : OK\n");
+  }
+  {  // SonarLog : SL3 version 2, voie inconnue (9 -> 255) à entête court (128 octets), fréquence sur 32 bits
+    std::vector<uint8_t> F(8, 0);
+    Put16(F, 0, 3); Put16(F, 2, 2); Put16(F, 4, 3200);
+    auto frame = [&](uint16_t ch, uint32_t hdr, uint16_t pk, uint32_t freq, int ms) {
+      const size_t o = F.size();
+      F.resize(o + hdr + pk, 0);
+      Put32(F, o, (uint32_t)o); Put16(F, o + 8, (uint16_t)(hdr + pk)); Put16(F, o + 12, ch);
+      Put16(F, o + 44, pk); Put32(F, o + 52, freq); PutF(F, o + 48, 33.f); Put32(F, o + 40, 1795687200u);
+      Put32(F, o + 124, (uint32_t)ms);
+      for (uint16_t j = 0; j < pk; ++j) F[o + hdr + j] = (uint8_t)(j + ch);
+    };
+    frame(0, 168, 20, 3, 0);
+    frame(9, 128, 16, 7, 50);
+    frame(2, 168, 10, 1000, 100);
+    const std::string t = Tmp("version2.sl3");
+    CHECK(sonar_synth::WriteAll(t, F));
+    LogEnd end;
+    std::vector<SonarFrame> v = AllFrames(t, end);
+    CHECK(v.size() == 3 && end == LogEnd::kEnd);
+    CHECK(v[0].chan == kChanPrimary && v[0].FreqKHz() == 455 && v[0].dataPos == v[0].pos + 168);
+    CHECK(v[1].channel == 9 && v[1].chan == kChanUnknown && v[1].samples == 16 && v[1].dataPos == v[1].pos + 128);
+    CHECK(v[1].freqCode == 7 && v[1].FreqKHz() == 170 && v[2].freqCode == 255 && std::isnan(v[2].FreqKHz()));
+    CHECK(v[1].keelFt == 0.f && std::fabs(v[1].DepthM() - 33 * 0.3048) < 1e-6);
+    SonarLog log;
+    std::string err;
+    CHECK(log.Open(t, err) && log.BuildIndex(err) && log.Channels() == (std::vector<uint16_t>{0, 2, 9}));
+    const uint8_t* d = log.Samples(log.Frames()[1]);
+    CHECK(d && d[0] == 9 && d[15] == 24 && log.UtcUs(v[2]) == 1795687200000000LL + 100000LL);
+    // le sonar latéral lit les trames qui suivent l'entête court (avant T14b : lecture arrêtée à la voie 9)
+    SideScanMosaic m;
+    SideScanInfo si;
+    CHECK(!BuildSideScanMosaic(t, SideScanOptions{}, m, si, err) && si.frames == 3);
+    std::printf("SonarLog : SL3 version 2, voie inconnue, entête court : OK\n");
+  }
+  {  // SonarLog sur les journaux HydroSim (SIMULÉS) : voies, tailles des échantillons, heures
+    struct Exp { const char* name; std::vector<uint16_t> chans; int version; };
+    const Exp exps[] = {{"simule_hds_pro.sl2", {0, 1, 2, 5}, 0}, {"simule_elite.sl2", {0, 2}, 1}};
+    for (const Exp& e : exps) {
+      SonarLog log;
+      std::string err;
+      CHECK(log.Open(Data(e.name), err) && log.BuildIndex(err) && log.Channels() == e.chans);
+      CHECK(log.Version() == e.version && log.StartDate() == 1795687200u && log.End() == LogEnd::kEnd);
+      for (uint16_t c : e.chans) {
+        const auto& idx = log.ChannelFrames(c);
+        CHECK(idx.size() == 30);
+        for (size_t i = 0; i < idx.size(); ++i) {
+          const SonarFrame& f = log.Frames()[idx[i]];
+          CHECK(f.index == i && f.chan == c && f.HasPosition() && (f.flags & kFlagPosition));
+          CHECK(f.samples == (e.version == 1 ? 1920 : (c == 2 ? 1400 : c == 5 ? 2800 : 3072)));
+          CHECK(i == 0 || f.timeMs > log.Frames()[idx[i - 1]].timeMs);
+          CHECK(std::fabs(f.Lat() - 48.3801) < 0.001 && log.UtcUs(f) >= 1795687200000000LL);
+        }
+      }
+    }
+    std::printf("SonarLog : journaux HydroSim (voies, échantillons, heures) : OK\n");
+  }
   {  // messages traduits par la fonction du module (BathyView : pd::tr)
     bathycore::util::SetTranslator(FakeTr);
     SideScanMosaic m;
@@ -289,10 +530,12 @@ int Run(const fs::path& dir) {
 int main(int argc, char** argv) {
   fs::path dir = fs::temp_directory_path() / "openbathy_test_sonar";
   for (int i = 1; i < argc; ++i) {
-    if (std::strcmp(argv[i], "--dir") == 0 && i + 1 < argc) {
+    if (std::strcmp(argv[i], "--dump") == 0 && i + 1 < argc) {
+      return Dump(argv[i + 1]);
+    } else if (std::strcmp(argv[i], "--dir") == 0 && i + 1 < argc) {
       dir = fs::u8path(argv[++i]);
     } else {
-      std::printf("usage : test_sonar [--dir <dossier temporaire>]\n");
+      std::printf("usage : test_sonar [--dir <dossier temporaire>] | --dump <journal>\n");
       return 2;
     }
   }

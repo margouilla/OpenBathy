@@ -119,10 +119,13 @@ set_target_properties(bathycore_c2 PROPERTIES POSITION_INDEPENDENT_CODE ON
 add_library(bathycore::c2 ALIAS bathycore_c2)
 
 # ---- sonar : journaux d'écran Lowrance / Simrad / B&G (.sl2, .sl3) : profondeurs, mosaïque de sonar latéral,
-#      décalage sonde / antenne ; repris de BathyView à l'identique (T14a) ; dépend de util
+#      décalage sonde / antenne ; repris de BathyView à l'identique (T14a) ; lecteur unique SonarLog, ping par
+#      ping (T14b) ; dépend de util
 add_library(bathycore_sonar STATIC
+  sonar/include/bathycore/sonar/SonarLog.h
   sonar/include/bathycore/sonar/LogDepths.h
   sonar/include/bathycore/sonar/SideScan.h
+  sonar/src/SonarLog.cpp
   sonar/src/LogDepths.cpp
   sonar/src/SideScan.cpp)
 target_include_directories(bathycore_sonar PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/sonar/include)
@@ -183,6 +186,33 @@ if(OPENBATHY_LIBS_TESTS)
   target_link_libraries(test_sonar PRIVATE bathycore::sonar)
   target_compile_definitions(test_sonar PRIVATE BATHYCORE_TEST_DATA="${_t}/data")
   add_test(NAME sonar COMMAND test_sonar --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_sonar)
+  # lecteur SonarLog comparé trame par trame à sllib (T14b) : avec le Python de HydroSim (qui a sllib), dossier
+  # voisin du dépôt ou OPENBATHY_HYDROSIM ; HydroSim importé, jamais modifié ; essai absent sans HydroSim (CI)
+  set(OPENBATHY_HYDROSIM "" CACHE PATH "Dossier de HydroSim (essai sonar_sllib, facultatif)")
+  set(_hs "${OPENBATHY_HYDROSIM}")
+  if(NOT _hs AND EXISTS "${OPENBATHY_ROOT}/../HydroSim/hydrosim/encoders/sonarlogs.py")
+    get_filename_component(_hs "${OPENBATHY_ROOT}/../HydroSim" ABSOLUTE)
+  endif()
+  set(_hs_py "")
+  if(_hs)
+    # environnement du système de compilation seulement (sous WSL, le .venv Windows de /mnt/d est ignoré)
+    if(WIN32)
+      set(_py "${_hs}/.venv/Scripts/python.exe")
+    else()
+      set(_py "${_hs}/.venv/bin/python")
+    endif()
+    if(EXISTS "${_py}")
+      set(_hs_py "${_py}")
+    endif()
+  endif()
+  if(_hs_py)
+    add_test(NAME sonar_sllib
+      COMMAND ${_hs_py} -I -B ${OPENBATHY_ROOT}/tools/sonarlog_check.py --exe $<TARGET_FILE:test_sonar>
+              --hydrosim ${_hs} --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_sonar_sllib
+              ${_t}/data/sonar/simule_hds_pro.sl2 ${_t}/data/sonar/simule_elite.sl2)
+  else()
+    message(STATUS "HydroSim (Python avec sllib) introuvable : essai « sonar_sllib » non lancé")
+  endif()
 
   # lecture croisée avec l'implémentation Python indépendante (tools/hbj.py)
   if(Python3_Interpreter_FOUND)

@@ -13,18 +13,17 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// Repris à l'identique de BathyView core/SideScan.cpp (T14a) : espace de noms, traduction (util::Tr) et taille
-// du fichier (util::FileSize) seulement ; ImportSideScan (base d'imagerie) reste dans BathyView.
+// Repris de BathyView core/SideScan.cpp (T14a) ; ImportSideScan (base d'imagerie) reste dans BathyView. Lecture
+// par le lecteur unique SonarLog (T14b), calcul inchangé.
 #include "bathycore/sonar/SideScan.h"
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
-#include <cstring>
+#include <cctype>
 #include <filesystem>
 #include <map>
 
-#include "bathycore/util/FileOpen.h"
+#include "bathycore/sonar/SonarLog.h"
 #include "bathycore/util/Text.h"
 
 #ifndef M_PI
@@ -36,36 +35,12 @@ namespace bathycore::sonar {
 using util::Tr;
 
 namespace {
-// Champs des trames (petit-boutistes) ; données sonar = fin de la trame
-// (taille de trame − taille des données : l'entête SL3 varie selon la version)
-//                    SL2   SL3
-//   taille trame      28     8  u16
-//   canal             32    12  u16 (5 : sonar latéral bâbord | tribord)
-//   taille données    34    44  u16
-//   limites haut/bas  40    20  f32 ×2, pieds (canal 5 : −R, +R)
-//   profondeur        64    48  f32, pieds
-//   Est, Nord        108    92  i32, Mercator sphérique Lowrance (m)
-//   route fond       120   104  f32, radians
-//   cap              128   112  f32, radians (0 sans compas)
-//   heure            140   124  i32, ms depuis l'ouverture
-struct Layout {
-  int size, chan, pk, lim, depth, east, cog, head, time, header;
-};
-constexpr Layout kL2{28, 32, 34, 40, 64, 108, 120, 128, 140, 144};
-constexpr Layout kL3{8, 12, 44, 20, 48, 92, 104, 112, 124, 168};
-constexpr double kLowranceR = 6356752.3142;
+// Champs des trames lus par SonarLog (voir SonarLog.h) ; données sonar = fin de la trame
 constexpr double kFt = 0.3048;
 constexpr double kDegM = 111194.92664;  // mètres par degré (sphère de rayon moyen)
 constexpr int kSideScan = 5;
 constexpr double kMaxPixels = 2.5e7;  // fauchée parcourue, en pixels (≈ 150 Mo)
 constexpr float kWScale = 1024.f;     // poids quantifiés sur 16 bits
-
-template <class T>
-T Get(const uint8_t* p, int off) {
-  T v;
-  std::memcpy(&v, p + off, sizeof v);
-  return v;
-}
 
 struct Ping {
   long long dataPos;  // position des données dans le fichier
@@ -80,25 +55,6 @@ struct Ping {
   bool ok = false;
 };
 
-// Lecture séquentielle par grands blocs
-class Reader {
- public:
-  explicit Reader(FILE* f) : f_(f), buf_(8u << 20) {}
-  const uint8_t* at(long long pos, size_t need) {
-    if (pos < base_ || pos + (long long)need > base_ + have_) {
-      util::Seek64(f_, pos, SEEK_SET);
-      base_ = pos;
-      have_ = (long long)std::fread(buf_.data(), 1, buf_.size(), f_);
-      if (have_ < (long long)need) return nullptr;
-    }
-    return buf_.data() + (pos - base_);
-  }
-
- private:
-  FILE* f_;
-  std::vector<uint8_t> buf_;
-  long long base_ = -1, have_ = 0;
-};
 // Premier écho du fond sur l'image du ping (bedpick) : la colonne d'eau est
 // sombre, le fond clair ; on cherche le plus fort saut de la moyenne des deux
 // bords autour de la profondeur du journal (0,5 à 1,5 fois), sinon dans la
@@ -332,59 +288,46 @@ bool BuildSideScanMosaic(const std::string& path, const SideScanOptions& o, Side
                          const std::atomic<bool>* cancel) {
   info = SideScanInfo();
   m.blocks.clear();
-  FILE* f = util::OpenUtf8(path, "rb");
-  if (!f) { err = Tr("Impossible d'ouvrir ") + path; return false; }
-  struct Closer { FILE* f; ~Closer() { std::fclose(f); } } closer{f};
-  const long long total = (long long)util::FileSize(path);
-  uint8_t fh[8];
-  if (std::fread(fh, 1, 8, f) != 8 || (Get<uint16_t>(fh, 0) != 2 && Get<uint16_t>(fh, 0) != 3)) {
-    err = Tr("Journal sonar non reconnu (formats SL2 et SL3)");
-    return false;
-  }
-  const bool sl3 = Get<uint16_t>(fh, 0) == 3;
-  const Layout L = sl3 ? kL3 : kL2;
-  info.kind = sl3 ? "SL3" : "SL2";
+  SonarLog log;
+  if (!log.Open(path, err)) return false;
+  const long long total = log.FileSize();
+  info.kind = log.Kind();
   const std::string stepRead = Tr("lecture du sonar latéral");
   const std::string stepMos = Tr("assemblage de la mosaïque");
 
   // 1) pings du sonar latéral : navigation (données lues au passage 2)
   std::vector<Ping> P;
-  Reader rd(f);
   std::map<int, long long> ranges;  // portée (dm) -> pings
-  long long pos = 8;
-  while (pos + 32 <= total) {
-    const uint8_t* h = rd.at(pos, (size_t)std::min<long long>(L.header, total - pos));
-    if (!h || Get<uint32_t>(h, 0) != (uint32_t)pos) break;
-    const uint16_t size = Get<uint16_t>(h, L.size);
-    if (size < L.header || pos + size > total) break;
+  SonarFrame fr;
+  while (log.Next(fr)) {
+    if (fr.truncated) break;  // dernière trame coupée : ignorée
     ++info.frames;
-    if (Get<uint16_t>(h, L.chan) == kSideScan) {
-      const uint16_t pk = Get<uint16_t>(h, L.pk);
-      const float up = Get<float>(h, L.lim), lo = Get<float>(h, L.lim + 4);
+    if (fr.channel == kSideScan) {
+      const uint16_t pk = fr.samples;
+      const float up = fr.upperFt, lo = fr.lowerFt;
       const double R = 0.5 * (lo - up) * kFt;
-      if (pk >= 8 && pk <= size && (pk & 1) == 0 && R > 0.5 && R < 2000) {
+      if (pk >= 8 && pk <= fr.size && (pk & 1) == 0 && R > 0.5 && R < 2000) {
         Ping p;
-        p.dataPos = pos + size - pk;
-        p.e = Get<int32_t>(h, L.east);
-        p.n = Get<int32_t>(h, L.east + 4);
-        p.ms = Get<int32_t>(h, L.time);
-        const float d = Get<float>(h, L.depth);
+        p.dataPos = fr.dataPos;
+        p.e = fr.east;
+        p.n = fr.north;
+        p.ms = fr.timeMs;
+        const float d = fr.depthFt;
         p.depthM = (std::isfinite(d) && d > 0.f && d < 3000.f) ? (float)(d * kFt) : 0.f;
         p.rangeM = (float)R;
-        p.cog = Get<float>(h, L.cog);
-        p.head = Get<float>(h, L.head);
+        p.cog = fr.cogRad;
+        p.head = fr.headingRad;
         p.samples = pk;
         ++ranges[(int)std::lround(R * 10)];
         if (o.bedpick) {
-          const uint8_t* dd = rd.at(p.dataPos, pk);
+          const uint8_t* dd = log.Samples(fr);
           if (dd) p.pick = PickBottom(dd, pk / 2, R, p.depthM);
         }
         P.push_back(p);
       }
     }
-    pos += size;
     if ((info.frames & 4095) == 0) {
-      if (progress && total > 0) progress(0.5f * (float)pos / (float)total, stepRead);
+      if (progress && total > 0) progress(0.5f * (float)log.Position() / (float)total, stepRead);
       if (cancel && *cancel) { err = "Annulé"; return false; }
     }
   }
@@ -424,8 +367,8 @@ bool BuildSideScanMosaic(const std::string& path, const SideScanOptions& o, Side
 
   // 3) positions : point GPS interpolé dans le temps entre deux positions
   //    (récepteur à 1–10 Hz, pings plus fréquents), repère local en mètres
-  auto lonOf = [](int32_t e) { return e / kLowranceR * 180.0 / M_PI; };
-  auto latOf = [](int32_t n) { return (2.0 * std::atan(std::exp(n / kLowranceR)) - M_PI / 2) * 180.0 / M_PI; };
+  auto lonOf = [](int32_t e) { return e / kLowranceRadius * 180.0 / M_PI; };
+  auto latOf = [](int32_t n) { return (2.0 * std::atan(std::exp(n / kLowranceRadius)) - M_PI / 2) * 180.0 / M_PI; };
   std::vector<size_t> fix;  // premier ping de chaque nouvelle position
   for (size_t i = 0; i < P.size(); ++i) {
     if (P[i].e == 0 && P[i].n == 0) continue;
@@ -591,7 +534,7 @@ bool BuildSideScanMosaic(const std::string& path, const SideScanOptions& o, Side
     for (size_t i = 0; i < N + K && !readFail; ++i) {
       if (i < N && usable(i)) {  // lecture du ping i et de ses moyennes par tranche
         const Ping& p = P[i];
-        const uint8_t* dd = rd.at(p.dataPos, p.samples);
+        const uint8_t* dd = log.Bytes(p.dataPos, p.samples);
         if (!dd) { readFail = true; break; }
         ring[i % (K + 2)].assign(dd, dd + p.samples);
         if (o.equalize) {

@@ -77,6 +77,10 @@
   mosaic and transducer / antenna offset moved to the shared library `libs/sonar`, which HydroBridge will also use
   (V2). Behaviour unchanged: same soundings, same mosaic pixel for pixel, same offsets, same messages (English,
   Russian); checked by fingerprints taken before the move.
+- **Sonar logs: one reader** (task T14b): the two readers of `.sl2` / `.sl3` logs (depths, side-scan) are
+  replaced by a single one in `libs/sonar`. Same soundings and same mosaic as before (fingerprints unchanged). One
+  fix: in a `.sl3` log, a frame with a short header (128 bytes, some channels of version 2 logs, e.g. channel 9)
+  no longer stops the side-scan import; the depths import already read past it.
 
 ### 0.1.0-beta.16 (unreleased)
 
@@ -676,6 +680,11 @@ crash of OpenCPN when opening the plugin panel.
   mosaïque de sonar latéral et décalage sonde / antenne déplacés dans la bibliothèque commune `libs/sonar`, dont
   HydroBridge se servira aussi (V2). Comportement inchangé : mêmes sondes, même mosaïque pixel pour pixel, mêmes
   décalages, mêmes messages (anglais, russe) ; vérifié par des empreintes relevées avant le déplacement.
+- **Journaux sonar : un seul lecteur** (tâche T14b) : les deux lecteurs des journaux `.sl2` / `.sl3` (profondeurs,
+  sonar latéral) sont remplacés par un seul, dans `libs/sonar`. Mêmes sondes et même mosaïque qu'avant (empreintes
+  inchangées). Une correction : dans un journal `.sl3`, une trame à entête court (128 octets, certaines voies des
+  journaux de version 2, par exemple la voie 9) n'arrête plus l'import du sonar latéral ; l'import des profondeurs
+  la passait déjà.
 
 ### 0.1.0-beta.16 (non publiée)
 
