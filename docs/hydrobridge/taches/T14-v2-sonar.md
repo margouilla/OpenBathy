@@ -212,5 +212,6 @@ T14f peut passer avant T14d si l'auteur préfère les attributs à la mosaïque.
   anciens lecteurs sont retirés. Empreintes T14a identiques (MSVC x86 et x64, GCC 14 et Clang 19 sous WSL) ;
   `sonar_sllib` : chaque champ identique à sllib sur 8 journaux HydroSim (SL2 versions 0 et 1, SL3, copies
   coupées). Seul changement visible : un `.sl3` à trame d'entête court (128 octets) n'arrête plus le sonar latéral.
-  Écarts avec sllib documentés (fréquence SL2 à +53, noms des limites SL3) : `docs/libs/sonar.md`. Étape
-  suivante : **T14c** (après Q46 a, g, h).
+  Écarts avec sllib documentés (fréquence SL2 à +53, noms des limites SL3) : `docs/libs/sonar.md`. CI verte
+  (commit `458059c`) sauf macOS, pas démarré faute de machine GitHub (même cas que T14a), à revoir plus tard.
+  Étape suivante : **T14c** (après Q46 a, g, h).
