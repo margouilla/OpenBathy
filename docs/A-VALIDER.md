@@ -1648,7 +1648,9 @@ Les trois améliorations notées « plus tard » (Q26, Q25, Q42 f), demandées p
      la table à cartes non. Un appui le quitte.
   2. Choix « Thème : système / clair / sombre / nuit » dans l'onglet Réglages, retenu par appareil.
   3. Nuit automatique au coucher du soleil (calculé à la position GNSS), avec le bouton de 1 pour forcer.
-- BathyView n'est pas concerné : il suit déjà les couleurs jour / crépuscule / nuit d'OpenCPN.
+- **BathyView** ne suit pas aujourd'hui les couleurs jour / crépuscule / nuit d'OpenCPN (vérifié : aucun appel à
+  `SetColorScheme` dans le greffon) ; ses fenêtres et ses couleurs de sondes restent claires la nuit. Le faire
+  suivre OpenCPN (aucun réglage nouveau, OpenCPN prévient le greffon) : **oui** (recommandé) / non.
 
 **b) Langues** (Q25 : aujourd'hui une langue pour tout le service, français ou anglais).
   1. **Langue par appareil pour la page** (Q25 option 2) : chaque navigateur affiche la page dans sa langue (choix
@@ -1677,7 +1679,7 @@ permises par défaut.
   nom du poste part vers le serveur de bord dans la demande (vie privée : seulement sur le réseau du bateau).
   Si vous préférez, nom fixe `HydroBridge` sans nom du poste.
 
-- **Recommandation** : a 1 ; b 1 (le russe seulement si vous avez un relecteur) ; c 1, nom avec le poste.
+- **Recommandation** : a 1, et BathyView qui suit OpenCPN ; b 1 (le russe seulement si vous avez un relecteur) ; c 1, nom avec le poste.
 - **Essais prévus** : a et b dans l'essai de la page (`hydrobridge_page_js`) ; c avec un serveur WebSocket local qui
   imite signalk-server (demande, approbation, refus, expiration), puis, si vous le voulez, un essai sur votre
   signalk-server avec la sécurité activée (commandes PowerShell données).
