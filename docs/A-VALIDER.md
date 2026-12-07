@@ -1636,3 +1636,48 @@ converted.
 Heave is needed to correct depths for vessel motion (hydrographic surveys). Could a converter be
 added (127252 field "Heave", metres, to navigation.heave)?
 ```
+
+## Q45 — 2026-12-07 — Mode nuit, langues, jeton Signal K (§ 6.2, points 1, 4 et 5)
+
+Les trois améliorations notées « plus tard » (Q26, Q25, Q42 f), demandées par l'auteur le 2026-12-07.
+
+**a) Mode nuit de la page** (rouge sur noir, pour garder la vision de nuit au cockpit ; Q26 option 2).
+  1. **Bouton « Nuit » dans la barre du haut** (à côté de l'enregistrement) : la page passe en rouge sur noir,
+     sans blanc ni bleu (enregistrement, alertes et erreurs gardent des rouges et ambres plus ou moins vifs) ;
+     retenu **par appareil** (navigateur), pas dans `hydrobridge.json` : la tablette du cockpit en nuit, le PC de
+     la table à cartes non. Un appui le quitte.
+  2. Choix « Thème : système / clair / sombre / nuit » dans l'onglet Réglages, retenu par appareil.
+  3. Nuit automatique au coucher du soleil (calculé à la position GNSS), avec le bouton de 1 pour forcer.
+- BathyView n'est pas concerné : il suit déjà les couleurs jour / crépuscule / nuit d'OpenCPN.
+
+**b) Langues** (Q25 : aujourd'hui une langue pour tout le service, français ou anglais).
+  1. **Langue par appareil pour la page** (Q25 option 2) : chaque navigateur affiche la page dans sa langue (choix
+     possible dans la page, retenu par appareil) ; la console et le journal restent dans la langue du réglage
+     `language`. Les messages d'erreur venant du service sont traduits pour chaque appareil.
+  2. 1 plus une **troisième langue** : le russe, comme BathyView (traduction faite par moi, à faire relire par un
+     russophone si vous en connaissez un) ; d'autres plus tard sur le même modèle.
+  3. Seulement ajouter le russe (une langue pour tout le service, comme aujourd'hui).
+  4. Rien de plus pour l'instant.
+
+**c) Jeton d'accès pour un serveur Signal K protégé** (partage des données ; Q42 f). Aujourd'hui, la sécurité
+activée sur le serveur exige *Allow Readonly Access*, sinon « accès refusé ». Vérifié dans signalk-server 2.38.0 :
+un jeton passé dans l'adresse WebSocket (`?token=`) est accepté, et les **demandes d'accès d'appareil** sont
+permises par défaut.
+  1. **Demande d'accès** : un bouton « Demander l'accès » sur la connexion Signal K ; HydroBridge envoie au serveur
+     une demande « lecture seule » au nom de `HydroBridge (<nom du poste>)` ; vous l'approuvez dans
+     l'administration du serveur (*Security → Access Requests*) ; HydroBridge reçoit le jeton et le garde. Rien à
+     copier. La page montre « en attente d'approbation », puis « accès accordé » ou « refusé ». Jeton expiré ou
+     révoqué : « accès refusé — jeton expiré ou révoqué », bouton pour redemander.
+  2. **Jeton collé à la main** dans l'éditeur de la connexion (obtenu ailleurs, par exemple avec `curl`) : plus
+     simple pour moi, moins pour vous.
+  3. 1 et 2.
+- Dans tous les cas : jeton écrit **en clair** dans `hydrobridge.json` (comme le fait signalk-server pour ses
+  propres réglages) ; **jamais** dans le brut, l'état, le journal, la description de la recette, ni renvoyé aux
+  pages (elles voient seulement « jeton présent ») ; lecture seule demandée, jamais d'écriture vers le serveur. Le
+  nom du poste part vers le serveur de bord dans la demande (vie privée : seulement sur le réseau du bateau).
+  Si vous préférez, nom fixe `HydroBridge` sans nom du poste.
+
+- **Recommandation** : a 1 ; b 1 (le russe seulement si vous avez un relecteur) ; c 1, nom avec le poste.
+- **Essais prévus** : a et b dans l'essai de la page (`hydrobridge_page_js`) ; c avec un serveur WebSocket local qui
+  imite signalk-server (demande, approbation, refus, expiration), puis, si vous le voulez, un essai sur votre
+  signalk-server avec la sécurité activée (commandes PowerShell données).
