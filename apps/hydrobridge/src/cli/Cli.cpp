@@ -20,6 +20,7 @@
 #include "app/Lang.h"
 #include "cli/Journal.h"
 #include "cli/RawSession.h"
+#include "cli/Sonar.h"
 #include "io/Message.h"
 #include "io/NavForwarder.h"
 #include "service/Service.h"
@@ -72,6 +73,7 @@ const std::vector<OptSpec>& Options() {
       {"config", true, {"--config"}},
       {"pashr", true, {"--pashr"}},  // répétable : une connexion par occurrence
       {"latence", true, {"--latence", "--latency"}},  // répétable : une clé par occurrence (T10b)
+      {"decalage", true, {"--decalage", "--décalage", "--offset"}},  // sonar (T14c, A-VALIDER Q46 g)
   };
   return v;
 }
@@ -80,6 +82,7 @@ std::string Command(const std::string& a) {
   if (a == "info") return "info";
   if (a == "rejeu" || a == "replay") return "rejeu";
   if (a == "export") return "export";
+  if (a == "sonar") return "sonar";
   return std::string();
 }
 
@@ -142,6 +145,7 @@ void HelpGeneral(const CliContext& c) {
   c.out(Tr("  info     décrit un brut (.hbr.mcap), un journal de sondes (.hbj) ou un dossier de session"));
   c.out(Tr("  rejeu    recalcule les sondes d'une session à partir du brut ; --servir : la sert à BathyView"));
   c.out(Tr("  export   écrit les sondes d'un journal en CSV (lisible par BathyView)"));
+  c.out(Tr("  sonar    recale l'heure des journaux sonar d'écran (.sl2, .sl3) sur la navigation d'une session"));
   c.out(Tr("option de toutes les commandes : --langue fr|en|ru"));
 }
 
@@ -985,6 +989,34 @@ int CmdReplay(const Parsed& p, const CliContext& c) {
   return p.has("servir") ? CmdReplayServe(p, c, s) : CmdReplayOffline(p, c, s);
 }
 
+// ---------------------------------------------------------------- sonar (T14c)
+int CmdSonar(const Parsed& p, const CliContext& c) {
+  if (p.positional.size() < 2) {
+    HelpSonar(c);
+    return kUsage;
+  }
+  for (const char* k : {"json", "rejetees", "servir", "vitesse", "pashr", "latence"})
+    if (p.has(k)) {
+      c.err(Format(Tr("--{0} ne s'emploie pas avec sonar"), {k}));
+      return kUsage;
+    }
+  SonarCommand cmd;
+  cmd.session = p.positional[0];
+  cmd.logs.assign(p.positional.begin() + 1, p.positional.end());
+  if (p.has("decalage")) {
+    std::string v = p.get("decalage");
+    std::replace(v.begin(), v.end(), ',', '.');
+    if (!bathycore::util::ParseNumber(v, '.', cmd.offsetS) || !(std::fabs(cmd.offsetS) <= 1e9)) {
+      c.err(Format(Tr("--decalage : nombre de secondes attendu : {0}"), {p.get("decalage")}));
+      return kUsage;
+    }
+    cmd.forced = true;
+  }
+  cmd.outDir = p.get("sortie");
+  cmd.replace = p.has("remplacer");
+  return RunSonar(cmd, c);
+}
+
 }  // namespace
 
 bool IsCliCommand(const std::vector<std::string>& args) {
@@ -1005,6 +1037,7 @@ int RunCli(const std::vector<std::string>& args, const CliContext& given) {
     if (p.command == "info") HelpInfo(c);
     else if (p.command == "rejeu") HelpReplay(c);
     else if (p.command == "export") HelpExport(c);
+    else if (p.command == "sonar") HelpSonar(c);
     else HelpGeneral(c);
     return kUsage;
   }
@@ -1015,11 +1048,13 @@ int RunCli(const std::vector<std::string>& args, const CliContext& given) {
   if (p.has("aide")) {
     if (p.command == "info") HelpInfo(c);
     else if (p.command == "rejeu") HelpReplay(c);
+    else if (p.command == "sonar") HelpSonar(c);
     else HelpExport(c);
     return kOk;
   }
   if (p.command == "info") return CmdInfo(p, c);
   if (p.command == "export") return CmdExport(p, c);
+  if (p.command == "sonar") return CmdSonar(p, c);
   return CmdReplay(p, c);
 }
 

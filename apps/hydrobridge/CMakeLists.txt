@@ -131,16 +131,19 @@ endif()
 set_target_properties(hb_app PROPERTIES POSITION_INDEPENDENT_CODE ON
   CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 
-# ---- hb_cli : ligne de commande (T06, A-VALIDER Q28) — info, rejeu (hors ligne et servi), export CSV
+# ---- hb_cli : ligne de commande (T06, A-VALIDER Q28) — info, rejeu (hors ligne et servi), export CSV ; sonar
+#      (T14c, A-VALIDER Q46 a) : recalage des journaux d'écran sur la navigation (bathycore::sonar)
 add_library(hb_cli STATIC
   src/cli/RawSession.h
   src/cli/RawSession.cpp
   src/cli/Journal.h
   src/cli/Journal.cpp
   src/cli/Cli.h
-  src/cli/Cli.cpp)
+  src/cli/Cli.cpp
+  src/cli/Sonar.h
+  src/cli/Sonar.cpp)
 target_include_directories(hb_cli PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(hb_cli PUBLIC hb_app)
+target_link_libraries(hb_cli PUBLIC hb_app bathycore::sonar)
 set_target_properties(hb_cli PROPERTIES POSITION_INDEPENDENT_CODE ON
   CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 
@@ -327,6 +330,18 @@ if(HB_BUILD_TESTS)
     --capture-t11 ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_n2k_t11.tsv
     --capture-t12 ${OPENBATHY_ROOT}/tests/hydrobridge/data/hydrosim_signalk_t12.tsv)
   set_tests_properties(hydrobridge_cli PROPERTIES TIMEOUT 300 FIXTURES_SETUP hb_cli_csv)
+
+  # commande sonar (T14c, A-VALIDER Q46 a, g, h) : brut fabriqué à partir d'une capture HydroSim (données simulées :
+  # HS75, DST810 et écran qui envoie sa profondeur en NMEA 2000), journaux de deux écrans de la même exécution, copies
+  # à l'heure décalée et dérivante ; recalage par les profondeurs puis par la route retrouvé à moins de 0,05 s, repli,
+  # --decalage, recette « sonar », journaux et brut inchangés
+  add_executable(test_sonar_cmd ${OPENBATHY_ROOT}/tests/hydrobridge/test_sonar_cmd.cpp)
+  target_link_libraries(test_sonar_cmd PRIVATE hb_cli)
+  set(_hb_d ${OPENBATHY_ROOT}/tests/hydrobridge/data)
+  add_test(NAME hydrobridge_sonar COMMAND test_sonar_cmd --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_sonar
+    --capture ${_hb_d}/hydrosim_n2k_t14c.tsv --nav ${_hb_d}/hydrosim_nav_t14c.tsv
+    --log-nmea ${_hb_d}/simule_ecran_nmea.sl2 --log-seul ${_hb_d}/simule_ecran_seul.sl2)
+  set_tests_properties(hydrobridge_sonar PROPERTIES TIMEOUT 300)
 
   # page web : syntaxe du JavaScript (Node.js, s'il est là ; présent sur les machines de la CI)
   find_program(HB_NODE NAMES node nodejs DOC "Node.js, facultatif (essai hydrobridge_page_js)")

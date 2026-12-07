@@ -190,4 +190,20 @@ bool ReplayToJournal(const ReplayFeed& feed, const process::RecipeOptions& recip
 bool ReplayGnssSummary(const ReplayFeed& feed, const process::RecipeOptions& recipe,
                        process::RecipeGnssSummary& out, std::string& err);
 
+// Piste de navigation et sondes d'une session (T14c, `hydrobridge sonar`) : la recette (`recipe`, sessionSimulated
+// pris de `simulated`) rejoue le brut comme ReplayToJournal (mêmes instants de résolution), avec un point de
+// navigation toutes les `navStepNs` (heure de réception) ; rien n'est écrit. false et `err` si le brut est illisible.
+struct ReplayNavigationResult {
+  std::vector<process::RecipeNavPoint> nav;           // dans l'ordre du temps
+  std::vector<bathycore::model::Sounding> soundings;  // sondes de tous les flux (champ `stream`)
+  std::vector<process::RecipeStream> streams;
+  uint64_t sentences = 0;
+  bool simulated = false;  // session ou source simulée
+  process::RecipeGnss gnss;
+  process::RecipeNav navSources;
+  process::RecipeClock clock;
+};
+bool ReplayNavigation(const ReplayFeed& feed, const process::RecipeOptions& recipe, bool simulated, int64_t navStepNs,
+                      ReplayNavigationResult& out, std::string& err);
+
 }  // namespace hb::service

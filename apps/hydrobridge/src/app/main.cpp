@@ -143,7 +143,7 @@ int Run(const std::vector<std::string>& args) {
     } else {
       Print(Format(Tr("option inconnue : {0}"), {args[i]}));
       Print(Tr("usage : hydrobridge [--config <fichier>] [--version] [--nouveau-code]"));
-      Print(Tr("        hydrobridge --aide : commandes info, rejeu, export"));
+      Print(Tr("        hydrobridge --aide : commandes info, rejeu, export, sonar"));
       return 2;
     }
   }

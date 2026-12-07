@@ -120,14 +120,16 @@ add_library(bathycore::c2 ALIAS bathycore_c2)
 
 # ---- sonar : journaux d'écran Lowrance / Simrad / B&G (.sl2, .sl3) : profondeurs, mosaïque de sonar latéral,
 #      décalage sonde / antenne ; repris de BathyView à l'identique (T14a) ; lecteur unique SonarLog, ping par
-#      ping (T14b) ; dépend de util
+#      ping (T14b) ; recalage de l'heure d'un journal sur la navigation GNSS, TimeAlign (T14c) ; dépend de util
 add_library(bathycore_sonar STATIC
   sonar/include/bathycore/sonar/SonarLog.h
   sonar/include/bathycore/sonar/LogDepths.h
   sonar/include/bathycore/sonar/SideScan.h
+  sonar/include/bathycore/sonar/TimeAlign.h
   sonar/src/SonarLog.cpp
   sonar/src/LogDepths.cpp
-  sonar/src/SideScan.cpp)
+  sonar/src/SideScan.cpp
+  sonar/src/TimeAlign.cpp)
 target_include_directories(bathycore_sonar PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/sonar/include)
 target_link_libraries(bathycore_sonar PUBLIC bathycore::util)
 set_target_properties(bathycore_sonar PROPERTIES POSITION_INDEPENDENT_CODE ON

@@ -287,3 +287,29 @@ disent. Monter le bus à la main (Linux, administrateur) :
 sudo modprobe vcan && sudo ip link add dev vcan0 type vcan && sudo ip link set up vcan0
 HB_VCAN=vcan0 ctest --test-dir build -R "socketcan|hydrobridge_cli$" --output-on-failure
 ```
+
+## T14c : recalage des journaux d'écran (`set_t14c.json`, A-VALIDER Q46)
+
+`set_t14c.json` : trajet, fond et environnement du set `essai_sl2.json` de HydroSim ; dorsale NMEA 2000 lue en YD
+RAW : HS75 (adresse 10, 129029, 126992, 129025, 129026, cap, assiette, pilonnement), DST810 (adresse 35, 128267,
+transducteur 1,5 m devant), écran HDS qui **envoie sa profondeur** (adresse 2, 128267) et écran Elite qui ne
+l'envoie pas ; chaque écran écrit un journal `.sl2` réduit (voie primaire seule, 32 échantillons : 211 Ko). Seed
+2026. Données **SIMULÉES**.
+
+- `hydrosim_n2k_t14c.tsv` : capture de 240 s, session figée `T14C` (HydroSim v0.9.2) ;
+- `hydrosim_nav_t14c.tsv` : vérité de navigation réduite (`truth_nav.csv` : point de référence, cap, assiette,
+  pilonnement), précédée de l'**heure vraie du premier ping** de chaque journal (`# premier_ping`) : la date d'un
+  journal est tronquée à la seconde et son heure relative part du premier ping, que HydroSim tire entre 0 et
+  0,2 s ;
+- `simule_ecran_nmea.sl2`, `simule_ecran_seul.sl2` : les deux journaux de la même exécution.
+
+Essai `hydrobridge_sonar` (`test_sonar_cmd`) : brut fabriqué à partir de la capture, piste de navigation comparée à
+la vérité, commande `sonar` sur des **copies** des journaux à l'heure décalée et dérivante (Q46 h 1) : heure vraie
+de chaque ping retrouvée à moins de 0,05 s (profondeurs de l'écran HDS ; route pour l'Elite), repli et
+`--decalage`, recette relue, journaux et brut inchangés.
+
+```powershell
+$py = "..\HydroSim\.venv\Scripts\python.exe"; $d = "tests\hydrobridge\data"
+& $py tools\make_nmea_capture.py --hydrosim ..\HydroSim --set $d\set_t14c.json --session T14C --duree 240 `
+  --out $d\hydrosim_n2k_t14c.tsv --verite-nav $d\hydrosim_nav_t14c.tsv --journaux $d   # écrit (--check : vérifie)
+```

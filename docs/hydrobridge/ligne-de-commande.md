@@ -2,7 +2,7 @@
 
 *English: [`command-line.md`](command-line.md).*
 
-Version du 2026-12-01 (consigne T06, A-VALIDER Q28). Les commandes sont dans le même programme que le service :
+Version du 2026-12-07 (consigne T06, A-VALIDER Q28). Les commandes sont dans le même programme que le service :
 `hydrobridge` sans commande lance le service ; `hydrobridge <commande>` fait un travail puis s'arrête. Les noms
 français et anglais sont acceptés (`rejeu` / `replay`, `--sortie` / `--output`…). Codes de sortie : **0** réussi,
 **1** échec (message sur la sortie d'erreur), **2** commande ou option mal écrite.
@@ -155,3 +155,58 @@ hydrobridge export <dossier de session> --rejetees              # garde aussi le
 séparateur virgule, point décimal, **X = colonne 3**, **Y = colonne 2**, **Z = colonne 4**, **date = colonne 1** ;
 *Valeurs Z* : profondeurs positives vers le bas ; *Référence verticale* : surface (sans marée) tant que les sondes ne
 sont pas réduites.
+
+## `sonar` — recaler l'heure d'un journal d'écran (T14c)
+
+```powershell
+hydrobridge sonar <dossier de session> D:\levés\Sonar0001.sl2               # recette dans <session>\sonar
+hydrobridge sonar <dossier de session> Sonar0001.sl2 Sonar0002.sl3          # plusieurs journaux
+hydrobridge sonar <dossier de session> Sonar0001.sl2 --decalage -3,5        # décalage connu, imposé
+```
+
+L'écran (Lowrance, Simrad, B&G) enregistre ses journaux `.sl2` / `.sl3` avec **sa** montre ; la commande cherche
+de combien elle s'écarte de l'heure GNSS de la session enregistrée par HydroBridge, pour placer plus tard chaque
+ping avec la navigation de HydroBridge (cap, assiette, pilonnement, bras de levier : mosaïque T14d). Le **journal
+et le brut ne sont jamais modifiés** : le résultat est écrit dans une **recette « sonar »**
+`<session>\sonar\<journal>.sonar.json` (`…_SIMULATION.sonar.json` pour une session simulée).
+
+Méthodes, dans l'ordre (A-VALIDER Q46 g) :
+
+1. **profondeurs** : celles du journal comparées à celles d'un sondeur du brut — l'écran qui envoie sa profondeur
+   sur le NMEA (meilleur cas : même transducteur) ; un sondeur placé ailleurs donne des fenêtres en désaccord et
+   est écarté ;
+2. **route** : positions du journal (GPS que l'écran a enregistré) comparées à la navigation de HydroBridge ;
+3. **heure du journal** telle quelle, si le navire n'a pas assez bougé pour mesurer mieux et que les positions du
+   journal sont à moins de 10 m de la navigation (avertissement) ;
+4. sinon **repli** : navigation du journal, avec un avertissement (aucune donnée de la session à l'heure du journal,
+   fond plat et navire immobile…).
+
+`--decalage <s>` impose le décalage (heure GNSS = heure du journal + s) : les méthodes sont tout de même essayées,
+avec un avertissement si la mesure s'en écarte de plus de 0,1 s (ou de son incertitude). Profondeurs et route
+retenues toutes deux mais en désaccord : avertissement (GPS de l'écran en retard ou loin de l'antenne ?).
+
+Le décalage est mesuré par fenêtres de 30 s ; la droite qui passe au mieux par les fenêtres donne le décalage et la
+**dérive** de la montre de l'écran (gardée seulement si elle se distingue du bruit, sinon « dérive non mesurée »).
+**Qualité** : incertitude à 95 % de l'heure recalée aux deux bouts du journal, et écart des fenêtres à la droite.
+Une méthode est retenue si l'incertitude est d'au plus 0,2 s et l'écart des fenêtres d'au plus 0,1 s
+(A-VALIDER Q47).
+
+```
+journal Sonar0001.sl2 : SL2, voie 0, 1200 pings, 2026-11-26 10:00:00 UTC → 2026-11-26 10:03:59 UTC (heure du journal)
+  recalage : profondeurs du sondeur n2k/2
+  heure GNSS = heure du journal +0.118 s, dérive non mesurée
+  qualité : ± 0.042 s (95 %), 8 fenêtres de 30 s, 1146 pings, écart des fenêtres 0.068 s
+  essai profondeurs n2k/2 : retenu, +0.118 s ± 0.042 s
+  essai profondeurs n2k/35 : écarté, fenêtres en désaccord (autre transducteur ou autre GPS ?) ; …
+  essai route : retenu, +0.138 s ± 0.004 s
+  recette : …\sonar\Sonar0001.sonar.json
+```
+
+Recette (JSON, clés anglaises, sans heure d'écriture : deux passages donnent le même fichier) : `format`
+`hydrobridge-sonar/1`, versions, session, fichiers bruts et recette « direct », journal (`file`, `size`, `sha256`,
+`format`, `channel`, `pings`, `date_known`, `start_utc`, `end_utc`), piste de navigation (`step_s` 0,1, `points`),
+recalage (`method` : `depth`, `track`, `log_time`, `forced` ou `log_nav` ; `source`, `hb_navigation`,
+`origin_log_us`, `offset_s`, `drift_ppm`, `drift_known`, `u95_s`, `scatter_s`, `windows`, `pings`, `warnings`,
+`trials`) et réglages. Heure GNSS d'un ping = heure du journal + `offset_s` + `drift_ppm` × 10⁻⁶ × (heure du
+journal − origine). Une recette existante n'est remplacée qu'avec `--remplacer`. Code de sortie 0 même en repli ;
+1 si un journal est illisible.

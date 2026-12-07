@@ -2,6 +2,20 @@
 
 ## Non publié
 
+### 2026-12-07 — Commande `sonar` : heure des journaux d'écran recalée sur la navigation (T14c)
+
+- **`hydrobridge sonar <session> <journal .sl2 | .sl3>…`** : mesure de combien la montre de l'écran s'écarte de
+  l'heure GNSS de la session (décalage et dérive), par les profondeurs (l'écran qui envoie sa profondeur sur le
+  NMEA), sinon par la route (positions du journal), sinon l'heure du journal ; à défaut, navigation du journal
+  avec un avertissement (A-VALIDER Q46 a et g). Affiche la méthode, le décalage, la dérive, la qualité (± s à
+  95 %), chaque essai et les avertissements ; écrit une recette « sonar » `<session>/sonar/<journal>.sonar.json`
+  (`_SIMULATION` pour une session simulée). Le journal et le brut ne sont jamais modifiés.
+- `--decalage <s>` (`--offset`) : décalage connu imposé ; `--sortie`, `--remplacer` comme `rejeu`.
+- Recette « direct » : piste de navigation tirée du brut (position, cap, assiette, pilonnement, heure GNSS,
+  qualité), pour la commande `sonar` ; sondes et rejeu inchangés.
+- Messages de `libs/sonar` traduits (anglais, russe).
+- Sur HydroSim : heure vraie des pings retrouvée à 0,03 s au pire par les profondeurs, 0,003 s par la route.
+
 ### 2026-12-07 — Mode nuit, langue par appareil et russe, jeton Signal K (A-VALIDER Q45)
 
 - **Mode nuit** de la page : bouton « Nuit » dans la barre du haut, rouge sur noir pour garder la vision de nuit,

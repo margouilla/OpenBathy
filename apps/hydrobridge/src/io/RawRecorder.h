@@ -26,6 +26,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -48,6 +49,9 @@ struct RawSessionOptions {
   int64_t chunkIntervalNs = 1000000000LL;             // bloc fermé et écrit chaque seconde
   int64_t clockIntervalNs = 10LL * 1000000000LL;      // repère /hb/clock toutes les 10 s
   int64_t systemOffsetNsForTests = 0;  // essais (T10) : horloge du PC décalée d'autant
+  // essais (T14c : brut fabriqué à partir d'une capture, sans attendre) : horloge monotone donnée par l'essai ;
+  // l'heure du PC est alors cette horloge + systemOffsetNsForTests. Vide : horloges du système.
+  std::function<int64_t()> monoClockForTests;
 };
 
 // Connexion d'un instrument : canal /raw/<name>

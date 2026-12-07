@@ -5,7 +5,7 @@ tâche T14a ([`../hydrobridge/taches/T14-v2-sonar.md`](../hydrobridge/taches/T14
 BathyView (venu de PersonalDepth) repris **à l'identique**, pour servir aussi à HydroBridge en V2 (conception de
 HydroBridge v0.3, § 7.2 à § 7.4).
 
-## Contenu (T14a, T14b)
+## Contenu (T14a, T14b, T14c)
 
 | En-tête | Fonctions | Ce qu'elles font |
 |---|---|---|
@@ -13,6 +13,7 @@ HydroBridge v0.3, § 7.2 à § 7.4).
 | `bathycore/sonar/LogDepths.h` | `ReadSonarLogSamples`, `TrackSample`, `TrackInfo` | profondeur sous le transducteur de chaque ping (pieds → m), position et heure ; une seule voie gardée (primaire, sinon DownScan, sinon secondaire) ; pings d'une même position GPS réduits à leur médiane |
 | `bathycore/sonar/SideScan.h` | `IsSonarLogFile`, `BuildSideScanMosaic`, `SideScanMosaic`, `SideScanOptions`, `SideScanInfo` | mosaïque de la voie 5 (latéral) : hauteur au-dessus du fond lue sur l'image, correction de portée oblique, position GPS interpolée, route lissée, cap tiré de la route, rayures, parasites, égalisation glissante ±150 pings, empreinte de chaque échantillon, étirement 2–98 % |
 | | `EstimateSideScanOffset` | décalage sonde / antenne (avant, tribord) par corrélation de l'imagerie de lignes de sens opposés |
+| `bathycore/sonar/TimeAlign.h` | `ReadLogPings`, `AlignLogTime`, `TimeAlignResult`, `TimeAlignOptions` | **recalage de l'heure d'un journal** sur l'heure GNSS d'une navigation de référence (T14c) : décalage, dérive, qualité, essais et avertissements ; voir ci-dessous |
 
 Formats lus : `.sl2` et `.sl3`, par `SonarLog` seulement (`LogDepths` et `SideScan` s'appuient dessus depuis T14b).
 
@@ -53,6 +54,37 @@ de 8 Mio, champs lus octet par octet en petit-boutien ; messages en français tr
 donne `pd::tr` à `util::SetTranslator` : ses tables anglaise et russe traduisent ces messages, contrôlé par
 `bathyview_core`) ; symboles cachés.
 
+## `TimeAlign` : heure du journal → heure GNSS (T14c)
+
+L'écran date ses trames avec sa propre montre : **heure GNSS = heure du journal + décalage + dérive × (heure du
+journal − origine)**, origine = premier ping. La date d'un journal est **tronquée à la seconde** (date de la 1re
+trame + heure relative en ms depuis le premier ping) : même un écran à l'heure peut paraître décalé de 0 à 1 s.
+
+- **Entrées** : pings du journal (`ReadLogPings` : une voie, primaire sinon DownScan sinon secondaire ; heure,
+  profondeur sous le transducteur, position) ; navigation de référence (heure GNSS, latitude, longitude : la piste
+  de HydroBridge) ; séries de profondeurs de référence (une par sondeur, une constante près).
+- **Méthodes**, essayées toutes et choisies dans cet ordre : *profondeurs* (meilleure série retenue), *route*
+  (positions du journal), *heure du journal* (sans mesure fine, si les positions du journal sont à moins de
+  `logTimeCheckM` de la navigation), sinon *repli* sur la navigation du journal. `forced` impose le décalage.
+- **Calcul** : recherche grossière (moyenne tronquée à 80 % des écarts, ± `searchS`, toute la session si la date
+  est inconnue), puis par fenêtres de `windowS` : Gauss-Newton sur la pente lissée (± 1 s) de la référence,
+  écart-type de fenêtre = σ des résidus / √(Σ pente²) ; droite pondérée sur les fenêtres (fenêtres à plus de 5
+  écarts-types écartées, au plus 20 %) ; **dérive gardée si elle dépasse 3 écarts-types**, sinon décalage constant.
+- **Qualité** : `u95S`, incertitude à 95 % de l'heure recalée aux deux bouts du journal ; `scatterS`, écart des
+  fenêtres à la droite. Méthode retenue si `u95S` ≤ 0,2 s et, à partir de 3 fenêtres, `scatterS` ≤ 0,1 s
+  (A-VALIDER Q47) : un sondeur placé ailleurs que le transducteur de l'écran donne des fenêtres qui changent de
+  signe d'une ligne à l'autre et est écarté (« fenêtres en désaccord »).
+- **Avertissements** (`AlignNote`) : repli et sa raison ; heure du journal gardée sans mesure fine ; décalage
+  imposé loin de la mesure ; profondeurs et route en désaccord (GPS de l'écran en retard ou loin de l'antenne) ;
+  date du journal inconnue.
+
+Résultats sur HydroSim (essai `hydrobridge_sonar`, 240 s à 6 nœuds, set `essai_sl2.json`) : profondeurs de l'écran
+qui les envoie en NMEA 2000, ± 0,04 s (95 %), heure vraie retrouvée à 0,02 s (0,03 s sur une copie décalée de
+−12,345 s et dérivant de 100 ppm, dérive non mesurable sur 4 min) ; route (écran qui ne les envoie pas),
+± 0,004 s, heure vraie à 0,0002 s (0,0024 s sur une copie décalée de +3,21 s et dérivant de −300 ppm, dérive
+retrouvée à 15 ppm près). Sur une heure (essai `sonar`, synthétique), la dérive par les profondeurs est retrouvée
+à 11 ppm près.
+
 ## Ce qui reste dans BathyView (et pourquoi)
 
 | Fonction | Raison |
@@ -80,7 +112,11 @@ BathyView garde ses noms (`pd::BuildSideScanMosaic`, `pd::TrackSample`…) par d
 - `SonarLog` (T14b) : chaque champ d'un SL3 latéral synthétique, ping par ping puis par l'index, accès par heure ;
   SL2 (dates, voies, fond non trouvé, fréquence) ; trame coupée dans ses échantillons ou dans son entête, taille
   ou position de trame fausse ; SL3 version 2 avec voie inconnue (9 → 255) à entête court ; journaux HydroSim
-  (voies, tailles des échantillons, heures croissantes).
+  (voies, tailles des échantillons, heures croissantes) ;
+- `TimeAlign` (T14c), scène synthétique (allers-retours, fond en pente et ondulé, bruit d'un générateur fixe) :
+  profondeurs sur une heure (décalage +4,5 s, dérive 40 ppm), route (−2 s, −20 ppm), date du journal inconnue,
+  navire immobile (heure du journal gardée, avertissement), repli (journal deux jours plus tard), décalage imposé
+  et son avertissement, absence de données. Essai de la commande avec HydroSim : `tests/hydrobridge/test_sonar_cmd.cpp`.
 
 `tools/sonarlog_check.py` (essai CTest `sonar_sllib`) : `test_sonar --dump` écrit chaque trame lue par `SonarLog` ;
 l'outil compare chaque champ à **sllib** (lecteur Python de `hydrosim sonarlog`) sur les journaux de
@@ -91,5 +127,5 @@ trouvé : variable CMake `OPENBATHY_HYDROSIM`, sinon dossier `HydroSim` voisin d
 ## Suite (V2)
 
 Plan et découpage : tâche T14, section « Plan ». En bref : lecteur unique `SonarLog` ping par ping (T14b, fait),
-recalage journal ↔ navigation (T14c), mosaïque avec la navigation de HydroBridge (T14d), tuiles `tiles` vers
+recalage journal ↔ navigation (T14c, fait), mosaïque avec la navigation de HydroBridge (T14d), tuiles `tiles` vers
 BathyView (T14e), attributs de fond `bi`, `e1`, `e2` (T14f), échogramme (T14g).

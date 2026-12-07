@@ -149,7 +149,8 @@ DirectRecipe::DirectRecipe(const RecipeOptions& o, std::vector<RecipeSource> sou
       clock_(o.clock),
       firstRecv_(kNoTime),
       simSource_(src_.size(), false),
-      lastOffsetEnd_(kNoTime) {
+      lastOffsetEnd_(kNoTime),
+      navNext_(kNoTime) {
   for (const auto& sc : src_) {
     decode::N2kFormat f = decode::N2kFormat::YdRaw;
     n2k_.push_back(decode::N2kFormatOfEncoding(sc.encoding, f) ? std::make_unique<decode::N2kStream>(f) : nullptr);
@@ -1431,7 +1432,8 @@ int DirectRecipe::stateOf(const Fix& f, int64_t mono, bool& dr, bool& weak) cons
   return st;
 }
 
-bool DirectRecipe::resolve(const Pending& p, int64_t now, Sounding& out, bool& wait, bool& system) {
+bool DirectRecipe::resolve(const Pending& p, int64_t now, Sounding& out, bool& wait, bool& system,
+                           RecipeNavPoint* nav) {
   wait = false;
   int64_t tUtc = 0;
   if (soundingTime(p, now, tUtc, system) == 0) {
@@ -1518,9 +1520,9 @@ bool DirectRecipe::resolve(const Pending& p, int64_t now, Sounding& out, bool& w
   // instant de la résolution, indépendant du rythme des appels : sonde et position suivante reçues, sinon fin de
   // l'attente de la position
   const int64_t solved = std::max(p.recv, f2 ? f2->recv : p.mono + o_.positionWaitNs);
-  const int rh = any ? heading(p.mono, waitNow, a, b, w, solved, hdg) : 0;
+  const int rh = (any || nav) ? heading(p.mono, waitNow, a, b, w, solved, hdg) : 0;
   int ra = 0;
-  if (any && o_.useAttitude && sel_[kAttitude].first >= 0) {
+  if ((any || nav) && o_.useAttitude && sel_[kAttitude].first >= 0) {
     auto it = providers_.find(sel_[kAttitude]);
     if (it != providers_.end()) {
       const int r1 = interp(it->second.roll, p.mono, waitNow, false, roll);
@@ -1541,6 +1543,46 @@ bool DirectRecipe::resolve(const Pending& p, int64_t now, Sounding& out, bool& w
     return false;
   }
   if (ra <= 0) roll = pitch = 0;
+  if (nav) {  // point de la piste : position du point de référence, sans compteur ni résumé
+    nav->lat = out.lat;
+    nav->lon = out.lon;
+    nav->fix = worstFix;
+    nav->state = st;
+    nav->deadReckoning = dr;
+    nav->hasHeading = rh > 0;
+    nav->headingDeg = rh > 0 ? hdg : 0;
+    nav->hasAttitude = ra > 0;
+    nav->rollDeg = roll;
+    nav->pitchDeg = pitch;
+    nav->hasHeave = rv > 0;
+    nav->heaveM = rv > 0 ? heave : 0;
+    nav->thuM = -1;
+    if (!nearest) {
+      double thu = -1, speed = 0;
+      if (hb) {
+        thu = fixThu(*a);
+        if (thu >= 0) thu += o_.drK * drp.dist;
+        speed = drp.speed;
+      } else {
+        const double ta = fixThu(*a), tb = fixThu(*b);
+        thu = (ta < 0 || tb < 0) ? -1 : std::max(ta, tb);
+        if (b->mono > a->mono) {
+          double n = 0, e = 0;
+          Offset(a->lat, a->lon, b->lat, b->lon, n, e);
+          speed = std::sqrt(n * n + e * e) / (double(b->mono - a->mono) * 1e-9);
+        } else if (a->sog >= 0) {
+          speed = a->sog;
+        }
+      }
+      if (thu >= 0) thu += std::max(0.0, speed) * o_.timeErrS;
+      nav->thuM = thu;
+    }
+    nav->utcNs = tUtc;
+    nav->systemTime = system;
+    const bool gnssSim = primary_.first >= 0 && simSource_[primary_.first];
+    nav->simulated = o_.sessionSimulated || gnssSim || a->fix == 8 || b->fix == 8;
+    return true;
+  }
   // décalage tourné par l'assiette, dans le plan horizontal du navire (avant, tribord) et vers le bas :
   // Ry(tangage)·Rx(roulis)·décalage ; puis le cap le tourne vers (nord, est) : R = Rz(cap)·Ry(tangage)·Rx(roulis)
   const double cr = std::cos(roll * kDeg), sr = std::sin(roll * kDeg);
@@ -1622,6 +1664,34 @@ bool DirectRecipe::resolve(const Pending& p, int64_t now, Sounding& out, bool& w
   const bool gnssSim = primary_.first >= 0 && simSource_[primary_.first];
   out.simulated = o_.sessionSimulated || gnssSim || a->fix == 8 || b->fix == 8;
   return true;
+}
+
+void DirectRecipe::pollNav(int64_t now, std::vector<RecipeNavPoint>& out) {
+  std::lock_guard<std::mutex> lk(m_);
+  if (o_.navTrackNs <= 0 || firstRecv_ == kNoTime) return;
+  if (navNext_ == kNoTime) {  // premier instant : multiple de la période après la première phrase
+    const int64_t q = firstRecv_ / o_.navTrackNs;
+    navNext_ = (q + (q * o_.navTrackNs < firstRecv_ ? 1 : 0)) * o_.navTrackNs;
+  }
+  // demandes jusqu'à la dernière phrase reçue (même résultat en direct et en rejeu)
+  while (navNext_ <= lastMono_) {
+    Pending p;
+    p.mono = p.recv = navNext_;
+    navQ_.push_back(p);
+    navNext_ += o_.navTrackNs;
+  }
+  while (!navQ_.empty()) {
+    Sounding s;
+    RecipeNavPoint np;
+    bool wait = false, system = false;
+    if (!resolve(navQ_.front(), now, s, wait, system, &np)) {
+      if (wait) break;
+      navQ_.pop_front();  // sans position : écarté
+      continue;
+    }
+    out.push_back(np);
+    navQ_.pop_front();
+  }
 }
 
 void DirectRecipe::poll(int64_t now, std::vector<Sounding>& out) {

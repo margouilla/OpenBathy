@@ -1852,3 +1852,41 @@ plus tard. En attendant, la V2 se développe et s'essaie sur HydroSim et les jou
 choix qui dépendent du matériel restent ouverts : recalage par les profondeurs si l'écran envoie sa profondeur sur
 le NMEA (sinon heure du journal et route, T14c), lecteur microSD sur le Raspberry Pi. Q46 f sera reposée avant les
 premiers essais réels.
+
+## Q47 — 2026-12-07 — T14c : seuils du recalage journal ↔ navigation (§ 6.2, point 4)
+
+La commande `hydrobridge sonar` (T14c, faite) accepte ou écarte chaque méthode de recalage (profondeurs, route)
+selon des seuils qui décident quand l'auteur voit « recalage : … » ou un repli avec avertissement. Ce sont des
+compromis de fonctionnement visibles ; je les ai fixés comme ci-dessous pour avancer, ils se changent sans toucher
+au format de la recette (les réglages utilisés y sont écrits). Valeurs mesurées sur HydroSim : profondeurs ± 0,04 s,
+route ± 0,004 s (95 %), heure vraie retrouvée à 0,03 s au pire.
+
+**a) Méthode retenue si** l'incertitude à 95 % de l'heure recalée (aux deux bouts du journal) est d'au plus
+**0,2 s** et, à partir de 3 fenêtres de 30 s, l'écart des fenêtres à la droite d'au plus **0,1 s**.
+  1. **0,2 s et 0,1 s** (recommandé) : à 6 nœuds, 0,2 s = 0,6 m le long de la route, de l'ordre du GPS de l'écran ;
+     un sondeur placé ailleurs que le transducteur de l'écran (DST810 de l'essai : écart des fenêtres 0,5 s) est
+     écarté.
+  2. Plus strict (0,1 s et 0,05 s) : plus de replis sur fond plat.
+  3. Plus large (0,5 s et 0,2 s) : moins de replis, placement moins sûr.
+
+**b) Heure du journal gardée sans mesure fine** (navire immobile ou fond plat) si les positions du journal sont à
+moins de **10 m** de la navigation à cette heure, avec l'avertissement « heure du journal gardée sans mesure
+fine… » ; sinon repli sur la navigation du journal.
+  1. **10 m** (recommandé : le GPS d'un écran sans correction est à quelques mètres).
+  2. 30 m.
+
+**c) Recherche** du décalage à **± 10 min** autour de l'heure du journal (toute la session si la date est
+inconnue). Une montre d'écran plus fausse (pas de GPS branché depuis longtemps) : `--decalage`.
+  1. **± 10 min** (recommandé).
+  2. ± 1 h (plus lent, plus de risque de confondre deux passages au même endroit).
+
+**d) Dérive** de la montre de l'écran : gardée seulement si elle dépasse 3 écarts-types, sinon « dérive non
+mesurée » et décalage constant (sur 4 min de profondeurs, une dérive de 100 ppm, soit 0,02 s, ne se distingue
+pas du bruit ; la garder quand même déplaçait les bouts du journal de 0,1 s). Décision technique, notée pour
+information.
+
+**e) Textes visibles** (décidés par moi, conséquence directe de Q46 a et g) : commande `sonar`, option
+`--decalage` / `--offset`, lignes « recalage : profondeurs du sondeur n2k/2 | route (positions du journal) | heure
+du journal | décalage imposé (--decalage) | aucun, navigation du journal », « heure GNSS = heure du journal +0.118
+s, dérive … », « qualité : ± … s (95 %), … », « essai … : retenu / écarté, raison », « AVERTISSEMENT : … » ;
+recette `<session>/sonar/<journal>[_SIMULATION].sonar.json`. À changer si un mot ne vous convient pas.

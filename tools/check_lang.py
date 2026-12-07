@@ -4,7 +4,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Contrôle de apps/hydrobridge/src/app/LangEn.inc et LangRu.inc (consigne T05a, A-VALIDER Q25, Q45 b).
 
-Toute chaîne passée à Tr("…") ou à Msg("…") (io/Message.h : texte traduit à l'affichage) dans apps/hydrobridge/src,
+Toute chaîne passée à Tr("…") ou à Msg("…") (io/Message.h : texte traduit à l'affichage) dans apps/hydrobridge/src
+et libs/sonar (journaux sonar et recalage, affichés par la commande sonar, T14c),
 tout motif de perte de source (constantes de
 `namespace reason` de io/Transport.h, kSilence de io/Connection.cpp, affichés traduits) et tout texte de la page web
 (apps/hydrobridge/web : T('…') ou T('…', 'contexte') du JavaScript, data-t="…" [data-c="contexte"] du HTML ; clé
@@ -39,7 +40,8 @@ def main():
     root = pathlib.Path(a.root)
     src = root / 'apps' / 'hydrobridge' / 'src'
     used = {}
-    for p in sorted(src.rglob('*')):
+    files = sorted(src.rglob('*')) + sorted((root / 'libs' / 'sonar').rglob('*'))
+    for p in files:
         if p.suffix not in ('.cpp', '.h'):
             continue
         # lignes de commentaire écartées (exemples « Tr("…") » dans les explications)

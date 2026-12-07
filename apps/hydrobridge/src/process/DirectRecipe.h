@@ -243,6 +243,9 @@ struct RecipeOptions {
   // écart entre deux chemins (information) : calcul toutes les `pathOffsetEveryNs` (0 : jamais)
   int64_t pathOffsetEveryNs = 10000000000LL;
   PathOffsetOptions pathOffset;
+  // piste de navigation (T14c, post-traitement sonar) : un point toutes les `navTrackNs` (heure de la recette), lu par
+  // pollNav ; 0 : aucune (direct). Sans effet sur les sondes ; pas dans la description de la recette.
+  int64_t navTrackNs = 0;
 };
 
 // Variante de $PASHR connue ; `heaveDown` : pilonnement de la phrase positif vers le bas
@@ -286,6 +289,20 @@ struct RecipeGnss {
   // (« PGN 129029 », « GGA »…), âge de l'estime en cours (ns, -1 sans estime ; heure de la recette)
   std::string receiver, sentence;
   int64_t drAgeNs = -1;
+};
+
+// Point de la piste de navigation (T14c) : position du point de référence (celui dont le GNSS donne la position, sans
+// décalage), mêmes règles que les sondes (interpolation, estime de HydroBridge, état, fix, thu) ; cap, assiette et
+// pilonnement interpolés à son instant quand ils sont connus ; heure GNSS (ou heure du PC : `systemTime`)
+struct RecipeNavPoint {
+  int64_t utcNs = 0;
+  double lat = 0, lon = 0;
+  int fix = 0;
+  int state = 0;  // 0 valide, 1 douteux, 2 rejeté (contrat C2 § 2 bis)
+  bool deadReckoning = false, simulated = false, systemTime = false;
+  double thuM = -1;  // -1 : inconnue
+  bool hasHeading = false, hasAttitude = false, hasHeave = false;
+  double headingDeg = 0, rollDeg = 0, pitchDeg = 0, heaveM = 0;  // pilonnement positif vers le haut
 };
 
 // Changement de récepteur (recette 0.6, information)
@@ -390,6 +407,9 @@ class DirectRecipe {
   // Sondes prêtes jusqu'à `nowMono` (position connue ou attente dépassée), ajoutées à `out`, dans l'ordre de chaque
   // flux. Champs : t, lat, lon, z, état, simulé, estime, flux, fix, thu, tvu (masque kFix | kThu | kTvu).
   void poll(int64_t nowMono, std::vector<bathycore::model::Sounding>& out);
+  // Piste de navigation (options.navTrackNs > 0) : points prêts jusqu'à `nowMono`, ajoutés à `out` dans l'ordre ;
+  // points sans position (aucune, ou trop ancienne) écartés
+  void pollNav(int64_t nowMono, std::vector<RecipeNavPoint>& out);
 
   std::vector<RecipeStream> streams() const;
   RecipeGnss gnss() const;
@@ -510,7 +530,9 @@ class DirectRecipe {
   void onSignalKValue(int source, int64_t mono, const decode::SignalKValue& v);
   bool ignoredSource(int source, const std::string& name) const;
   void addN2kSample(int source, const decode::N2kMessage& m, Quantity q, int64_t mono);
-  bool resolve(const Pending& p, int64_t nowMono, bathycore::model::Sounding& out, bool& wait, bool& system);
+  // `nav` non nul : point de la piste (T14c) : cap, assiette, pilonnement rendus, aucun compteur ni résumé touché
+  bool resolve(const Pending& p, int64_t nowMono, bathycore::model::Sounding& out, bool& wait, bool& system,
+               RecipeNavPoint* nav = nullptr);
   // Recette 0.6 : position reçue d'un récepteur (contrôles, piste, choix) ; `merge` : même seconde 0183 (RMC + GGA)
   bool addPosition(const std::pair<int, std::string>& key, Gnss& g, Fix f, int64_t recv);
   void acceptPosition(const std::pair<int, std::string>& key, Gnss& g, const Fix& f, int64_t recv);
@@ -644,6 +666,9 @@ class DirectRecipe {
   std::string lastNavSig_;   // sources de cap / assiette / pilonnement, horloge, au dernier poll
   bool changed_ = true;
   int64_t lastOffsetEnd_;  // fin de la dernière fenêtre de l'écart entre chemins
+  // piste de navigation (T14c) : prochain instant demandé, demandes en attente
+  int64_t navNext_;
+  std::deque<Pending> navQ_;
   std::map<std::pair<std::string, std::string>, RecipePathOffset> offsets_;
 };
 

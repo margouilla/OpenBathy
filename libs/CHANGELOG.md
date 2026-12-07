@@ -2,6 +2,17 @@
 
 ## Non publié
 
+### 2026-12-07 — `sonar` : recalage de l'heure d'un journal sur une navigation (T14c)
+
+- `TimeAlign.h` : **`AlignLogTime`** donne le décalage et la dérive entre l'heure d'un journal `.sl2` / `.sl3` et
+  l'heure GNSS d'une navigation de référence (`RefNavPoint`) et de séries de profondeurs (`RefDepthSeries`) :
+  méthodes profondeurs, route, heure du journal, repli sur la navigation du journal ; décalage imposé (`forced`) ;
+  qualité (`u95S`, `scatterS`), essais (`AlignTrial`) et avertissements (`AlignNote`, textes par `util::Tr`).
+  **`ReadLogPings`** : pings d'une voie (primaire, sinon DownScan, sinon secondaire) avec heure, profondeur et
+  position. Ne dépend ni de wxWidgets ni de HydroBridge.
+- Essais `sonar` : scène synthétique (profondeurs sur une heure avec dérive, route, date inconnue, navire immobile,
+  repli, décalage imposé) ; empreintes T14a inchangées.
+
 ### 2026-12-07 — `sonar` : lecteur unique `SonarLog`, ping par ping (T14b)
 
 - `SonarLog.h` : **`SonarLog`** lit les journaux `.sl2` et `.sl3` trame par trame (`Next`), avec un index de toutes

@@ -2,7 +2,7 @@
 
 *Français : [`ligne-de-commande.md`](ligne-de-commande.md).*
 
-Version of 2026-12-01. The commands live in the same program as the service: `hydrobridge` without a command
+Version of 2026-12-07. The commands live in the same program as the service: `hydrobridge` without a command
 starts the service; `hydrobridge <command>` does one job and exits. French and English names are accepted
 (`replay` / `rejeu`, `--output` / `--sortie`…). Exit codes: **0** success, **1** failure (message on standard
 error), **2** wrong command or option.
@@ -132,3 +132,30 @@ uncertainty, m, 95 %; A-VALIDER Q40 b).
 **Import into BathyView**: *Import* → *Columns*: **Custom format** → *Format…*: 1 header line, comma, decimal
 point, **X = column 3**, **Y = column 2**, **Z = column 4**, **date = column 1**; *Z values*: depths positive down;
 *Vertical reference*: surface (no tide) until soundings are reduced.
+
+## `sonar` — align the time of a display log (T14c)
+
+```powershell
+hydrobridge sonar <session folder> D:\surveys\Sonar0001.sl2                 # recipe in <session>\sonar
+hydrobridge sonar <session folder> Sonar0001.sl2 Sonar0002.sl3
+hydrobridge sonar <session folder> Sonar0001.sl2 --offset -3.5              # known offset, imposed
+```
+
+The display (Lowrance, Simrad, B&G) records its `.sl2` / `.sl3` logs with **its own** clock; the command measures
+how far it is from the GNSS time of the session recorded by HydroBridge, so that each ping can later be placed
+with HydroBridge's navigation (side-scan mosaic, T14d). The **log and the raw files are never modified**: the
+result is written to a **« sonar » recipe** `<session>\sonar\<log>.sonar.json` (`…_SIMULATION.sonar.json` for a
+simulated session).
+
+Methods, in order: (1) **depths** of the log against those of a sounder of the raw files (best: the display sends
+its own depth on NMEA; a sounder placed elsewhere gives disagreeing windows and is rejected); (2) **track**: log
+positions against HydroBridge's navigation; (3) **log time** as is, when the vessel did not move enough and the log
+positions are within 10 m of the navigation (warning); (4) otherwise **fallback** to the log's own navigation,
+with a warning. `--offset <s>` imposes the offset (GNSS time = log time + s); a warning is shown if the
+measurement differs by more than 0.1 s (or its uncertainty).
+
+The offset is measured over 30 s windows; the best line through the windows gives the offset and the **drift** of
+the display clock (kept only when it stands out of the noise). **Quality**: 95 % uncertainty at both ends of the
+log, and scatter of the windows around the line; a method is accepted with an uncertainty of at most 0.2 s and a
+scatter of at most 0.1 s (A-VALIDER Q47). See the French page for the recipe keys. An existing recipe is only
+replaced with `--replace`. Exit code 0 even on fallback; 1 if a log cannot be read.

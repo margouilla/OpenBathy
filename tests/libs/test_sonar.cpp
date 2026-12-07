@@ -21,19 +21,24 @@
 //   - journaux HydroSim (SIMULÉS, tests/libs/data/sonar) : nombre de pings comparé à `hydrosim sonarlog` ;
 //   - messages traduits par util::Tr ;
 //   - lecteur unique SonarLog (T14b) : champs de chaque trame, ping par ping et par heure, journaux tronqués,
-//     trames de taille ou de position fausse, voie inconnue (-> 255), entête SL3 court (128 octets).
+//     trames de taille ou de position fausse, voie inconnue (-> 255), entête SL3 court (128 octets) ;
+//   - recalage de l'heure d'un journal (TimeAlign, T14c), scène synthétique : profondeurs (décalage et dérive sur
+//     une heure), route, date inconnue, navire immobile (heure du journal gardée), repli, décalage imposé.
 // Usage : test_sonar [--dir <dossier temporaire>]
 //         test_sonar --dump <journal>   (trames en texte, pour tools/sonarlog_check.py)
 
 #include "bathycore/sonar/LogDepths.h"
 #include "bathycore/sonar/SideScan.h"
 #include "bathycore/sonar/SonarLog.h"
+#include "bathycore/sonar/TimeAlign.h"
 #include "bathycore/util/FileOpen.h"
 #include "bathycore/util/Sha256.h"
 #include "bathycore/util/Text.h"
 #include "sonar_synth.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -199,6 +204,193 @@ int Dump(const std::string& path) {
                 f.Lon(), f.dataPos, log.UtcUs(f), sha.c_str());
   }
   std::printf("fin\t%s\n", EndName(log.End()));
+  return 0;
+}
+
+// ---- recalage de l'heure d'un journal (TimeAlign, T14c) sur une scène synthétique : navire en allers-retours à
+// 3 m/s sur un fond en pente avec des ondulations, navigation de référence à 10 Hz, journal à 5 Hz dont l'heure est
+// heure GNSS = heure du journal + d + dérive × (heure du journal − début) ; bruit tiré d'un générateur fixe
+struct Rng {
+  uint64_t s = 0x9E3779B97F4A7C15ULL;
+  double Uniform() {
+    s = s * 6364136223846793005ULL + 1442695040888963407ULL;
+    return (double)((s >> 11) + 1) / 9007199254740993.0;
+  }
+  double Gauss(double sigma) {
+    const double u = Uniform(), v = Uniform();
+    return sigma * std::sqrt(-2.0 * std::log(u)) * std::cos(2.0 * 3.14159265358979323846 * v);
+  }
+};
+
+constexpr double kLat0 = 48.38, kLon0 = -4.49;
+constexpr int64_t kT0Us = 1795687200000000LL;  // 2026-11-26T10:00:00Z
+
+// Position (m, est / nord) à t secondes : lignes de 600 m, demi-tours de 20 s ; immobile si `still`
+void Pos(double t, bool still, double& e, double& n) {
+  if (still) {
+    e = n = 0;
+    return;
+  }
+  const double line = 200.0, turn = 20.0, v = 3.0;
+  const double per = line + turn;
+  const int k = (int)std::floor(t / per);
+  const double u = t - k * per;
+  const double dir = (k % 2 == 0) ? 1.0 : -1.0;
+  const double x0 = (k % 2 == 0) ? 0.0 : line * v;
+  if (u < line) {
+    e = x0 + dir * v * u;
+    n = 30.0 * k;
+  } else {
+    e = x0 + dir * v * line;
+    n = 30.0 * k + 30.0 * (u - line) / turn;
+  }
+}
+
+double Seabed(double e, double n) {
+  return 12.0 + 0.01 * e + 0.02 * n + 0.6 * std::sin(e / 23.0) + 0.4 * std::cos(n / 17.0 + e / 41.0);
+}
+
+void ToLatLon(double e, double n, double& lat, double& lon) {
+  lat = kLat0 + n / 111200.0;
+  lon = kLon0 + e / (111320.0 * std::cos(kLat0 * 3.14159265358979323846 / 180.0));
+}
+
+struct Scene {
+  std::vector<RefNavPoint> nav;
+  std::vector<RefDepthSeries> depths;
+  LogPings log;
+};
+
+// durée (s), décalage d (s) et dérive (ppm) de l'heure du journal ; profondeurs de la session ; navire immobile ;
+// date du journal inconnue (heures relatives)
+Scene MakeScene(double duration, double d, double driftPpm, bool withDepth, bool still, bool dateKnown,
+                uint64_t seed) {
+  Scene s;
+  Rng r;
+  r.s ^= seed;
+  for (double t = 0; t <= duration + 1e-9; t += 0.1) {
+    double e, n, lat, lon;
+    Pos(t, still, e, n);
+    ToLatLon(e + r.Gauss(0.05), n + r.Gauss(0.05), lat, lon);
+    s.nav.push_back({kT0Us + (int64_t)std::llround(t * 1e6), lat, lon});
+  }
+  if (withDepth) {
+    RefDepthSeries ser;
+    ser.name = "n2k/2";
+    for (double t = 0.07; t <= duration; t += 0.2) {
+      double e, n;
+      Pos(t, still, e, n);
+      ser.points.push_back({kT0Us + (int64_t)std::llround(t * 1e6), Seabed(e, n) + 0.4 + r.Gauss(0.03)});
+    }
+    s.depths.push_back(ser);
+  }
+  s.log.channel = 0;
+  s.log.dateKnown = dateKnown;
+  // heures du journal : L ; heure vraie T = L + d + dérive × (L − L0) ; pings de T = 5 s à T = durée − 5 s
+  const double k = driftPpm * 1e-6;
+  const double l0 = 5.0 - d;  // heure du journal (s depuis kT0) du premier ping, à peu près
+  for (double l = l0;; l += 0.2) {
+    const double t = l + d + k * (l - l0);
+    if (t > duration - 5.0) break;
+    double e, n;
+    Pos(t, still, e, n);
+    LogPing p;
+    const double logS = dateKnown ? l : l - l0 + 3.0;  // date inconnue : heure relative au début de l'enregistrement
+    p.tUs = (dateKnown ? kT0Us : 0) + (int64_t)std::llround(logS * 1e6);
+    p.depthM = Seabed(e, n) + r.Gauss(0.03);
+    p.hasPosition = true;
+    ToLatLon(e + r.Gauss(0.3), n + r.Gauss(0.3), p.lat, p.lon);
+    s.log.pings.push_back(p);
+  }
+  return s;
+}
+
+// Écart maximal (s) entre l'heure GNSS retrouvée et l'heure vraie des pings
+double MaxErr(const Scene& s, const TimeAlignResult& r, double d, double driftPpm) {
+  const double k = driftPpm * 1e-6;
+  const int64_t l0 = s.log.pings.front().tUs;
+  double m = 0;
+  for (const auto& p : s.log.pings) {
+    const double l = (double)(p.tUs - l0) * 1e-6;
+    const double want = (double)(p.tUs - l0) * 1e-6 + d + k * l;  // heure vraie relative à l'heure du 1er ping
+    const double got = (double)(r.GnssUs(p.tUs) - l0) * 1e-6;
+    m = std::max(m, std::fabs(got - want));
+  }
+  return m;
+}
+
+bool HasNote(const TimeAlignResult& r, AlignNoteCode c) {
+  for (const auto& n : r.notes)
+    if (n.code == c) return true;
+  return false;
+}
+
+int TestTimeAlign() {
+  {  // profondeurs, une heure : décalage et dérive (40 ppm) retrouvés
+    const double d = 4.5, drift = 40;
+    const Scene s = MakeScene(3600, d, drift, true, false, true, 1);
+    const TimeAlignResult r = AlignLogTime(s.log, s.nav, s.depths);
+    const double e = MaxErr(s, r, d, drift);
+    std::printf("TimeAlign profondeurs : %s %s, %+.4f s, %+.1f ppm, u95 %.4f s, %d fenêtres, écart maximal %.4f s\n",
+                AlignMethodKey(r.method), r.source.c_str(), r.offsetS, r.driftPpm, r.u95S, r.windows, e);
+    CHECK(r.method == AlignMethod::kDepth && r.source == "n2k/2" && r.hbNavigation && r.driftKnown);
+    CHECK(e < 0.05 && e < 1.5 * r.u95S && std::fabs(r.driftPpm - drift) < 20 && r.u95S < 0.05);
+    CHECK(r.notes.empty());
+  }
+  {  // route seule (pas de profondeurs de la session), 20 min, dérive −20 ppm
+    const double d = -2.0, drift = -20;
+    const Scene s = MakeScene(1200, d, drift, false, false, true, 2);
+    const TimeAlignResult r = AlignLogTime(s.log, s.nav, s.depths);
+    const double e = MaxErr(s, r, d, drift);
+    std::printf("TimeAlign route : %+.4f s, %+.1f ppm, u95 %.4f s, écart maximal %.4f s\n", r.offsetS, r.driftPpm,
+                r.u95S, e);
+    CHECK(r.method == AlignMethod::kTrack && r.hbNavigation && e < 0.02);
+  }
+  {  // date inconnue : heure cherchée sur toute la session (10 min), par la route
+    const double d = 0, drift = 0;
+    const Scene s = MakeScene(600, d, drift, false, false, false, 3);
+    const TimeAlignResult r = AlignLogTime(s.log, s.nav, s.depths);
+    // heure vraie du 1er ping : 5 s après le début de la session
+    const double first = (double)(r.GnssUs(s.log.pings.front().tUs) - kT0Us) * 1e-6;
+    std::printf("TimeAlign date inconnue : %s, premier ping à %.4f s (vrai 5,0000 s)\n", AlignMethodKey(r.method),
+                first);
+    CHECK(r.method == AlignMethod::kTrack && std::fabs(first - 5.0) < 0.02);
+    CHECK(HasNote(r, AlignNoteCode::kDateUnknown));
+  }
+  {  // navire immobile : pas de variation ; heure du journal gardée (positions à moins de 10 m), avertissement
+    const Scene s = MakeScene(600, 0, 0, true, true, true, 4);
+    const TimeAlignResult r = AlignLogTime(s.log, s.nav, s.depths);
+    std::printf("TimeAlign navire immobile : %s\n", AlignMethodKey(r.method));
+    CHECK(r.method == AlignMethod::kLogTime && r.hbNavigation && r.offsetS == 0);
+    CHECK(HasNote(r, AlignNoteCode::kLogTimeUnchecked) && !r.trials.empty() && !r.trials[0].accepted);
+  }
+  {  // journal deux jours plus tard : repli sur la navigation du journal ; puis décalage imposé
+    const Scene s = MakeScene(600, -172800.0, 0, true, false, true, 5);
+    const TimeAlignResult r = AlignLogTime(s.log, s.nav, s.depths);
+    CHECK(r.method == AlignMethod::kLogNav && !r.hbNavigation && r.u95S < 0);
+    CHECK(r.notes.size() == 1 && r.notes[0].code == AlignNoteCode::kFallback &&
+          r.notes[0].issue == AlignIssue::kNoOverlap);
+    TimeAlignOptions o;
+    o.forced = true;
+    o.forcedOffsetS = -172800.0;
+    const TimeAlignResult f = AlignLogTime(s.log, s.nav, s.depths, o);
+    CHECK(f.method == AlignMethod::kForced && f.hbNavigation && f.offsetS == -172800.0 && f.notes.empty());
+    CHECK(MaxErr(s, f, -172800.0, 0) < 1e-6);
+    std::printf("TimeAlign repli et décalage imposé : OK\n");
+  }
+  {  // décalage imposé loin du décalage mesuré : avertissement ; pas de navigation : repli
+    const Scene s = MakeScene(600, 1.0, 0, true, false, true, 6);
+    TimeAlignOptions o;
+    o.forced = true;
+    o.forcedOffsetS = 3.0;
+    const TimeAlignResult f = AlignLogTime(s.log, s.nav, s.depths, o);
+    CHECK(f.method == AlignMethod::kForced && HasNote(f, AlignNoteCode::kForcedDiffers));
+    const TimeAlignResult n = AlignLogTime(s.log, {}, {});
+    CHECK(n.method == AlignMethod::kLogNav && n.notes.size() == 1 && n.notes[0].issue == AlignIssue::kNoData);
+    LogPings empty;
+    CHECK(AlignLogTime(empty, s.nav, s.depths).method == AlignMethod::kLogNav);
+    std::printf("TimeAlign décalage imposé loin du mesuré, sans données : OK\n");
+  }
   return 0;
 }
 
@@ -518,6 +710,7 @@ int Run(const fs::path& dir) {
     CHECK(!a && e1 == "EN: no side-scan" && !b && err == "EN: not a sonar log");
     std::printf("Messages traduits : OK\n");
   }
+  if (TestTimeAlign()) return 1;
   std::printf("Empreintes comparées à celles d'avant le déplacement : %d (famille %d)\n", g_compared, kFamily);
   CHECK(kFamily < 0 || g_compared == (int)(sizeof kRef / sizeof kRef[0]));
   fs::remove_all(dir, ec);

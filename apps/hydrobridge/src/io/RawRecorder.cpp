@@ -149,8 +149,15 @@ struct RawRecorder::Impl {
   std::string err;
   bool failed = false;
 
+  // horloges : celles du système, ou celle de l'essai (monoClockForTests)
+  int64_t mono() const { return o.monoClockForTests ? o.monoClockForTests() : MonoNs(); }
+  int64_t system() const {
+    return o.monoClockForTests ? o.monoClockForTests() + o.systemOffsetNsForTests
+                               : SystemNs() + o.systemOffsetNsForTests;
+  }
+
   uint64_t now(int64_t* mono = nullptr) {
-    const int64_t mn = MonoNs();
+    const int64_t mn = this->mono();
     if (mono) *mono = mn;
     uint64_t t = static_cast<uint64_t>(mn + offsetNs);
     if (t < lastLog) t = lastLog;  // ne recule jamais
@@ -200,7 +207,7 @@ struct RawRecorder::Impl {
 
   bool clockMark() {
     int64_t mono = 0;
-    const int64_t sys = SystemNs() + o.systemOffsetNsForTests;
+    const int64_t sys = system();
     const uint64_t t = now(&mono);
     JsonWriter j;
     j.beginObject().key("mono_ns").value(static_cast<int64_t>(mono)).key("system_utc_ns").value(sys).endObject();
@@ -375,7 +382,7 @@ struct RawRecorder::Impl {
         if (open && !failed) notePrevious(f);
       }
       if (!open || failed) continue;
-      const int64_t mono = MonoNs();
+      const int64_t mono = this->mono();
       if (mono - lastClockMono >= o.clockIntervalNs) clockMark();
       if (mono - lastChunkMono >= o.chunkIntervalNs) flushChunk(mono);
       if (!failed) rollIfNeeded(mono);
@@ -428,7 +435,7 @@ bool RawRecorder::open(const RawSessionOptions& options) {
   }
   d.session = u.str();
   d.registry = d.o.registryJson;
-  d.offsetNs = SystemNs() + d.o.systemOffsetNsForTests - MonoNs();  // fixé pour toute la session
+  d.offsetNs = d.system() - d.mono();  // fixé pour toute la session
   if (!d.openFile(1)) return false;
   if (!d.event(
           "session_start",

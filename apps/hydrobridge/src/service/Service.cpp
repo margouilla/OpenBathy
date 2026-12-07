@@ -976,6 +976,39 @@ bool ReplayGnssSummary(const ReplayFeed& feed, const process::RecipeOptions& rec
   return read;
 }
 
+bool ReplayNavigation(const ReplayFeed& feed, const process::RecipeOptions& recipe, bool simulated, int64_t navStepNs,
+                      ReplayNavigationResult& out, std::string& err) {
+  out = ReplayNavigationResult();
+  err.clear();
+  process::RecipeOptions ro = recipe;
+  ro.sessionSimulated = simulated;
+  ro.navTrackNs = navStepNs;
+  process::DirectRecipe r(ro, feed.sources, [](int64_t t) { return t; });
+  int64_t last = feed.startUtcNs;
+  std::string e;
+  const bool read = feed.forEach(
+      [&](int conn, int64_t utc, std::string_view sentence) {
+        ++out.sentences;
+        r.onSentence(conn, utc, sentence);
+        last = std::max(last, utc);
+        r.poll(last, out.soundings);  // mêmes instants que ReplayToJournal : mêmes sondes
+        r.pollNav(last, out.nav);
+        return true;
+      },
+      e);
+  if (read) {
+    r.poll(last + (int64_t(1) << 50), out.soundings);
+    r.pollNav(last + (int64_t(1) << 50), out.nav);
+  }
+  out.streams = r.streams();
+  out.simulated = simulated || r.simulated();
+  out.gnss = r.gnss();
+  out.navSources = r.nav();
+  out.clock = r.clock();
+  if (!read) err = e;
+  return read;
+}
+
 bool ReplayToJournal(const ReplayFeed& feed, const process::RecipeOptions& recipe, const StoreOptions& store,
                      ReplayJournalResult& result, std::string& err) {
   result = ReplayJournalResult();

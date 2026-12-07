@@ -149,6 +149,9 @@ def gnss_utc_ns(b: bytes):
 TRUTH_COLUMNS = ["t_sim", "transducer_lat", "transducer_lon", "transducer_down_m", "footprint_lat", "footprint_lon",
                  "range_min_m", "measured_m", "outlier", "seabed_below_surface_m", "roll_deg", "pitch_deg",
                  "heading_deg", "heave_m"]
+# Vérité de navigation réduite (--verite-nav, T14c) : colonnes de truth_nav.csv de HydroSim (état du navire à son
+# point de référence, cadence `truth_nav_rate_hz`)
+NAV_COLUMNS = ["t_sim", "lat", "lon", "heading_deg", "cog_deg", "sog_mps", "roll_deg", "pitch_deg", "heave_m"]
 
 
 def spec_version(hydrosim: str) -> str:
@@ -177,6 +180,27 @@ def reduce_truth(run_dir: str, set_rel: str, session: str, version: str) -> str:
 
 
 LAST_FAULTS = [""]  # défauts injectés de la dernière capture (texte, --defauts)
+LAST_NAV = [""]     # vérité de navigation réduite de la dernière capture (texte, --verite-nav, T14c)
+LAST_LOGS = {}      # journaux sonar de la dernière capture : nom → octets (--journaux, T14c)
+
+
+def reduce_nav(run_dir: str, set_rel: str, session: str, version: str, first_ping=None) -> str:
+    """truth_nav.csv de l'exécution réduit aux colonnes NAV_COLUMNS (T14c), précédé de l'heure vraie (t_sim, s) du
+    premier ping de chaque journal sonar (« # premier_ping<TAB>fichier<TAB>t_sim »)."""
+    import csv
+    path = os.path.join(run_dir, "truth_nav.csv")
+    if not os.path.exists(path):
+        return ""
+    lines = ["# OpenBathy - vérité de navigation de HydroSim réduite (données SIMULÉES), tools/make_nmea_capture.py",
+             "# set {}, session HydroSim {}, HydroSim {} ; truth_nav.csv (point de référence du navire)".format(
+                 set_rel, session, version)]
+    for name in sorted(first_ping or {}):
+        lines.append("# premier_ping\t{}\t{:.6f}".format(name, first_ping[name]))
+    lines.append("# " + "\t".join(NAV_COLUMNS))
+    with open(path, encoding="utf-8", newline="") as fh:
+        for row in csv.DictReader(fh):
+            lines.append("\t".join(row.get(c, "") or "" for c in NAV_COLUMNS))
+    return "\n".join(lines) + "\n"
 
 
 def reduce_faults(run_dir: str, set_rel: str, session: str, version: str) -> str:
@@ -224,6 +248,18 @@ def capture(hydrosim: str, set_path: str = SET, session: str = SESSION, duration
         eng.run(duration_s=duration, fast=True)
         truth = reduce_truth(eng.run_dir, set_rel, session, version)  # avant la suppression du dossier
         LAST_FAULTS[0] = reduce_faults(eng.run_dir, set_rel, session, version)
+        # heure vraie du premier ping de chaque journal : la date du journal est tronquée à la seconde et son heure
+        # relative part du premier ping (phase tirée au hasard par HydroSim) ; seule vérité de l'heure des pings
+        first = {}
+        for rec in getattr(eng, "recorders", []):
+            if rec.t0_unix is not None:
+                first[os.path.basename(rec.transport.path)] = rec.t0_unix - eng.world.unix(0.0)
+        LAST_NAV[0] = reduce_nav(eng.run_dir, set_rel, session, version, first)
+        LAST_LOGS.clear()
+        for name in sorted(os.listdir(eng.run_dir)):  # journaux sonar écrits par les sorties « file » (T14c)
+            if name.lower().endswith((".sl2", ".sl3")):
+                with open(os.path.join(eng.run_dir, name), "rb") as fh:
+                    LAST_LOGS[name] = fh.read()
 
     title = "NMEA 0183 et NMEA 2000" if gateways else "NMEA 0183"
     lines = ["# OpenBathy - capture {} de HydroSim (données SIMULÉES), tools/make_nmea_capture.py".format(title),
@@ -251,6 +287,10 @@ def main() -> int:
     ap.add_argument("--duree", type=float, default=DURATION_S, help="durée simulée (s)")
     ap.add_argument("--verite", default=None, help="vérité réduite (truth_depth.csv) écrite ou vérifiée")
     ap.add_argument("--defauts", default=None, help="défauts injectés (faults.csv) écrits ou vérifiés (T11)")
+    ap.add_argument("--verite-nav", default=None,
+                    help="vérité de navigation réduite (truth_nav.csv) écrite ou vérifiée (T14c)")
+    ap.add_argument("--journaux", default=None,
+                    help="dossier des journaux sonar (.sl2, .sl3) écrits ou vérifiés, préfixés « simule_ » (T14c)")
     a = ap.parse_args()
     text, truth = capture(os.path.abspath(a.hydrosim), os.path.abspath(a.set), a.session, a.duree)
     faults = LAST_FAULTS[0]
@@ -268,6 +308,21 @@ def main() -> int:
                 same_f = fh.read() == faults
             print("défauts identiques" if same_f else "défauts DIFFÉRENTS : " + a.defauts)
             same = same and same_f
+        if a.verite_nav:
+            with open(a.verite_nav, "r", encoding="utf-8", newline="") as fh:
+                same_n = fh.read() == LAST_NAV[0]
+            print("vérité de navigation identique" if same_n else "vérité de navigation DIFFÉRENTE : " + a.verite_nav)
+            same = same and same_n
+        if a.journaux:
+            for name, data in LAST_LOGS.items():
+                path = os.path.join(a.journaux, "simule_" + name)
+                try:
+                    with open(path, "rb") as fh:
+                        same_l = fh.read() == data
+                except OSError:
+                    same_l = False
+                print("journal identique : " + name if same_l else "journal DIFFÉRENT : " + path)
+                same = same and same_l
         return 0 if same else 1
     with open(a.out, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(text)
@@ -277,6 +332,15 @@ def main() -> int:
     if a.defauts:
         with open(a.defauts, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(faults)
+    if a.verite_nav:
+        with open(a.verite_nav, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(LAST_NAV[0])
+    if a.journaux:
+        os.makedirs(a.journaux, exist_ok=True)
+        for name, data in LAST_LOGS.items():
+            with open(os.path.join(a.journaux, "simule_" + name), "wb") as fh:
+                fh.write(data)
+            print("{} : {} octets".format(os.path.join(a.journaux, "simule_" + name), len(data)))
     n = text.count("\n") - 3
     print("{} : {} phrases".format(a.out, n))
     return 0

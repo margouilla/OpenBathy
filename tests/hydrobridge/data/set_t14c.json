@@ -1,0 +1,379 @@
+{
+  "schema": "hydrosim-set/1",
+  "name": "Essai T14c",
+  "description": "OpenBathy T14c (recalage journal sonar / navigation) : trajet et fond du set essai_sl2.json de HydroSim ; dorsale NMEA 2000 lue en YD RAW (HS75, DST810, écran qui envoie sa profondeur) ; deux journaux .sl2 réduits (voie primaire, 32 échantillons) : ecran_nmea.sl2 (écran dont la profondeur passe sur le NMEA 2000, adresse 2) et ecran_seul.sl2 (écran qui ne l'envoie pas). Données SIMULÉES.",
+  "catalog": "data/marine_equipments.db",
+  "seed": 2026,
+  "simulation": {
+    "start_utc": "2026-11-26T10:00:00Z",
+    "time_scale": 1.0,
+    "truth_nav_rate_hz": 10.0,
+    "announce_simulation": true
+  },
+  "vessel": {
+    "name": "Vedette virtuelle 9 m",
+    "waterline_z_m": 0.4,
+    "motion": {
+      "roll_amp_deg": 3.0,
+      "roll_period_s": 6.5,
+      "pitch_amp_deg": 1.5,
+      "pitch_period_s": 5.2,
+      "heave_amp_m": 0.25,
+      "heave_period_s": 5.8,
+      "yaw_amp_deg": 1.0,
+      "yaw_period_s": 12.0
+    }
+  },
+  "trajectory": {
+    "type": "lawnmower",
+    "origin": {
+      "lat": 48.38012,
+      "lon": -4.49231
+    },
+    "line_heading_deg": 90.0,
+    "line_length_m": 400.0,
+    "line_spacing_m": 30.0,
+    "lines": 4,
+    "turn_radius_m": 15.0,
+    "speed_kn": 6.0,
+    "crab_deg": 0.0
+  },
+  "environment": {
+    "bathymetry": {
+      "type": "analytic",
+      "base_depth_m": 12.0,
+      "slope_north": 0.008,
+      "slope_east": 0.0,
+      "dunes": {
+        "amplitude_m": 1.5,
+        "wavelength_m": 60.0,
+        "crest_direction_deg": 20.0,
+        "modulation_wavelength_m": 250.0
+      },
+      "shoals": [
+        {
+          "north_m": -75.0,
+          "east_m": 260.0,
+          "height_m": 4.0,
+          "radius_m": 25.0
+        },
+        {
+          "north_m": -30.0,
+          "east_m": 200.0,
+          "height_m": 5.0,
+          "radius_m": 6.0
+        }
+      ]
+    },
+    "tide": {
+      "z0_m": 4.3,
+      "constituents": [
+        {
+          "name": "M2",
+          "amplitude_m": 2.05,
+          "period_h": 12.4206,
+          "phase_deg": 0.0
+        },
+        {
+          "name": "S2",
+          "amplitude_m": 0.75,
+          "period_h": 12.0,
+          "phase_deg": 40.0
+        }
+      ]
+    },
+    "water_temperature_c": 14.0,
+    "sound_speed_mps": 1500.0,
+    "geoid_separation_m": 51.0,
+    "magnetic_variation_deg": -1.2
+  },
+  "networks": [
+    {
+      "id": "n2k",
+      "type": "nmea2000",
+      "name": "Dorsale NMEA 2000"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "yd",
+      "format": "yd_raw",
+      "network": "n2k",
+      "name": "Yacht Devices RAW",
+      "transport": {
+        "type": "memory"
+      }
+    },
+    {
+      "id": "sl2_nmea",
+      "format": "sl2",
+      "name": "Journal de l'écran qui envoie sa profondeur",
+      "transport": {
+        "type": "file",
+        "path": "ecran_nmea.sl2"
+      }
+    },
+    {
+      "id": "sl2_seul",
+      "format": "sl2",
+      "name": "Journal de l'écran qui ne l'envoie pas",
+      "transport": {
+        "type": "file",
+        "path": "ecran_seul.sl2"
+      }
+    }
+  ],
+  "devices": [
+    {
+      "id": "hs75",
+      "equipment_id": "simrad_hs75_unit",
+      "name": "Compas satellitaire HS75",
+      "mount": {
+        "lever_arm_m": [
+          0.5,
+          0.0,
+          -2.8
+        ],
+        "angles_deg": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "accuracy": {
+        "position_sigma_m": 0.6,
+        "hdop": 0.7,
+        "pdop": 1.2,
+        "satellites": 18,
+        "fix_quality": 2,
+        "heading_sigma_deg": 0.05,
+        "attitude_sigma_deg": 0.05,
+        "heave_sigma_m": 0.03,
+        "sog_sigma_mps": 0.02,
+        "cog_sigma_deg": 0.2
+      },
+      "faults": {
+        "gnss_outages": []
+      },
+      "connections": [
+        {
+          "protocol": "nmea2000",
+          "network": "n2k",
+          "address": 10,
+          "instance": 0,
+          "messages": [
+            {
+              "code": "129029",
+              "rate_hz": 1.0
+            },
+            {
+              "code": "126992",
+              "rate_hz": 1.0
+            },
+            {
+              "code": "129025",
+              "rate_hz": 10.0
+            },
+            {
+              "code": "129026",
+              "rate_hz": 4.0
+            },
+            {
+              "code": "127250",
+              "rate_hz": 10.0
+            },
+            {
+              "code": "127257",
+              "rate_hz": 10.0
+            },
+            {
+              "code": "127252",
+              "rate_hz": 10.0
+            }
+          ],
+          "lag_s": 0.02
+        }
+      ]
+    },
+    {
+      "id": "dst810",
+      "equipment_id": "airmar_dst810",
+      "name": "Sonde proue DST810",
+      "mount": {
+        "lever_arm_m": [
+          1.5,
+          0.3,
+          1.0
+        ],
+        "angles_deg": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "transducer": {
+        "lever_arm_m": [
+          1.5,
+          0.3,
+          1.0
+        ],
+        "angles_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "beam_angle_deg": 11.0,
+        "dpt_offset_m": 0.6,
+        "max_range_m": 200.0
+      },
+      "accuracy": {
+        "depth_sigma_m": 0.03,
+        "depth_sigma_rel": 0.002,
+        "temp_sigma_c": 0.02,
+        "stw_sigma_mps": 0.05,
+        "attitude_sigma_deg": 0.5
+      },
+      "faults": {
+        "outlier_prob": 0.01,
+        "dropout_prob": 0.0,
+        "checksum_error_prob": 0.0
+      },
+      "connections": [
+        {
+          "protocol": "nmea2000",
+          "network": "n2k",
+          "address": 35,
+          "instance": 0,
+          "messages": [
+            {
+              "code": "128267",
+              "rate_hz": 5.0
+            }
+          ],
+          "lag_s": 0.08
+        }
+      ]
+    },
+    {
+      "id": "ecran_nmea",
+      "equipment_id": "lowrance_hds_pro",
+      "name": "Écran qui envoie sa profondeur (HDS)",
+      "position_source": "hs75",
+      "mount": {
+        "lever_arm_m": [
+          -1.0,
+          0.0,
+          -1.0
+        ],
+        "angles_deg": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "transducer": {
+        "lever_arm_m": [
+          -3.0,
+          -0.4,
+          0.9
+        ],
+        "angles_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "beam_angle_deg": 20.0,
+        "dpt_offset_m": 0.5,
+        "max_range_m": 300.0
+      },
+      "accuracy": {
+        "depth_sigma_m": 0.05,
+        "depth_sigma_rel": 0.003
+      },
+      "connections": [
+        {
+          "protocol": "file_recording",
+          "ping_rate_hz": 5.0,
+          "samples": 32,
+          "bytes_per_sounding": 176,
+          "channels": [
+            {
+              "channel": "primary",
+              "frequency_khz": 200,
+              "beam_angle_deg": 20
+            }
+          ],
+          "output": "sl2_nmea"
+        },
+        {
+          "protocol": "nmea2000",
+          "network": "n2k",
+          "address": 2,
+          "instance": 0,
+          "lag_s": 0.05,
+          "messages": [
+            {
+              "code": "128267",
+              "rate_hz": 5.0
+            }
+          ]
+        }
+      ],
+      "heading_source": "hs75"
+    },
+    {
+      "id": "ecran_seul",
+      "equipment_id": "lowrance_elite_fs_9",
+      "name": "Écran qui ne l'envoie pas (Elite)",
+      "enabled": true,
+      "mount": {
+        "lever_arm_m": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "angles_deg": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "accuracy": {},
+      "faults": {},
+      "connections": [
+        {
+          "protocol": "file_recording",
+          "ping_rate_hz": 5.0,
+          "samples": 32,
+          "bytes_per_sounding": 176,
+          "channels": [
+            {
+              "channel": "primary",
+              "frequency_khz": 200,
+              "beam_angle_deg": 20
+            }
+          ],
+          "output": "sl2_seul"
+        }
+      ],
+      "transducer": {
+        "lever_arm_m": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "angles_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "beam_angle_deg": 20.0,
+        "dpt_offset_m": 0.6,
+        "max_range_m": 200.0
+      },
+      "position_source": "hs75",
+      "heading_source": "hs75"
+    }
+  ],
+  "layout": {}
+}
