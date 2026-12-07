@@ -41,12 +41,13 @@ namespace hb::io {
 
 namespace {
 
+// Détail d'un refus : ce qu'il faut faire, puis la cause technique après « — » (sans parenthèses imbriquées)
 constexpr const char* kRefusal =
-    "le serveur refuse la lecture anonyme du flux Signal K (réglage « Allow Readonly Access » du serveur, ou "
-    "« Demander l'accès » sur la page), ou n'est pas un serveur Signal K";
+    "le serveur refuse la lecture anonyme : cochez « Allow Readonly Access » dans le serveur, ou cliquez "
+    "« Demander l'accès » sur la page ; sinon, ce n'est pas un serveur Signal K";
 constexpr const char* kTokenRefusal =
-    "le serveur refuse le jeton d'accès (expiré ou révoqué : « Demander l'accès » sur la page), ou n'est pas un "
-    "serveur Signal K";
+    "le serveur refuse le jeton d'accès, expiré ou révoqué : cliquez « Demander l'accès » sur la page ; sinon, ce "
+    "n'est pas un serveur Signal K";
 
 // Jeton dans une adresse : tout sauf A-Z a-z 0-9 - . _ ~ codé en %XX
 std::string UrlEncode(const std::string& s) {
@@ -101,7 +102,7 @@ class SignalKTransport final : public Transport {
       ws_.reset();
       if (err.find("poignée de main") != std::string::npos) {
         reason = reason::kDenied;
-        detail = std::string(withToken_ ? kTokenRefusal : kRefusal) + " (" + err + ")";
+        detail = std::string(withToken_ ? kTokenRefusal : kRefusal) + " — " + err;
       } else {
         reason = err == reason::kRefused ? reason::kRefused : reason::kUnreachable;
         detail = err == reason::kRefused ? std::string(reason::kNoListener) : err;
@@ -128,15 +129,15 @@ class SignalKTransport final : public Transport {
         if (!q_->closed && !received_ &&
             std::chrono::steady_clock::now() - opened_ >= std::chrono::milliseconds(kHelloWaitMs)) {
           reason = reason::kDenied;
-          detail = std::string("aucun message du serveur, pas même son hello : ") +
-                   (withToken_ ? kTokenRefusal : kRefusal);
+          detail = std::string(withToken_ ? kTokenRefusal : kRefusal) +
+                   " — aucun message du serveur, pas même son hello";
           return -1;
         }
         if (!q_->closed) return 0;
         reason = reason::kClosed;
         detail = received_ ? std::string("fermée par le serveur Signal K")
-                           : std::string("fermée par le serveur avant tout message : ") +
-                                 (withToken_ ? kTokenRefusal : kRefusal);
+                           : std::string(withToken_ ? kTokenRefusal : kRefusal) +
+                                 " — fermée par le serveur avant tout message";
         return -1;
       }
       msg = std::move(q_->msgs.front());

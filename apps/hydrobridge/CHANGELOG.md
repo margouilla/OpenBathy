@@ -15,6 +15,7 @@
 - Serveur Signal K qui accepte la connexion sans rien envoyer (signalk-server sans lecture anonyme) : « accès
   refusé » au bout de 3 s, et non plus « silence ».
 - Source déjà perdue : le motif affiché suit la dernière cause (jeton refusé après une coupure : « accès refusé »).
+- Détail d'un refus Signal K réécrit sans parenthèses imbriquées : ce qu'il faut faire, puis la cause technique.
 
 ### 2026-12-07 — Recette « direct » 0.11 : arrêts d'un serveur Signal K redatés
 

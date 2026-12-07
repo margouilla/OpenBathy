@@ -474,7 +474,7 @@ bool HttpFetch(const std::string& host, int port, const std::string& method, con
   char ebuf[256] = {0};
   mg_connection* c = mg_connect_client(host.c_str(), port, 0, ebuf, sizeof(ebuf));
   if (!c) {
-    err = std::string("connexion HTTP impossible") + (ebuf[0] ? std::string(" (") + ebuf + ")" : "");
+    err = std::string("connexion HTTP impossible") + (ebuf[0] ? std::string(" : ") + ebuf : "");
     return false;
   }
   std::string head = method + " " + path + " HTTP/1.1\r\nHost: " + host + ":" + std::to_string(port) +
@@ -487,7 +487,7 @@ bool HttpFetch(const std::string& host, int port, const std::string& method, con
   if (!ok) err = "requête HTTP non envoyée";
   if (ok && mg_get_response(c, ebuf, sizeof(ebuf), timeoutMs) < 0) {
     ok = false;
-    err = std::string("pas de réponse HTTP") + (ebuf[0] ? std::string(" (") + ebuf + ")" : "");
+    err = std::string("pas de réponse HTTP") + (ebuf[0] ? std::string(" : ") + ebuf : "");
   }
   if (ok) {
     const mg_response_info* ri = mg_get_response_info(c);
@@ -559,7 +559,7 @@ bool WsClient::connect(const std::string& host, int port, const std::string& pat
   mg_connection* c = mg_connect_websocket_client(host.c_str(), port, 0, ebuf, sizeof(ebuf), path.c_str(), nullptr,
                                                  &Impl::OnData, &Impl::OnClose, d.get());
   if (!c) {
-    err = std::string("poignée de main WebSocket refusée") + (ebuf[0] ? std::string(" (") + ebuf + ")" : "");
+    err = std::string("poignée de main WebSocket refusée") + (ebuf[0] ? std::string(" : ") + ebuf : "");
     LibRelease();
     return false;
   }
