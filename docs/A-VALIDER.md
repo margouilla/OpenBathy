@@ -1890,3 +1890,6 @@ information.
 du journal | décalage imposé (--decalage) | aucun, navigation du journal », « heure GNSS = heure du journal +0.118
 s, dérive … », « qualité : ± … s (95 %), … », « essai … : retenu / écarté, raison », « AVERTISSEMENT : … » ;
 recette `<session>/sonar/<journal>[_SIMULATION].sonar.json`. À changer si un mot ne vous convient pas.
+
+**Réponse de l'auteur (2026-12-07) à Q47** : oui aux recommandations — a 1 (0,2 s et 0,1 s), b 1 (10 m), c 1
+(± 10 min) ; d et e notés. Rien à changer dans le code (valeurs déjà appliquées).
