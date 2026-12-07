@@ -229,3 +229,5 @@ T14f peut passer avant T14d si l'auteur préfère les attributs à la mosaïque.
   0 avertissement (MSVC x86 et x64, GCC et Clang sous WSL), empreintes T14a inchangées, `sonar_sllib` vert.
   Étape suivante : **T14d** (mosaïque avec la navigation de HydroBridge), après les **cibles du sonar latéral**
   ajoutées à HydroSim dans une session à part (Q46 j 2).
+- **2026-12-07** : CI de T14c (commit `0ed8350`) : **9 plateformes vertes, macOS compris** (Debian 12 et 13
+  x86_64 et arm64, Debian 12 i686, Windows 32 et 64 bits, macOS universel).
