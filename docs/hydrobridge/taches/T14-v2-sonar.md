@@ -191,3 +191,8 @@ T14f peut passer avant T14d si l'auteur préfère les attributs à la mosaïque.
   **T14a fait** : `libs/sonar` (`bathycore::sonar`), BathyView l'appelle, essai `sonar`. Empreintes identiques à
   celles d'avant le déplacement sur MSVC x86, MSVC x64, GCC 14 et Clang 19 (WSL Debian) ; journaux HydroSim lus
   (30 pings par voie, comme `hydrosim sonarlog`). Voir `docs/libs/sonar.md`.
+- **2026-12-07** : CI : 8 plateformes vertes (après contournement d'un faux avertissement de GCC 12 dans
+  `sonar_synth.h`) ; macOS en attente d'une machine de GitHub, à revoir plus tard (au premier passage, macOS était
+  vert sur le même code de `libs/sonar`). Q46 : **recommandations acceptées** par l'auteur (f, matériel, à donner) ;
+  Q46 j (améliorations de HydroSim : vérité de la nature du fond, cibles du sonar latéral, horloge de l'écran)
+  proposée, à valider, faite par l'auteur dans une session à part. Étape suivante : **T14b**.

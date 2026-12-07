@@ -1811,3 +1811,27 @@ Garder ces limites (recommandé) / autre.
 
 - **Recommandation d'ensemble** : a 1 (puis 2) ; b 1 ; c mosaïque comme l'imagerie, attributs 1, import direct
   gardé ; d 1 ; e 2 ; f vos réponses ; g 3 ; h 1 ; i garder.
+
+**Réponse de l'auteur (2026-12-07)** : **oui aux recommandations** (a 1 puis 2 ; b 1 ; c mosaïque comme
+l'imagerie, attributs option 1, import direct gardé ; d 1 ; e 2 ; g 3 ; h 1 ; i garder les limites). **f** (matériel)
+reste à donner par l'auteur. HydroSim : améliorer HydroSim pour les essais est possible ; Claude Code le propose,
+l'auteur valide ou non, et fait lui-même les modifications dans une session Claude Code à part.
+
+**Q46 j — Améliorations de HydroSim proposées** (à valider ; faites par l'auteur dans une session à part). Vérifié
+dans HydroSim 0.1.0 (`encoders/sl2.py`, `engine.py`, `seabed.py`, sans rien modifier) : les échos de l'écran
+simulent déjà la **dureté du fond** (rétrodiffusion à 45° par classe mud / sand / gravel / rock → `hardness`,
+décroissance de l'écho et **double écho** à deux fois la profondeur), des poissons et le sonar latéral à partir du
+fond ; la vérité `truth_depth.csv` donne pour chaque ping l'heure, la position du transducteur et de l'empreinte,
+la profondeur vraie, l'attitude. Ce qui manque pour vérifier la V2 :
+  1. **Nature du fond dans la vérité** (par ping : classe, rétrodiffusion à 45° en dB, `hardness`), et un set qui
+     traverse au moins deux classes de fond — **nécessaire pour T14f** : sans elle, l'essai ne peut que constater
+     que `e1` / `e2` changent, pas qu'ils suivent la dureté vraie. Recommandé : **oui**, avant T14f.
+  2. **Cibles sur le fond pour le sonar latéral** (épave, roche : position, longueur, hauteur, avec leur ombre),
+     listées dans la vérité — **utile pour T14d** (position d'une cible retrouvée sur la mosaïque avec la
+     navigation de HydroBridge, à comparer à celle du journal) et pour les contacts (V3). Aujourd'hui T14d peut
+     s'appuyer sur les hauts-fonds du set (`shoals`), moins nets. Recommandé : **oui**, avant T14d.
+  3. **Horloge de l'écran** (réglages du set : décalage, dérive en ppm, date de la 1re trame arrondie à la seconde
+     ou fausse), la vraie correspondance restant dans la vérité — utile pour T14c, mais l'essai peut d'abord
+     décaler une copie du journal (h 1, retenu). Recommandé : **plus tard**, si les journaux réels montrent des
+     horloges d'écran plus capricieuses.
+- **Recommandation** : 1 et 2 oui (dans une session HydroSim avant T14d), 3 plus tard.
