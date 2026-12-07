@@ -2,6 +2,24 @@
 
 ## Non publié
 
+### 2026-12-07 — `geo` (nouvelle) et `sonar` : mosaïque avec une navigation donnée, GeoTIFF (T14d)
+
+- **`libs/geo`** (`bathycore::geo`, nouvelle, sans wxWidgets) : `WebMerc.h` (tuiles Web Mercator, reprises telles
+  quelles de BathyView, qui les prend maintenant ici) ; `GeoTiffWriter.h` : **`WriteGeoTiff8`** /
+  `EncodeGeoTiff8`, image 8 bits (`GeoRaster8`) en GeoTIFF classique petit-boutien, emprise en degrés WGS84
+  (EPSG:4326, pixel = surface), valeur sans donnée (`GDAL_NODATA`), bandes de 64 Kio, écrit octet par octet et
+  ouvert par `libs/util` (fichier temporaire puis renommage).
+- `sonar/Navigation.h` : **`PingNavigation`** (position, cap, roulis et tangage à l'heure d'un ping) ;
+  `LogNavigation` (navigation du journal, comme avant) ; **`TrackNavigation`** (piste donnée, heure du journal
+  ramenée à l'heure GNSS par un `TimeAlignResult`, interpolation sans extrapolation ni saut d'un trou) ;
+  **`LeverArmNE`** (bras de levier tourné par cap, tangage, roulis : R = Rz·Ry·Rx, roulis positif tribord en bas,
+  comme HydroSim).
+- `SideScan.h` : `SideScanOptions::nav`, `lever`, `placePing`, `keepTrack` ; navigation donnée : cap compas
+  (sinon route), bras de levier du transducteur ; `SideScanInfo` : `navigation`, `navMissing`,
+  `headingFromTrack`, `attitudeMissing`, `track` (position du transducteur de chaque ping) ; **`MosaicToRaster`**
+  (image 8 bits de la mosaïque : étirement ramené aux niveaux 1 à 255, 0 = vide). Sans navigation donnée ou avec
+  la navigation du journal : résultats identiques à avant (empreintes T14a inchangées).
+
 ### 2026-12-07 — `sonar` : recalage de l'heure d'un journal sur une navigation (T14c)
 
 - `TimeAlign.h` : **`AlignLogTime`** donne le décalage et la dérive entre l'heure d'un journal `.sl2` / `.sl3` et

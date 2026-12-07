@@ -28,6 +28,7 @@
 //         test_sonar --dump <journal>   (trames en texte, pour tools/sonarlog_check.py)
 
 #include "bathycore/sonar/LogDepths.h"
+#include "bathycore/sonar/Navigation.h"
 #include "bathycore/sonar/SideScan.h"
 #include "bathycore/sonar/SonarLog.h"
 #include "bathycore/sonar/TimeAlign.h"
@@ -481,6 +482,173 @@ int Run(const fs::path& dir) {
     p.f64(fwd); p.f64(stbd); p.f64(score);
     CHECK(SamePrint("estimate", p.hex()));
     std::printf("Sonar latéral : décalage antenne / sonde estimé sur les allers-retours : OK\n");
+  }
+  {  // T14d : navigation des pings (journal, piste donnée), bras de levier, image 8 bits de la mosaïque
+    // bras de levier : R = Rz(cap)·Ry(tangage)·Rx(roulis), roulis positif tribord en bas (convention de HydroSim)
+    double n = 0, e = 0;
+    const double fwd1[3] = {1, 0, 0}, down2[3] = {0, 0, 2};
+    LeverArmNE(fwd1, M_PI / 2, 0, 0, n, e);
+    CHECK(std::fabs(n) < 1e-12 && std::fabs(e - 1) < 1e-12);
+    LeverArmNE(down2, 0, M_PI / 6, 0, n, e);  // tribord en bas : un point sous le navire passe à bâbord
+    CHECK(std::fabs(n) < 1e-12 && std::fabs(e + 1) < 1e-12);
+    LeverArmNE(down2, 0, 0, M_PI / 6, n, e);  // nez en haut : il passe vers l'avant
+    CHECK(std::fabs(n - 1) < 1e-12 && std::fabs(e) < 1e-12);
+    LeverArmNE(down2, 0, NAN, NAN, n, e);  // assiette inconnue : nulle
+    CHECK(n == 0 && e == 0);
+
+    // piste donnée : triée, interpolée (cap par le plus court chemin), jamais extrapolée, ni au-dessus d'un trou
+    auto pt = [](int64_t t, double lat, double hdg, double roll) {
+      TrackPoint p;
+      p.tUs = t;
+      p.lat = lat;
+      p.lon = -4.0;
+      p.headingDeg = hdg;
+      p.rollDeg = roll;
+      p.pitchDeg = 0;
+      return p;
+    };
+    TimeAlignResult al;
+    al.hbNavigation = true;
+    al.offsetS = 10;  // heure GNSS = heure du journal + 10 s
+    const TrackNavigation tn({pt(4000000, 48.3, 10, 0), pt(1000000, 48.0, 359, 1), pt(2000000, 48.1, 1, 3)}, al);
+    NavState st;
+    CHECK(tn.Size() == 3 && !tn.IsLogNavigation() && std::string(tn.Key()) == "hydrobridge");
+    CHECK(tn.At(1500000 - 10000000, st) && std::fabs(st.lat - 48.05) < 1e-12 && std::fabs(st.lon + 4) < 1e-12);
+    CHECK(std::fabs(std::remainder(st.headingRad, 2 * M_PI)) < 1e-12 && std::fabs(st.rollRad - 2 * M_PI / 180) < 1e-12);
+    CHECK(tn.At(4000000 - 10000000, st) && st.lat == 48.3);  // point exact
+    CHECK(!tn.At(3000000 - 10000000, st));                   // trou de 2 s
+    CHECK(!tn.At(500000 - 10000000, st) && !tn.At(4500000 - 10000000, st));
+    const TrackNavigation tn2({pt(0, 48.0, NAN, NAN), pt(1000000, 48.1, 90, 0)}, TimeAlignResult(), 5000000);
+    CHECK(tn2.At(500000, st) && std::isnan(st.headingRad) && std::isnan(st.rollRad) && st.pitchRad == 0);
+
+    // allers-retours : piste exacte de l'antenne (sans l'arrondi au mètre ni le GPS à 1 Hz du journal), cap compas,
+    // bras de levier connu : transducteur de chaque ping à sa place, mosaïque plus juste qu'avec la navigation du
+    // journal
+    const sonar_synth::SideScanLines s;
+    const std::string f = Tmp("lignes.sl3");
+    const double kx = sonar_synth::kDegM * std::cos(s.lat0 * M_PI / 180), ky = sonar_synth::kDegM;
+    SonarLog sl;
+    std::string err;
+    CHECK(sl.Open(f, err) && sl.BuildIndex(err));
+    std::vector<TrackPoint> pts;
+    std::vector<std::pair<double, double>> truth;  // transducteur (x est, y nord) de chaque ping
+    size_t idx = 0;
+    for (uint32_t fi : sl.ChannelFrames(5)) {
+      const SonarFrame& fr = sl.Frames()[fi];
+      const int line = static_cast<int>(idx / 1500), k = static_cast<int>(idx % 1500);
+      ++idx;
+      const bool north = line % 2 == 0;
+      const double hdg = north ? 0 : M_PI, fx = std::sin(hdg), fy = std::cos(hdg), sx = std::cos(hdg),
+                   sy = -std::sin(hdg);
+      const double tx = line * 20.0, ty = north ? k * 0.1 : 150 - k * 0.1;
+      const double ax = tx - s.offF * fx - s.offS * sx, ay = ty - s.offF * fy - s.offS * sy;
+      TrackPoint p;
+      p.tUs = sl.StartDate() != 0 ? static_cast<int64_t>(sl.UtcUs(fr)) : static_cast<int64_t>(fr.timeMs) * 1000;
+      p.lat = s.lat0 + ay / ky;
+      p.lon = s.lon0 + ax / kx;
+      p.headingDeg = hdg * 180 / M_PI;
+      pts.push_back(p);
+      truth.emplace_back(tx, ty);
+    }
+    CHECK(pts.size() == 6000);
+    const TrackNavigation track(pts, TimeAlignResult());
+    SideScanOptions so;
+    so.pixel = 0.25;
+    so.autoOffset = false;
+    so.nav = &track;
+    so.lever[0] = s.offF;
+    so.lever[1] = s.offS;
+    so.lever[2] = 0;
+    so.keepTrack = true;
+    SideScanMosaic mh, ml;
+    SideScanInfo ih, il;
+    CHECK(BuildSideScanMosaic(f, so, mh, ih, err));
+    CHECK(ih.navigation == "hydrobridge" && ih.navMissing == 0 && ih.headingFromTrack == 0 &&
+          ih.attitudeMissing == ih.used && ih.track.size() == 6000 && ih.offsetFwd == 0 && !ih.offsetAuto);
+    double worst = 0;
+    for (size_t i = 0; i < ih.track.size(); ++i) {
+      const auto& t = ih.track[i];
+      CHECK(t.ok && t.logUs == pts[i].tUs);
+      worst = std::max(worst, std::hypot((t.lon - s.lon0) * kx - truth[i].first, (t.lat - s.lat0) * ky - truth[i].second));
+    }
+    std::printf("piste donnée : transducteur à %.4f m au plus de sa place\n", worst);
+    CHECK(worst < 0.01);
+    // navigation du journal donnée explicitement : même résultat qu'avant T14d (empreintes)
+    LogNavigation ln;
+    CHECK(ln.Build(f, true, err) && ln.IsLogNavigation() && ln.Size() > 0);
+    SideScanOptions sl0;
+    sl0.pixel = 0.25;
+    sl0.autoOffset = false;
+    sl0.nav = &ln;
+    CHECK(BuildSideScanMosaic(f, sl0, ml, il, err) && il.navigation == "log");
+    {
+      SideScanOptions d0 = sl0;  // sans navigation donnée : chemin d'avant T14d (empreinte lines_zero ci-dessus)
+      d0.nav = nullptr;
+      SideScanMosaic md;
+      SideScanInfo id;
+      CHECK(BuildSideScanMosaic(f, d0, md, id, err));
+      CHECK(sonar_synth::MosaicPrint(ml) == sonar_synth::MosaicPrint(md) &&
+            sonar_synth::InfoPrint(il) == sonar_synth::InfoPrint(id));
+    }
+    // écart au fond vrai
+    auto fieldErr = [&](const SideScanMosaic& mm) {
+      double mean = 0, fm = 0, c = 0, sum = 0;
+      mm.forEach([&](double lon, double lat, float v) {
+        mean += v;
+        fm += sonar_synth::Field((lon - s.lon0) * kx, (lat - s.lat0) * ky);
+        ++c;
+      });
+      mean /= std::max(1.0, c);
+      fm /= std::max(1.0, c);
+      mm.forEach([&](double lon, double lat, float v) {
+        const double y = (lat - s.lat0) * ky;
+        if (y < 10 || y > 140) return;
+        sum += std::fabs((v - mean) - (sonar_synth::Field((lon - s.lon0) * kx, y) - fm));
+      });
+      return sum / std::max(1.0, c);
+    };
+    const double eh = fieldErr(mh), el = fieldErr(ml);
+    std::printf("écart moyen au fond : %.1f piste donnée et bras de levier, %.1f navigation du journal\n", eh, el);
+    CHECK(eh < 0.7 * el);
+    // piste qui ne couvre pas tout le journal : pings hors piste écartés ; aucune position : refus
+    std::vector<TrackPoint> half(pts.begin(), pts.begin() + 3000);
+    const TrackNavigation th(half, TimeAlignResult());
+    so.nav = &th;
+    so.keepTrack = false;
+    SideScanMosaic m2;
+    SideScanInfo i2;
+    CHECK(BuildSideScanMosaic(f, so, m2, i2, err) && i2.navMissing == 3000 && i2.used <= 3000);
+    const TrackNavigation none{std::vector<TrackPoint>(), TimeAlignResult()};
+    so.nav = &none;
+    CHECK(!BuildSideScanMosaic(f, so, m2, i2, err) && !err.empty());
+
+    // image 8 bits : niveaux 1 à 255 étirés, 0 = vide, emprise des pixels remplis
+    bathycore::geo::GeoRaster8 r;
+    CHECK(MosaicToRaster(mh, ih, r));
+    CHECK(r.width > 0 && r.height > 0 && r.data.size() == size_t(r.width) * size_t(r.height) && r.noData == 0);
+    const double kxm = sonar_synth::kDegM * std::cos(mh.lat0 * M_PI / 180);  // grille de la mosaïque
+    CHECK(mh.pixel == ih.pixel && std::fabs(r.dLon * kxm - mh.pixel) < 1e-9 && std::fabs(r.dLat * ky - mh.pixel) < 1e-9);
+    long long filled = 0, low = 0, high = 0;
+    for (uint8_t v : r.data) {
+      filled += v != 0;
+      low += v == 1;
+      high += v == 255;
+    }
+    long long pixels = 0;
+    mh.forEach([&](double, double, float) { ++pixels; });
+    CHECK(filled == pixels && low > 0 && high > 0);
+    // chaque pixel de la mosaïque retombe dans la bonne case de l'image
+    long long misplaced = 0;
+    mh.forEach([&](double lon, double lat, float) {
+      const long long c = std::llround(std::floor((lon - r.lonWest) / r.dLon));
+      const long long w = std::llround(std::floor((r.latNorth - lat) / r.dLat));
+      if (c < 0 || w < 0 || c >= r.width || w >= r.height || r.at(int(c), int(w)) == 0) ++misplaced;
+    });
+    CHECK(misplaced == 0);
+    std::printf("image : %d × %d pixels, %lld remplis\n", r.width, r.height, filled);
+    SideScanMosaic empty;
+    CHECK(!MosaicToRaster(empty, ih, r));
+    std::printf("Sonar latéral : navigation donnée, bras de levier, image 8 bits (T14d) : OK\n");
   }
   {  // Profondeurs d'un journal SL2 synthétique (repris de BathyView)
     const std::string sl2 = Tmp("sondes.sl2");

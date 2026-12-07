@@ -2,6 +2,25 @@
 
 ## Non publié
 
+### 2026-12-07 — `sonar --mosaique` : mosaïque du sonar latéral avec la navigation de HydroBridge (T14d)
+
+- **`hydrobridge sonar <session> <journal>… --mosaique`** : place chaque ping de la voie latérale du journal avec
+  la navigation de la session à l'heure recalée (position, **cap compas**, **roulis et tangage**, **bras de
+  levier** du transducteur de l'écran) et écrit un **GeoTIFF** 8 bits en degrés WGS84
+  `<session>/sonar/<journal>[_SIMULATION].mosaique.tif`, que BathyView importe comme toute imagerie (contrat C2
+  § 4 bis point 4). Le recalage est repris de la recette « sonar » du journal, sinon fait au passage. Bras de
+  levier : `--levier "avant;tribord;bas"` (`--lever-arm`), sinon celui du sondeur du registre qui a servi au
+  recalage, sinon nul avec un avertissement ; pas : automatique ou `--pixel <m>`. Recalage impossible :
+  navigation du journal, avec un avertissement (A-VALIDER Q46 g). Une mosaïque existante n'est remplacée qu'avec
+  `--remplacer`. Le journal et le brut ne sont jamais modifiés. Forme de la commande, bras de levier, pas et noms :
+  A-VALIDER **Q48** (recommandations appliquées en attendant).
+- Recette « sonar » **0.2** : objet `mosaic` (fichier, empreinte SHA-256, navigation, bras de levier et sa source,
+  pas, pings placés, emprise) ; le reste inchangé.
+- Sur le set aux cibles de HydroSim (données simulées) : cibles à 0,7 m en moyenne de leur place sur une mosaïque
+  faite avec la navigation vraie, contre 3,9 m avec la navigation du journal (positions de l'écran arrondies au
+  mètre et en retard) ; l'écart d'environ 7 m entre deux passages de sens opposés disparaît (moins de 0,5 m).
+- Textes nouveaux traduits en anglais et en russe.
+
 ### 2026-12-07 — Commande `sonar` : heure des journaux d'écran recalée sur la navigation (T14c)
 
 - **`hydrobridge sonar <session> <journal .sl2 | .sl3>…`** : mesure de combien la montre de l'écran s'écarte de

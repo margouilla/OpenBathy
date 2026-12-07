@@ -1,4 +1,4 @@
-# OpenBathy - bibliothèques communes (libs/) : bathycore::util, model, net, c2, sonar ; code tiers dans deps/ (D13),
+# OpenBathy - bibliothèques communes (libs/) : bathycore::util, model, net, c2, geo, sonar ; code tiers dans deps/ (D13),
 # en cibles à part. Construit depuis le CMakeLists.txt de la racine (OPENBATHY_ROOT).
 # Copyright (C) 2026 Marcaurelio Franzetti - GPL-2.0-or-later
 
@@ -118,20 +118,35 @@ set_target_properties(bathycore_c2 PROPERTIES POSITION_INDEPENDENT_CODE ON
   CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 add_library(bathycore::c2 ALIAS bathycore_c2)
 
+# ---- geo : tuiles Web Mercator (reprises de BathyView, T14d), écriture GeoTIFF 8 bits en lon/lat WGS84 ; dépend de util
+add_library(bathycore_geo STATIC
+  geo/include/bathycore/geo/WebMerc.h
+  geo/include/bathycore/geo/GeoTiffWriter.h
+  geo/src/WebMerc.cpp
+  geo/src/GeoTiffWriter.cpp)
+target_include_directories(bathycore_geo PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/geo/include)
+target_link_libraries(bathycore_geo PUBLIC bathycore::util)
+set_target_properties(bathycore_geo PROPERTIES POSITION_INDEPENDENT_CODE ON
+  CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+add_library(bathycore::geo ALIAS bathycore_geo)
+
 # ---- sonar : journaux d'écran Lowrance / Simrad / B&G (.sl2, .sl3) : profondeurs, mosaïque de sonar latéral,
 #      décalage sonde / antenne ; repris de BathyView à l'identique (T14a) ; lecteur unique SonarLog, ping par
-#      ping (T14b) ; recalage de l'heure d'un journal sur la navigation GNSS, TimeAlign (T14c) ; dépend de util
+#      ping (T14b) ; recalage de l'heure d'un journal sur la navigation GNSS, TimeAlign (T14c) ; navigation des pings
+#      par interface (journal ou HydroBridge), bras de levier, image de la mosaïque (T14d) ; dépend de util et geo
 add_library(bathycore_sonar STATIC
   sonar/include/bathycore/sonar/SonarLog.h
   sonar/include/bathycore/sonar/LogDepths.h
   sonar/include/bathycore/sonar/SideScan.h
   sonar/include/bathycore/sonar/TimeAlign.h
+  sonar/include/bathycore/sonar/Navigation.h
   sonar/src/SonarLog.cpp
   sonar/src/LogDepths.cpp
   sonar/src/SideScan.cpp
-  sonar/src/TimeAlign.cpp)
+  sonar/src/TimeAlign.cpp
+  sonar/src/Navigation.cpp)
 target_include_directories(bathycore_sonar PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/sonar/include)
-target_link_libraries(bathycore_sonar PUBLIC bathycore::util)
+target_link_libraries(bathycore_sonar PUBLIC bathycore::util bathycore::geo)
 set_target_properties(bathycore_sonar PROPERTIES POSITION_INDEPENDENT_CODE ON
   CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 add_library(bathycore::sonar ALIAS bathycore_sonar)
@@ -188,6 +203,10 @@ if(OPENBATHY_LIBS_TESTS)
   target_link_libraries(test_sonar PRIVATE bathycore::sonar)
   target_compile_definitions(test_sonar PRIVATE BATHYCORE_TEST_DATA="${_t}/data")
   add_test(NAME sonar COMMAND test_sonar --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_sonar)
+  # geo : tuiles Web Mercator (valeurs de référence), GeoTIFF écrit relu octet par octet (T14d)
+  add_executable(test_geo ${_t}/test_geo.cpp)
+  target_link_libraries(test_geo PRIVATE bathycore::geo)
+  add_test(NAME geo COMMAND test_geo --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_geo)
   # lecteur SonarLog comparé trame par trame à sllib (T14b) : avec le Python de HydroSim (qui a sllib), dossier
   # voisin du dépôt ou OPENBATHY_HYDROSIM ; HydroSim importé, jamais modifié ; essai absent sans HydroSim (CI)
   set(OPENBATHY_HYDROSIM "" CACHE PATH "Dossier de HydroSim (essai sonar_sllib, facultatif)")

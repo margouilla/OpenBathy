@@ -20,7 +20,11 @@
 //  - pour chaque journal : recalage de son heure sur l'heure GNSS (bathycore::sonar::AlignLogTime : profondeurs,
 //    route, heure du journal, repli sur la navigation du journal avec avertissement ; --decalage l'impose), affiché
 //    et écrit dans une recette « sonar » (JSON) du dossier `<session>/sonar` (ou --sortie) ;
-//  - ni le journal ni le brut ne sont modifiés. Mosaïque et sondes du journal : étapes suivantes (T14d, T14f).
+//  - --mosaique (T14d) : mosaïque du sonar latéral du journal placée avec la navigation de HydroBridge (piste à
+//    l'heure recalée du ping, cap compas, roulis, tangage, bras de levier du transducteur de l'écran), écrite en
+//    GeoTIFF (niveaux 8 bits, lon/lat WGS84, contrat C2 § 4 bis point 4) à côté de la recette ; le recalage d'une
+//    recette existante est repris tel quel (sinon fait au passage) ; repli : navigation du journal ;
+//  - ni le journal ni le brut ne sont modifiés. Sondes du journal : étape suivante (T14f).
 #pragma once
 
 #include "cli/Cli.h"
@@ -28,6 +32,7 @@
 
 #include "bathycore/sonar/TimeAlign.h"
 
+#include <array>
 #include <string>
 #include <vector>
 
@@ -40,7 +45,15 @@ struct SonarCommand {
   double offsetS = 0;
   std::string outDir;             // --sortie ; vide : <session>/sonar
   bool replace = false;           // --remplacer
+  bool mosaic = false;            // --mosaique (T14d)
+  double pixelM = 0;              // --pixel ; 0 : automatique (portée / 400, de 0,1 à 1 m, A-VALIDER Q46 i)
+  bool leverGiven = false;        // --levier
+  std::array<double, 3> lever{{0, 0, 0}};  // transducteur de l'écran / point de position GNSS : avant, tribord, bas
 };
+
+// Valeur de --levier : « avant;tribord;bas » (décimales avec virgule ou point) ou « avant,tribord,bas » (point
+// décimal) ; false si illisible ou hors de ± 100 m
+bool ParseLever(const std::string& text, std::array<double, 3>& out);
 
 void HelpSonar(const CliContext& c);
 int RunSonar(const SonarCommand& cmd, const CliContext& c);

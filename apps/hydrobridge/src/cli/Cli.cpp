@@ -74,6 +74,9 @@ const std::vector<OptSpec>& Options() {
       {"pashr", true, {"--pashr"}},  // répétable : une connexion par occurrence
       {"latence", true, {"--latence", "--latency"}},  // répétable : une clé par occurrence (T10b)
       {"decalage", true, {"--decalage", "--décalage", "--offset"}},  // sonar (T14c, A-VALIDER Q46 g)
+      {"mosaique", false, {"--mosaique", "--mosaïque", "--mosaic"}},  // sonar (T14d, A-VALIDER Q48)
+      {"levier", true, {"--levier", "--lever-arm"}},
+      {"pixel", true, {"--pixel"}},
   };
   return v;
 }
@@ -146,6 +149,7 @@ void HelpGeneral(const CliContext& c) {
   c.out(Tr("  rejeu    recalcule les sondes d'une session à partir du brut ; --servir : la sert à BathyView"));
   c.out(Tr("  export   écrit les sondes d'un journal en CSV (lisible par BathyView)"));
   c.out(Tr("  sonar    recale l'heure des journaux sonar d'écran (.sl2, .sl3) sur la navigation d'une session"));
+  c.out(Tr("           ; --mosaique : mosaïque du sonar latéral en GeoTIFF"));
   c.out(Tr("option de toutes les commandes : --langue fr|en|ru"));
 }
 
@@ -1014,6 +1018,27 @@ int CmdSonar(const Parsed& p, const CliContext& c) {
   }
   cmd.outDir = p.get("sortie");
   cmd.replace = p.has("remplacer");
+  cmd.mosaic = p.has("mosaique");
+  for (const char* k : {"levier", "pixel"})
+    if (p.has(k) && !cmd.mosaic) {
+      c.err(Format(Tr("--{0} s'emploie seulement avec --mosaique"), {k}));
+      return kUsage;
+    }
+  if (p.has("levier")) {
+    if (!ParseLever(p.get("levier"), cmd.lever)) {
+      c.err(Format(Tr("--levier : trois distances en mètres attendues, « avant;tribord;bas » : {0}"), {p.get("levier")}));
+      return kUsage;
+    }
+    cmd.leverGiven = true;
+  }
+  if (p.has("pixel")) {
+    std::string v = p.get("pixel");
+    std::replace(v.begin(), v.end(), ',', '.');
+    if (!bathycore::util::ParseNumber(v, '.', cmd.pixelM) || !(cmd.pixelM >= 0.02 && cmd.pixelM <= 10)) {
+      c.err(Format(Tr("--pixel : pas en mètres attendu, de 0,02 à 10 : {0}"), {p.get("pixel")}));
+      return kUsage;
+    }
+  }
   return RunSonar(cmd, c);
 }
 

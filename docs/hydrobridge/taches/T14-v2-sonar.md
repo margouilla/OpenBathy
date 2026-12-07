@@ -231,3 +231,20 @@ T14f peut passer avant T14d si l'auteur préfère les attributs à la mosaïque.
   ajoutées à HydroSim dans une session à part (Q46 j 2).
 - **2026-12-07** : CI de T14c (commit `0ed8350`) : **9 plateformes vertes, macOS compris** (Debian 12 et 13
   x86_64 et arm64, Debian 12 i686, Windows 32 et 64 bits, macOS universel).
+- **2026-12-07** : **T14d fait**. Prérequis HydroSim vérifiés (0.9.3 : cibles du latéral et `truth_targets.csv`,
+  `truth_sidescan.csv`). Données : NMEA 2000 (YD RAW) choisi, HydroBridge le lisant ; copie réduite du set aux
+  cibles (`tools/make_t14d_data.py`, 2,2 Mo). `libs/sonar/Navigation` (navigation des pings par interface : journal,
+  comportement d'avant, ou piste de HydroBridge à l'heure recalée ; cap compas, roulis, tangage, bras de levier) ;
+  `libs/geo` (tuiles Web Mercator déplacées de BathyView, écrivain GeoTIFF) ; `hydrobridge sonar --mosaique`
+  (GeoTIFF, recette 0.2). Essai `hydrobridge_sonar_mosaic` : déplacement des cibles par rapport à la mosaïque de la
+  navigation vraie, épave et roche vues de côté : **HydroBridge 0,72 m** en moyenne (0,1 à 1,3 m), **journal
+  3,95 m** (3,5 à 4,4 m vers l'avant : positions de l'écran en retard), journal avec le décalage estimé par
+  BathyView 11 à 13 m (estimation fausse sur ce set) ; écart entre les passages opposés : roche_B −0,05 m (journal
+  7,08 m), bloc_C +0,42 m (journal 7,26 m) ; copie du journal décalée de −7,25 s et +200 ppm : même résultat à
+  0,3 m près ; par ping, transducteur à 0,72 m (bruit GNSS du set 0,6 m) contre 3,87 m, portée oblique de l'écho
+  juste (médiane −0,01 m). Empreintes T14a inchangées, `sonar_sllib` et essais de BathyView verts, GeoTIFF relu par
+  le lecteur de BathyView (emprise, taille, chaque pixel). 0 avertissement dans notre code (MSVC x86 et x64, GCC et
+  Clang sous WSL ; seuls restent ceux de l'API d'OpenCPN téléchargée, exclue). Questions : A-VALIDER **Q48**
+  (forme de la commande, bras de levier, pas, bras de levier inconnu, noms). Étape suivante : **T14e** (tuiles
+  vers BathyView) ; rien à faire dans HydroSim avant T14e ; **avant T14f**, la nature du fond doit être ajoutée à
+  HydroSim (Q46 j 1), dans une session à part.

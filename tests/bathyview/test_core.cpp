@@ -57,6 +57,8 @@
 #include "bathycore/util/Uuid.h"
 #include "../src/core/Tracks.h"
 #include "../src/core/SideScan.h"
+#include "bathycore/geo/GeoTiffWriter.h"
+#include "bathycore/sonar/SideScan.h"
 #include "sonar_synth.h"
 #include "../src/core/Shoreline.h"
 #include "bathycore/util/Json.h"
@@ -316,6 +318,44 @@ int main(int argc, char** argv) {
     CHECK(d && d->vunit == pd::tr("niveau") && std::fabs(d->res - 0.1) < 1e-9 && d->vhi > d->vlo &&
           d->latMax > lat0 + 0.0015 && d->lonMax > lon0 + 0.0003);
     std::printf("Sonar latéral SL3 : versement dans la base d'imagerie : OK\n");
+  }
+  {  // T14d : mosaïque du sonar latéral écrite en GeoTIFF par libs/geo (HydroBridge), relue par le lecteur de BathyView
+    const sonar_synth::SideScanTrack sst;
+    const std::string f = Tmp("pd_sidescan_geotiff.sl3");
+    CHECK(sonar_synth::WriteSideScanTrack(f, sst));
+    std::string err;
+    bathycore::sonar::SideScanMosaic m;
+    bathycore::sonar::SideScanInfo si;
+    CHECK(bathycore::sonar::BuildSideScanMosaic(f, bathycore::sonar::SideScanOptions{}, m, si, err));
+    bathycore::geo::GeoRaster8 r;
+    CHECK(bathycore::sonar::MosaicToRaster(m, si, r));
+    const std::string tif = Tmp("pd_mosaïque.tif");  // chemin accentué : écrit par libs/util
+    CHECK(bathycore::geo::WriteGeoTiff8(tif, r, err));
+    GeoTiff t;
+    CHECK(t.open(tif, err));
+    const GeoTiffInfo& g = t.info();
+    CHECK(g.width == r.width && g.height == r.height && g.bits == 8 && g.samples == 1 && g.sampleFormat == 1);
+    CHECK(g.georef && g.geographic && g.hasNoData && g.noData == 0);
+    CHECK(std::fabs(g.x0 - r.lonWest) < 1e-12 && std::fabs(g.y0 - r.latNorth) < 1e-12);
+    CHECK(std::fabs(g.dx - r.dLon) < 1e-15 && std::fabs(g.dy - r.dLat) < 1e-15);
+    std::vector<float> row(static_cast<size_t>(g.width));
+    long long same = 0, empty = 0, bad = 0;
+    for (int j = 0; j < g.height; ++j) {
+      CHECK(t.readRow(j, row.data(), err));
+      for (int i = 0; i < g.width; ++i) {
+        const uint8_t v = r.at(i, j);
+        if (v == 0) {
+          if (std::isnan(row[static_cast<size_t>(i)])) ++empty; else ++bad;
+        } else if (row[static_cast<size_t>(i)] == float(v)) {
+          ++same;
+        } else {
+          ++bad;
+        }
+      }
+    }
+    CHECK(bad == 0 && same > 100000 && empty > 0);
+    std::printf("Mosaïque en GeoTIFF (libs/geo) relue par BathyView : %d × %d, %lld pixels : OK\n", g.width, g.height,
+                same);
   }
   {  // Traces de sondeur : décalage sonde / antenne (patch test sur les profondeurs, valeurs saisies)
     // Allers-retours nord / sud tous les 15 m au-dessus d'une cuvette (pente

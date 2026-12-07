@@ -14,15 +14,20 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 // Repris de BathyView core/SideScan.cpp (T14a) ; ImportSideScan (base d'imagerie) reste dans BathyView. Lecture
-// par le lecteur unique SonarLog (T14b), calcul inchangé.
+// par le lecteur unique SonarLog (T14b), calcul inchangé. T14d : navigation par interface (Navigation.h) — la
+// navigation du journal garde le calcul de BathyView (LogTrack, extrait sans changement), une navigation donnée
+// (HydroBridge) place chaque ping avec son cap compas, son roulis, son tangage et le bras de levier ;
+// LogNavigation ; image 8 bits de la mosaïque (MosaicToRaster).
 #include "bathycore/sonar/SideScan.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cctype>
+#include <climits>
 #include <filesystem>
 #include <map>
 
+#include "bathycore/sonar/Navigation.h"
 #include "bathycore/sonar/SonarLog.h"
 #include "bathycore/util/Text.h"
 
@@ -50,10 +55,191 @@ struct Ping {
   float cog, head;
   uint16_t samples;   // échantillons (deux bords)
   float pick = 0;     // hauteur au-dessus du fond lue sur l'image (premier écho), 0 : non trouvée
+  int64_t utc = 0;    // heure du journal (µs, comme LogPing::tUs : SonarLog::UtcUs, date inconnue : heure relative)
   // calculés
   double x = 0, y = 0, hdg = 0, h = 0, s = 0;
   bool ok = false;
 };
+
+// Ping du sonar latéral d'une trame (voie 5, échantillons et portée plausibles) ; `range` : portée par bord (m, en
+// double comme le calcul de BathyView) ; false sinon
+bool SideScanPingOf(const SonarLog& log, const SonarFrame& fr, Ping& p, double& range) {
+  if (fr.channel != kSideScan) return false;
+  const uint16_t pk = fr.samples;
+  const float up = fr.upperFt, lo = fr.lowerFt;
+  const double R = 0.5 * (lo - up) * kFt;
+  if (!(pk >= 8 && pk <= fr.size && (pk & 1) == 0 && R > 0.5 && R < 2000)) return false;
+  p.dataPos = fr.dataPos;
+  p.e = fr.east;
+  p.n = fr.north;
+  p.ms = fr.timeMs;
+  const float d = fr.depthFt;
+  p.depthM = (std::isfinite(d) && d > 0.f && d < 3000.f) ? (float)(d * kFt) : 0.f;
+  p.rangeM = (float)R;
+  p.cog = fr.cogRad;
+  p.head = fr.headingRad;
+  p.samples = pk;
+  p.utc = log.StartDate() != 0 ? (int64_t)log.UtcUs(fr) : (int64_t)fr.timeMs * 1000;
+  range = R;
+  return true;
+}
+
+// Distance parcourue (p.s) ; renvoie la longueur (m)
+double TrackDistance(std::vector<Ping>& P) {
+  double s = 0, px = 0, py = 0;
+  bool first = true;
+  for (auto& p : P) {
+    if (!p.ok) continue;
+    if (!first) s += std::hypot(p.x - px, p.y - py);
+    first = false;
+    p.s = s;
+    px = p.x; py = p.y;
+  }
+  return s;
+}
+
+// Cap : direction de la route sur ±5 m ; à l'arrêt, cap compas ou route fond du journal
+void RouteHeading(std::vector<Ping>& P) {
+  std::vector<size_t> idx;
+  for (size_t i = 0; i < P.size(); ++i)
+    if (P[i].ok) idx.push_back(i);
+  const double W = 5.0;
+  size_t lo = 0, hi = 0;
+  double last = NAN;
+  for (size_t q = 0; q < idx.size(); ++q) {
+    Ping& p = P[idx[q]];
+    while (lo < q && P[idx[lo]].s < p.s - W) ++lo;
+    if (hi < q) hi = q;
+    while (hi + 1 < idx.size() && P[idx[hi + 1]].s <= p.s + W) ++hi;
+    const Ping &a = P[idx[lo]], &b = P[idx[hi]];
+    if (std::hypot(b.x - a.x, b.y - a.y) > 2.0) {
+      p.hdg = std::atan2(b.x - a.x, b.y - a.y);
+    } else if (std::isfinite(p.head) && p.head != 0.f && std::fabs(p.head) < 7.f) {
+      p.hdg = p.head;
+    } else if (std::isfinite(last)) {
+      p.hdg = last;
+    } else if (std::isfinite(p.cog) && std::fabs(p.cog) < 7.f) {
+      p.hdg = p.cog;
+    } else {
+      p.ok = false;
+      continue;
+    }
+    last = p.hdg;
+  }
+}
+
+// Navigation du journal (BathyView) : points GPS interpolés dans le temps entre deux positions (récepteur à
+// 1–10 Hz, pings plus fréquents), repère local en mètres autour de (lon0, lat0), route lissée sur ±1,5 s, cap de
+// la route. false si le journal n'a aucune position.
+bool LogTrack(std::vector<Ping>& P, bool smoothTrack, double& lon0, double& lat0, double& lengthKm) {
+  auto lonOf = [](int32_t e) { return e / kLowranceRadius * 180.0 / M_PI; };
+  auto latOf = [](int32_t n) { return (2.0 * std::atan(std::exp(n / kLowranceRadius)) - M_PI / 2) * 180.0 / M_PI; };
+  std::vector<size_t> fix;  // premier ping de chaque nouvelle position
+  for (size_t i = 0; i < P.size(); ++i) {
+    if (P[i].e == 0 && P[i].n == 0) continue;
+    if (fix.empty() || P[i].e != P[fix.back()].e || P[i].n != P[fix.back()].n) fix.push_back(i);
+  }
+  if (fix.empty()) return false;
+  {
+    double la0 = 1e9, la1 = -1e9, lo0 = 1e9, lo1 = -1e9;
+    for (size_t k : fix) {
+      const double la = latOf(P[k].n), lo = lonOf(P[k].e);
+      la0 = std::min(la0, la); la1 = std::max(la1, la);
+      lo0 = std::min(lo0, lo); lo1 = std::max(lo1, lo);
+    }
+    lat0 = 0.5 * (la0 + la1);
+    lon0 = 0.5 * (lo0 + lo1);
+  }
+  const double kx = kDegM * std::cos(lat0 * M_PI / 180.0);
+  auto xyOf = [&](size_t k, double& x, double& y) {
+    x = (lonOf(P[k].e) - lon0) * kx;
+    y = (latOf(P[k].n) - lat0) * kDegM;
+  };
+  for (size_t a = 0; a < fix.size(); ++a) {
+    const size_t i0 = fix[a], i1 = a + 1 < fix.size() ? fix[a + 1] : P.size();
+    double xa, ya, xb, yb;
+    xyOf(i0, xa, ya);
+    if (a + 1 < fix.size()) xyOf(fix[a + 1], xb, yb); else { xb = xa; yb = ya; }
+    const double ta = P[i0].ms, tb = a + 1 < fix.size() ? P[fix[a + 1]].ms : ta;
+    for (size_t i = i0; i < i1; ++i) {
+      if (P[i].e == 0 && P[i].n == 0) continue;
+      const double u = tb > ta ? std::min(1.0, std::max(0.0, (P[i].ms - ta) / (tb - ta))) : 0.0;
+      P[i].x = xa + (xb - xa) * u;
+      P[i].y = ya + (yb - ya) * u;
+      P[i].ok = true;
+    }
+  }
+  // lissage de la route : moyenne glissante sur ±1,5 s (bruit du GPS, qui
+  //    ferait tourner les pings en éventail)
+  if (smoothTrack) {
+    std::vector<size_t> idx;
+    for (size_t i = 0; i < P.size(); ++i)
+      if (P[i].ok) idx.push_back(i);
+    std::vector<double> cx(idx.size() + 1, 0), cy(idx.size() + 1, 0);
+    for (size_t q = 0; q < idx.size(); ++q) {
+      cx[q + 1] = cx[q] + P[idx[q]].x;
+      cy[q + 1] = cy[q] + P[idx[q]].y;
+    }
+    std::vector<double> nx(idx.size()), ny(idx.size());
+    size_t lo = 0, hi = 0;
+    for (size_t q = 0; q < idx.size(); ++q) {
+      const int32_t t = P[idx[q]].ms;
+      while (lo < q && (P[idx[lo]].ms < t - 1500 || P[idx[lo]].ms > t)) ++lo;
+      if (hi < q) hi = q;
+      while (hi + 1 < idx.size() && P[idx[hi + 1]].ms <= t + 1500 && P[idx[hi + 1]].ms >= t) ++hi;
+      const size_t a = std::min(q - lo, hi - q);  // fenêtre symétrique (bords, virages serrés)
+      const double c = (double)(2 * a + 1);
+      nx[q] = (cx[q + a + 1] - cx[q - a]) / c;
+      ny[q] = (cy[q + a + 1] - cy[q - a]) / c;
+    }
+    for (size_t q = 0; q < idx.size(); ++q) {
+      P[idx[q]].x = nx[q];
+      P[idx[q]].y = ny[q];
+    }
+  }
+  lengthKm = TrackDistance(P) / 1000.0;
+  RouteHeading(P);
+  return true;
+}
+
+// Navigation donnée (HydroBridge) : point de navigation à l'heure de chaque ping, cap compas (à défaut : direction
+// de la route), bras de levier appliqué avec le cap, le roulis et le tangage ; p.x, p.y = transducteur
+bool GivenTrack(std::vector<Ping>& P, const PingNavigation& nav, const double lever[3], double& lon0, double& lat0,
+                SideScanInfo& info) {
+  std::vector<NavState> st(P.size());
+  double la0 = 1e9, la1 = -1e9, lo0 = 1e9, lo1 = -1e9;
+  for (size_t i = 0; i < P.size(); ++i) {
+    if (!nav.At(P[i].utc, st[i]) || !std::isfinite(st[i].lat) || !std::isfinite(st[i].lon)) {
+      ++info.navMissing;
+      continue;
+    }
+    P[i].ok = true;
+    la0 = std::min(la0, st[i].lat); la1 = std::max(la1, st[i].lat);
+    lo0 = std::min(lo0, st[i].lon); lo1 = std::max(lo1, st[i].lon);
+  }
+  if (la0 > la1) return false;
+  lat0 = 0.5 * (la0 + la1);
+  lon0 = 0.5 * (lo0 + lo1);
+  const double kx = kDegM * std::cos(lat0 * M_PI / 180.0);
+  for (size_t i = 0; i < P.size(); ++i) {
+    if (!P[i].ok) continue;
+    P[i].x = (st[i].lon - lon0) * kx;  // point de navigation
+    P[i].y = (st[i].lat - lat0) * kDegM;
+  }
+  info.lengthKm = TrackDistance(P) / 1000.0;
+  RouteHeading(P);  // cap de la route : seulement là où le cap compas manque
+  for (size_t i = 0; i < P.size(); ++i) {
+    if (!P[i].ok) continue;
+    if (std::isfinite(st[i].headingRad)) P[i].hdg = st[i].headingRad;
+    else ++info.headingFromTrack;
+    if (!std::isfinite(st[i].rollRad) || !std::isfinite(st[i].pitchRad)) ++info.attitudeMissing;
+    double dn = 0, de = 0;
+    LeverArmNE(lever, P[i].hdg, st[i].rollRad, st[i].pitchRad, dn, de);
+    P[i].x += de;
+    P[i].y += dn;
+  }
+  return true;
+}
 
 // Premier écho du fond sur l'image du ping (bedpick) : la colonne d'eau est
 // sombre, le fond clair ; on cherche le plus fort saut de la moyenne des deux
@@ -302,29 +488,15 @@ bool BuildSideScanMosaic(const std::string& path, const SideScanOptions& o, Side
   while (log.Next(fr)) {
     if (fr.truncated) break;  // dernière trame coupée : ignorée
     ++info.frames;
-    if (fr.channel == kSideScan) {
-      const uint16_t pk = fr.samples;
-      const float up = fr.upperFt, lo = fr.lowerFt;
-      const double R = 0.5 * (lo - up) * kFt;
-      if (pk >= 8 && pk <= fr.size && (pk & 1) == 0 && R > 0.5 && R < 2000) {
-        Ping p;
-        p.dataPos = fr.dataPos;
-        p.e = fr.east;
-        p.n = fr.north;
-        p.ms = fr.timeMs;
-        const float d = fr.depthFt;
-        p.depthM = (std::isfinite(d) && d > 0.f && d < 3000.f) ? (float)(d * kFt) : 0.f;
-        p.rangeM = (float)R;
-        p.cog = fr.cogRad;
-        p.head = fr.headingRad;
-        p.samples = pk;
-        ++ranges[(int)std::lround(R * 10)];
-        if (o.bedpick) {
-          const uint8_t* dd = log.Samples(fr);
-          if (dd) p.pick = PickBottom(dd, pk / 2, R, p.depthM);
-        }
-        P.push_back(p);
+    Ping p;
+    double R = 0;
+    if (SideScanPingOf(log, fr, p, R)) {
+      ++ranges[(int)std::lround(R * 10)];
+      if (o.bedpick) {
+        const uint8_t* dd = log.Samples(fr);
+        if (dd) p.pick = PickBottom(dd, p.samples / 2, R, p.depthM);
       }
+      P.push_back(p);
     }
     if ((info.frames & 4095) == 0) {
       if (progress && total > 0) progress(0.5f * (float)log.Position() / (float)total, stepRead);
@@ -365,113 +537,16 @@ bool BuildSideScanMosaic(const std::string& path, const SideScanOptions& o, Side
     }
   }
 
-  // 3) positions : point GPS interpolé dans le temps entre deux positions
-  //    (récepteur à 1–10 Hz, pings plus fréquents), repère local en mètres
-  auto lonOf = [](int32_t e) { return e / kLowranceRadius * 180.0 / M_PI; };
-  auto latOf = [](int32_t n) { return (2.0 * std::atan(std::exp(n / kLowranceRadius)) - M_PI / 2) * 180.0 / M_PI; };
-  std::vector<size_t> fix;  // premier ping de chaque nouvelle position
-  for (size_t i = 0; i < P.size(); ++i) {
-    if (P[i].e == 0 && P[i].n == 0) continue;
-    if (fix.empty() || P[i].e != P[fix.back()].e || P[i].n != P[fix.back()].n) fix.push_back(i);
-  }
-  if (fix.empty()) { err = Tr("Journal sans position GPS"); return false; }
-  {
-    double la0 = 1e9, la1 = -1e9, lo0 = 1e9, lo1 = -1e9;
-    for (size_t k : fix) {
-      const double la = latOf(P[k].n), lo = lonOf(P[k].e);
-      la0 = std::min(la0, la); la1 = std::max(la1, la);
-      lo0 = std::min(lo0, lo); lo1 = std::max(lo1, lo);
-    }
-    m.lat0 = 0.5 * (la0 + la1);
-    m.lon0 = 0.5 * (lo0 + lo1);
-  }
-  const double kx = kDegM * std::cos(m.lat0 * M_PI / 180.0);
-  auto xyOf = [&](size_t k, double& x, double& y) {
-    x = (lonOf(P[k].e) - m.lon0) * kx;
-    y = (latOf(P[k].n) - m.lat0) * kDegM;
-  };
-  for (size_t a = 0; a < fix.size(); ++a) {
-    const size_t i0 = fix[a], i1 = a + 1 < fix.size() ? fix[a + 1] : P.size();
-    double xa, ya, xb, yb;
-    xyOf(i0, xa, ya);
-    if (a + 1 < fix.size()) xyOf(fix[a + 1], xb, yb); else { xb = xa; yb = ya; }
-    const double ta = P[i0].ms, tb = a + 1 < fix.size() ? P[fix[a + 1]].ms : ta;
-    for (size_t i = i0; i < i1; ++i) {
-      if (P[i].e == 0 && P[i].n == 0) continue;
-      const double u = tb > ta ? std::min(1.0, std::max(0.0, (P[i].ms - ta) / (tb - ta))) : 0.0;
-      P[i].x = xa + (xb - xa) * u;
-      P[i].y = ya + (yb - ya) * u;
-      P[i].ok = true;
-    }
-  }
-  // lissage de la route : moyenne glissante sur ±1,5 s (bruit du GPS, qui
-  //    ferait tourner les pings en éventail)
-  if (o.smoothTrack) {
-    std::vector<size_t> idx;
-    for (size_t i = 0; i < P.size(); ++i)
-      if (P[i].ok) idx.push_back(i);
-    std::vector<double> cx(idx.size() + 1, 0), cy(idx.size() + 1, 0);
-    for (size_t q = 0; q < idx.size(); ++q) {
-      cx[q + 1] = cx[q] + P[idx[q]].x;
-      cy[q + 1] = cy[q] + P[idx[q]].y;
-    }
-    std::vector<double> nx(idx.size()), ny(idx.size());
-    size_t lo = 0, hi = 0;
-    for (size_t q = 0; q < idx.size(); ++q) {
-      const int32_t t = P[idx[q]].ms;
-      while (lo < q && (P[idx[lo]].ms < t - 1500 || P[idx[lo]].ms > t)) ++lo;
-      if (hi < q) hi = q;
-      while (hi + 1 < idx.size() && P[idx[hi + 1]].ms <= t + 1500 && P[idx[hi + 1]].ms >= t) ++hi;
-      const size_t a = std::min(q - lo, hi - q);  // fenêtre symétrique (bords, virages serrés)
-      const double c = (double)(2 * a + 1);
-      nx[q] = (cx[q + a + 1] - cx[q - a]) / c;
-      ny[q] = (cy[q + a + 1] - cy[q - a]) / c;
-    }
-    for (size_t q = 0; q < idx.size(); ++q) {
-      P[idx[q]].x = nx[q];
-      P[idx[q]].y = ny[q];
-    }
-  }
-  // distance parcourue
-  {
-    double s = 0, px = 0, py = 0;
-    bool first = true;
-    for (auto& p : P) {
-      if (!p.ok) continue;
-      if (!first) s += std::hypot(p.x - px, p.y - py);
-      first = false;
-      p.s = s;
-      px = p.x; py = p.y;
-    }
-    info.lengthKm = s / 1000.0;
-  }
-  // 4) cap : direction de la route sur ±5 m ; à l'arrêt, cap compas ou route fond
-  {
-    std::vector<size_t> idx;
-    for (size_t i = 0; i < P.size(); ++i)
-      if (P[i].ok) idx.push_back(i);
-    const double W = 5.0;
-    size_t lo = 0, hi = 0;
-    double last = NAN;
-    for (size_t q = 0; q < idx.size(); ++q) {
-      Ping& p = P[idx[q]];
-      while (lo < q && P[idx[lo]].s < p.s - W) ++lo;
-      if (hi < q) hi = q;
-      while (hi + 1 < idx.size() && P[idx[hi + 1]].s <= p.s + W) ++hi;
-      const Ping &a = P[idx[lo]], &b = P[idx[hi]];
-      if (std::hypot(b.x - a.x, b.y - a.y) > 2.0) {
-        p.hdg = std::atan2(b.x - a.x, b.y - a.y);
-      } else if (std::isfinite(p.head) && p.head != 0.f && std::fabs(p.head) < 7.f) {
-        p.hdg = p.head;
-      } else if (std::isfinite(last)) {
-        p.hdg = last;
-      } else if (std::isfinite(p.cog) && std::fabs(p.cog) < 7.f) {
-        p.hdg = p.cog;
-      } else {
-        p.ok = false;
-        continue;
-      }
-      last = p.hdg;
+  // 3) positions et 4) cap : navigation du journal (BathyView) ou navigation donnée (T14d)
+  const bool logNav = !o.nav || o.nav->IsLogNavigation();
+  info.navigation = o.nav ? o.nav->Key() : "log";
+  if (logNav) {
+    if (!LogTrack(P, o.smoothTrack, m.lon0, m.lat0, info.lengthKm)) { err = Tr("Journal sans position GPS"); return false; }
+  } else {
+    for (int k = 0; k < 3; ++k) info.lever[k] = o.lever[k];
+    if (!GivenTrack(P, *o.nav, o.lever, m.lon0, m.lat0, info)) {
+      err = Tr("Aucune position de la navigation donnée pendant le journal");
+      return false;
     }
   }
 
@@ -560,6 +635,10 @@ bool BuildSideScanMosaic(const std::string& path, const SideScanOptions& o, Side
       const size_t c = i - K;  // ping placé : fenêtre [c − K, c + K]
       if (c >= (size_t)K + 1) window(c - K - 1, -1.0);
       if (c >= N || !usable(c)) continue;
+      if (mm && o.placePing && !o.placePing(P[c].utc)) {  // ping hors des heures demandées : pas placé
+        prevOk = c;
+        continue;
+      }
       const Ping& p = P[c];
       const uint8_t* dd = ring[c % (K + 2)].data();
       // parasites (autres sondeurs, canaux du même appareil) : traits brefs
@@ -719,8 +798,8 @@ bool BuildSideScanMosaic(const std::string& path, const SideScanOptions& o, Side
 
   // décalage antenne / sonde : donné, ou estimé sur les lignes parcourues en
   // sens opposés (une même tache vue des deux sens est décalée de deux fois
-  // le décalage) ; sinon nul
-  double offF = o.offsetFwd, offS = o.offsetStbd;
+  // le décalage) ; sinon nul. Navigation donnée : bras de levier déjà appliqué, décalage restant estimé ou nul
+  double offF = logNav ? o.offsetFwd : 0.0, offS = logNav ? o.offsetStbd : 0.0;
   if (o.autoOffset) {
     double ox = 0, oy = 0, axis = 0, score = 0;
     if (EstimateOffset(place, P, maxR, ox, oy, axis, score, progress, stepMos, cancel)) {
@@ -733,6 +812,24 @@ bool BuildSideScanMosaic(const std::string& path, const SideScanOptions& o, Side
   }
   info.offsetFwd = offF;
   info.offsetStbd = offS;
+  if (o.keepTrack) {  // transducteur de chaque ping (décalage appliqué)
+    const double kx = kDegM * std::cos(m.lat0 * M_PI / 180.0);
+    info.track.reserve(P.size());
+    for (const Ping& p : P) {
+      SideScanPingTrack t;
+      t.logUs = p.utc;
+      t.ok = p.ok && p.h > 0;
+      if (p.ok) {
+        const double fx = std::sin(p.hdg), fy = std::cos(p.hdg), sx = std::cos(p.hdg), sy = -std::sin(p.hdg);
+        const double tx = p.x + offF * fx + offS * sx, ty = p.y + offF * fy + offS * sy;
+        t.lat = m.lat0 + ty / kDegM;
+        t.lon = m.lon0 + tx / kx;
+        t.headingRad = p.hdg;
+        t.altitudeM = p.h;
+      }
+      info.track.push_back(t);
+    }
+  }
   if (o.estimateOnly) return true;  // décalage seul (import des profondeurs)
   if (!place(offF, offS, &m, nullptr, nullptr, 0, 0.6f, 1.f)) {
     err = Tr("Lecture du journal interrompue");
@@ -779,6 +876,102 @@ bool EstimateSideScanOffset(const std::string& path, double& offFwd, double& off
   if (!info.offsetAuto) return false;
   offFwd = info.offsetFwd;
   offStbd = info.offsetStbd;
+  return true;
+}
+
+// ------------------------------------------------------------------ navigation du journal (T14d)
+bool LogNavigation::Build(const std::string& path, bool smoothTrack, std::string& err) {
+  t_.clear(); lat_.clear(); lon_.clear(); hdg_.clear();
+  SonarLog log;
+  if (!log.Open(path, err)) return false;
+  std::vector<Ping> P;
+  SonarFrame fr;
+  while (log.Next(fr)) {
+    if (fr.truncated) break;
+    Ping p;
+    double R = 0;
+    if (SideScanPingOf(log, fr, p, R)) P.push_back(p);
+  }
+  if (P.empty()) {
+    err = Tr("Journal sans sonar latéral (canal SideScan / StructureScan absent)");
+    return false;
+  }
+  double lon0 = 0, lat0 = 0, lengthKm = 0;
+  if (!LogTrack(P, smoothTrack, lon0, lat0, lengthKm)) {
+    err = Tr("Journal sans position GPS");
+    return false;
+  }
+  const double kx = kDegM * std::cos(lat0 * M_PI / 180.0);
+  for (const Ping& p : P) {
+    if (!p.ok || (!t_.empty() && p.utc <= t_.back())) continue;
+    t_.push_back(p.utc);
+    lat_.push_back(lat0 + p.y / kDegM);
+    lon_.push_back(lon0 + p.x / kx);
+    hdg_.push_back(p.hdg);
+  }
+  return !t_.empty();
+}
+
+bool LogNavigation::At(int64_t logUs, NavState& out) const {
+  auto it = std::lower_bound(t_.begin(), t_.end(), logUs);
+  if (it == t_.end()) return false;
+  const size_t b = (size_t)(it - t_.begin());
+  out = NavState();
+  if (*it == logUs || b == 0) {
+    if (*it != logUs) return false;  // jamais d'extrapolation
+    out.lat = lat_[b]; out.lon = lon_[b]; out.headingRad = hdg_[b];
+    return true;
+  }
+  const size_t a = b - 1;
+  const double w = (double)(logUs - t_[a]) / (double)(t_[b] - t_[a]);
+  out.lat = lat_[a] + w * (lat_[b] - lat_[a]);
+  out.lon = lon_[a] + w * (lon_[b] - lon_[a]);
+  out.headingRad = hdg_[a] + w * std::remainder(hdg_[b] - hdg_[a], 2 * M_PI);
+  return true;
+}
+
+// ------------------------------------------------------------------ image 8 bits (GeoTIFF)
+bool MosaicToRaster(const SideScanMosaic& m, const SideScanInfo& info, geo::GeoRaster8& r) {
+  r = geo::GeoRaster8();
+  if (m.blocks.empty() || !(m.pixel > 0)) return false;
+  // emprise des pixels renseignés
+  long long i0 = LLONG_MAX, i1 = LLONG_MIN, j0 = LLONG_MAX, j1 = LLONG_MIN;
+  for (const auto& kv : m.blocks) {
+    const long long bi = (kv.first >> 32) - (1LL << 30), bj = (kv.first & 0xffffffffLL) - (1LL << 30);
+    for (int rr = 0; rr < SideScanMosaic::kB; ++rr)
+      for (int c = 0; c < SideScanMosaic::kB; ++c) {
+        if (!kv.second.w[(size_t)rr * SideScanMosaic::kB + c]) continue;
+        const long long i = bi * SideScanMosaic::kB + c, j = bj * SideScanMosaic::kB + rr;
+        i0 = std::min(i0, i); i1 = std::max(i1, i);
+        j0 = std::min(j0, j); j1 = std::max(j1, j);
+      }
+  }
+  if (i0 > i1) return false;
+  const long long W = i1 - i0 + 1, H = j1 - j0 + 1;
+  if (W > 200000 || H > 200000 || W * H > 400000000LL) return false;
+  const double kx = kDegM * std::cos(m.lat0 * M_PI / 180.0);
+  r.width = (int)W;
+  r.height = (int)H;
+  r.dLon = m.pixel / kx;
+  r.dLat = m.pixel / kDegM;
+  r.lonWest = m.lon0 + (double)i0 * r.dLon;            // bord ouest du pixel i0
+  r.latNorth = m.lat0 + (double)(j1 + 1) * r.dLat;      // bord nord du pixel j1
+  r.hasNoData = true;
+  r.noData = 0;
+  r.data.assign((size_t)(W * H), 0);
+  const double lo = info.lo, span = info.hi > info.lo ? info.hi - info.lo : 1.0;
+  for (const auto& kv : m.blocks) {
+    const long long bi = (kv.first >> 32) - (1LL << 30), bj = (kv.first & 0xffffffffLL) - (1LL << 30);
+    for (int rr = 0; rr < SideScanMosaic::kB; ++rr)
+      for (int c = 0; c < SideScanMosaic::kB; ++c) {
+        const size_t k = (size_t)rr * SideScanMosaic::kB + c;
+        if (!kv.second.w[k]) continue;
+        const long long i = bi * SideScanMosaic::kB + c, j = bj * SideScanMosaic::kB + rr;
+        const double v = kv.second.sum[k] / (float)kv.second.w[k];
+        const long long q = std::lround(1.0 + 254.0 * (v - lo) / span);
+        r.data[(size_t)((j1 - j) * W + (i - i0))] = (uint8_t)std::min(255LL, std::max(1LL, q));
+      }
+  }
   return true;
 }
 

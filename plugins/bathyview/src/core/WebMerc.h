@@ -13,28 +13,20 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// Tuiles « Web Mercator » (comme les cartes web et les bases PBG de
-// TimeZero) : niveau z, tuiles de 256 × 256 pixels, x vers l'est, y vers le
-// sud (y = 0 au nord). Toutes les sources d'une base partagent ce maillage,
-// ce qui rend la fusion pixel par pixel exacte.
+// Tuiles « Web Mercator » : déplacées à l'identique dans libs/geo (bathycore::geo, tâche T14d, une seule
+// implémentation pour BathyView et HydroBridge) ; BathyView garde ses noms.
 #pragma once
-#include <cstdint>
+#include "bathycore/geo/WebMerc.h"
 
 namespace pd {
 
-constexpr int kTileSize = 256;
-constexpr int kDbMinLevel = 10;   // niveau le plus grossier stocké (~0,35°)
-constexpr int kDbMaxLevel = 22;   // ~4 cm à 48° N
-
-// Pixel global continu (0 .. 256·2^z) ; centre du pixel (i, j) = (i + 0,5, j + 0,5)
-void LonLatToPixel(int z, double lon, double lat, double& gx, double& gy);
-void PixelToLonLat(int z, double gx, double gy, double& lon, double& lat);
-// Taille au sol d'un pixel (m) à la latitude donnée
-double PixelGroundSize(int z, double lat);
-// Niveau le plus fin dont le pixel reste ≥ 0,7 × la résolution du levé
-// (au plus une sonde par pixel, sans trous pour un levé maillé)
-int LevelForResolution(double resM, double lat);
-// Emprise (lon/lat) d'une tuile
-void TileBounds(int z, int x, int y, double& lonW, double& lonE, double& latS, double& latN);
+using bathycore::geo::kDbMaxLevel;
+using bathycore::geo::kDbMinLevel;
+using bathycore::geo::kTileSize;
+using bathycore::geo::LevelForResolution;
+using bathycore::geo::LonLatToPixel;
+using bathycore::geo::PixelGroundSize;
+using bathycore::geo::PixelToLonLat;
+using bathycore::geo::TileBounds;
 
 }  // namespace pd

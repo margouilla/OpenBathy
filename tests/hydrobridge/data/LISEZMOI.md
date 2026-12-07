@@ -313,3 +313,37 @@ $py = "..\HydroSim\.venv\Scripts\python.exe"; $d = "tests\hydrobridge\data"
 & $py tools\make_nmea_capture.py --hydrosim ..\HydroSim --set $d\set_t14c.json --session T14C --duree 240 `
   --out $d\hydrosim_n2k_t14c.tsv --verite-nav $d\hydrosim_nav_t14c.tsv --journaux $d   # écrit (--check : vérifie)
 ```
+
+## T14d : mosaïque du sonar latéral (`set_t14d.json`, A-VALIDER Q46 j 2, Q48)
+
+`set_t14d.json` : copie réduite du set `essai_cibles_sl.json` de HydroSim 0.9.3 (épave `epave_A` 20 × 5 × 3 m,
+roche `roche_B`, bloc `bloc_C` ; ombres), faite par `tools/make_t14d_data.py` : dorsale NMEA 2000 lue en **YD RAW**
+(HS75 seul : cap et assiette à 5 Hz, position rapide 129025 à 5 Hz, 129026 à 2 Hz, 129029 à 1 Hz ; HydroBridge lit
+le NMEA 2000, il n'a donc pas fallu ajouter de liaison NMEA 0183) ; DST810 retiré (recalage par la route) ;
+journal `.sl2` de l'écran HDS réduit à la **voie latérale**, 400 échantillons (HydroSim en écrit toujours 2800
+dans le profil HDS : sa table `Sl2Log.PACKET` est changée **en mémoire**, dans le processus de l'outil, HydroSim
+n'est pas modifié) ; dorsale de 80 à 515 s, journal de 85 à 510 s (défauts `output_off` de la copie). Transducteur
+de l'écran à (−3 ; −0,4 ; 0,9) m du point de référence, antenne du HS75 à (0,5 ; 0 ; −2,8) m : bras de levier
+transducteur / antenne (−3,5 ; −0,4 ; 3,7) m. Données **SIMULÉES** (2,2 Mo en tout).
+
+- `hydrosim_n2k_t14d.tsv` : capture (sortie `ydwg_udp`), session figée `T14D` ;
+- `hydrosim_nav_t14d.tsv` : vérité de navigation réduite (à partir de 79 s), `# premier_ping` du journal ;
+- `hydrosim_cibles_t14d.tsv` : `truth_targets.csv` (position, taille, cap des cibles) ;
+- `hydrosim_lateral_t14d.tsv` : `truth_sidescan.csv` du journal (échos des cibles ping par ping : portée oblique,
+  position vraie du transducteur, hauteur, cap, roulis) ;
+- `simule_hds_t14d.sl2` : le journal de la même exécution.
+
+Essai `hydrobridge_sonar_mosaic` (`test_sonar_mosaic`) : brut fabriqué à partir de la capture ; commande
+`sonar` puis `sonar --mosaique --levier` (recalage repris de la recette), GeoTIFF et recette relus ; copie du
+journal à l'heure décalée (−7,25 s, +200 ppm) : même mosaïque ; sans bras de levier : nul et avertissement ;
+refus. Position des cibles : mosaïques d'un seul passage (pings de l'écho ± 2 s) avec la navigation vraie
+(référence), celle du journal, celle du journal avec le décalage estimé par BathyView et celle de HydroBridge ;
+déplacement de chacune par rapport à la référence mesuré par corrélation autour de l'écho, le long des lignes et en
+travers ; écart des deux passages de sens opposés ; position de la tache par rapport au centre de la cible.
+Contrôle par ping : transducteur (navigation de HydroBridge 0,72 m, bruit du GNSS du set 0,6 m ; journal 3,87 m) et
+portée oblique de l'écho dans la voie latérale (écart médian −0,01 m). Journal et brut inchangés.
+
+```powershell
+$py = "..\HydroSim\.venv\Scripts\python.exe"
+& $py tools\make_t14d_data.py --hydrosim ..\HydroSim            # écrit (--check : vérifie les données rangées)
+```

@@ -1,4 +1,4 @@
-// PersonalDepth_pi - personal bathymetry plugin for OpenCPN
+// OpenBathy - libs/geo : tuiles Web Mercator (maillage commun des bases de BathyView)
 // Copyright (C) 2026 Marcaurelio Franzetti <marcaurelio.franzetti@gmail.com>
 //
 // This program is free software; you can redistribute it and/or modify
@@ -13,12 +13,17 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "WebMerc.h"
+// Repris à l'identique de BathyView core/WebMerc.cpp (T14d) : seul l'espace de noms change.
+#include "bathycore/geo/WebMerc.h"
 
 #include <algorithm>
 #include <cmath>
 
-namespace pd {
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
+namespace bathycore::geo {
 
 static constexpr double kEarthR = 6378137.0;
 
@@ -52,4 +57,4 @@ void TileBounds(int z, int x, int y, double& lonW, double& lonE, double& latS, d
   PixelToLonLat(z, (double)(x + 1) * kTileSize, (double)(y + 1) * kTileSize, lonE, latS);
 }
 
-}  // namespace pd
+}  // namespace bathycore::geo

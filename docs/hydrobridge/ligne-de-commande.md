@@ -156,7 +156,7 @@ séparateur virgule, point décimal, **X = colonne 3**, **Y = colonne 2**, **Z =
 *Valeurs Z* : profondeurs positives vers le bas ; *Référence verticale* : surface (sans marée) tant que les sondes ne
 sont pas réduites.
 
-## `sonar` — recaler l'heure d'un journal d'écran (T14c)
+## `sonar` — recaler l'heure d'un journal d'écran (T14c), mosaïque du sonar latéral (T14d)
 
 ```powershell
 hydrobridge sonar <dossier de session> D:\levés\Sonar0001.sl2               # recette dans <session>\sonar
@@ -210,3 +210,43 @@ recalage (`method` : `depth`, `track`, `log_time`, `forced` ou `log_nav` ; `sour
 `trials`) et réglages. Heure GNSS d'un ping = heure du journal + `offset_s` + `drift_ppm` × 10⁻⁶ × (heure du
 journal − origine). Une recette existante n'est remplacée qu'avec `--remplacer`. Code de sortie 0 même en repli ;
 1 si un journal est illisible.
+
+### Mosaïque du sonar latéral : `--mosaique` (T14d)
+
+```powershell
+hydrobridge sonar <dossier de session> Sonar0001.sl2 --mosaique                       # bras de levier du registre
+hydrobridge sonar <dossier de session> Sonar0001.sl2 --mosaique --levier "-3,5;-0,4;3,7"
+hydrobridge sonar <dossier de session> Sonar0001.sl2 --mosaique --pixel 0,25 --remplacer
+```
+
+Place chaque ping de la voie de sonar latéral du journal avec la **navigation de HydroBridge** à l'heure recalée :
+position de la piste (point de position GNSS), **cap compas** (sinon route), **roulis et tangage**, **bras de
+levier** du transducteur de l'écran ; fond supposé plat (distance au sol tirée de la portée oblique et de la
+hauteur d'eau, colonne d'eau écartée), comme la mosaïque de BathyView. Le résultat est un **GeoTIFF**
+`<session>\sonar\<journal>[_SIMULATION].mosaique.tif`, à côté de la recette : niveaux de gris 8 bits (étirement de
+la mosaïque ramené à 1 – 255, 0 = sans donnée), emprise en degrés WGS84 (EPSG:4326) ; BathyView l'importe comme
+toute imagerie. La recette reçoit un objet `mosaic` (fichier, empreinte, navigation, bras de levier et sa source,
+pas, pings placés, emprise).
+
+- **Recalage** : celui de la recette déjà écrite pour ce journal (vérifiée : même session, même journal) ; sans
+  recette, il est fait au passage ; `--remplacer` le refait et remplace recette et mosaïque.
+- **Bras de levier** (avant, tribord, bas ; m ; par rapport au point de position GNSS de la session) :
+  `--levier "a;t;b"` (virgule décimale) ou `--levier a,t,b` (point décimal) ; sinon celui du sondeur du registre
+  dont les profondeurs ont servi au recalage (l'écran qui envoie sa profondeur : même transducteur) ; sinon nul,
+  avec un avertissement (A-VALIDER Q48 d).
+- **Pas** : automatique (portée / 400, de 0,1 à 1 m, élargi si la mosaïque dépasserait 25 millions de pixels) ;
+  `--pixel <m>` l'impose (0,02 à 10 m).
+- **Repli** (recalage impossible, A-VALIDER Q46 g) : navigation du journal, décalage antenne / sonde estimé sur les
+  lignes de sens opposés comme dans BathyView, avec un avertissement.
+
+```
+  mosaïque du sonar latéral…
+  mosaïque : navigation de HydroBridge, bras de levier avant -3.50 m, tribord -0.40 m, bas +3.70 m (option --levier)
+  mosaïque : 2125 pings placés sur 2125, pixel 0.10 m, 4729 × 1678 pixels, route 1.31 km
+  mosaïque : …\sonar\Sonar0001.mosaique.tif
+  recette : …\sonar\Sonar0001.sonar.json
+```
+
+Une mosaïque existante n'est remplacée qu'avec `--remplacer` ; `--levier` et `--pixel` ne s'emploient qu'avec
+`--mosaique`. Forme de la commande, réglage du bras de levier, pas et noms de fichiers : A-VALIDER **Q48**
+(recommandations appliquées en attendant la réponse).

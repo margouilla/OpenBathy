@@ -133,7 +133,7 @@ uncertainty, m, 95 %; A-VALIDER Q40 b).
 point, **X = column 3**, **Y = column 2**, **Z = column 4**, **date = column 1**; *Z values*: depths positive down;
 *Vertical reference*: surface (no tide) until soundings are reduced.
 
-## `sonar` — align the time of a display log (T14c)
+## `sonar` — align the time of a display log (T14c), side-scan mosaic (T14d)
 
 ```powershell
 hydrobridge sonar <session folder> D:\surveys\Sonar0001.sl2                 # recipe in <session>\sonar
@@ -159,3 +159,33 @@ the display clock (kept only when it stands out of the noise). **Quality**: 95 %
 log, and scatter of the windows around the line; a method is accepted with an uncertainty of at most 0.2 s and a
 scatter of at most 0.1 s (A-VALIDER Q47). See the French page for the recipe keys. An existing recipe is only
 replaced with `--replace`. Exit code 0 even on fallback; 1 if a log cannot be read.
+
+### Side-scan mosaic: `--mosaic` (T14d)
+
+```powershell
+hydrobridge sonar <session folder> Sonar0001.sl2 --mosaic                         # lever arm from the registry
+hydrobridge sonar <session folder> Sonar0001.sl2 --mosaic --lever-arm "-3.5,-0.4,3.7"
+hydrobridge sonar <session folder> Sonar0001.sl2 --mosaic --pixel 0.25 --replace
+```
+
+Places every ping of the log's side-scan channel with **HydroBridge's navigation** at the aligned time: track
+position (GNSS position point), **compass heading** (otherwise track), **roll and pitch**, **lever arm** of the
+display's transducer; flat seabed assumed (ground range from slant range and height, water column dropped), like
+BathyView's mosaic. The result is a **GeoTIFF** `<session>\sonar\<log>[_SIMULATION].mosaique.tif`, next to the
+recipe: 8-bit grey levels (mosaic stretch mapped to 1–255, 0 = no data), extent in WGS84 degrees (EPSG:4326);
+BathyView imports it like any imagery. The recipe gets a `mosaic` object (file, fingerprint, navigation, lever arm
+and its source, cell size, placed pings, extent).
+
+- **Alignment**: taken from the recipe already written for this log (checked: same session, same log); without a
+  recipe it is done on the way; `--replace` redoes it and replaces recipe and mosaic.
+- **Lever arm** (forward, starboard, down; m; from the session's GNSS position point): `--lever-arm "a;s;d"`
+  (decimal comma) or `--lever-arm a,s,d` (decimal point); otherwise that of the registry sounder whose depths
+  aligned the log (the display that sends its depth: same transducer); otherwise zero, with a warning
+  (A-VALIDER Q48 d).
+- **Cell size**: automatic (range / 400, from 0.1 to 1 m, widened above 25 million pixels); `--pixel <m>` imposes
+  it (0.02 to 10 m).
+- **Fallback** (alignment impossible, A-VALIDER Q46 g): the log's own navigation, antenna / transducer offset
+  estimated on opposite lines as in BathyView, with a warning.
+
+An existing mosaic is only replaced with `--replace`; `--lever-arm` and `--pixel` only go with `--mosaic`. Command
+form, lever-arm setting, cell size and file names: A-VALIDER **Q48** (recommendations applied pending the answer).

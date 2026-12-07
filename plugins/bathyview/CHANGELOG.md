@@ -81,6 +81,10 @@
   replaced by a single one in `libs/sonar`. Same soundings and same mosaic as before (fingerprints unchanged). One
   fix: in a `.sl3` log, a frame with a short header (128 bytes, some channels of version 2 logs, e.g. channel 9)
   no longer stops the side-scan import; the depths import already read past it.
+- **Web Mercator tiles** (task T14d): the tile arithmetic of the imagery and soundings bases (`WebMerc`) moved to
+  the new shared library `libs/geo`, also used by HydroBridge. Behaviour unchanged (same code, checked against
+  independent reference values). BathyView reads the GeoTIFF mosaics written by HydroBridge like any other
+  imagery (checked by a test).
 
 ### 0.1.0-beta.16 (unreleased)
 
@@ -685,6 +689,10 @@ crash of OpenCPN when opening the plugin panel.
   inchangées). Une correction : dans un journal `.sl3`, une trame à entête court (128 octets, certaines voies des
   journaux de version 2, par exemple la voie 9) n'arrête plus l'import du sonar latéral ; l'import des profondeurs
   la passait déjà.
+- **Tuiles Web Mercator** (tâche T14d) : le calcul des tuiles des bases d'imagerie et de sondes (`WebMerc`) est
+  déplacé dans la nouvelle bibliothèque commune `libs/geo`, dont HydroBridge se sert aussi. Comportement inchangé
+  (même code, vérifié sur des valeurs de référence calculées à part). BathyView lit les mosaïques GeoTIFF écrites
+  par HydroBridge comme toute imagerie (vérifié par un essai).
 
 ### 0.1.0-beta.16 (non publiée)
 

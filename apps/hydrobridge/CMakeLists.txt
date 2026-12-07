@@ -342,6 +342,14 @@ if(HB_BUILD_TESTS)
     --capture ${_hb_d}/hydrosim_n2k_t14c.tsv --nav ${_hb_d}/hydrosim_nav_t14c.tsv
     --log-nmea ${_hb_d}/simule_ecran_nmea.sl2 --log-seul ${_hb_d}/simule_ecran_seul.sl2)
   set_tests_properties(hydrobridge_sonar PROPERTIES TIMEOUT 300)
+  # mosaïque du sonar latéral avec la navigation de HydroBridge (T14d) : set aux cibles de HydroSim, réduit
+  add_executable(test_sonar_mosaic ${OPENBATHY_ROOT}/tests/hydrobridge/test_sonar_mosaic.cpp)
+  target_link_libraries(test_sonar_mosaic PRIVATE hb_cli)
+  add_test(NAME hydrobridge_sonar_mosaic COMMAND test_sonar_mosaic --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_sonar_mosaic
+    --capture ${_hb_d}/hydrosim_n2k_t14d.tsv --nav ${_hb_d}/hydrosim_nav_t14d.tsv
+    --cibles ${_hb_d}/hydrosim_cibles_t14d.tsv --lateral ${_hb_d}/hydrosim_lateral_t14d.tsv
+    --log ${_hb_d}/simule_hds_t14d.sl2)
+  set_tests_properties(hydrobridge_sonar_mosaic PROPERTIES TIMEOUT 600)
 
   # page web : syntaxe du JavaScript (Node.js, s'il est là ; présent sur les machines de la CI)
   find_program(HB_NODE NAMES node nodejs DOC "Node.js, facultatif (essai hydrobridge_page_js)")

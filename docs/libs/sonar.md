@@ -1,11 +1,12 @@
 # `libs/sonar` — journaux d'écran Lowrance / Simrad / B&G
 
-Bibliothèque `bathycore::sonar` (cible `bathycore_sonar`, dépend de `bathycore::util`). Créée le 2026-12-07 par la
+Bibliothèque `bathycore::sonar` (cible `bathycore_sonar`, dépend de `bathycore::util` et, depuis T14d, de
+`bathycore::geo` pour l'image de la mosaïque). Créée le 2026-12-07 par la
 tâche T14a ([`../hydrobridge/taches/T14-v2-sonar.md`](../hydrobridge/taches/T14-v2-sonar.md)) : le code sonar de
 BathyView (venu de PersonalDepth) repris **à l'identique**, pour servir aussi à HydroBridge en V2 (conception de
 HydroBridge v0.3, § 7.2 à § 7.4).
 
-## Contenu (T14a, T14b, T14c)
+## Contenu (T14a, T14b, T14c, T14d)
 
 | En-tête | Fonctions | Ce qu'elles font |
 |---|---|---|
@@ -14,6 +15,8 @@ HydroBridge v0.3, § 7.2 à § 7.4).
 | `bathycore/sonar/SideScan.h` | `IsSonarLogFile`, `BuildSideScanMosaic`, `SideScanMosaic`, `SideScanOptions`, `SideScanInfo` | mosaïque de la voie 5 (latéral) : hauteur au-dessus du fond lue sur l'image, correction de portée oblique, position GPS interpolée, route lissée, cap tiré de la route, rayures, parasites, égalisation glissante ±150 pings, empreinte de chaque échantillon, étirement 2–98 % |
 | | `EstimateSideScanOffset` | décalage sonde / antenne (avant, tribord) par corrélation de l'imagerie de lignes de sens opposés |
 | `bathycore/sonar/TimeAlign.h` | `ReadLogPings`, `AlignLogTime`, `TimeAlignResult`, `TimeAlignOptions` | **recalage de l'heure d'un journal** sur l'heure GNSS d'une navigation de référence (T14c) : décalage, dérive, qualité, essais et avertissements ; voir ci-dessous |
+| `bathycore/sonar/Navigation.h` | `PingNavigation`, `NavState`, `LogNavigation`, `TrackNavigation`, `TrackPoint`, `LeverArmNE` | **navigation des pings** (T14d) : position, cap, roulis, tangage à l'heure d'un ping ; navigation du journal ou piste donnée (HydroBridge) ; bras de levier tourné ; voir ci-dessous |
+| `bathycore/sonar/SideScan.h` | `MosaicToRaster`, `SideScanPingTrack` | image 8 bits de la mosaïque pour un GeoTIFF (`libs/geo`) ; position du transducteur de chaque ping (`keepTrack`) |
 
 Formats lus : `.sl2` et `.sl3`, par `SonarLog` seulement (`LogDepths` et `SideScan` s'appuient dessus depuis T14b).
 
@@ -85,12 +88,37 @@ qui les envoie en NMEA 2000, ± 0,04 s (95 %), heure vraie retrouvée à 0,02 s 
 retrouvée à 15 ppm près). Sur une heure (essai `sonar`, synthétique), la dérive par les profondeurs est retrouvée
 à 11 ppm près.
 
+## `Navigation` : où est le transducteur à l'heure d'un ping (T14d)
+
+`BuildSideScanMosaic` place chaque ping par une **navigation** (`SideScanOptions::nav`) :
+
+- **aucune** ou **`LogNavigation`** : navigation du journal, comme avant T14d (positions GPS de l'écran arrondies
+  au mètre, route lissée, cap tiré de la route, décalage antenne / sonde donné ou estimé sur les lignes de sens
+  opposés) ; résultats identiques bit pour bit (empreintes T14a) ;
+- **`TrackNavigation`** : piste donnée (`TrackPoint` : heure GNSS, position du point de position, cap, roulis,
+  tangage ; non finis = inconnus), heure du ping ramenée à l'heure GNSS par le `TimeAlignResult` du recalage ;
+  interpolation linéaire (cap par le plus court chemin), jamais d'extrapolation ni de saut d'un trou de plus de
+  1 s : ping écarté (`navMissing`). Le transducteur est placé au point de la piste plus le **bras de levier**
+  (`SideScanOptions::lever`, avant / tribord / bas, m) tourné par `LeverArmNE` : R = Rz(cap)·Ry(tangage)·Rx(roulis)
+  (contrat C2 § 1), roulis positif tribord en bas, comme HydroSim (vérifié sur sa vérité : 7,6 mm). Cap : celui de
+  la piste (compas) ; inconnu : cap tiré de la route (`headingFromTrack`) ; assiette inconnue : nulle
+  (`attitudeMissing`). Le décalage du journal (`offsetFwd`, `offsetStbd`) n'est pas appliqué : le bras de levier
+  le remplace (l'estimation sur les lignes de sens opposés reste possible par `autoOffset`).
+
+Le reste (hauteur lue sur l'image, distance au sol sur fond plat, égalisation, étirement) est le même code pour les
+deux navigations. `placePing` limite les pings placés (heure du journal) sans changer le calcul des autres
+(hauteur, route, décalage) ; `keepTrack` rend la position du transducteur de chaque ping (`SideScanInfo::track`).
+
+`MosaicToRaster` : la mosaïque est une grille régulière en longitude / latitude autour de (`lon0`, `lat0`) (pas
+`pixel / kDegM` en latitude, `pixel / (kDegM · cos lat0)` en longitude) ; l'image en reprend les pixels un pour un,
+sur l'emprise des pixels remplis, niveaux 1 à 255 par l'étirement de la mosaïque (`lo`, `hi`), 0 = sans donnée.
+
 ## Ce qui reste dans BathyView (et pourquoi)
 
 | Fonction | Raison |
 |---|---|
 | `ImportSideScan` | versement dans la base d'imagerie `.pdi` : BathyView est le seul écrivain de la base (contrat C2 § 4 bis) ; s'appuie sur `BathyDb`, `PointCloud`, `Datum` |
-| `EstimateTrackOffset` | décalage sonde / antenne sur les profondeurs : s'appuie sur la triangulation de BathyView (`Triangulate`, delaunator) et sert à toute trace (GPX compris) ; à déplacer avec la triangulation (future `libs/geo`) quand HydroBridge en aura besoin |
+| `EstimateTrackOffset` | décalage sonde / antenne sur les profondeurs : s'appuie sur la triangulation de BathyView (`Triangulate`, delaunator) et sert à toute trace (GPX compris) ; à déplacer avec la triangulation (dans `libs/geo`, créée par T14d) quand HydroBridge en aura besoin |
 | `ReadGpxSamples`, `LoadTrack`, `IsTrackFile` | traces GPX et nuage de points de l'import (`PointCloud`, `LoadOptions`, hauteurs d'eau) |
 
 BathyView garde ses noms (`pd::BuildSideScanMosaic`, `pd::TrackSample`…) par des déclarations `using` dans
@@ -116,7 +144,13 @@ BathyView garde ses noms (`pd::BuildSideScanMosaic`, `pd::TrackSample`…) par d
 - `TimeAlign` (T14c), scène synthétique (allers-retours, fond en pente et ondulé, bruit d'un générateur fixe) :
   profondeurs sur une heure (décalage +4,5 s, dérive 40 ppm), route (−2 s, −20 ppm), date du journal inconnue,
   navire immobile (heure du journal gardée, avertissement), repli (journal deux jours plus tard), décalage imposé
-  et son avertissement, absence de données. Essai de la commande avec HydroSim : `tests/hydrobridge/test_sonar_cmd.cpp`.
+  et son avertissement, absence de données. Essai de la commande avec HydroSim : `tests/hydrobridge/test_sonar_cmd.cpp` ;
+- navigation (T14d) : `LeverArmNE` (cap, roulis, tangage, assiette inconnue) ; `TrackNavigation` (tri, interpolation,
+  cap à travers le nord, trou, pas d'extrapolation, décalage d'heure) ; allers-retours synthétiques avec la piste
+  exacte de l'antenne et le bras de levier : transducteur de chaque ping à moins de 1 cm, écart au fond vrai 4,9
+  contre 15,3 avec la navigation du journal ; navigation du journal donnée explicitement = chemin d'avant T14d ;
+  piste partielle (pings écartés) et vide (refus) ; `MosaicToRaster` (pas, emprise, niveaux, chaque pixel à sa
+  place). Essai de la commande avec HydroSim : `tests/hydrobridge/test_sonar_mosaic.cpp`.
 
 `tools/sonarlog_check.py` (essai CTest `sonar_sllib`) : `test_sonar --dump` écrit chaque trame lue par `SonarLog` ;
 l'outil compare chaque champ à **sllib** (lecteur Python de `hydrosim sonarlog`) sur les journaux de
@@ -127,5 +161,5 @@ trouvé : variable CMake `OPENBATHY_HYDROSIM`, sinon dossier `HydroSim` voisin d
 ## Suite (V2)
 
 Plan et découpage : tâche T14, section « Plan ». En bref : lecteur unique `SonarLog` ping par ping (T14b, fait),
-recalage journal ↔ navigation (T14c, fait), mosaïque avec la navigation de HydroBridge (T14d), tuiles `tiles` vers
+recalage journal ↔ navigation (T14c, fait), mosaïque avec la navigation de HydroBridge (T14d, fait), tuiles `tiles` vers
 BathyView (T14e), attributs de fond `bi`, `e1`, `e2` (T14f), échogramme (T14g).

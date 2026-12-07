@@ -29,7 +29,10 @@
 //     près de la verticale) ;
 //   - position : points GPS du journal interpolés dans le temps entre deux
 //     positions, route lissée sur ±1,5 s ; cap : direction de la route sur
-//     ±5 m (cap compas ou route fond du journal à l'arrêt) ;
+//     ±5 m (cap compas ou route fond du journal à l'arrêt) ; ou (T14d) une
+//     navigation donnée (Navigation.h : piste de HydroBridge à l'heure recalée
+//     du ping, cap compas, roulis et tangage), avec le bras de levier du
+//     transducteur ;
 //   - rayures (gain d'un ping différent de ses voisins) corrigées ;
 //   - parasites (traits brefs sur un seul ping : autres sondeurs) retirés par
 //     une médiane sur trois pings ;
@@ -51,7 +54,11 @@
 #include <unordered_map>
 #include <vector>
 
+#include "bathycore/geo/GeoTiffWriter.h"
+
 namespace bathycore::sonar {
+
+class PingNavigation;
 
 bool IsSonarLogFile(const std::string& path);  // .sl2 .sl3
 
@@ -67,6 +74,25 @@ struct SideScanOptions {
   double offsetFwd = 0, offsetStbd = 0;
   bool autoOffset = true;   // estimé sur les lignes en sens opposés (sinon les valeurs ci-dessus)
   bool estimateOnly = false; // décalage seulement, sans mosaïque
+  // T14d : navigation des pings ; nullptr ou navigation du journal : calcul de BathyView (ci-dessus). Navigation
+  // donnée (HydroBridge) : point de navigation à l'heure de chaque ping, cap compas (à défaut : direction de la
+  // route sur ±5 m), roulis et tangage ; offsetFwd / offsetStbd ignorés, bras de levier `lever` appliqué ;
+  // `autoOffset` estime alors un décalage horizontal restant (bras de levier inconnu)
+  const PingNavigation* nav = nullptr;
+  double lever[3] = {0, 0, 0};  // transducteur / point de navigation (m) : avant, tribord, bas
+  // pings placés dans la mosaïque (heure du journal, µs) ; nullptr : tous. Les autres servent quand même à la
+  // navigation, à la hauteur au-dessus du fond, à l'égalisation et à l'estimation du décalage
+  std::function<bool(int64_t)> placePing;
+  bool keepTrack = false;  // SideScanInfo::track rempli
+};
+
+// Position du transducteur d'un ping du sonar latéral (SideScanInfo::track)
+struct SideScanPingTrack {
+  int64_t logUs = 0;       // heure du journal (µs, SonarLog::UtcUs)
+  bool ok = false;         // ping placé (position, cap et hauteur connus)
+  double lat = 0, lon = 0; // transducteur (degrés WGS84), décalage ou bras de levier appliqué
+  double headingRad = 0;   // cap utilisé
+  double altitudeM = 0;    // hauteur au-dessus du fond utilisée
 };
 
 struct SideScanInfo {
@@ -85,6 +111,13 @@ struct SideScanInfo {
   double lo = 0, hi = 0;     // étirement (2 % et 98 %)
   long long pixels = 0;      // pixels de la mosaïque
   double lonMin = 0, lonMax = 0, latMin = 0, latMax = 0;
+  // T14d
+  std::string navigation = "log";  // PingNavigation::Key : « log », « hydrobridge »
+  long long navMissing = 0;        // pings sans navigation (navigation donnée : hors de la piste, trou)
+  long long headingFromTrack = 0;  // pings sans cap compas : direction de la route
+  long long attitudeMissing = 0;   // pings sans roulis ou tangage (comptés nuls)
+  double lever[3] = {0, 0, 0};     // bras de levier appliqué (navigation donnée)
+  std::vector<SideScanPingTrack> track;  // si SideScanOptions::keepTrack : un élément par ping du sonar latéral
 };
 
 // Mosaïque en blocs de kB × kB pixels, repère local (x vers l'est, y vers le
@@ -110,6 +143,10 @@ bool BuildSideScanMosaic(const std::string& path, const SideScanOptions& o, Side
                          SideScanInfo& info, std::string& err,
                          const std::function<void(float, const std::string&)>& progress = nullptr,
                          const std::atomic<bool>* cancel = nullptr);
+
+// Image 8 bits de la mosaïque, pixel pour pixel (la mosaïque est une grille régulière en lon/lat autour de
+// (lon0, lat0)) : étirement info.lo – info.hi ramené aux niveaux 1 à 255, 0 = sans donnée. false si vide.
+bool MosaicToRaster(const SideScanMosaic& m, const SideScanInfo& info, geo::GeoRaster8& r);
 
 // Décalage sonde / antenne estimé sur le sonar latéral d'un journal (lignes en
 // sens opposés) ; false si pas de sonar latéral ou pas d'estimation fiable

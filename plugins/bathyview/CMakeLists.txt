@@ -91,7 +91,7 @@ add_library(pd_core STATIC
   src/core/Soundings.cpp src/core/BathyLayer.cpp src/core/Contours.cpp
   src/core/Projection.cpp src/core/VerticalRef.cpp src/core/Triangulate.cpp
   src/core/TideFES.cpp src/core/GeoGrid.cpp src/core/Datum.cpp src/core/LandMask.cpp
-  src/core/WebMerc.cpp src/core/TileCodec.cpp src/core/BathyDb.cpp src/core/Lang.cpp
+  src/core/TileCodec.cpp src/core/BathyDb.cpp src/core/Lang.cpp
   src/core/WaterLevel.cpp src/core/SurveyShape.cpp src/core/Tracks.cpp src/core/Shoreline.cpp
   src/core/GeoTiff.cpp src/core/Imagery.cpp src/core/SideScan.cpp
   src/core/Refmar.cpp src/core/TideGauge.cpp src/core/NoaaCoops.cpp src/core/Catalog.cpp
@@ -113,7 +113,7 @@ endif()
 set_target_properties(pd_core PROPERTIES POSITION_INDEPENDENT_CODE ON
   CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 find_package(Threads REQUIRED)
-target_link_libraries(pd_core PUBLIC Threads::Threads pd_thirdparty bathycore::util bathycore::model bathycore::sonar)
+target_link_libraries(pd_core PUBLIC Threads::Threads pd_thirdparty bathycore::util bathycore::model bathycore::sonar bathycore::geo)
 
 if(PD_WITH_GDAL)
   find_package(GDAL QUIET)

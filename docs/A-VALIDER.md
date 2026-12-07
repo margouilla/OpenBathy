@@ -1893,3 +1893,59 @@ recette `<session>/sonar/<journal>[_SIMULATION].sonar.json`. À changer si un mo
 
 **Réponse de l'auteur (2026-12-07) à Q47** : oui aux recommandations — a 1 (0,2 s et 0,1 s), b 1 (10 m), c 1
 (± 10 min) ; d et e notés. Rien à changer dans le code (valeurs déjà appliquées).
+
+## Q48 — 2026-12-07 — T14d : mosaïque du sonar latéral dans HydroBridge (§ 6.2, points 1 et 4)
+
+La mosaïque du sonar latéral avec la navigation de HydroBridge est faite (T14d) et essayée sur le set aux cibles
+de HydroSim : cibles à 0,7 m en moyenne de leur place sur une mosaïque faite avec la navigation vraie, contre
+3,9 m avec la navigation du journal ; l'écart d'environ 7 m entre deux passages de sens opposés tombe sous 0,5 m.
+Ce qui suit est visible ; j'ai appliqué mes recommandations pour avancer, tout se change sans toucher au calcul.
+
+**a) Forme de la commande.**
+  1. **Option de la commande existante** (appliqué) : `hydrobridge sonar <session> <journal>… --mosaique`
+     (`--mosaic`) ; le recalage de la recette déjà écrite est repris, sinon fait au passage ; une seule recette par
+     journal, qui reçoit la description de la mosaïque.
+  2. Commande à part `hydrobridge mosaique <session> <journal>…` (exige une recette « sonar » déjà faite).
+  Recommandation : 1 (un seul passage pour l'auteur, recalage et mosaïque décrits ensemble).
+
+**b) Réglage du bras de levier** du transducteur de l'écran (avant, tribord, bas, en mètres, par rapport au point
+de position GNSS de la session).
+  1. **Option `--levier "a;t;b"`** (`--lever-arm`, virgule ou point décimal), sinon le bras de levier du sondeur
+     du registre dont les profondeurs ont servi au recalage (l'écran qui envoie sa profondeur sur le NMEA : même
+     transducteur) (appliqué).
+  2. En plus, une entrée « écran » dans le registre de HydroBridge (bras de levier du transducteur de chaque
+     écran), réglée dans la page web : plus besoin de l'option à chaque commande. À faire avec la page de
+     post-traitement (T14g).
+  Recommandation : 1 maintenant, 2 avec T14g.
+
+**c) Pas de la mosaïque.**
+  1. **Automatique** comme BathyView (portée / 400, de 0,1 à 1 m, élargi au-delà de 25 millions de pixels,
+     Q46 i), **`--pixel <m>`** pour l'imposer (0,02 à 10 m) (appliqué).
+  2. Toujours automatique, sans option.
+  Recommandation : 1.
+
+**d) Bras de levier inconnu** (ni option, ni sondeur du registre : écran qui n'envoie pas sa profondeur).
+  1. **Nul, avec l'avertissement** « bras de levier du transducteur inconnu (--levier) : mosaïque placée au point
+     de position GNSS » (appliqué) : erreur égale au bras de levier (3,5 m sur l'essai), toujours la même.
+  2. Estimé sur les lignes de sens opposés (méthode de BathyView) : sur l'essai, (+5,8 ; −5,6) m pour (−3,5 ;
+     −0,4) m vrais, soit 10 m d'erreur, alors que la corrélation était jugée bonne (0,38) ; utile seulement sur un
+     levé en allers-retours serrés sur un fond texturé.
+  3. Refuser la mosaïque sans `--levier`.
+  Recommandation : 1 (option 2 possible plus tard par `--levier auto`, si l'auteur le souhaite).
+
+**e) Noms et emplacement.**
+  1. **Un GeoTIFF par journal** `<session>/sonar/<journal>[_SIMULATION].mosaique.tif`, à côté de la recette
+     `<journal>[_SIMULATION].sonar.json` (appliqué) ; plusieurs journaux d'une session : plusieurs GeoTIFF, que
+     BathyView assemble dans sa base d'imagerie comme toute imagerie.
+  2. Un seul GeoTIFF par session `<session>/sonar/mosaique.tif`, tous journaux réunis.
+  Recommandation : 1 (chaque écran a ses réglages ; la base de BathyView réunit déjà les sources ; T14e enverra
+  les tuiles de chaque mosaïque).
+
+**f) Image** : niveaux de gris 8 bits (étirement 2–98 % de la mosaïque ramené à 1–255, 0 = sans donnée), degrés
+WGS84 (EPSG:4326). Décision technique, notée pour information.
+
+**g) Textes visibles** (décidés par moi, conséquence directe de Q46 a et g) : lignes « mosaïque : navigation de
+HydroBridge, bras de levier avant … m, tribord … m, bas … m (option --levier | sondeur n2k/2 du registre |
+inconnu) », « mosaïque : N pings placés sur M, pixel … m, L × H pixels, route … km », « mosaïque : <fichier> » ;
+repli : « recalage impossible : mosaïque placée avec la navigation du journal ». À changer si un mot ne vous convient
+pas.

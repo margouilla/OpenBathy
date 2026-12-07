@@ -182,6 +182,7 @@ def reduce_truth(run_dir: str, set_rel: str, session: str, version: str) -> str:
 LAST_FAULTS = [""]  # défauts injectés de la dernière capture (texte, --defauts)
 LAST_NAV = [""]     # vérité de navigation réduite de la dernière capture (texte, --verite-nav, T14c)
 LAST_LOGS = {}      # journaux sonar de la dernière capture : nom → octets (--journaux, T14c)
+LAST_TARGETS = {}   # vérité des cibles de la dernière capture : truth_targets.csv, truth_sidescan.csv → texte (T14d)
 
 
 def reduce_nav(run_dir: str, set_rel: str, session: str, version: str, first_ping=None) -> str:
@@ -260,6 +261,12 @@ def capture(hydrosim: str, set_path: str = SET, session: str = SESSION, duration
             if name.lower().endswith((".sl2", ".sl3")):
                 with open(os.path.join(eng.run_dir, name), "rb") as fh:
                     LAST_LOGS[name] = fh.read()
+        LAST_TARGETS.clear()
+        for name in ("truth_targets.csv", "truth_sidescan.csv"):  # cibles du sonar latéral (HydroSim 0.9.3, T14d)
+            path = os.path.join(eng.run_dir, name)
+            if os.path.exists(path):
+                with open(path, encoding="utf-8", newline="") as fh:
+                    LAST_TARGETS[name] = fh.read()
 
     title = "NMEA 0183 et NMEA 2000" if gateways else "NMEA 0183"
     lines = ["# OpenBathy - capture {} de HydroSim (données SIMULÉES), tools/make_nmea_capture.py".format(title),
