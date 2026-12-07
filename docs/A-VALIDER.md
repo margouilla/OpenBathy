@@ -1842,6 +1842,11 @@ session Claude Code à part, sur HydroSim**, au moment indiqué : **j 2 (cibles 
 **j 1 (nature du fond dans la vérité) avant T14f**, **j 3 (horloge de l'écran) seulement si les essais réels le
 demandent**. La session de l'étape qui en a besoin le rappelle à l'auteur avant de commencer.
 
+**Confirmation de l'auteur (2026-12-07, après T14b)** : oui aux recommandations de **Q46 a** (commande
+`hydrobridge sonar` maintenant, page web ensuite), **g** (option 3 : repli sur la navigation du journal avec
+avertissement, plus `--decalage <s>`) et **h** (option 1 : heure décalée et dérivée sur une copie du journal, dans
+l'essai) ; T14c peut commencer.
+
 **Réponse de l'auteur (2026-12-07) à Q46 f** : pas de matériel pour l'instant ; essais sur une vraie configuration
 plus tard. En attendant, la V2 se développe et s'essaie sur HydroSim et les journaux synthétiques (Q46 e 2) ; les
 choix qui dépendent du matériel restent ouverts : recalage par les profondeurs si l'écran envoie sa profondeur sur
