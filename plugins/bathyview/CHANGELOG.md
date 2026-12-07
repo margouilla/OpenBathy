@@ -73,6 +73,10 @@
   rebuilt `.hbj` log; display and database unchanged.
 - **Vertical uncertainty `tvu`** (HydroBridge recipe 0.9, C2 contract v0.15): now filled by HydroBridge; also kept
   with the live soundings in memory (it was already read from the fetched `.hbj` logs); display unchanged.
+- **Sonar logs `.sl2` / `.sl3`** (task T14a): reading of the logs (depths of the soundings import), side-scan
+  mosaic and transducer / antenna offset moved to the shared library `libs/sonar`, which HydroBridge will also use
+  (V2). Behaviour unchanged: same soundings, same mosaic pixel for pixel, same offsets, same messages (English,
+  Russian); checked by fingerprints taken before the move.
 
 ### 0.1.0-beta.16 (unreleased)
 
@@ -668,6 +672,10 @@ crash of OpenCPN when opening the plugin panel.
 - **Incertitude verticale `tvu`** (recette 0.9 de HydroBridge, contrat C2 v0.15) : désormais remplie par
   HydroBridge ; gardée aussi avec les sondes du direct en mémoire (elle était déjà lue dans les `.hbj` redemandés) ;
   affichage inchangé.
+- **Journaux sonar `.sl2` / `.sl3`** (tâche T14a) : lecture des journaux (profondeurs de l'import des sondes),
+  mosaïque de sonar latéral et décalage sonde / antenne déplacés dans la bibliothèque commune `libs/sonar`, dont
+  HydroBridge se servira aussi (V2). Comportement inchangé : mêmes sondes, même mosaïque pixel pour pixel, mêmes
+  décalages, mêmes messages (anglais, russe) ; vérifié par des empreintes relevées avant le déplacement.
 
 ### 0.1.0-beta.16 (non publiée)
 

@@ -128,3 +128,66 @@ Purement technique, sans changement de comportement. Ne pas attendre les répons
 - Mettre à jour la conception § 12 (V2 : plan, T14a fait), ce fichier (plan, état) et `docs/DECISIONS.md`.
 - Résumer à l'auteur : plan, questions Q46 à trancher, état de T14a.
 - Ne rien publier (pas de version ni de paquet) sans son accord.
+
+## Plan (écrit le 2026-12-07, session T14)
+
+### Inventaire (après lecture)
+
+- **Code sonar** : `Tracks` (partie journal : `ReadSonarLogSamples`, lecteur `SlLayout` ; reste : GPX, nuage,
+  `EstimateTrackOffset`, `ApplyAntennaOffset`) et `SideScan` (lecteur `Layout`, `PickBottom`, `EstimateOffset`,
+  `BuildSideScanMosaic`, `ImportSideScan`). Le traitement est **par lot** et la navigation est **celle du
+  journal** (position Mercator Lowrance arrondie au mètre, interpolée dans le temps, route lissée, cap tiré de la
+  route) : le calcul de la mosaïque (étapes 3 à 5 de `BuildSideScanMosaic`) est entrelacé avec cette navigation.
+- **Dépendances BathyView** : `ImportSideScan` (base `BathyDb`, `PointCloud`, `Datum`) ; `EstimateTrackOffset`
+  (triangulation `Triangulate` / delaunator de BathyView) ; `WebMerc` (tuiles WebMercator) et `GeoTiff`
+  (lecture seulement : aucun écrivain GeoTIFF dans le dépôt).
+- **Contrat C2** : colonnes `bi`, `e1`, `e2`, `chan`, `f_khz` déjà dans le `.hbj` (masque bits 2 à 6) et dans les
+  messages `soundings` ; `tiles` et `contacts` décrits (§ 4.3, § 4.4) mais **pas encore codés** dans `libs/c2`.
+- **Règle de la base** (architecture § 3, contrat C2 § 4 bis) : **BathyView est le seul écrivain** de la base ;
+  HydroBridge n'ouvre jamais un `.pdi`. La conception § 9 (« mosaïque écrite dans la base `.pdi` de la session »
+  par HydroBridge) est antérieure à cette règle : la mosaïque sort de HydroBridge en **tuiles `tiles`** (et en
+  GeoTIFF), BathyView la range dans **sa** base comme source de la session (DECISIONS 2026-12-07).
+- **HydroSim** (non modifié) : le set `essai_sl2.json` écrit bien deux journaux en même temps que les
+  instruments NMEA / NMEA 2000 et la vérité (`truth_nav.csv`) — vérifié le 2026-12-07 (180 s : `hds_pro.sl2`
+  voies 0, 1, 2, 5 ; `elite.sl2` voies 0, 2 ; 900 trames par voie). Ce qu'il ne simule pas, à vérifier en T14c :
+  un décalage ou une dérive de l'horloge de l'écran (Q46 h).
+
+### Principes
+
+1. **Une seule implémentation** : tout le traitement sonar va dans `libs/sonar` (lecture, détection du fond,
+   recalage, mosaïque, attributs, rendu de l'échogramme) ; HydroBridge y ajoute la navigation de son brut et
+   l'interface ; BathyView y garde son import direct (sans HydroBridge, conception § 7.4 point 4) et la base.
+2. La **navigation** entre dans `libs/sonar` par une **interface** (« position, cap, attitude à l'instant t ») :
+   navigation du journal (comportement d'aujourd'hui, BathyView et repli) ou navigation de HydroBridge
+   (post-traitement). Même mosaïque, même code.
+3. **Non-régression** : les empreintes de `test_sonar` (T14a) restent identiques tant que la navigation du journal
+   est utilisée ; un écart voulu est noté et ses nouvelles empreintes relevées.
+4. Données d'essai : HydroSim (`essai_sl2.json`, vérité terrain), journaux synthétiques ; jamais `DATAtest` ;
+   un vrai journal de l'auteur seulement avec son accord écrit (Q46 e).
+5. Le post-traitement suit la règle « brut immuable + recette + éditions = résultat » : journal et brut MCAP
+   jamais modifiés ; recette « sonar » (versions, recalage, réglages, empreinte) écrite avec chaque résultat.
+
+### Découpage
+
+| Étape | Contenu | `libs/` | HydroBridge | BathyView | Essais | Fait quand |
+|---|---|---|---|---|---|---|
+| **T14a** | `libs/sonar` à l'identique | `sonar` : `LogDepths`, `SideScan` (sauf `ImportSideScan`) | — (compile, essais `libs`) | appelle `libs/sonar` (`using`) ; garde `ImportSideScan`, GPX, `EstimateTrackOffset` | `sonar` : essais repris, empreintes d'avant le déplacement, journaux HydroSim, traductions | **fait le 2026-12-07** (état ci-dessous) |
+| **T14b** | lecteur unique `SonarLog`, ping par ping | `sonar/SonarLog` : index des trames (toutes voies), itération ping par ping et accès par heure ; champs : voie, fréquence, portée haute / basse, échantillons, profondeur, position, vitesse, route, cap, heure absolue (date de la 1re trame + ms), température, réglages lus ; `.sl2` et `.sl3` (entête SL3 de taille variable) ; `ReadSonarLogSamples` et `BuildSideScanMosaic` réécrits dessus | — (pas encore d'interface) | aucun changement visible | comparaison trame par trame avec `sllib` (lecteur Python déjà installé avec HydroSim, celui de `hydrosim sonarlog`) sur des journaux HydroSim (outil `tools/sonarlog_check.py`, lancé si l'environnement HydroSim est là) ; **empreintes T14a inchangées** ; journaux tronqués, trames de taille fausse, voie inconnue (→ 255) | `SonarLog` lit tous les champs des deux formats, mêmes valeurs que `sllib` ; les deux anciens lecteurs retirés ; empreintes identiques ; 0 avertissement, CI verte |
+| **T14c** | recalage journal ↔ navigation de HydroBridge | `sonar/TimeAlign` : décalage et dérive entre l'heure du journal et l'heure GNSS, par (1) l'heure du journal (date de la 1re trame), (2) corrélation des profondeurs du journal avec celles du brut (même transducteur vu par HydroBridge), (3) à défaut, corrélation des routes ; qualité du recalage ; repli : navigation du journal | piste de navigation tirée du brut par la recette (position au point de référence, cap, assiette, pilonnement, heure GNSS, qualité) ; commande de post-traitement selon **Q46 a** ; décalage et dérive écrits dans la recette « sonar » | — | HydroSim `essai_sl2.json` : journal + brut de la même exécution, vérité `truth_nav.csv` ; heure du journal décalée et dérivée artificiellement sur une **copie** (essai, sans toucher HydroSim, Q46 h) ; écart retrouvé < 0,05 s ; repli essayé (journal sans profondeur commune) | décalage retrouvé sur HydroSim ; repli et qualité visibles dans la recette et la sortie de la commande ; Q46 a et g appliquées |
+| **T14d** | mosaïque en post-traitement avec la navigation de HydroBridge | `sonar` : navigation par interface (journal ou HydroBridge), cap compas, bras de levier sonde / référence, roulis ; `libs/geo` (nouvelle) : tuiles WebMercator reprises de `WebMerc` de BathyView (une seule implémentation) ; écrivain GeoTIFF (niveaux 8 bits, emprise WGS84) | mosaïque de session calculée à la demande ; export GeoTIFF (contrat C2 § 4 bis point 4) | importe le GeoTIFF comme toute imagerie (existant) ; `WebMerc` pris dans `libs/geo` | HydroSim : position d'une cible ou d'un haut-fond du set retrouvée mieux qu'avec la navigation du journal (arrondi au mètre) ; empreintes T14a inchangées avec la navigation du journal ; GeoTIFF relu par le lecteur de BathyView | mosaïque recalée sur la vérité HydroSim, GeoTIFF importable dans BathyView |
+| **T14e** | tuiles `tiles` vers BathyView (base `.pdi` de session) | `c2` : messages `tiles` et binaires joints (§ 4.3, § 4.4 : tuiles 256 × 256, 8 bits, zlib), `fetch` d'une emprise ; client du direct qui les reçoit | envoi de la mosaïque calculée (`"replay":true`, `final`) par le service ou la commande `--servir` ; `status.products` | range les tuiles dans **sa** base (source « session » de la mosaïque, simulée si besoin), pyramide, redessin ; convertie en source normale comme les sondes | `c2` : aller-retour, trou de `seq`, binaire inattendu ; `hydrobridge_ws` : mosaïque servie et relue identique ; `bathyview_core` : tuiles rangées = GeoTIFF importé | une mosaïque post-traitée apparaît dans BathyView sans import manuel ; contrat C2 point 14 et 18 tranchés (cadence, taille des lots) |
+| **T14f** | attributs de fond `bi`, `e1`, `e2` | `sonar/BottomAttributes` : fenêtre autour du fond détecté (voie primaire : `bi`, `e1`, `e2` ; DownScan : `bi`), 2e écho vers deux fois la profondeur ; normalisation nommée (Q46 d) ; détection du fond de PersonalDepth comme base, contrôle par celle de l'appareil | sondes du journal (voies 0 et 2) positionnées avec sa navigation, écrites dans un `.hbj` de post-traitement avec `bi`, `e1`, `e2`, `chan`, `f_khz` (masque bits 2 à 6) et dans les messages `soundings` | couches d'attributs mises en grille à partir des sondes (contrat § 4 bis point 5), affichage selon **Q46 c** | HydroSim : la dureté du set (fond dur / meuble, si le set en a ; sinon synthétique) se retrouve dans `e1` / `e2` ; `.hbj` relu par `tools/hbj.py` (lecture croisée) | sondes avec attributs dans le `.hbj` et le direct rejoué ; couches visibles dans BathyView |
+| **T14g** | échogramme en relecture | `sonar/Echogram` : colonnes d'un intervalle de temps pour une voie (rééchantillonnage, palette), fond détecté | lieu et commandes selon **Q46 b** (proposé : page web, panneau « Échogramme » ; images servies par l'interface de commande) | selon Q46 b (curseur sur la carte : message de curseur, conception § 13 A7) | rendu d'un journal HydroSim comparé à des images de référence ; essai de la page (`hydrobridge_page_js`) | panneau utilisable sur les journaux HydroSim, curseur temporel |
+
+Chaque étape : 0 avertissement (MSVC x86 et x64, WSL GCC et Clang), CI verte, `docs/libs/sonar.md`, journaux
+« Non publié » et `DECISIONS.md` à jour. Traductions : dès que HydroBridge appelle `libs/sonar` (T14c), ses
+tables `LangEn.inc` / `LangRu.inc` reçoivent les messages de `libs/sonar` et `tools/check_lang.py` lit aussi
+`libs/sonar`. Ordre : T14b, puis T14c (après Q46 a, g, h), T14d, T14e, T14f (après Q46 c, d), T14g (après Q46 b) ;
+T14f peut passer avant T14d si l'auteur préfère les attributs à la mosaïque.
+
+## État
+
+- **2026-12-07** : plan et découpage écrits (ci-dessus) ; questions **Q46** écrites dans `docs/A-VALIDER.md` ;
+  **T14a fait** : `libs/sonar` (`bathycore::sonar`), BathyView l'appelle, essai `sonar`. Empreintes identiques à
+  celles d'avant le déplacement sur MSVC x86, MSVC x64, GCC 14 et Clang 19 (WSL Debian) ; journaux HydroSim lus
+  (30 pings par voie, comme `hydrosim sonarlog`). Voir `docs/libs/sonar.md`.

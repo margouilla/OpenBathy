@@ -50,3 +50,21 @@ vérifie qu'il est à jour.
 | `simule_deflate.zip`, `simule_stocke.zip` | 5 fichiers (dont `sous/dossier/données été.txt` et un fichier vide) et un dossier vide ; deflate / stockés |
 | `simule_lzma2.7z`, `simule_lzma_bcj.7z`, `simule_copie.7z`, `simule_delta.7z` | mêmes fichiers ; LZMA2 solide, LZMA + BCJ, copie, Delta non solide |
 | `simule_noms_dangereux.zip` | les mêmes, plus `../dehors.txt`, `/absolu.txt`, `C:/lecteur.txt`, `a/../../b.txt` (jamais écrits) |
+
+## `sonar/` : journaux sonar HydroSim (`.sl2`, SIMULÉS)
+
+`simule_hds_pro.sl2` (profil HDS : voies 0, 1, 2 et 5, 30 trames chacune) et `simule_elite.sl2` (profil Elite 4
+CHIRP : voies 0 et 2, 30 trames chacune) : les deux journaux d'une exécution de 6 s du set `essai_sl2.json` de
+HydroSim 0.1.0 (session `24da3451`), lancée le 2026-12-07 sans rien modifier ni écrire dans le dossier de HydroSim :
+
+```powershell
+cd D:\Bathymetry\Projets\HydroSim
+.venv\Scripts\python.exe -B -m hydrosim run sets\essai_sl2.json --fast --duration 6 `
+  --start 2026-11-26T10:00:00Z --quiet --out <dossier temporaire>
+.venv\Scripts\python.exe -B -m hydrosim sonarlog <dossier>\20261126_100000_Essai_sl2\hds_pro.sl2
+```
+
+Renommés seulement (`hds_pro.sl2` → `simule_hds_pro.sl2`, `elite.sl2` → `simule_elite.sl2`). Position de départ
+48,3801 N, 4,4923 W (rade de Brest, trajet d'essai de HydroSim) ; rien de personnel. Lus par l'essai `sonar` :
+nombre de trames et de pings comparé au résumé de `hydrosim sonarlog`, empreintes des sondes et de la mosaïque.
+SHA-256 : `simule_hds_pro.sl2` `0977ff1c…71b2df`, `simule_elite.sl2` `6df711b7…6a53`.

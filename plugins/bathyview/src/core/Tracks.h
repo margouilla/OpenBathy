@@ -21,7 +21,8 @@
 //     profondeur sous le transducteur de chaque ping est lue (pieds -> m),
 //     avec la position et l'heure ; l'image sonar est sautée. Un seul canal
 //     est gardé (primaire, sinon DownScan, sinon secondaire) et les pings
-//     d'une même position GPS sont réduits à leur médiane.
+//     d'une même position GPS sont réduits à leur médiane (lecture dans
+//     libs/sonar, bathycore::sonar::ReadSonarLogSamples).
 // Les sondes sont en WGS84, profondeurs positives en mètres. Le décalage
 // vertical de l'import (enfoncement du transducteur) et les hauteurs d'eau
 // observées (correction à l'heure de chaque sonde) s'appliquent.
@@ -32,32 +33,20 @@
 #include <vector>
 
 #include "PointCloud.h"
+#include "bathycore/sonar/LogDepths.h"
 
 namespace pd {
 
 bool IsTrackFile(const std::string& path);  // .gpx .sl2 .sl3
 
-struct TrackSample {
-  double lon, lat;
-  float depth;     // m, positive vers le bas, sous le transducteur
-  long long t;     // secondes UTC (0 : inconnue)
-  bool hasT;
-};
-
-struct TrackInfo {
-  std::string kind;       // « GPX », « SL2 », « SL3 »
-  long long records = 0;  // points (GPX) ou trames (sonar) lues
-  long long noDepth = 0;  // sans profondeur, ou profondeur nulle (fond non trouvé)
-  int channel = -1;       // sonar : canal gardé
-  long long pings = 0;    // sonar : pings du canal gardé
-};
+// Sonde d'une trace et résumé de lecture : ceux de libs/sonar (journaux .sl2 / .sl3), repris pour le GPX
+using TrackSample = bathycore::sonar::TrackSample;
+using TrackInfo = bathycore::sonar::TrackInfo;
 
 // Lecture brute (tests)
 bool ReadGpxSamples(const std::string& path, std::vector<TrackSample>& out, TrackInfo& info,
                     std::string& err);
-bool ReadSonarLogSamples(const std::string& path, std::vector<TrackSample>& out, TrackInfo& info,
-                         std::string& err, const ProgressFn& progress = nullptr,
-                         const std::atomic<bool>* cancel = nullptr);
+using bathycore::sonar::ReadSonarLogSamples;  // libs/sonar (T14a)
 
 // Décalage sonde / antenne le long de la route estimé sur les profondeurs
 // (« patch test » : sur une pente, les lignes de sens opposés ne donnent la

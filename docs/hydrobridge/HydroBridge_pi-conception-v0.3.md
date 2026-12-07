@@ -258,7 +258,7 @@ une source par `$source`), sources ignorées par connexion, recette 0.10, contra
 sur une vraie carte à faire, A-VALIDER Q43 ; recette 0.11 le 2026-12-07 : arrêts d'un serveur Signal K
 redatés à la cadence des sources, contrat C2 v0.17, A-VALIDER Q44 a), recette
 « direct », service autonome |
-| V2 | **reprise du code sonar de PersonalDepth** (§ 7.4) : `bathycore/sonar` à l'identique, lecteur unique `SonarLog`, recalage journal ↔ navigation, mosaïque en post-traitement avec la navigation HydroBridge, attributs de fond (`proto` 1.2), base `.pdi` de session + `TILES`, panneau échogramme en relecture |
+| V2 | **reprise du code sonar de PersonalDepth** (§ 7.4) : `bathycore/sonar` à l'identique, lecteur unique `SonarLog`, recalage journal ↔ navigation, mosaïque en post-traitement avec la navigation HydroBridge, attributs de fond (`proto` 1.2), base `.pdi` de session + `TILES`, panneau échogramme en relecture. **Plan et découpage** (tâche T14, 2026-12-07, `taches/T14-v2-sonar.md`) : T14a `libs/sonar` à l'identique, T14b lecteur unique `SonarLog`, T14c recalage journal ↔ navigation, T14d mosaïque avec la navigation de HydroBridge (GeoTIFF), T14e tuiles `tiles` rangées par BathyView (seul écrivain de la base : la « base `.pdi` de session » est la sienne, contrat C2 § 4 bis), T14f attributs de fond, T14g échogramme ; A-VALIDER Q46. **T14a fait** le 2026-12-07 : `libs/sonar` (`LogDepths`, `SideScan`), BathyView l'appelle, mosaïque identique pixel pour pixel (empreintes d'avant le déplacement), journaux HydroSim lus |
 | V3 | mosaïque en direct (égalisation causale), sonars ouverts en direct (Omniscan, Ping), contacts + `CONTACTS`, Humminbird / `.RSD` puis XTF / JSF, exports recherche, classification |
 
 ## 13. Points à trancher

@@ -57,6 +57,7 @@
 #include "bathycore/util/Uuid.h"
 #include "../src/core/Tracks.h"
 #include "../src/core/SideScan.h"
+#include "sonar_synth.h"
 #include "../src/core/Shoreline.h"
 #include "bathycore/util/Json.h"
 #include "bathycore/util/Sha256.h"
@@ -293,75 +294,13 @@ int main(int argc, char** argv) {
     CHECK(used == s->level - 3 && mean > 0.25 && mean < 0.75);
     std::printf("Base d'imagerie .pdi (fond écarté, étirement, moyenne) : OK\n");
   }
-  {  // Sonar latéral SL3 (canal 5) : mosaïque géoréférencée
-    // Bateau vers le nord à 1 m/s, GPS à 1 Hz, pings à 10 Hz, 10 m d'eau,
-    // portée ±40 m ; fond 60 jusqu'à 30 m au sol, bruit (5) au-delà ; cible
-    // brillante à tribord, 20 m au sol, 100 m après le départ ; un parasite
-    // sur un seul ping à bâbord.
+  {  // Sonar latéral SL3 (canal 5) : versement dans la base d'imagerie (lecture et mosaïque : libs/sonar,
+     // essai tests/libs/test_sonar.cpp, même journal synthétique)
+    const sonar_synth::SideScanTrack sst;
     const std::string f = Tmp("pd_sidescan.sl3");
-    const double lon0 = -4.5, lat0 = 48.3, R = 6356752.3142, depth = 10, range = 40;
-    const int n = 400, pings = 2000;
-    {
-      std::vector<uint8_t> F(8, 0);
-      const uint16_t hdr[4] = {3, 1, 3200, 0};
-      std::memcpy(F.data(), hdr, 8);
-      uint32_t idx = 0;
-      for (int k = 0; k < pings; ++k) {
-        const int gps = k / 10;  // position du dernier point GPS (1 Hz)
-        const double lat = lat0 + gps * 1.0 / 111194.92664;
-        std::vector<uint8_t> h(168 + 2 * n, 0);
-        const uint32_t pos = (uint32_t)F.size();
-        const uint16_t size = (uint16_t)h.size(), ch = 5, pk = (uint16_t)(2 * n);
-        const float up = (float)(-range / 0.3048), lo = (float)(range / 0.3048), ft = (float)(depth / 0.3048);
-        const int32_t e = (int32_t)std::lround(lon0 * M_PI / 180 * R);
-        const int32_t nn = (int32_t)std::lround(R * std::log(std::tan(M_PI / 4 + lat * M_PI / 360)));
-        const int32_t ms = k * 100;
-        const float cog = 0.f;
-        std::memcpy(&h[0], &pos, 4); std::memcpy(&h[8], &size, 2); std::memcpy(&h[12], &ch, 2);
-        std::memcpy(&h[16], &idx, 4); std::memcpy(&h[20], &up, 4); std::memcpy(&h[24], &lo, 4);
-        std::memcpy(&h[44], &pk, 2); std::memcpy(&h[48], &ft, 4); std::memcpy(&h[92], &e, 4);
-        std::memcpy(&h[96], &nn, 4); std::memcpy(&h[104], &cog, 4); std::memcpy(&h[124], &ms, 4);
-        ++idx;
-        const double along = k * 0.1;
-        for (int side = 0; side < 2; ++side)
-          for (int j = 0; j < n; ++j) {
-            const double r = (j + 0.5) * range / n;
-            const double g = r > depth ? std::sqrt(r * r - depth * depth) : -1;
-            int v = 20;  // colonne d'eau
-            if (g >= 0) v = g < 30 ? 55 + (int)((j * 7 + k * 13) % 11) : 4 + (j + k) % 3;
-            if (side == 1 && std::fabs(g - 20) < 1.0 && std::fabs(along - 100) < 1.5) v = 250;
-            if (side == 0 && k == 500 && j > 150 && j < 170) v = 255;  // parasite
-            h[168 + (side == 0 ? n - 1 - j : n + j)] = (uint8_t)v;
-          }
-        F.insert(F.end(), h.begin(), h.end());
-      }
-      FILE* o = std::fopen(f.c_str(), "wb");
-      std::fwrite(F.data(), 1, F.size(), o);
-      std::fclose(o);
-    }
-    CHECK(IsSonarLogFile(f));
-    SideScanMosaic m;
-    SideScanInfo si;
+    const double lon0 = sst.lon0, lat0 = sst.lat0;
+    CHECK(sonar_synth::WriteSideScanTrack(f, sst));
     std::string err;
-    CHECK(BuildSideScanMosaic(f, SideScanOptions{}, m, si, err));
-    std::printf("sonar latéral : %lld pings, portée %.1f m, pixel %.2f m, route %.3f km, %lld pixels, étirement %.1f – %.1f\n",
-                si.used, si.rangeM, si.pixel, si.lengthKm, si.pixels, si.lo, si.hi);
-    CHECK(si.kind == "SL3" && si.pings == pings && si.used > pings - 20 && std::fabs(si.rangeM - range) < 0.1);
-    CHECK(std::fabs(si.pixel - 0.1) < 1e-9 && std::fabs(si.lengthKm - 0.1999) < 0.002);
-    CHECK(si.picked > pings - 50);  // hauteur lue sur l'image (premier écho du fond)
-    // cible : centre des pixels brillants à 20 m à l'est de la route, 100 m au nord
-    const double kx = 111194.92664 * std::cos(lat0 * M_PI / 180);
-    double sx = 0, sy = 0, cnt = 0, far = 0, port500 = 0;
-    m.forEach([&](double lon, double lat, float v) {
-      const double x = (lon - lon0) * kx, y = (lat - lat0) * 111194.92664;
-      if (std::fabs(x) > 33) ++far;  // au-delà de la portée utile (bruit coupé)
-      if (v > 200) { sx += x; sy += y; ++cnt; }
-      if (x < -5 && x > -20 && std::fabs(y - 50) < 0.3 && v > 200) ++port500;
-    });
-    CHECK(cnt > 50);
-    const double tx = sx / std::max(1.0, cnt), ty = sy / std::max(1.0, cnt);
-    std::printf("cible : %.0f pixels, x %.2f m, y %.2f m ; hors portée %.0f\n", cnt, tx, ty, far);
-    CHECK(std::fabs(tx - 20) < 0.6 && std::fabs(ty - 100) < 0.8 && far == 0 && port500 == 0);
     // import dans la base d'imagerie
     const std::string folder = Tmp("pd_test_sss");
     std::filesystem::remove_all(folder);
@@ -376,111 +315,7 @@ int main(int argc, char** argv) {
     const DbSource* d = img.source(id);
     CHECK(d && d->vunit == pd::tr("niveau") && std::fabs(d->res - 0.1) < 1e-9 && d->vhi > d->vlo &&
           d->latMax > lat0 + 0.0015 && d->lonMax > lon0 + 0.0003);
-    std::printf("Sonar latéral SL3 (mosaïque, distance au sol, parasites, portée utile) : OK\n");
-  }
-  {  // Sonar latéral : décalage antenne GPS / sonde estimé sur des lignes en sens opposés
-    // Levé en allers-retours (4 lignes nord / sud, 20 m d'écart) ; la sonde est
-    // 3 m en arrière de l'antenne et 1 m sur tribord ; fond texturé
-    const std::string f = Tmp("pd_sidescan_lines.sl3");
-    const double lon0 = -4.5, lat0 = 48.3, R = 6356752.3142, depth = 8, range = 40;
-    const double kx = 111194.92664 * std::cos(lat0 * M_PI / 180), ky = 111194.92664;
-    const double offF = -3, offS = 1;
-    auto hash = [](int a, int b) {
-      uint32_t h = (uint32_t)a * 73856093u ^ (uint32_t)b * 19349663u;
-      h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
-      return (h & 0xffff) / 65535.0;
-    };
-    auto field = [&](double x, double y) {  // bruit de valeurs, mailles de 1,5 m
-      const double u = x / 1.5, v = y / 1.5;
-      const int i = (int)std::floor(u), j = (int)std::floor(v);
-      const double a = u - i, b = v - j;
-      const double h = hash(i, j) * (1 - a) * (1 - b) + hash(i + 1, j) * a * (1 - b) +
-                       hash(i, j + 1) * (1 - a) * b + hash(i + 1, j + 1) * a * b;
-      return 40 + 80 * h;
-    };
-    const int n = 400;
-    {
-      std::vector<uint8_t> F(8, 0);
-      const uint16_t hdr[4] = {3, 1, 3200, 0};
-      std::memcpy(F.data(), hdr, 8);
-      uint32_t idx = 0;
-      int ms = 0;
-      for (int line = 0; line < 4; ++line) {
-        const bool north = line % 2 == 0;
-        const double lx = line * 20.0;  // abscisse de la ligne (m, est)
-        const double hdg = north ? 0 : M_PI;
-        const double fx = std::sin(hdg), fy = std::cos(hdg), sx = std::cos(hdg), sy = -std::sin(hdg);
-        for (int k = 0; k < 1500; ++k, ms += 100) {
-          // sonde : x = lx, y le long de la ligne ; antenne = sonde − décalage
-          const double ty = north ? k * 0.1 : 150 - k * 0.1;
-          const int kg = (k / 10) * 10;  // dernier point GPS (1 Hz)
-          const double gy = (north ? kg * 0.1 : 150 - kg * 0.1);
-          const double ax = lx - offF * fx - offS * sx, ay = gy - offF * fy - offS * sy;
-          const double lat = lat0 + ay / ky, lon = lon0 + ax / kx;
-          std::vector<uint8_t> h(168 + 2 * n, 0);
-          const uint32_t pos = (uint32_t)F.size();
-          const uint16_t size = (uint16_t)h.size(), ch = 5, pk = (uint16_t)(2 * n);
-          const float up = (float)(-range / 0.3048), lo = (float)(range / 0.3048), ft = (float)(depth / 0.3048);
-          const int32_t e = (int32_t)std::lround(lon * M_PI / 180 * R);
-          const int32_t nn = (int32_t)std::lround(R * std::log(std::tan(M_PI / 4 + lat * M_PI / 360)));
-          const float cog = (float)hdg;
-          std::memcpy(&h[0], &pos, 4); std::memcpy(&h[8], &size, 2); std::memcpy(&h[12], &ch, 2);
-          std::memcpy(&h[16], &idx, 4); std::memcpy(&h[20], &up, 4); std::memcpy(&h[24], &lo, 4);
-          std::memcpy(&h[44], &pk, 2); std::memcpy(&h[48], &ft, 4); std::memcpy(&h[92], &e, 4);
-          std::memcpy(&h[96], &nn, 4); std::memcpy(&h[104], &cog, 4); std::memcpy(&h[124], &ms, 4);
-          ++idx;
-          for (int side = 0; side < 2; ++side)
-            for (int j = 0; j < n; ++j) {
-              const double r = (j + 0.5) * range / n;
-              int v = 15;
-              if (r > depth) {
-                const double g = std::sqrt(r * r - depth * depth), sg = side == 0 ? -1 : 1;
-                v = g < 30 ? (int)field(lx + sg * g * sx, ty + sg * g * sy) : 4;
-              }
-              h[168 + (side == 0 ? n - 1 - j : n + j)] = (uint8_t)v;
-            }
-          F.insert(F.end(), h.begin(), h.end());
-        }
-        ms += 20000;  // demi-tour
-      }
-      FILE* o = std::fopen(f.c_str(), "wb");
-      std::fwrite(F.data(), 1, F.size(), o);
-      std::fclose(o);
-    }
-    SideScanMosaic m;
-    SideScanInfo si;
-    std::string err;
-    SideScanOptions so;
-    so.pixel = 0.25;
-    CHECK(BuildSideScanMosaic(f, so, m, si, err));
-    std::printf("décalage estimé : avant %.2f m, tribord %.2f m (corrélation %.2f, %s)\n", si.offsetFwd, si.offsetStbd,
-                si.offsetScore, si.offsetAuto ? "estimé" : "non estimé");
-    CHECK(si.offsetAuto && std::fabs(si.offsetFwd - offF) < 0.35 && std::fabs(si.offsetStbd - offS) < 0.35);
-    // mosaïque recalée : écart au fond vrai plus faible qu'avec un décalage nul
-    auto err2 = [&](const SideScanMosaic& mm) {
-      double e = 0, c = 0, mean = 0;
-      mm.forEach([&](double, double, float v) { mean += v; ++c; });
-      mean /= std::max(1.0, c);
-      double fm = 0;
-      long long fc = 0;
-      mm.forEach([&](double lon, double lat, float) {
-        fm += field((lon - lon0) * kx, (lat - lat0) * ky); ++fc; });
-      fm /= std::max<long long>(1, fc);
-      mm.forEach([&](double lon, double lat, float v) {
-        const double x = (lon - lon0) * kx, y = (lat - lat0) * ky;
-        if (y < 10 || y > 140) return;
-        e += std::fabs((v - mean) - (field(x, y) - fm));
-      });
-      return e / std::max(1.0, c);
-    };
-    SideScanMosaic m0;
-    SideScanInfo s0;
-    so.autoOffset = false;
-    CHECK(BuildSideScanMosaic(f, so, m0, s0, err) && s0.offsetFwd == 0 && !s0.offsetAuto);
-    const double e1 = err2(m), e0 = err2(m0);
-    std::printf("écart moyen au fond : %.1f recalé, %.1f sans décalage\n", e1, e0);
-    CHECK(e1 < 0.7 * e0);
-    std::printf("Sonar latéral : décalage antenne / sonde estimé sur les allers-retours : OK\n");
+    std::printf("Sonar latéral SL3 : versement dans la base d'imagerie : OK\n");
   }
   {  // Traces de sondeur : décalage sonde / antenne (patch test sur les profondeurs, valeurs saisies)
     // Allers-retours nord / sud tous les 15 m au-dessus d'une cuvette (pente
@@ -1966,6 +1801,37 @@ int main(int argc, char** argv) {
     pd::SetLanguage(pd::kFrench);
     std::printf("Fichiers de traduction .po : OK\n");
   }
+  {  // messages de libs/sonar (T14a) : traduits par la table de BathyView (pd::tr donné à util::SetTranslator)
+    static const char* const en[][2] = {
+#include "../src/core/LangTable.inc"
+    };
+    static const char* const ru[][2] = {
+#include "../src/core/LangTableRu.inc"
+    };
+    const char* const msgs[] = {"Impossible d'ouvrir ", "Journal sonar non reconnu (formats SL2 et SL3)",
+                                "Journal sonar sans canal de profondeur (primaire, DownScan, secondaire)",
+                                "lecture du sonar latéral", "assemblage de la mosaïque",
+                                "Journal sans sonar latéral (canal SideScan / StructureScan absent)",
+                                "Journal sans position GPS", "Lecture du journal interrompue",
+                                "Sonar latéral sans position, cap ou hauteur au-dessus du fond utilisables"};
+    for (const char* m : msgs) {
+      bool inEn = false, inRu = false;
+      for (const auto& x : en) inEn |= std::strcmp(x[0], m) == 0;
+      for (const auto& x : ru) inRu |= std::strcmp(x[0], m) == 0;
+      if (!inEn || !inRu) std::printf("message de libs/sonar sans traduction : %s\n", m);
+      CHECK(inEn && inRu);
+    }
+    const std::string bad = Tmp("pd_pas_sonar.sl2");
+    if (FILE* f = std::fopen(bad.c_str(), "wb")) { std::fputs("ceci n'est pas un journal sonar", f); std::fclose(f); }
+    std::vector<TrackSample> ts;
+    TrackInfo ti;
+    std::string e;
+    pd::SetLanguage(pd::kEnglish);
+    const bool r = ReadSonarLogSamples(bad, ts, ti, e);
+    pd::SetLanguage(pd::kFrench);
+    CHECK(!r && e == "Sonar log not recognised (SL2 and SL3 formats)");
+    std::printf("Messages de libs/sonar traduits (anglais, russe) : OK\n");
+  }
   {  // interpolation entre les lignes d'un levé monofaisceau, à l'import
     std::string err;
     DepthTile a, b;
@@ -2717,40 +2583,13 @@ int main(int argc, char** argv) {
     PointCloud pc;
     CHECK(LoadTrack(gpx, lo, pc, err) && pc.size() == 2 && std::fabs(pc.z[1] - 0.96f) < 1e-5 &&
           pc.tMin == 1659836642LL);
-    // SL2 : 2 positions, 3 pings primaires sur la première (médiane), 1 secondaire
+    // SL2 : lecture dans libs/sonar (essai tests/libs/test_sonar.cpp) ; ici, le nuage de LoadTrack
     const std::string sl2 = Tmp("pd_sonar.sl2");
-    {
-      std::vector<uint8_t> F(8, 0);
-      const uint16_t hdr[4] = {2, 2, 3200, 1};
-      std::memcpy(F.data(), hdr, 8);
-      const double R = 6356752.3142;
-      auto frame = [&](int ch, float ft, double lon, double lat, int ms, uint32_t date) {
-        std::vector<uint8_t> h(144 + 16, 0);
-        const uint32_t pos = (uint32_t)F.size();
-        const uint16_t size = (uint16_t)h.size(), c = (uint16_t)ch;
-        const int32_t e = (int32_t)std::lround(lon * M_PI / 180 * R);
-        const int32_t n = (int32_t)std::lround(R * std::log(std::tan(M_PI / 4 + lat * M_PI / 360)));
-        std::memcpy(&h[0], &pos, 4); std::memcpy(&h[28], &size, 2); std::memcpy(&h[32], &c, 2);
-        std::memcpy(&h[60], &date, 4); std::memcpy(&h[64], &ft, 4);
-        std::memcpy(&h[108], &e, 4); std::memcpy(&h[112], &n, 4); std::memcpy(&h[140], &ms, 4);
-        F.insert(F.end(), h.begin(), h.end());
-      };
-      frame(0, 10.f, 31.7, 61.37, 0, 1620821817u);
-      frame(1, 99.f, 31.7, 61.37, 0, 0);
-      frame(0, 30.f, 31.7, 61.37, 100, 100);
-      frame(0, 20.f, 31.7, 61.37, 200, 200);
-      frame(0, 0.f, 31.701, 61.371, 1500, 1500);  // fond non trouvé
-      frame(0, 40.f, 31.701, 61.371, 1600, 1600);
-      FILE* f = std::fopen(sl2.c_str(), "wb");
-      std::fwrite(F.data(), 1, F.size(), f);
-      std::fclose(f);
-    }
-    ts.clear();
-    CHECK(ReadSonarLogSamples(sl2, ts, ti, err) && ti.kind == "SL2" && ti.records == 6 && ti.channel == 0 &&
-          ti.pings == 5 && ti.noDepth == 1 && ts.size() == 2);
-    CHECK(std::fabs(ts[0].depth - 20 * 0.3048f) < 1e-4 && std::fabs(ts[1].depth - 40 * 0.3048f) < 1e-4);
-    CHECK(std::fabs(ts[0].lon - 31.7) < 2e-5 && std::fabs(ts[0].lat - 61.37) < 2e-5 && ts[0].t == 1620821817LL &&
-          ts[1].t == 1620821819LL);
+    CHECK(sonar_synth::WriteSl2Depths(sl2));
+    pc = PointCloud();
+    TrackInfo tsl;
+    CHECK(LoadTrack(sl2, lo, pc, err, nullptr, nullptr, &tsl) && tsl.kind == "SL2" && tsl.pings == 5 &&
+          pc.size() == 2 && std::fabs(pc.z[0] - (20 * 0.3048f + 0.4f)) < 1e-4 && pc.tMin == 1620821817LL);
     std::printf("Traces GPX et SL2 : OK\n");
   }
   {  // Écran tourné (route / cap en haut) : l'échelle ne dépend pas de l'angle

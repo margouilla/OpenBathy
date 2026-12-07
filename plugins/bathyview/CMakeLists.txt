@@ -113,7 +113,7 @@ endif()
 set_target_properties(pd_core PROPERTIES POSITION_INDEPENDENT_CODE ON
   CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 find_package(Threads REQUIRED)
-target_link_libraries(pd_core PUBLIC Threads::Threads pd_thirdparty bathycore::util bathycore::model)
+target_link_libraries(pd_core PUBLIC Threads::Threads pd_thirdparty bathycore::util bathycore::model bathycore::sonar)
 
 if(PD_WITH_GDAL)
   find_package(GDAL QUIET)
@@ -131,6 +131,7 @@ if(PD_BUILD_TESTS)
   add_executable(test_core ${OPENBATHY_ROOT}/tests/bathyview/test_core.cpp)
   target_link_libraries(test_core PRIVATE pd_core)
   target_compile_definitions(test_core PRIVATE PD_TEST_DATA="${OPENBATHY_ROOT}/tests/bathyview/data")
+  target_include_directories(test_core PRIVATE ${OPENBATHY_ROOT}/tests/libs)  # sonar_synth.h (journaux synthétiques)
   add_test(NAME bathyview_core COMMAND test_core 400000)
   # un blocage (ex. boucle sans fin de la triangulation) fait échouer le test
   # au lieu de tenir la compilation des heures ; PD_TEST_LIGHT=1 : version

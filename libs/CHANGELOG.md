@@ -2,6 +2,23 @@
 
 ## Non publié
 
+### 2026-12-07 — `sonar` : journaux d'écran `.sl2` / `.sl3` repris de BathyView (T14a)
+
+- Nouvelle bibliothèque **`bathycore::sonar`** (`libs/sonar`, dépend de `util`), reprise **à l'identique** du code
+  de BathyView (lui-même venu de PersonalDepth) ; seuls changent l'espace de noms, la traduction des messages
+  (`util::Tr`) et la taille du fichier (`util::FileSize`) :
+  - `LogDepths.h` : `ReadSonarLogSamples`, `TrackSample`, `TrackInfo` (profondeurs d'un journal, une voie gardée,
+    médiane par position GPS) ;
+  - `SideScan.h` : `IsSonarLogFile`, `SideScanOptions`, `SideScanInfo`, `SideScanMosaic`, `BuildSideScanMosaic`,
+    `EstimateSideScanOffset` (mosaïque de sonar latéral, décalage sonde / antenne).
+- Restent dans BathyView : `ImportSideScan` (versement dans la base `.pdi`), `EstimateTrackOffset` (s'appuie sur la
+  triangulation de BathyView), la lecture GPX et `LoadTrack`.
+- Essai **`sonar`** (`tests/libs/test_sonar.cpp`) : essais sonar repris de BathyView, empreintes SHA-256 des
+  résultats (mosaïque pixel pour pixel, résumé, décalages, sondes) **identiques à celles relevées avec le code
+  de BathyView avant le déplacement** (MSVC x86 et x64, GCC et Clang x86_64 ; les autres plateformes arrondissent
+  autrement et ne les comparent pas), journaux HydroSim simulés (`tests/libs/data/sonar/`, pings comptés comme
+  `hydrosim sonarlog`), messages traduits. Journaux synthétiques communs à BathyView : `tests/libs/sonar_synth.h`.
+
 ### 2026-12-04 — `c2` : `LiveSounding::tvu` (recette 0.9)
 
 - `c2` : `LiveSounding` garde `tvu` (incertitude verticale, NaN inconnue), lue dans la colonne `tvu` du message

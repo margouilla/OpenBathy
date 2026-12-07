@@ -4,6 +4,8 @@
 *.hbj binary
 *.mcap binary
 *.nc binary
+*.sl2 binary
+*.sl3 binary
 # données de référence des essais gardées octet pour octet
 tests/libs/data/** -text
 tests/hydrobridge/data/** -text

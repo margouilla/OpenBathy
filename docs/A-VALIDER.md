@@ -1706,3 +1706,108 @@ bouton « Demander l'accès » en redemande un.
   seule ; jeton gardé dans `hydrobridge.json` (champ `token`, lisible et copiable), jamais montré par la page ni
   écrit dans le brut. Essayé avec un faux serveur ; un essai sur votre signalk-server avec la sécurité activée
   reste possible (commandes PowerShell sur demande).
+
+## Q46 — 2026-12-07 — V2 : post-traitement des journaux sonar d'écran (§ 6.2, points 1, 2, 3, 4 et 5)
+
+Tâche T14 (plan et découpage : `docs/hydrobridge/taches/T14-v2-sonar.md`, section « Plan »). La V2 relit **après
+le levé** les journaux `.sl2` / `.sl3` de la carte mémoire de l'écran, avec la navigation enregistrée par
+HydroBridge (meilleure que le GPS de l'écran, arrondi au mètre et sans attitude) : sondes recalées, mosaïque de
+sonar latéral, dureté du fond, échogramme. Rappel des règles déjà décidées : HydroBridge n'écrit jamais dans la
+base de BathyView (la mosaïque lui arrive en tuiles `tiles` ou en GeoTIFF) ; le journal et le brut ne sont jamais
+modifiés. T14a (code sonar déplacé dans `libs/sonar`, sans changement visible) est fait ; les étapes suivantes
+attendent ces réponses.
+
+**a) Où se lance le post-traitement** (interface ; T14c).
+  1. **Commande `hydrobridge sonar <session> <journal…>`** (à côté de `info`, `rejeu`, `export`) : écrit dans le
+     dossier de la session un `.hbj` des sondes du journal (avec attributs) et un GeoTIFF de la mosaïque, et
+     affiche le recalage (décalage, dérive, qualité) ; `--servir` les envoie aussi à BathyView comme le fait
+     `rejeu --servir` (tuiles rangées dans la base sans import manuel, T14e). Conforme à l'architecture
+     (« post-traitement d'abord en ligne de commande, résultat vu dans BathyView »).
+  2. **Page web** : bouton « Journal sonar… » dans la carte de la session ; on choisit le fichier (envoyé depuis
+     le navigateur : plusieurs centaines de Mo à quelques Go par journal, long en Wi-Fi) ou, sur la machine de
+     HydroBridge, un chemin sur la carte mémoire ; avancement et résultat dans la page.
+  3. **Dossier surveillé** : tout journal déposé dans `<données>/sonar/` est traité avec la session qui le
+     couvre dans le temps.
+  4. **Depuis BathyView** : son import d'un `.sl2` / `.sl3` demande à HydroBridge (même machine ou réseau) de le
+     traiter avec sa navigation, puis reçoit le résultat.
+- **Recommandation** : 1 maintenant (T14c à T14e), 2 ensuite (même moteur, même résultat), 3 et 4 non pour
+  l'instant.
+
+**b) Où vit l'échogramme, ce qu'il montre, comment on s'y déplace** (interface ; T14g). Proposition :
+  1. **Page web de HydroBridge**, panneau « Échogramme » (conception : « panneau HydroBridge » ; marche sur
+     tablette, PC ou Raspberry Pi sans écran) :
+     - bandes empilées, temps de gauche à droite : primaire (2D), DownScan, latéral (bâbord au-dessus, tribord
+       au-dessous) ; seules les voies présentes dans le journal ; profondeur ou distance en ordonnée ;
+     - fond détecté par l'écran et par HydroBridge en traits fins ; palette grise, ambre (proche des écrans) ou
+       nuit (rouge, avec le bouton « Nuit ») ;
+     - déplacement : barre de temps de tout le journal (glisser), molette ou pincement pour zoomer dans le temps,
+       flèches pour avancer d'un écran ; un clic pose un **curseur** et affiche heure, position, profondeur,
+       fréquence, portée ;
+     - plus tard : le curseur montré sur la carte de BathyView (message de curseur, conception § 13 A7).
+  2. **BathyView** : fenêtre « Échogramme » dans OpenCPN, curseur directement sur la carte.
+  3. Les deux (même rendu, calculé par `libs/sonar`).
+- **Recommandation** : 1 (avec le curseur sur la carte plus tard) ; 2 seulement si vous relisez surtout dans
+  OpenCPN.
+
+**c) Ce que BathyView montre de la mosaïque et des attributs** (interface ; T14e, T14f).
+  - **Mosaïque** : comme l'imagerie d'aujourd'hui (couche d'imagerie, étirement 2–98 %, gestion des données) ;
+    source nommée « Sonar latéral <session> » ; rien de nouveau dans les réglages. D'accord / autre souhait.
+  - **Attributs** (`bi` intensité du fond, `e1` / `e2` dureté) :
+    1. **deux couches** « Intensité du fond » et « Dureté du fond » mises en grille par BathyView à partir des
+       sondes, chacune avec une rampe de couleurs étirée 2–98 % **par source** (jamais mélangées entre sondeurs,
+       voies ou réglages différents), légende « valeurs relatives » ;
+    2. seulement les sondes colorées selon l'attribut (sans grille) ;
+    3. rien dans BathyView pour l'instant (export seulement).
+  - **Import direct** d'un `.sl2` / `.sl3` dans BathyView sans HydroBridge (navigation du journal, comme
+    aujourd'hui) : **gardé tel quel** (conception § 7.4 point 4) / retiré.
+- **Recommandation** : mosaïque comme l'imagerie ; attributs option 1 ; import direct gardé.
+
+**d) Attributs de fond : normalisation** (compromis visible ; T14f). Les valeurs des journaux sont des niveaux
+d'affichage 8 bits, non étalonnés : elles ne se comparent qu'à appareil, voie, fréquence et réglages égaux
+(contrat C2 § 2).
+  1. **Normalisées selon la profondeur** (perte par divergence ; et changements de gain quand le journal les
+     donne), étape nommée dans la recette ; la valeur brute se recalcule toujours depuis le journal.
+  2. Brutes (moyenne des échantillons dans la fenêtre du fond), sans normalisation.
+  3. Les deux, au choix dans BathyView (deux couches de plus).
+- **Recommandation** : 1 ; BathyView indique « valeurs relatives, à comparer pour un même sondeur et une même
+  voie » dans la légende.
+
+**e) Fichiers d'essai réels** (publication et vie privée). Un journal réel contient vos positions, dates et
+heures (port d'attache, sorties). Avez-vous des `.sl2` / `.sl3` que vous acceptez de **mettre dans le dépôt
+public** ?
+  1. Oui, des fichiers choisis par vous (lesquels ; accord écrit ici, fichier par fichier).
+  2. **Non** : essais du dépôt sur HydroSim et journaux synthétiques seulement ; essais réels faits par vous chez
+     vous avec les commandes PowerShell que je donne (rien de vos fichiers ne quitte votre PC).
+  3. Un extrait coupé loin du port, positions décalées d'une valeur fixe (le format reste réel, les lieux non).
+- **Recommandation** : 2, et 3 seulement si un défaut n'apparaît qu'avec un vrai fichier.
+
+**f) Matériel** (§ 6.2 point 2). Pour viser juste dans les essais :
+  - votre écran (marque, modèle), sa sonde (2D, DownScan, StructureScan / latéral ; fréquences) ;
+  - l'écran envoie-t-il sa profondeur et sa position sur le NMEA 2000 (ou NMEA 0183) que HydroBridge écoute ?
+    (le recalage par les profondeurs en dépend) ; son GPS est-il interne ou une antenne externe ?
+  - l'heure de l'écran est-elle prise du GPS ?
+  - où lirez-vous la carte mémoire : sur le PC, ou sur le Raspberry Pi (un **lecteur microSD USB** serait alors
+    nécessaire) ?
+
+**g) Recalage impossible** (compromis visible ; T14c). Si ni l'heure du journal ni les profondeurs ni la route
+ne permettent un recalage sûr :
+  1. continuer avec la navigation du journal (comme aujourd'hui), avertissement dans la sortie, le résultat et la
+     recette ;
+  2. refuser, et demander un décalage donné à la main ;
+  3. **1, plus une option `--decalage <s>`** pour imposer le décalage (cas connus).
+- **Recommandation** : 3.
+
+**h) HydroSim** (amélioration nécessaire : à vous de dire). HydroSim écrit l'heure des journaux sans erreur
+d'horloge de l'écran. Pour essayer le recalage :
+  1. **décaler et faire dériver l'heure sur une copie du journal, dans l'essai** (HydroSim inchangé) ;
+  2. ajouter à HydroSim un décalage et une dérive de l'horloge de l'écran (réglages du set `essai_sl2.json`).
+- **Recommandation** : 1 maintenant ; 2 plus tard si les essais réels montrent des horloges d'écran plus
+  capricieuses (sauts, arrondis).
+
+**i) Temps et mémoire** (compromis visible). Le calcul garde les limites de BathyView : pixel automatique
+(portée / 400, de 0,1 à 1 m), élargi au-delà de 25 millions de pixels (≈ 150 Mo de mémoire). Le temps de calcul
+d'un gros journal sur PC et sur Raspberry Pi n'est pas encore mesuré : il le sera en T14d et vous sera donné.
+Garder ces limites (recommandé) / autre.
+
+- **Recommandation d'ensemble** : a 1 (puis 2) ; b 1 ; c mosaïque comme l'imagerie, attributs 1, import direct
+  gardé ; d 1 ; e 2 ; f vos réponses ; g 3 ; h 1 ; i garder.

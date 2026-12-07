@@ -1,4 +1,4 @@
-# OpenBathy - bibliothèques communes (libs/) : bathycore::util, bathycore::model ; code tiers dans deps/ (D13),
+# OpenBathy - bibliothèques communes (libs/) : bathycore::util, model, net, c2, sonar ; code tiers dans deps/ (D13),
 # en cibles à part. Construit depuis le CMakeLists.txt de la racine (OPENBATHY_ROOT).
 # Copyright (C) 2026 Marcaurelio Franzetti - GPL-2.0-or-later
 
@@ -118,6 +118,19 @@ set_target_properties(bathycore_c2 PROPERTIES POSITION_INDEPENDENT_CODE ON
   CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 add_library(bathycore::c2 ALIAS bathycore_c2)
 
+# ---- sonar : journaux d'écran Lowrance / Simrad / B&G (.sl2, .sl3) : profondeurs, mosaïque de sonar latéral,
+#      décalage sonde / antenne ; repris de BathyView à l'identique (T14a) ; dépend de util
+add_library(bathycore_sonar STATIC
+  sonar/include/bathycore/sonar/LogDepths.h
+  sonar/include/bathycore/sonar/SideScan.h
+  sonar/src/LogDepths.cpp
+  sonar/src/SideScan.cpp)
+target_include_directories(bathycore_sonar PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/sonar/include)
+target_link_libraries(bathycore_sonar PUBLIC bathycore::util)
+set_target_properties(bathycore_sonar PROPERTIES POSITION_INDEPENDENT_CODE ON
+  CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+add_library(bathycore::sonar ALIAS bathycore_sonar)
+
 # ---- essais
 if(OPENBATHY_LIBS_TESTS)
   set(_t ${OPENBATHY_ROOT}/tests/libs)
@@ -165,6 +178,12 @@ if(OPENBATHY_LIBS_TESTS)
   target_compile_definitions(test_model PRIVATE BATHYCORE_TEST_DATA="${_t}/data")
   add_test(NAME model COMMAND test_model --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_model)
 
+  # sonar : essais repris de BathyView, empreintes d'avant le déplacement (T14a), journaux HydroSim simulés
+  add_executable(test_sonar ${_t}/test_sonar.cpp ${_t}/sonar_synth.h)
+  target_link_libraries(test_sonar PRIVATE bathycore::sonar)
+  target_compile_definitions(test_sonar PRIVATE BATHYCORE_TEST_DATA="${_t}/data")
+  add_test(NAME sonar COMMAND test_sonar --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_sonar)
+
   # lecture croisée avec l'implémentation Python indépendante (tools/hbj.py)
   if(Python3_Interpreter_FOUND)
     # deps/ : copies sans modification, empreintes de deps/README.md (D13)
@@ -178,4 +197,5 @@ if(OPENBATHY_LIBS_TESTS)
     message(WARNING "Python >= 3.10 introuvable : essais « cross_python », « deps » et « exports » non lancés")
   endif()
   set_tests_properties(util model PROPERTIES TIMEOUT 300)
+  set_tests_properties(sonar PROPERTIES TIMEOUT 900)  # émulation qemu (armhf) : mosaïques et recalage lents
 endif()
