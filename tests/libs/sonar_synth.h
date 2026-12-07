@@ -38,6 +38,13 @@ namespace sonar_synth {
 constexpr double kLowranceR = 6356752.3142;
 constexpr double kDegM = 111194.92664;
 
+// trame ajoutée au journal (resize + memcpy : GCC 12 signale à tort un débordement sur vector::insert)
+inline void Append(std::vector<uint8_t>& F, const std::vector<uint8_t>& h) {
+  const size_t o = F.size();
+  F.resize(o + h.size());
+  std::memcpy(F.data() + o, h.data(), h.size());
+}
+
 inline bool WriteAll(const std::string& path, const std::vector<uint8_t>& F) {
   FILE* o = bathycore::util::OpenUtf8(path, "wb");
   if (!o) return false;
@@ -87,7 +94,7 @@ inline bool WriteSideScanTrack(const std::string& f, const SideScanTrack& s = Si
         if (side == 0 && k == 500 && j > 150 && j < 170) v = 255;  // parasite
         h[168 + (side == 0 ? n - 1 - j : n + j)] = (uint8_t)v;
       }
-    F.insert(F.end(), h.begin(), h.end());
+    Append(F, h);
   }
   return WriteAll(f, F);
 }
@@ -156,7 +163,7 @@ inline bool WriteSideScanLines(const std::string& f, const SideScanLines& s = Si
           }
           h[168 + (side == 0 ? n - 1 - j : n + j)] = (uint8_t)v;
         }
-      F.insert(F.end(), h.begin(), h.end());
+      Append(F, h);
     }
     ms += 20000;  // demi-tour
   }
@@ -178,7 +185,7 @@ inline bool WriteSl2Depths(const std::string& path) {
     std::memcpy(&h[0], &pos, 4); std::memcpy(&h[28], &size, 2); std::memcpy(&h[32], &c, 2);
     std::memcpy(&h[60], &date, 4); std::memcpy(&h[64], &ft, 4);
     std::memcpy(&h[108], &e, 4); std::memcpy(&h[112], &n, 4); std::memcpy(&h[140], &ms, 4);
-    F.insert(F.end(), h.begin(), h.end());
+    Append(F, h);
   };
   frame(0, 10.f, 31.7, 61.37, 0, 1620821817u);
   frame(1, 99.f, 31.7, 61.37, 0, 0);
