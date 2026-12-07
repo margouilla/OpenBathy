@@ -9,6 +9,8 @@
   (A-VALIDER Q44 a). Essai T12 : les sondes voisines des arrêts passent les seuils ordinaires (au plus 0,60 m en
   RTK fixe, contre 1,02 m avant). Sources irrégulières : profondeurs de la rafale marquées douteuses.
 - `rejeu` : ligne « serveur Signal K : arrêts, valeurs redatées, profondeurs douteuses ».
+- Page, carte *Direct* : avertissement « Pilonnement : aucun — le serveur Signal K ne le transmet pas… » quand une
+  connexion Signal K est active sans source de pilonnement depuis 30 s (A-VALIDER Q44 b).
 - Contrat C2 v0.17 (aucun changement de format).
 
 ### 2026-12-06 — Direct : messages livrés à la recette dans l'ordre du brut

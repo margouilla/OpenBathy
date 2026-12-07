@@ -97,6 +97,7 @@
   let who = { authorized: false, local: false, device: '', name: '' };
   let devices = [];
   let config = null;        // configuration reçue
+  let noHeaveSince = null;  // connexion Signal K active sans pilonnement depuis (ms, A-VALIDER Q44 b)
   let model = null;         // configuration en cours de modification
   let dirty = false;
   let editing = -1;         // connexion en cours de modification (-1 : aucune)
@@ -293,6 +294,18 @@
                  numFmt(x.order_refused)]);
     l.append(kv(rows));
     if (st.live.nav) l.append(el('p', null, navLine(st.live.nav)));
+    // A-VALIDER Q44 b : connexion Signal K active, pilonnement « automatique », aucune source de pilonnement
+    // depuis 30 s (signalk-server ne convertit pas le PGN 127252)
+    const skActive = st.sources.some((x) => x.signalk && x.state === 'active');
+    const heaveAuto = !(config && config.attitude && config.attitude.heave === 'none');
+    const nav = st.live.nav;
+    if (skActive && heaveAuto && nav && !nav.heave && !nav.pashr_variant_missing) {
+      if (noHeaveSince === null) noHeaveSince = Date.now();
+    } else {
+      noHeaveSince = null;
+    }
+    if (noHeaveSince !== null && Date.now() - noHeaveSince >= 30000)
+      l.append(el('p', { class: 'warn' }, T("Pilonnement : aucun — le serveur Signal K ne le transmet pas ; pour l'avoir, lisez aussi la dorsale NMEA 2000 (passerelle ou SocketCAN)")));
     // horloge, latences et écarts entre chemins (T10b, A-VALIDER Q37 a, b, e)
     if (st.live.clock) {
       const ck = st.live.clock;

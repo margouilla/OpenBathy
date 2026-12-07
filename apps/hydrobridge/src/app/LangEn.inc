@@ -454,6 +454,7 @@
     {"Signal K", "Signal K"},
     {"{0} messages illisibles", "{0} unreadable messages"},
     {"Aucune source vue sur le serveur", "No source seen on the server"},
+    {"Pilonnement : aucun — le serveur Signal K ne le transmet pas ; pour l'avoir, lisez aussi la dorsale NMEA 2000 (passerelle ou SocketCAN)", "Heave: none — the Signal K server does not provide it; to get it, also read the NMEA 2000 backbone (gateway or SocketCAN)"},
     {"ignorée", "ignored"},
     {"Source", "Source"},
     {"Origine", "Origin"},

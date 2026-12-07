@@ -1589,7 +1589,10 @@ lecture est courante à bord, je te laisse le choix » ; d **oui** ; aucun greff
   contre 1,02 m sans redatage). `rejeu` affiche les arrêts et valeurs redatées.
 - b : réponse à la question — la carte *Direct* est celle de la **page de HydroBridge** (onglet État), pas de
   BathyView ; le pilonnement ne sert **pas** à la navigation d'OpenCPN, seulement aux profondeurs (bathymétrie).
-  L'avertissement reste donc utile à la bathymétrie. **Texte à confirmer** (b 1 ou b 2).
+  L'avertissement reste donc utile à la bathymétrie. Texte confirmé par l'auteur le 2026-12-07 et ajouté : carte
+  *Direct*, en orange, quand une connexion Signal K est active, le pilonnement réglé sur « automatique » et aucune
+  source de pilonnement vue depuis 30 s : « Pilonnement : aucun — le serveur Signal K ne le transmet pas ; pour
+  l'avoir, lisez aussi la dorsale NMEA 2000 (passerelle ou SocketCAN) ».
 - c : choix de Claude : **à la main** (liste `ignore`), exemple dans `interface-commande.md`. Le NAME lu sur la
   dorsale est bien celui de `n2k.<NAME>`, mais HydroBridge n'émet jamais et ne peut pas demander les NAME : il ne
   les connaîtrait qu'au gré des annonces, parfois en cours de session (doublon qui apparaît puis disparaît).
