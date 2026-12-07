@@ -204,3 +204,6 @@ T14f peut passer avant T14d si l'auteur préfère les attributs à la mosaïque.
   proposée, à valider, faite par l'auteur dans une session à part. Étape suivante : **T14b**.
 - **2026-12-07** : modifications de HydroSim : **pas maintenant** (T14b et T14c n'en ont pas besoin) ; faites dans
   une session Claude Code à part, avant T14d (cibles) et avant T14f (nature du fond) ; voir « Prérequis HydroSim ».
+- **2026-12-07** : Q46 f : pas de matériel chez l'auteur pour l'instant ; toute la V2 s'essaie sur HydroSim et des
+  journaux synthétiques ; T14c traite les trois cas (écran qui envoie ou non sa profondeur sur le NMEA) ; essais
+  réels plus tard (Q46 f reposée alors).
