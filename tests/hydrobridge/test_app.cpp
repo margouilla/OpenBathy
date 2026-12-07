@@ -688,7 +688,8 @@ int TestSignalKAccess(const fs::path& dir) {
   std::mutex m;
   std::string posted, wsQuery;
   int polls = 0;
-  bool approve = true;
+  bool approve = true, revoked = false;
+  net::WsServer::ClientId streamClient = 0;
   net::WsServer srv;
   net::WsServer::Options so;
   so.address = "127.0.0.1";
@@ -714,8 +715,9 @@ int TestSignalKAccess(const fs::path& dir) {
   net::WsServer::Handlers sh;
   sh.onOpen = [&](net::WsServer::ClientId c, const net::WsPeer& p) {
     std::lock_guard<std::mutex> lk(m);
-    if (p.query.find("token=") == std::string::npos) return;  // lecture anonyme refusée : rien envoyé
+    if (p.query.find("token=") == std::string::npos || revoked) return;  // refusé : rien envoyé
     wsQuery = p.query;
+    streamClient = c;
     srv.sendText(c, R"({"name":"signalk-server","version":"2.38.0","self":"vessels.urn:mrn:imo:mmsi:0","roles":["main"]})");
   };
   std::string err;
@@ -805,6 +807,21 @@ int TestSignalKAccess(const fs::path& dir) {
   CHECK(r["type"].str() == "signalk_access_ok");
   CHECK(WaitFor([&] { return P.find("state", from, "\"state\":\"denied\"") >= 0; }, 20000));
   CHECK(ReadFile(cpath).find(kToken) != std::string::npos);  // jeton précédent gardé
+  // jeton révoqué : le serveur coupe, puis refuse le jeton à la réouverture ⇒ motif « accès refusé » (et non celui
+  // de la première cause, « connexion fermée »)
+  {
+    std::lock_guard<std::mutex> lk(m);
+    revoked = true;
+    srv.close(streamClient);
+  }
+  CHECK(WaitFor([&] {
+    Json st = P.call("get_state");
+    for (size_t i = 0; i < st["sources"].size(); ++i)
+      if (st["sources"][i]["name"].str() == "sk")
+        return st["sources"][i]["state"].str() == "lost" && st["sources"][i]["reason"].str() == u8"accès refusé" &&
+               st["sources"][i]["detail"].str().find("jeton") != std::string::npos;
+    return false;
+  }, 15000));
   const std::string sdir = a.sessionDir();
   a.stop();
   srv.stop();

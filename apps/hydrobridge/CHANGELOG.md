@@ -14,6 +14,7 @@
   lecture sans changer de session. Le jeton n'est jamais montré par la page ni écrit dans le brut.
 - Serveur Signal K qui accepte la connexion sans rien envoyer (signalk-server sans lecture anonyme) : « accès
   refusé » au bout de 3 s, et non plus « silence ».
+- Source déjà perdue : le motif affiché suit la dernière cause (jeton refusé après une coupure : « accès refusé »).
 
 ### 2026-12-07 — Recette « direct » 0.11 : arrêts d'un serveur Signal K redatés
 

@@ -226,14 +226,15 @@ bool Connection::waitStop(int64_t ns) {
   return stop_;
 }
 
-// Appelé par le fil de la connexion seulement
+// Appelé par le fil de la connexion seulement. Déjà perdue : motif et détail de la dernière cause (silence puis
+// jeton refusé à la réouverture : « accès refusé »), sans nouvelle perte comptée ni nouvel événement dans le brut
 void Connection::lose(const std::string& reason, const std::string& detail) {
   {
     std::lock_guard<std::mutex> lk(m_);
     st_.detail = detail;
+    st_.reason = reason;
     if (st_.state == SourceState::Lost) return;
     st_.state = SourceState::Lost;
-    st_.reason = reason;
     ++st_.losses;
   }
   if (!rec_.sourceLost(id_, reason)) {
