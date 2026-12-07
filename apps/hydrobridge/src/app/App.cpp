@@ -23,6 +23,7 @@
 #include "service/Service.h"
 
 #include "bathycore/c2/Messages.h"
+#include "bathycore/net/WebSocket.h"
 #include "bathycore/util/FileOpen.h"
 #include "bathycore/util/Json.h"
 #include "bathycore/util/JsonWriter.h"
@@ -37,6 +38,7 @@
 #include <ctime>
 #include <deque>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <thread>
@@ -164,7 +166,7 @@ struct App::Impl {
   struct LogLine {
     int64_t t = 0;  // µs UTC
     std::string level;
-    std::string text;
+    std::string text[3];  // dans chaque langue (Language), pour la page de chaque appareil (A-VALIDER Q45 b)
   };
 
   AppOptions o;
@@ -183,6 +185,13 @@ struct App::Impl {
 
   mutable std::mutex authM;
   std::map<uint64_t, std::string> auth;  // client → identifiant de l'appareil (« local » : cette machine)
+  std::map<uint64_t, Language> clientLang;  // langue de la page de chaque client (A-VALIDER Q45 b)
+
+  Language langOf(uint64_t c) {
+    std::lock_guard<std::mutex> lk(authM);
+    auto it = clientLang.find(c);
+    return it == clientLang.end() ? ServiceLanguage() : it->second;
+  }
 
   mutable std::mutex logM;
   std::deque<LogLine> logs;
@@ -194,23 +203,42 @@ struct App::Impl {
   std::map<std::string, io::SourceState> lastSource;
   std::string lastError;
 
+  // Demandes d'accès Signal K (A-VALIDER Q45 c) : état par connexion, un fil par demande en cours
+  struct SkAccess {
+    std::string state;   // « pending », « granted », « denied », « failed »
+    std::string detail;  // pourquoi (failed), français traduit
+    bool running = false;
+  };
+  std::mutex skM;
+  std::map<std::string, SkAccess> skAccess;
+  std::vector<std::thread> skThreads;
+
   // ---------------------------------------------------------------- messages
-  void log(const char* level, const std::string& text) {
+  // `make` rend le texte dans la langue courante : appelé une fois par langue (A-VALIDER Q45 b) ; console dans la
+  // langue du service
+  void log(const char* level, const std::function<std::string()>& make) {
     LogLine l;
     l.t = NowUtcUs();
     l.level = level;
-    l.text = text;
+    for (Language g : AllLanguages()) {
+      ScopedLanguage sl(g);
+      l.text[static_cast<int>(g)] = make();
+    }
     {
       std::lock_guard<std::mutex> lk(logM);
       logs.push_back(l);
       while (logs.size() > kLogLines) logs.pop_front();
     }
-    if (o.print) o.print(LocalClock() + "  " + text);
+    if (o.print) o.print(LocalClock() + "  " + l.text[static_cast<int>(ServiceLanguage())]);
     if (svc.running()) {
-      JsonWriter w;
-      w.beginObject().key("type").value("log").key("proto").value(kProto);
-      w.key("t").value(l.t).key("level").value(l.level).key("text").value(l.text).endObject();
-      svc.publish("state", w.str());
+      std::string text[3];
+      for (Language g : AllLanguages()) {
+        JsonWriter w;
+        w.beginObject().key("type").value("log").key("proto").value(kProto);
+        w.key("t").value(l.t).key("level").value(l.level).key("text").value(l.text[static_cast<int>(g)]).endObject();
+        text[static_cast<int>(g)] = w.str();
+      }
+      for (uint64_t c : svc.subscribers("state")) svc.sendTo(c, text[static_cast<int>(langOf(c))]);
     }
   }
 
@@ -436,11 +464,20 @@ struct App::Impl {
     const auto jf = svc.journalFiles();
     w.key("journal").value(jf.empty() ? std::string() : util::U8Path(jf.back()).filename().u8string());
     w.endObject();
+    {  // demandes d'accès Signal K (A-VALIDER Q45 c), jamais le jeton
+      std::lock_guard<std::mutex> lk(skM);
+      w.key("signalk_access").beginArray();
+      for (const auto& kv : skAccess)
+        w.beginObject().key("connection").value(kv.first).key("state").value(kv.second.state)
+            .key("detail").value(kv.second.detail).endObject();
+      w.endArray();
+    }
     if (withLog) {
       std::lock_guard<std::mutex> lk(logM);
       w.key("log").beginArray();
       for (const auto& l : logs)
-        w.beginObject().key("t").value(l.t).key("level").value(l.level).key("text").value(l.text).endObject();
+        w.beginObject().key("t").value(l.t).key("level").value(l.level).key("text")
+            .value(l.text[static_cast<int>(CurrentLanguage())]).endObject();
       w.endArray();
     }
     w.endObject();
@@ -489,13 +526,13 @@ struct App::Impl {
       c = cfg;
     }
     if (!MakeDirs(c.dataDir, err)) {
-      log("error", Format(Tr("enregistrement impossible : {0}"), {err}));
+      log("error", [&] { return std::string(Format(Tr("enregistrement impossible : {0}"), {err})); });
       return false;
     }
     const std::string session = util::Uuid::Random().str();
     const std::string dir = JoinPath(c.dataDir, SessionDirName(NowUtcUs(), session));
     if (!MakeDirs(dir, err)) {
-      log("error", Format(Tr("enregistrement impossible : {0}"), {err}));
+      log("error", [&] { return std::string(Format(Tr("enregistrement impossible : {0}"), {err})); });
       return false;
     }
     const service::ServiceOptions so = recordingOptions(c, dir, session);
@@ -506,14 +543,14 @@ struct App::Impl {
         fs::remove(util::U8Path(dir), ec);  // dossier vide seulement
       } catch (...) {
       }
-      log("error", Format(Tr("enregistrement impossible : {0}"), {err}));
+      log("error", [&] { return std::string(Format(Tr("enregistrement impossible : {0}"), {err})); });
       return false;
     }
     {
       std::lock_guard<std::mutex> lk(cfgM);
       sessionDir = dir;
     }
-    log("info", Format(Tr("enregistrement commencé : session {0}, dossier {1}"), {session, dir}));
+    log("info", [&] { return std::string(Format(Tr("enregistrement commencé : session {0}, dossier {1}"), {session, dir})); });
     return true;
   }
 
@@ -524,9 +561,9 @@ struct App::Impl {
     const bool ok = svc.stopRecording();
     if (!ok) {
       err = svc.error();
-      log("error", Format(Tr("fin d'enregistrement : {0}"), {err}));
+      log("error", [&] { return std::string(Format(Tr("fin d'enregistrement : {0}"), {err})); });
     }
-    log("info", Format(Tr("enregistrement arrêté : session {0}"), {session}));
+    log("info", [&] { return std::string(Format(Tr("enregistrement arrêté : session {0}"), {session})); });
     return ok;
   }
 
@@ -548,6 +585,26 @@ struct App::Impl {
 
   void onCommand(uint64_t c, const bathycore::net::WsPeer& peer, const std::string& type, const Json& j) {
     const int64_t req = j["req"].integer(-1);
+    if (type == "set_language") {  // langue de la page de cet appareil (A-VALIDER Q45 b), sans appairage
+      Language l;
+      if (!ParseLanguage(j["language"].str(), l)) {
+        ScopedLanguage sl(langOf(c));
+        sendError(c, "invalid", Format(Tr("langue inconnue : {0}"), {j["language"].str()}), req);
+        return;
+      }
+      {
+        std::lock_guard<std::mutex> lk(authM);
+        clientLang[c] = l;
+      }
+      ScopedLanguage sl(l);
+      JsonWriter w;
+      begin(w, "set_language_ok", req);
+      w.key("language").value(LanguageCode(l)).endObject();
+      svc.sendTo(c, w.str());
+      svc.sendTo(c, stateText(true, -1));  // état et journal dans la nouvelle langue
+      return;
+    }
+    ScopedLanguage sl(langOf(c));  // réponses et erreurs dans la langue de l'appareil
     if (type == "get_state") {
       svc.sendTo(c, stateText(true, req));
       return;
@@ -594,7 +651,7 @@ struct App::Impl {
           sendError(c, "failed", err, req);
           return;
         }
-        log("warning", Format(Tr("code d'appairage faux (depuis {0})"), {peer.ip}));
+        log("warning", [&] { return std::string(Format(Tr("code d'appairage faux (depuis {0})"), {peer.ip})); });
         sendError(c, "refused", Tr("code d'appairage faux"), req);
         return;
       }
@@ -602,7 +659,7 @@ struct App::Impl {
         std::lock_guard<std::mutex> lk(authM);
         auth[c] = dev.id;
       }
-      log("info", Format(Tr("appareil appairé : {0}"), {dev.name}));
+      log("info", [&] { return std::string(Format(Tr("appareil appairé : {0}"), {dev.name})); });
       JsonWriter w;
       begin(w, "paired", req);
       w.key("device").value(dev.id).key("name").value(dev.name).key("token").value(token).endObject();
@@ -625,7 +682,8 @@ struct App::Impl {
       svc.sendTo(c, w.str());
       return;
     }
-    static const char* kGuarded[] = {"set_config", "record_start", "record_stop", "devices", "unpair", "new_code"};
+    static const char* kGuarded[] = {"set_config", "record_start", "record_stop", "devices",
+                                     "unpair",     "new_code",     "signalk_access"};
     if (std::find(std::begin(kGuarded), std::end(kGuarded), type) == std::end(kGuarded)) {
       sendError(c, "invalid", Format(Tr("type de message inconnu : {0}"), {type}), req);
       return;
@@ -651,6 +709,10 @@ struct App::Impl {
     }
     if (type == "set_config") {
       setConfig(c, j["config"], req);
+      return;
+    }
+    if (type == "signalk_access") {
+      requestSkAccess(c, j["connection"].str(), req);
       return;
     }
     if (type == "devices") {
@@ -683,7 +745,7 @@ struct App::Impl {
         for (auto it = auth.begin(); it != auth.end();)
           it = it->second == id ? auth.erase(it) : std::next(it);
       }
-      log("info", Format(Tr("appareil révoqué : {0}"), {name}));
+      log("info", [&] { return std::string(Format(Tr("appareil révoqué : {0}"), {name})); });
       JsonWriter w;
       begin(w, "unpair_ok", req);
       w.key("device").value(id).endObject();
@@ -696,7 +758,7 @@ struct App::Impl {
         sendError(c, "failed", err, req);
         return;
       }
-      log("info", Format(Tr("nouveau code d'appairage : {0}"), {pairing.code()}));
+      log("info", [&] { return std::string(Format(Tr("nouveau code d'appairage : {0}"), {pairing.code()})); });
       JsonWriter w;
       begin(w, "new_code_ok", req);
       w.key("code").value(pairing.code()).endObject();
@@ -720,7 +782,7 @@ struct App::Impl {
       return;
     }
     std::string err;
-    if (!util::WriteFileReplace(configPath, ConfigToJson(next, true), err)) {
+    if (!util::WriteFileReplace(configPath, ConfigToJson(next, true, true, true, true), err)) {
       sendError(c, "failed", Format(Tr("écriture impossible de {0} : {1}"), {configPath, err}), req);
       return;
     }
@@ -733,11 +795,11 @@ struct App::Impl {
     }
     Language l;
     if (ParseLanguage(next.language, l)) SetLanguage(l);
-    log("info", Tr("réglages enregistrés"));
-    if (netChanged) log("info", Tr("adresse ou port de la page : changement appliqué au prochain lancement"));
+    log("info", [&] { return std::string(Tr("réglages enregistrés")); });
+    if (netChanged) log("info", [&] { return std::string(Tr("adresse ou port de la page : changement appliqué au prochain lancement")); });
     bool restarted = false, ok = true;
     if (recChanged && svc.recording()) {  // Q23 : nouvelle session avec les nouveaux réglages
-      log("info", Tr("réglages changés pendant l'enregistrement : nouvelle session"));
+      log("info", [&] { return std::string(Tr("réglages changés pendant l'enregistrement : nouvelle session")); });
       std::string e;
       stopRec(e);
       ok = startRec(err);
@@ -753,7 +815,185 @@ struct App::Impl {
     publishState();
   }
 
-  void publishState() { svc.publish("state", stateText(false, -1)); }
+  // État dans la langue de chaque appareil (A-VALIDER Q45 b) : un texte par langue présente
+  void publishState() {
+    std::map<int, std::string> byLang;
+    for (uint64_t c : svc.subscribers("state")) {
+      const Language l = langOf(c);
+      auto it = byLang.find(static_cast<int>(l));
+      if (it == byLang.end()) {
+        ScopedLanguage sl(l);
+        it = byLang.emplace(static_cast<int>(l), stateText(false, -1)).first;
+      }
+      svc.sendTo(c, it->second);
+    }
+  }
+
+  // ---------------------------------------------------------------- accès Signal K (A-VALIDER Q45 c)
+  // Demande d'accès « lecture seule » au serveur de la connexion `name` (enregistrée) ; le fil attend l'approbation
+  // de l'administrateur du serveur, puis écrit le jeton dans hydrobridge.json et le donne à la connexion.
+  // cmdM tenu
+  void requestSkAccess(uint64_t c, const std::string& name, int64_t req) {
+    io::ConnectionConfig cc;
+    bool found = false;
+    {
+      std::lock_guard<std::mutex> lk(cfgM);
+      for (const auto& x : cfg.connections)
+        if (x.name == name && x.kind == io::ConnectionKind::SignalK) {
+          cc = x;
+          found = true;
+        }
+    }
+    if (!found) {
+      sendError(c, "invalid", Format(Tr("connexion Signal K inconnue : {0}"), {name}), req);
+      return;
+    }
+    {
+      std::lock_guard<std::mutex> lk(skM);
+      SkAccess& a = skAccess[name];
+      if (!a.running) {
+        a = SkAccess();
+        a.state = "pending";
+        a.running = true;
+        skThreads.emplace_back([this, cc] { skAccessThread(cc); });
+      }
+    }
+    JsonWriter w;
+    begin(w, "signalk_access_ok", req);
+    w.key("connection").value(name).endObject();
+    svc.sendTo(c, w.str());
+    publishState();
+  }
+
+  void skAccessDone(const std::string& name, const char* state, const std::string& detail) {
+    {
+      std::lock_guard<std::mutex> lk(skM);
+      SkAccess& a = skAccess[name];
+      a.state = state;
+      a.detail = detail;
+      a.running = false;
+    }
+    if (std::string(state) == "granted") log("info", [&] { return std::string(Format(Tr("accès Signal K accordé : connexion « {0} »"), {name})); });
+    else if (std::string(state) == "denied") log("warning", [&] { return std::string(Format(Tr("accès Signal K refusé : connexion « {0} »"), {name})); });
+    else log("warning", [&] { return std::string(Format(Tr("demande d'accès Signal K (connexion « {0} ») : {1}"), {name, detail})); });
+    publishState();
+  }
+
+  // attente interruptible par l'arrêt ; vrai si l'arrêt est demandé
+  bool skWait(int ms) {
+    std::unique_lock<std::mutex> lk(tm);
+    return tcv.wait_for(lk, std::chrono::milliseconds(ms), [&] { return stopReq; });
+  }
+
+  // Réponse du serveur à une demande (création ou suivi) : « COMPLETED » → fin (vrai) ; « PENDING » → `href`
+  bool skReply(const io::ConnectionConfig& cc, const Json& r, std::string& href) {
+    if (r["state"].str() != "COMPLETED") {
+      if (!r["href"].str().empty()) href = r["href"].str();
+      return false;
+    }
+    const long long code = r["statusCode"].integer();
+    const Json& ar = r["accessRequest"];
+    if (code == 200 && ar["permission"].str() == "APPROVED" && !ar["token"].str().empty()) {
+      std::string err;
+      if (!storeSkToken(cc, ar["token"].str(), err)) skAccessDone(cc.name, "failed", err);
+      else skAccessDone(cc.name, "granted", std::string());
+    } else if (code == 200 && ar["permission"].str() == "DENIED") {
+      skAccessDone(cc.name, "denied", std::string());
+    } else {
+      const std::string m = r["message"].str();
+      skAccessDone(cc.name, "failed",
+                   Format(Tr("refusée par le serveur (code {0}{1})"),
+                          {std::to_string(code), m.empty() ? std::string() : " : " + m}));
+    }
+    return true;
+  }
+
+  void skAccessThread(io::ConnectionConfig cc) {
+    constexpr int kTimeoutMs = 5000, kPollMs = 2000;
+    constexpr int64_t kWaitNs = 15LL * 60 * 1000000000LL;  // l'administrateur a 15 min pour répondre
+    // clientId : identifiant anonyme de l'installation (Q8) ; description : « HydroBridge » (Q45 c)
+    JsonWriter b;
+    b.beginObject().key("clientId").value("hydrobridge-" + installId).key("description").value("HydroBridge");
+    b.key("permissions").value("readonly").endObject();
+    int status = 0;
+    std::string resp, err, href;
+    if (!bathycore::net::HttpFetch(cc.address, cc.port, "POST", "/signalk/v1/access/requests", b.str(),
+                                   "application/json", kTimeoutMs, status, resp, err)) {
+      skAccessDone(cc.name, "failed", Format(Tr("serveur Signal K injoignable : {0}"), {err}));
+      return;
+    }
+    if (status == 404) {
+      skAccessDone(cc.name, "failed",
+                   Tr("le serveur n'a pas de sécurité activée (aucun jeton nécessaire), ou n'est pas un serveur Signal K"));
+      return;
+    }
+    Json r;
+    std::string e;
+    if (!Json::Parse(resp, r, e) || !r.isObject()) {
+      skAccessDone(cc.name, "failed", Format(Tr("réponse inattendue du serveur Signal K (HTTP {0})"),
+                                             {std::to_string(status)}));
+      return;
+    }
+    if (status == 403 || (r["state"].str() == "COMPLETED" && r["statusCode"].integer() == 403)) {
+      skAccessDone(cc.name, "failed", Tr("le serveur refuse les demandes d'accès d'appareils (réglage du serveur)"));
+      return;
+    }
+    if (skReply(cc, r, href)) return;
+    if (href.empty() || href[0] != '/') {
+      skAccessDone(cc.name, "failed", Format(Tr("réponse inattendue du serveur Signal K (HTTP {0})"),
+                                             {std::to_string(status)}));
+      return;
+    }
+    const int64_t until = MonoNs() + kWaitNs;
+    while (MonoNs() < until) {
+      if (skWait(kPollMs)) {
+        std::lock_guard<std::mutex> lk(skM);
+        skAccess[cc.name].running = false;
+        return;
+      }
+      if (!bathycore::net::HttpFetch(cc.address, cc.port, "GET", href, std::string(), std::string(), kTimeoutMs,
+                                     status, resp, err))
+        continue;  // serveur momentanément injoignable : on attend encore
+      if (status != 200 || !Json::Parse(resp, r, e) || !r.isObject()) {
+        skAccessDone(cc.name, "failed", Tr("demande oubliée par le serveur (redémarré ?) : redemander l'accès"));
+        return;
+      }
+      if (skReply(cc, r, href)) return;
+    }
+    skAccessDone(cc.name, "failed", Tr("pas de réponse de l'administrateur du serveur en 15 min : redemander l'accès"));
+  }
+
+  // Jeton accordé : écrit dans hydrobridge.json et donné à la connexion (sans changer de session)
+  bool storeSkToken(const io::ConnectionConfig& asked, const std::string& token, std::string& err) {
+    std::lock_guard<std::mutex> cmd(cmdM);
+    AppConfig next;
+    {
+      std::lock_guard<std::mutex> lk(cfgM);
+      next = cfg;
+    }
+    bool found = false;
+    for (auto& x : next.connections)
+      if (x.name == asked.name && x.kind == io::ConnectionKind::SignalK && x.address == asked.address &&
+          x.port == asked.port) {
+        x.token = token;
+        found = true;
+      }
+    if (!found) {
+      err = Tr("connexion changée pendant la demande : redemander l'accès");
+      return false;
+    }
+    if (!util::WriteFileReplace(configPath, ConfigToJson(next, true, true, true, true), err)) {
+      err = Format(Tr("écriture impossible de {0} : {1}"), {configPath, err});
+      return false;
+    }
+    {
+      std::lock_guard<std::mutex> lk(cfgM);
+      cfg = next;
+    }
+    svc.setSignalKToken(asked.name, token);
+    svc.publish("config", configText(false, -1));
+    return true;
+  }
 
   // ---------------------------------------------------------------- fil d'état
   void tick() {
@@ -770,15 +1010,15 @@ struct App::Impl {
         const io::SourceState before = it == lastSource.end() ? io::SourceState::Waiting : it->second;
         if (s.state != before) {
           if (s.state == io::SourceState::Active)
-            log("info", Format(Tr("source « {0} » active"), {s.name}));
+            log("info", [&] { return std::string(Format(Tr("source « {0} » active"), {s.name})); });
           else if (s.state == io::SourceState::Lost)
-            log("warning", Format(Tr("source « {0} » perdue : {1}"), {s.name, Tr(s.reason.c_str())}));
+            log("warning", [&] { return std::string(Format(Tr("source « {0} » perdue : {1}"), {s.name, Tr(s.reason.c_str())})); });
         }
         lastSource[s.name] = s.state;
       }
       if (!svc.recording()) lastSource.clear();
       const std::string e = svc.error();
-      if (e != lastError && !e.empty()) log("error", e);
+      if (e != lastError && !e.empty()) log("error", [&] { return std::string(e); });
       lastError = e;
       const int64_t now = MonoNs();
       if (now >= next) {
@@ -801,10 +1041,15 @@ struct App::Impl {
                                                      "img-src 'self' data:; connect-src 'self'" + ws +
                                                      "; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"});
     rs.headers.push_back({"Referrer-Policy", "no-referrer"});
-    if (rq.path == "/lang.json") {  // table de traduction (Q25) : la page traduit ses textes comme le service
+    if (rq.path == "/lang.json") {  // table de traduction (Q25) ; `?lang=en|ru` (Q45 b), anglais par défaut ;
+      // `language` : langue du service (celle de la page tant que l'appareil n'en a pas choisi)
+      Language l = Language::En;
+      const auto q = rq.query.find("lang=");
+      if (q != std::string::npos) ParseLanguage(rq.query.substr(q + 5, 2), l);
       JsonWriter w;
-      w.beginObject().key("language").value(LanguageCode(CurrentLanguage())).key("t").beginObject();
-      for (const auto& kv : EnglishTable()) w.key(kv.first).value(kv.second);
+      w.beginObject().key("language").value(LanguageCode(ServiceLanguage())).key("table").value(LanguageCode(l));
+      w.key("t").beginObject();
+      for (const auto& kv : LanguageTable(l)) w.key(kv.first).value(kv.second);
       w.endObject().endObject();
       rs.status = 200;
       rs.contentType = "application/json; charset=utf-8";
@@ -862,7 +1107,7 @@ bool App::start(const AppOptions& o, std::vector<std::string>& errors) {
     }
     const std::string data = o.defaultDataDir.empty() ? DefaultDataDir() : o.defaultDataDir;
     d.cfg = DefaultConfig(data, LanguageCode(SystemLanguage()));
-    if (!util::WriteFileReplace(d.configPath, ConfigToJson(d.cfg, true), err)) {
+    if (!util::WriteFileReplace(d.configPath, ConfigToJson(d.cfg, true, true, true, true), err)) {
       errors.push_back(Format(Tr("écriture impossible de {0} : {1}"), {d.configPath, err}));
       return false;
     }
@@ -911,32 +1156,33 @@ bool App::start(const AppOptions& o, std::vector<std::string>& errors) {
   so.onClientClosed = [p](uint64_t c) {
     std::lock_guard<std::mutex> lk(p->authM);
     p->auth.erase(c);
+    p->clientLang.erase(c);
   };
   if (!d.svc.start(so)) {
     errors.push_back(d.svc.error());
     return false;
   }
   d.portUsed = d.svc.wsPort();
-  d.log("info", Format(Tr("HydroBridge {0}"), {o.hbVersion}));
-  if (created) d.log("info", Format(Tr("premier lancement : configuration créée ({0})"), {d.configPath}));
-  else d.log("info", Format(Tr("configuration : {0}"), {d.configPath}));
+  d.log("info", [&] { return std::string(Format(Tr("HydroBridge {0}"), {o.hbVersion})); });
+  if (created) d.log("info", [&] { return std::string(Format(Tr("premier lancement : configuration créée ({0})"), {d.configPath})); });
+  else d.log("info", [&] { return std::string(Format(Tr("configuration : {0}"), {d.configPath})); });
   const std::string port = std::to_string(d.portUsed);
   if (d.cfg.netAddress.empty()) {
-    d.log("info", Format(Tr("page web : http://localhost:{0}/"), {port}));
+    d.log("info", [&] { return std::string(Format(Tr("page web : http://localhost:{0}/"), {port})); });
     for (const auto& a : io::ListLocalAddresses().unicast)
       if (a.family == 4 && !io::IsLoopbackAddress(a))
-        d.log("info", Format(Tr("page web sur le réseau du bord : http://{0}:{1}/"), {Ipv4Text(a), port}));
+        d.log("info", [&] { return std::string(Format(Tr("page web sur le réseau du bord : http://{0}:{1}/"), {Ipv4Text(a), port})); });
   } else {
-    d.log("info", Format(Tr("page web : http://{0}:{1}/"), {d.cfg.netAddress, port}));
+    d.log("info", [&] { return std::string(Format(Tr("page web : http://{0}:{1}/"), {d.cfg.netAddress, port})); });
   }
-  d.log("info", Format(Tr("code d'appairage : {0} (fichier {1})"), {d.pairing.code(), d.pairing.codePath()}));
-  d.log("info", Format(Tr("données : {0}"), {d.cfg.dataDir}));
-  if (d.cfg.simulation) d.log("warning", Tr("session simulée (essais avec HydroSim)"));
+  d.log("info", [&] { return std::string(Format(Tr("code d'appairage : {0} (fichier {1})"), {d.pairing.code(), d.pairing.codePath()})); });
+  d.log("info", [&] { return std::string(Format(Tr("données : {0}"), {d.cfg.dataDir})); });
+  if (d.cfg.simulation) d.log("warning", [&] { return std::string(Tr("session simulée (essais avec HydroSim)")); });
   if (d.cfg.recordAtStart) {
     std::lock_guard<std::mutex> lk(d.cmdM);
     d.startRec(err);  // échec : le service reste joignable, sans enregistrement (message déjà écrit)
   } else {
-    d.log("info", Tr("en attente : enregistrement non démarré"));
+    d.log("info", [&] { return std::string(Tr("en attente : enregistrement non démarré")); });
   }
   d.ticker = std::thread([p] { p->tick(); });
   return true;
@@ -951,6 +1197,15 @@ void App::stop() {
   }
   d.tcv.notify_all();
   if (d.ticker.joinable()) d.ticker.join();
+  {
+    std::vector<std::thread> sk;
+    {
+      std::lock_guard<std::mutex> lk(d.skM);
+      sk.swap(d.skThreads);
+    }
+    for (auto& t : sk)
+      if (t.joinable()) t.join();
+  }
   {
     std::lock_guard<std::mutex> lk(d.cmdM);
     std::string e;

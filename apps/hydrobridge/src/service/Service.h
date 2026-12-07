@@ -121,6 +121,9 @@ class Service {
   bool startRecording(const ServiceOptions* o = nullptr);
   // Fin de l'enregistrement en cours : connexions arrêtées, dernières sondes, session_end, fichiers fermés
   bool stopRecording();
+  // Jeton d'accès Signal K de la connexion `connection` (A-VALIDER Q45 c) : pris à sa prochaine ouverture, sans
+  // changer de session ; gardé pour les enregistrements suivants
+  void setSignalKToken(const std::string& connection, const std::string& token);
   bool recording() const;
   // Rejeu servi : toutes les phrases ont été lues (ou erreur : replayError()) ; l'appelant ferme par stopRecording
   bool replayFinished() const;
@@ -130,6 +133,8 @@ class Service {
   bool sendTo(uint64_t client, const std::string& text);
   // Envoi aux clients qui ont fait hello en s'abonnant à `topic`
   void publish(const std::string& topic, const std::string& text);
+  // Clients à qui publish(topic, …) enverrait (texte propre à chacun : langue de l'appareil, A-VALIDER Q45 b)
+  std::vector<uint64_t> subscribers(const std::string& topic) const;
 
   int wsPort() const;
   // Session en cours, ou dernière session (vide avant le premier enregistrement) ; accesseurs suivants : idem

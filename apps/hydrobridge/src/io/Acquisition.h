@@ -51,6 +51,8 @@ class Acquisition {
   std::vector<ConnectionStatus> status() const;
   // État du renvoi vers OpenCPN (aussi après stop : compteurs finaux)
   ForwardStatus forwardStatus() const { return fwd_.status(); }
+  // Signal K : nouveau jeton d'accès de la connexion `name` (A-VALIDER Q45 c) ; sans effet si elle n'existe pas
+  void setToken(const std::string& name, const std::string& token);
   // Enregistreur de la session (événements de l'opérateur : lignes, notes…)
   RawRecorder& recorder() { return rec_; }
   std::string error() const;
@@ -58,6 +60,7 @@ class Acquisition {
  private:
   RawRecorder rec_;
   std::vector<std::unique_ptr<Connection>> conns_;
+  std::vector<std::string> names_;  // nom de chaque connexion de conns_
   NavForwarder fwd_;
   std::string err_;
 };

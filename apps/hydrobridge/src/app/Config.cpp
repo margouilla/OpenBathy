@@ -190,7 +190,7 @@ bool ReadConfig(const Json& j, const AppConfig& base, AppConfig& out, std::vecto
         Reader x(a[i], "connections[" + std::to_string(i) + "]", errors);
         if (!x.object()) continue;
         x.only({"name", "kind", "format", "device", "baud", "address", "port", "silence_s", "retry_s", "pashr",
-                "latency_s", "ignore", "interface"});
+                "latency_s", "ignore", "interface", "token", "token_set"});
         io::ConnectionConfig cc;
         x.str("name", cc.name);
         if (x.has("format")) {  // A-VALIDER Q36 b ; défaut nmea0183
@@ -244,6 +244,8 @@ bool ReadConfig(const Json& j, const AppConfig& base, AppConfig& out, std::vecto
           if (!ok) errors.push_back(Format(Tr("{0} : liste de noms de sources attendue"), {x.sub("ignore")}));
           else if (!names.empty()) c.ignoredSources[cc.name] = names;
         }
+        if ((x.has("token") || x.has("token_set")) && kind != "signalk")
+          errors.push_back(Format(Tr("{0} : réservé aux connexions Signal K"), {x.sub("token")}));
         if (kind == "socketcan") x.str("interface", cc.device);
         else x.str("device", cc.device);
         x.integer("baud", cc.baud, 1, 10000000);
@@ -257,6 +259,18 @@ bool ReadConfig(const Json& j, const AppConfig& base, AppConfig& out, std::vecto
         double latency = 0;
         x.number("latency_s", latency, 0, 5);  // A-VALIDER Q37 c
         if (latency > 0) c.connectionLatencyS[cc.name] = latency;
+        // Jeton d'accès Signal K (A-VALIDER Q45 c) : écrit dans le fichier ; absent (réglages venus de la page, qui
+        // ne le voit jamais) : celui de la même connexion (même nom, hôte et port) est gardé ; "" : effacé
+        if (kind == "signalk") {
+          if (x.has("token")) {
+            x.str("token", cc.token);
+          } else {
+            for (const auto& b : base.connections)
+              if (b.name == cc.name && b.kind == io::ConnectionKind::SignalK && b.address == cc.address &&
+                  b.port == cc.port)
+                cc.token = b.token;
+          }
+        }
         c.connections.push_back(cc);
       }
     }
@@ -484,8 +498,8 @@ bool ParseConfig(const std::string& text, AppConfig& out, std::vector<std::strin
 
 bool CheckConfig(const AppConfig& c, std::vector<std::string>& errors) {
   const size_t before = errors.size();
-  if (c.language != "fr" && c.language != "en")
-    errors.push_back(Format(Tr("language : « fr » ou « en » attendu (trouvé : « {0} »)"), {c.language}));
+  if (c.language != "fr" && c.language != "en" && c.language != "ru")
+    errors.push_back(Format(Tr("language : « fr », « en » ou « ru » attendu (trouvé : « {0} »)"), {c.language}));
   if (c.dataDir.empty()) errors.push_back(Tr("data_dir : dossier des données manquant"));
   if (c.netPort < 0 || c.netPort > 65535)
     errors.push_back(Format(Tr("network.port : {0} hors limites (1 à 65535)"), {std::to_string(c.netPort)}));
@@ -539,7 +553,7 @@ bool CheckConfig(const AppConfig& c, std::vector<std::string>& errors) {
   return errors.size() == before;
 }
 
-std::string ConfigToJson(const AppConfig& c, bool pretty, bool withDataDir, bool withLanguage) {
+std::string ConfigToJson(const AppConfig& c, bool pretty, bool withDataDir, bool withLanguage, bool withToken) {
   JsonWriter w;
   w.beginObject().key("format").value(kConfigFormat);
   if (withLanguage) w.key("language").value(c.language);
@@ -564,6 +578,10 @@ std::string ConfigToJson(const AppConfig& c, bool pretty, bool withDataDir, bool
       w.key("ignore").beginArray();
       for (const auto& n : ig->second) w.value(n);
       w.endArray();
+    }
+    if (!cc.token.empty()) {  // A-VALIDER Q45 c : le jeton seulement dans le fichier, ailleurs « jeton présent »
+      if (withToken) w.key("token").value(cc.token);
+      else w.key("token_set").value(true);
     }
     w.endObject();
   }

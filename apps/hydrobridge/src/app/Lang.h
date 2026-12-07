@@ -1,4 +1,4 @@
-// OpenBathy - HydroBridge : langue de l'interface (français, anglais)
+// OpenBathy - HydroBridge : langue de l'interface (français, anglais, russe)
 // Copyright (C) 2026 Marcaurelio Franzetti <marcaurelio.franzetti@gmail.com>
 //
 // This program is free software; you can redistribute it and/or modify
@@ -13,11 +13,12 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// Textes écrits en français dans le code (Tr("…") de bathycore::util), traduits en anglais par la table
-// LangEn.inc (architecture § 5). Une langue pour tout le service (A-VALIDER Q25) : console, messages d'erreur,
-// page web ; changée à chaud (lue à chaque traduction). Translate est donné à bathycore::util::SetTranslator au
-// démarrage : les messages de libs/ passent par la même table. Essai : tools/check_lang.py (toute chaîne Tr("…")
-// de HydroBridge a sa traduction).
+// Textes écrits en français dans le code (Tr("…") de bathycore::util), traduits par les tables LangEn.inc (anglais)
+// et LangRu.inc (russe, A-VALIDER Q45 b) (architecture § 5). Langue du service (A-VALIDER Q25) : console, journal
+// du disque, messages par défaut ; changée à chaud. Langue de chaque appareil (A-VALIDER Q45 b) : un fil qui répond
+// à un appareil, ou qui fabrique l'état d'une langue, pose ScopedLanguage ; Translate la suit dans ce fil seulement.
+// Translate est donné à bathycore::util::SetTranslator au démarrage : les messages de libs/ passent par les mêmes
+// tables. Essai : tools/check_lang.py (toute chaîne Tr("…") de HydroBridge a ses traductions).
 #pragma once
 
 #include <string>
@@ -26,19 +27,38 @@
 
 namespace hb::app {
 
-enum class Language { Fr, En };
+enum class Language { Fr, En, Ru };
+
+// Toutes les langues, dans l'ordre de l'énumération
+const std::vector<Language>& AllLanguages();
 
 void SetLanguage(Language l);
+// Langue du fil (ScopedLanguage) sinon langue du service
 Language CurrentLanguage();
-// « fr » / « en »
+// Langue du service, même sous ScopedLanguage
+Language ServiceLanguage();
+// « fr » / « en » / « ru »
 std::string LanguageCode(Language l);
 bool ParseLanguage(const std::string& code, Language& out);
-// Langue du système : français si le système est en français, sinon anglais (A-VALIDER Q22, Q25)
+// Langue du système : français, russe, sinon anglais (A-VALIDER Q22, Q25, Q45 b)
 Language SystemLanguage();
+
+// Langue de ce fil le temps d'un bloc (réponse à un appareil, état dans sa langue)
+class ScopedLanguage {
+ public:
+  explicit ScopedLanguage(Language l);
+  ~ScopedLanguage();
+  ScopedLanguage(const ScopedLanguage&) = delete;
+  ScopedLanguage& operator=(const ScopedLanguage&) = delete;
+
+ private:
+  int prev_;
+};
 
 // Traduction de `fr` dans la langue courante (`fr` lui-même en français ou sans traduction)
 const char* Translate(const char* fr);
-// Table entière (français, anglais), pour la page web et les essais
-const std::vector<std::pair<const char*, const char*>>& EnglishTable();
+// Table entière (français → langue) ; vide pour le français. Pour la page web et les essais
+const std::vector<std::pair<const char*, const char*>>& LanguageTable(Language l);
+inline const std::vector<std::pair<const char*, const char*>>& EnglishTable() { return LanguageTable(Language::En); }
 
 }  // namespace hb::app

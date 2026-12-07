@@ -76,6 +76,9 @@ struct ConnectionConfig {
   int port = 10110;     // UDP, TCP, Signal K (3000 en général) ; 0 en UDP : port tiré par le système (essais)
   int64_t silenceNs = 5LL * 1000000000LL;  // rien reçu pendant ce délai : source perdue
   int64_t retryNs = 2LL * 1000000000LL;    // nouvel essai d'ouverture / de connexion
+  // Signal K : jeton d'accès (A-VALIDER Q45 c) ; vide : lecture anonyme. Gardé dans hydrobridge.json seulement :
+  // jamais dans le brut, l'état, le journal ni les pages
+  std::string token;
 };
 
 // Appareil vu sur une dorsale NMEA 2000 (état de la connexion)
@@ -149,6 +152,9 @@ class Connection {
   void start();
   void stop();  // attend la fin du fil (au plus le délai d'une lecture ou d'une connexion TCP)
   ConnectionStatus status() const;
+  // Signal K : nouveau jeton d'accès, utilisé à la prochaine ouverture (connexion refusée : nouvel essai après
+  // retryNs) ; sans effet pour les autres connexions
+  void setToken(const std::string& token);
 
  private:
   class Framer;

@@ -3,12 +3,18 @@
 //
 // Client de l'interface de commande (docs/hydrobridge/interface-commande.md, protocole 2.1) sur la WebSocket du
 // service (même adresse que la page). Lecture libre ; commandes pour un appareil appairé (jeton gardé par le
-// navigateur) ou pour la machine elle-même. Textes écrits en français, traduits par la table du service
-// (/lang.json) : T("texte") ou T("texte", "contexte") ; contrôlés par tools/check_lang.py.
+// navigateur) ou pour la machine elle-même. Textes écrits en français, traduits par les tables du service
+// (/lang.json?lang=en|ru) : T("texte") ou T("texte", "contexte") ; contrôlés par tools/check_lang.py. Langue de la
+// page propre à chaque appareil (A-VALIDER Q45 b) : choisie dans la barre du haut et retenue par le navigateur,
+// sinon celle du navigateur si HydroBridge la connaît, sinon celle du service ; donnée au service (set_language),
+// qui envoie l'état, le journal et les messages d'erreur dans cette langue.
 'use strict';
 
 (function () {
   const TOKEN_KEY = 'hydrobridge.token';
+  const NIGHT_KEY = 'hydrobridge.night';  // mode nuit, retenu par appareil (A-VALIDER Q45 a)
+  const LANG_KEY = 'hydrobridge.lang';    // langue de la page, retenue par appareil (A-VALIDER Q45 b)
+  const LANGS = [['fr', 'Français'], ['en', 'English'], ['ru', 'Русский']];
   const CLIENT_KEY = 'hydrobridge.client';
   const RETRY_MS = 2000;
 
@@ -24,16 +30,38 @@
   function translateStatic() {
     document.documentElement.lang = lang;
     for (const e of document.querySelectorAll('[data-t]')) e.textContent = T(e.dataset.t, e.dataset.c);
+    const ls = document.getElementById('langSel');
+    if (ls) ls.title = T('Langue de cette page');
   }
+  let tableLang = '';  // langue de `table`
   function loadLang(code) {
-    if (code === lang && (code === 'fr' || Object.keys(table).length)) return;
+    if (code === lang && (code === 'fr' || tableLang === code)) return;
     if (code === 'fr') { lang = 'fr'; translateStatic(); renderAll(); return; }
-    fetch('lang.json', { cache: 'no-store' }).then((r) => r.json()).then((j) => {
+    fetch('lang.json?lang=' + encodeURIComponent(code), { cache: 'no-store' }).then((r) => r.json()).then((j) => {
+      if (j.table !== code) return;
       table = j.t || {};
+      tableLang = code;
       lang = code;
       translateStatic();
       renderAll();
     }).catch(() => {});
+  }
+  // langue voulue pour cette page : choix retenu, sinon langue du navigateur connue, sinon celle du service
+  function wantedLang(serviceLang) {
+    const known = (c) => LANGS.some((x) => x[0] === c);
+    const kept = load(LANG_KEY);
+    if (kept && known(kept)) return kept;
+    for (const l of navigator.languages || [navigator.language || '']) {
+      const c = String(l).slice(0, 2).toLowerCase();
+      if (known(c)) return c;
+    }
+    return serviceLang && known(serviceLang) ? serviceLang : 'fr';
+  }
+  function applyLang(code) {
+    loadLang(code);
+    const sel = document.getElementById('langSel');
+    if (sel) sel.value = code;
+    if (connected) call('set_language', { language: code });  // état et journal renvoyés dans cette langue
   }
 
   // ------------------------------------------------------------------ petits outils
@@ -126,7 +154,11 @@
       send({ type: 'hello', proto: '2.0', from: 'page', version: '1', client: clientId,
              subscribe: ['status', 'state', 'config'] });
       const token = load(TOKEN_KEY);
-      const after = () => { refreshWho(); call('get_state').then(onState); call('get_config').then(onConfig); };
+      const after = () => {
+        refreshWho();
+        call('get_state').then((m) => { onState(m); applyLang(wantedLang(m.language)); });
+        call('get_config').then(onConfig);
+      };
       if (token) call('auth', { token }).then((r) => { if (r.type !== 'auth_ok') store(TOKEN_KEY, null); after(); });
       else after();
       renderHeader();
@@ -166,7 +198,6 @@
     if (m.type !== 'state') return;
     st = m;
     if (m.log) log = m.log.slice();
-    if (m.language && m.language !== lang) loadLang(m.language);
     renderHeader();
     renderStatus();
   }
@@ -536,7 +567,7 @@
     if (!model) { form.replaceChildren(); return; }
     const m = model;
     const g = el('fieldset', null, el('legend', null, T('Général')),
-      lbl(T('Langue'), select(m, 'language', [['fr', 'Français'], ['en', 'English']])),
+      lbl(T('Langue du service (console, journal du disque)'), select(m, 'language', LANGS)),
       lbl(input(m, 'record_at_start', { check: true }), T('Enregistrer dès le lancement')),
       lbl(input(m, 'simulation', { check: true }), T('Session simulée (essais avec HydroSim)')),
       m.data_dir !== undefined ? el('div', { class: 'line' }, lbl(T('Dossier des données'), input(m, 'data_dir', { cls: 'wide' }))) : null);
@@ -702,6 +733,37 @@
     return box;
   }
 
+  // Jeton d'accès d'un serveur Signal K protégé (A-VALIDER Q45 c) : la page ne voit jamais le jeton, seulement
+  // « token_set » ; la demande part de la connexion enregistrée (même nom, hôte et port)
+  let skMsg = null;  // { conn, ok, text } : réponse à la dernière demande envoyée
+  function skAccessBlock(c) {
+    const box = el('div', { class: 'sub' }, el('b', null, T("Jeton d'accès")), ' · ',
+      c.token_set ? T('présent (dans hydrobridge.json, champ token)') : T('aucun : lecture anonyme'));
+    const saved = config ? (config.connections || []).find((x) => x.name === c.name && x.kind === 'signalk' &&
+      x.address === c.address && Number(x.port) === Number(c.port)) : null;
+    const a = st && Array.isArray(st.signalk_access) ? st.signalk_access.find((x) => x.connection === c.name) : null;
+    const states = {
+      pending: ['warn', T("En attente : approuvez la demande « HydroBridge » dans l'administration du serveur (Security → Access Requests)")],
+      granted: ['okmsg', T('Accès accordé : jeton enregistré')],
+      denied: ['errors', T("Accès refusé par l'administrateur du serveur")],
+      failed: ['errors', a && a.detail ? a.detail : ''],
+    };
+    if (!saved) {
+      box.append(el('p', { class: 'muted' }, T("Enregistrez les réglages avant de demander l'accès")));
+      return box;
+    }
+    const pending = a && a.state === 'pending';
+    box.append(' ', el('button', { type: 'button', disabled: !canCommand() || pending, onclick: () => {
+      call('signalk_access', { connection: c.name }).then((r) => {
+        skMsg = r.type === 'signalk_access_ok' ? null : { conn: c.name, ok: false, text: r.message || '' };
+        renderSettings();
+      });
+    } }, T("Demander l'accès")));
+    if (a && states[a.state]) box.append(el('p', { class: states[a.state][0] }, states[a.state][1]));
+    if (skMsg && skMsg.conn === c.name) box.append(el('p', { class: 'errors' }, skMsg.text));
+    return box;
+  }
+
   function connEditor(c) {
     const box = el('div', { class: 'sub' });
     const draw = () => {
@@ -775,6 +837,7 @@
           ['sbg', T('SBG Ellipse (pilonnement vers le bas)')],
           ['sbg_wassp', T('SBG, sortie WASSP (pilonnement vers le haut)')]],
           () => { if (pv.pashr) c.pashr = pv.pashr; else delete c.pashr; })));
+      if (isSk(c)) parts.push(skAccessBlock(c));
       parts.push(sourcesEditor(c));
       parts.push(el('button', { type: 'button', onclick: () => { editing = -1; renderSettings(); } }, T('Valider')));
       box.replaceChildren(...parts.filter((x) => x));
@@ -852,6 +915,22 @@
     if (!dirty) renderSettings();
     renderDevices();
   }
+
+  // mode nuit (A-VALIDER Q45 a) : rouge sur noir, retenu par ce navigateur ; un appui l'ouvre ou le quitte
+  function setNight(on) {
+    if (on) document.documentElement.dataset.theme = 'night';
+    else delete document.documentElement.dataset.theme;
+    $('nightBtn').setAttribute('aria-pressed', on ? 'true' : 'false');
+    store(NIGHT_KEY, on ? '1' : null);
+  }
+  $('nightBtn').addEventListener('click', () => setNight(document.documentElement.dataset.theme !== 'night'));
+  setNight(load(NIGHT_KEY) === '1');
+  // langue de la page (A-VALIDER Q45 b)
+  const langSel = $('langSel');
+  for (const [code, name] of LANGS) langSel.append(el('option', { value: code }, name));
+  langSel.value = wantedLang(null);
+  langSel.addEventListener('change', () => { store(LANG_KEY, langSel.value); applyLang(langSel.value); });
+  loadLang(langSel.value);
 
   // onglet ouvert par l'adresse (#status, #settings, #devices : favori sur la tablette)
   window.addEventListener('hashchange', () => showTab(location.hash.slice(1)));

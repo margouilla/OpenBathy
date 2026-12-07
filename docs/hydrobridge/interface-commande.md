@@ -10,12 +10,13 @@ Clients : la page web (T05b), plus tard la ligne de commande et un panneau dans 
 
 ## 1. Accès (A-VALIDER Q5, Q24)
 
-- **Lecture libre** : `hello`, `fetch` (contrat C2), `get_state`, `get_config`, `whoami`, et les abonnements `state`,
-  `config` (dans `hello.subscribe`).
+- **Lecture libre** : `hello`, `fetch` (contrat C2), `get_state`, `get_config`, `whoami`, `set_language` (langue de
+  cet appareil, A-VALIDER Q45 b), et les abonnements `state`, `config` (dans `hello.subscribe`).
 - **Appairage** : `pair` (code de 6 chiffres affiché au lancement, rangé dans `appairage-code.txt` du dossier de
   configuration) rend un **jeton** (64 chiffres hexadécimaux) que l'appareil garde ; `auth` le présente une fois
   par connexion. HydroBridge ne garde que l'empreinte SHA-256 du jeton (`appairage.json`).
-- **Commandes** (`set_config`, `record_start`, `record_stop`, `devices`, `unpair`, `new_code`) : connexion
+- **Commandes** (`set_config`, `record_start`, `record_stop`, `devices`, `unpair`, `new_code`,
+  `signalk_access`) : connexion
   authentifiée par `auth` ou `pair`, ou ouverte **depuis la machine elle-même** (`127.0.0.1`, `::1`) sans code.
 - **Autre site** : une connexion dont l'en-tête `Origin` existe et diffère de `http://<Host>` (page d'un autre site
   ouverte dans le navigateur du bord) ne peut ni s'appairer, ni s'authentifier, ni commander, même depuis la
@@ -42,6 +43,8 @@ Toute requête peut porter `req` (entier) ; la réponse (ou l'`error`) le repren
 | `devices` | — | `devices` : `self` (appareil de cette connexion), `devices` : [`id`, `name`, `added` (µs UTC)] |
 | `unpair` | `device` | `unpair_ok` : `device` |
 | `new_code` | — | `new_code_ok` : `code` |
+| `set_language` | `language` : `fr`, `en` ou `ru` | `set_language_ok` : `language`, puis un `state` complet (avec `log`) dans cette langue ; ensuite `state`, `log` et messages d'erreur de cette connexion dans cette langue (A-VALIDER Q45 b) |
+| `signalk_access` | `connection` : connexion Signal K enregistrée | `signalk_access_ok` : `connection` ; la demande suit son cours (`state.signalk_access`) (A-VALIDER Q45 c) |
 
 `set_config` : réglages vérifiés en entier (comme au lancement) ; refusés ⇒ `error` `invalid` avec `errors` (liste
 de messages) et rien ne change. Acceptés ⇒ fichier réécrit d'un coup ; langue appliquée tout de suite ; adresse et
@@ -106,12 +109,26 @@ changés pendant un enregistrement ⇒ nouvelle session. Règle : contrat C2 § 
 
 **`error`** (format du contrat C2) : `code` parmi `refused` (non appairé, code faux, autre site), `busy` (trop de
 codes faux), `invalid` (type inconnu, réglages refusés : `errors`), `failed` (commande acceptée mais impossible :
-port occupé, disque…) ; `message` dans la langue du service.
+port occupé, disque…) ; `message` dans la langue de l'appareil (`set_language`), sinon celle du service. Les
+détails venus des couches basses (message du système, d'un fichier) restent dans la langue du service.
+
+**Jeton d'accès Signal K** (A-VALIDER Q45 c) : `signalk_access` envoie au serveur de la connexion une demande
+d'accès d'appareil (`POST /signalk/v1/access/requests`, `clientId` `hydrobridge-<identifiant anonyme de
+l'installation>`, `description` « HydroBridge », `permissions` « readonly ») puis suit la demande toutes les 2 s
+(`GET /signalk/v1/requests/<id>`) jusqu'à la réponse de l'administrateur du serveur (*Security → Access
+Requests*), 15 min au plus. Accordé : jeton écrit dans `hydrobridge.json` (`connections[].token`) et donné à la
+connexion, qui se rouvre avec lui sans changer de session (adresse du flux `…&token=<jeton>`). Le jeton n'est
+jamais dans le brut, l'état, le journal ni la configuration envoyée aux pages (`"token_set": true` à la place) ;
+`set_config` sans `token` garde celui de la connexion de même nom, hôte et port ; `"token": ""` l'efface ; un
+jeton obtenu ailleurs peut être écrit à la main dans le fichier. Jeton refusé (expiré, révoqué) : motif « accès
+refusé », détail qui conseille de redemander l'accès.
 
 ## 3. Messages poussés
 
 - **`state`** (abonnés `state`, toutes les secondes et après chaque commande) :
-  `hb_version`, `host` (identifiant anonyme), `language`, `recording`, `session` (en cours ou dernière),
+  `hb_version`, `host` (identifiant anonyme), `language` (du service), `recording`, `session` (en cours ou dernière),
+  `signalk_access` (A-VALIDER Q45 c : [`connection`, `state` : `pending` | `granted` | `denied` | `failed`,
+  `detail`]),
   `session_start` (µs UTC), `now` (heure du service, µs UTC : durée juste même si l'horloge de l'appareil est fausse), `simulated`, `network_next_launch`, `socketcan` (T13 : SocketCAN possible sur cette machine, Linux), `error`
   (dernière erreur du service) ;
   `raw` : `files_closed`, `bytes` (dossier de la session), `free_bytes` (place libre, −1 inconnue) ;
@@ -170,8 +187,14 @@ nouvelle session (contrat C2 : BathyView change de session à réception du `sta
 ## 5. Page web (T05b)
 
 Servie sur la même adresse : `GET /` (ou `/index.html`), `/style.css`, `/app.js` (fichiers de
-`apps/hydrobridge/web/`, compilés dans l'exécutable) et `/lang.json` (`{"language":"fr|en","t":{français:
-anglais}}` : la table du service ; clé `contexte|texte` quand un même mot a deux traductions). Autre chemin : 404 ;
+`apps/hydrobridge/web/`, compilés dans l'exécutable) et `/lang.json?lang=en|ru` (`{"language":"<langue du
+service>","table":"en|ru","t":{français: traduction}}` ; anglais sans `lang` ; clé `contexte|texte` quand un même
+mot a deux traductions). Langue de la page (A-VALIDER Q45 b) : choisie dans la barre du haut (Français, English,
+Русский) et retenue par le navigateur, sinon langue du navigateur si HydroBridge la connaît, sinon celle du
+service ; donnée au service par `set_language`. Mode nuit (A-VALIDER Q45 a) : bouton « Nuit » de la barre du haut,
+rouge sur noir, retenu par le navigateur. Bloc « Jeton d'accès » dans l'éditeur d'une connexion Signal K (Q45 c) :
+« présent » ou « aucun : lecture anonyme », bouton « Demander l'accès » (connexion enregistrée seulement) et état
+de la demande. Autre chemin : 404 ;
 autre méthode que `GET` / `HEAD` : 405. En-têtes : `Content-Security-Policy` (rien d'extérieur : scripts, styles
 et connexions vers HydroBridge seulement ; aucun cadre), `Referrer-Policy: no-referrer`, `Cache-Control: no-store`,
 `X-Content-Type-Options: nosniff`. Carte *Direct* (T11b, A-VALIDER Q39 f), sous la ligne « Horloge » : une ligne

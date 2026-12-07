@@ -23,6 +23,7 @@ bool Acquisition::start(const RawSessionOptions& session, const std::vector<Conn
                         SentenceSink sink, const ForwardConfig* forward) {
   stop();
   conns_.clear();
+  names_.clear();
   err_.clear();
   for (size_t i = 0; i < connections.size(); ++i) {
     if (!CheckConnectionConfig(connections[i], err_)) return false;
@@ -70,6 +71,7 @@ bool Acquisition::start(const RawSessionOptions& session, const std::vector<Conn
       };
     }
     conns_.push_back(std::make_unique<Connection>(rec_, ids[i], connections[i], std::move(s)));
+    names_.push_back(connections[i].name);
   }
   for (auto& c : conns_) c->start();
   return true;
@@ -88,6 +90,11 @@ std::vector<ConnectionStatus> Acquisition::status() const {
   std::vector<ConnectionStatus> v;
   for (const auto& c : conns_) v.push_back(c->status());
   return v;
+}
+
+void Acquisition::setToken(const std::string& name, const std::string& token) {
+  for (size_t i = 0; i < conns_.size() && i < names_.size(); ++i)
+    if (names_[i] == name) conns_[i]->setToken(token);
 }
 
 std::string Acquisition::error() const { return err_.empty() ? rec_.error() : err_; }

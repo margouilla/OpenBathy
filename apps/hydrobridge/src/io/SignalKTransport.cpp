@@ -15,10 +15,12 @@
 
 // Client WebSocket de bathycore::net (CivetWeb) : ouverture = connexion à ws://hôte:port/signalk/v1/stream
 // (?subscribe=none), puis envoi de l'abonnement (decode::SignalKSubscription) ; chaque lecture rend un message texte
-// entier (comme un datagramme). Lecture anonyme seulement (A-VALIDER Q42 f) : poignée de main refusée (CivetWeb ne
-// rend pas le code HTTP : 401, 403 d'un serveur qui exige un jeton, ou 404 d'un serveur qui n'est pas Signal K) :
-// motif « accès refusé », détail qui nomme les deux causes ; connexion fermée par le serveur avant tout message :
-// motif « connexion fermée », même détail.
+// entier (comme un datagramme). Lecture anonyme (A-VALIDER Q42 f) ou avec un jeton d'accès (A-VALIDER Q45 c),
+// passé dans l'adresse (`&token=` : accepté par signalk-server, que CivetWeb ne permet pas d'ajouter en en-tête).
+// Poignée de main refusée (CivetWeb ne rend pas le code HTTP : 401, 403 d'un serveur qui exige un jeton ou refuse
+// le jeton, ou 404 d'un serveur qui n'est pas Signal K) : motif « accès refusé », détail qui nomme les causes
+// possibles (sans jeton : lecture anonyme refusée ; avec : jeton expiré ou révoqué) ; connexion fermée par le
+// serveur avant tout message : motif « connexion fermée », même détail.
 
 #include "io/Transport.h"
 
@@ -38,14 +40,34 @@ namespace hb::io {
 namespace {
 
 constexpr const char* kRefusal =
-    "le serveur refuse la lecture anonyme du flux Signal K (réglage « Allow Readonly Access » du serveur), ou n'est "
-    "pas un serveur Signal K";
+    "le serveur refuse la lecture anonyme du flux Signal K (réglage « Allow Readonly Access » du serveur, ou "
+    "« Demander l'accès » sur la page), ou n'est pas un serveur Signal K";
+constexpr const char* kTokenRefusal =
+    "le serveur refuse le jeton d'accès (expiré ou révoqué : « Demander l'accès » sur la page), ou n'est pas un "
+    "serveur Signal K";
+
+// Jeton dans une adresse : tout sauf A-Z a-z 0-9 - . _ ~ codé en %XX
+std::string UrlEncode(const std::string& s) {
+  static const char* hex = "0123456789ABCDEF";
+  std::string r;
+  for (unsigned char ch : s) {
+    if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-' ||
+        ch == '.' || ch == '_' || ch == '~') {
+      r += static_cast<char>(ch);
+    } else {
+      r += '%';
+      r += hex[ch >> 4];
+      r += hex[ch & 15];
+    }
+  }
+  return r;
+}
 constexpr size_t kMaxQueued = 10000;  // messages en attente au plus (fil de la connexion trop lent : plus anciens perdus)
 
 class SignalKTransport final : public Transport {
  public:
-  SignalKTransport(std::string host, int port, int timeoutMs)
-      : host_(std::move(host)), port_(port), cto_(timeoutMs), q_(std::make_shared<Queue>()) {}
+  SignalKTransport(std::string host, int port, int timeoutMs, std::string token)
+      : host_(std::move(host)), port_(port), cto_(timeoutMs), q_(std::make_shared<Queue>()), token_(std::move(token)) {}
   ~SignalKTransport() override { close(); }
 
   bool open(std::string& reason, std::string& detail) override {
@@ -65,13 +87,18 @@ class SignalKTransport final : public Transport {
       q->closed = true;
       q->cv.notify_all();
     };
-    std::string err;
+    std::string err, path = decode::kSignalKStreamPath;
+    {
+      std::lock_guard<std::mutex> lk(tm_);
+      withToken_ = !token_.empty();
+      if (withToken_) path += "&token=" + UrlEncode(token_);
+    }
     ws_ = std::make_unique<bathycore::net::WsClient>();
-    if (!ws_->connect(host_, port_, decode::kSignalKStreamPath, cto_, std::move(h), err)) {
+    if (!ws_->connect(host_, port_, path, cto_, std::move(h), err)) {
       ws_.reset();
       if (err.find("poignée de main") != std::string::npos) {
         reason = reason::kDenied;
-        detail = std::string(kRefusal) + " (" + err + ")";
+        detail = std::string(withToken_ ? kTokenRefusal : kRefusal) + " (" + err + ")";
       } else {
         reason = err == reason::kRefused ? reason::kRefused : reason::kUnreachable;
         detail = err == reason::kRefused ? std::string(reason::kNoListener) : err;
@@ -97,7 +124,8 @@ class SignalKTransport final : public Transport {
         if (!q_->closed) return 0;
         reason = reason::kClosed;
         detail = received_ ? std::string("fermée par le serveur Signal K")
-                           : std::string("fermée par le serveur avant tout message : ") + kRefusal;
+                           : std::string("fermée par le serveur avant tout message : ") +
+                                 (withToken_ ? kTokenRefusal : kRefusal);
         return -1;
       }
       msg = std::move(q_->msgs.front());
@@ -116,6 +144,11 @@ class SignalKTransport final : public Transport {
 
   bool datagram() const override { return true; }
 
+  void setToken(const std::string& token) override {
+    std::lock_guard<std::mutex> lk(tm_);
+    token_ = token;
+  }
+
  private:
   struct Queue {
     std::mutex m;
@@ -128,12 +161,16 @@ class SignalKTransport final : public Transport {
   std::shared_ptr<Queue> q_;
   std::unique_ptr<bathycore::net::WsClient> ws_;
   bool received_ = false;  // un message reçu depuis l'ouverture
+  std::mutex tm_;          // token_ (changé depuis un autre fil)
+  std::string token_;
+  bool withToken_ = false;  // dernière ouverture faite avec un jeton
 };
 
 }  // namespace
 
-std::unique_ptr<Transport> MakeSignalK(const std::string& host, int port, int connectTimeoutMs) {
-  return std::make_unique<SignalKTransport>(host, port, connectTimeoutMs);
+std::unique_ptr<Transport> MakeSignalK(const std::string& host, int port, int connectTimeoutMs,
+                                       const std::string& token) {
+  return std::make_unique<SignalKTransport>(host, port, connectTimeoutMs, token);
 }
 
 }  // namespace hb::io

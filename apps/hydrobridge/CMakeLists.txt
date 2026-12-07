@@ -110,6 +110,7 @@ add_library(hb_app STATIC
   src/app/Lang.h
   src/app/Lang.cpp
   src/app/LangEn.inc
+  src/app/LangRu.inc
   src/app/Platform.h
   src/app/Platform.cpp
   src/app/Config.h

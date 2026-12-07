@@ -2,12 +2,12 @@
 # OpenBathy - outils : contrôle de la table de traduction de HydroBridge
 # Copyright (C) 2026 Marcaurelio Franzetti
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Contrôle de apps/hydrobridge/src/app/LangEn.inc (consigne T05a, A-VALIDER Q25).
+"""Contrôle de apps/hydrobridge/src/app/LangEn.inc et LangRu.inc (consigne T05a, A-VALIDER Q25, Q45 b).
 
 Toute chaîne passée à Tr("…") dans apps/hydrobridge/src, tout motif de perte de source (constantes de
 `namespace reason` de io/Transport.h, kSilence de io/Connection.cpp, affichés traduits) et tout texte de la page web
 (apps/hydrobridge/web : T('…') ou T('…', 'contexte') du JavaScript, data-t="…" [data-c="contexte"] du HTML ; clé
-« contexte|texte » dans la table) doit avoir sa traduction anglaise ; aucune entrée inutile ; mêmes {0}, {1}… des
+« contexte|texte » dans la table) doit avoir sa traduction anglaise et russe ; aucune entrée inutile ; mêmes {0}, {1}… des
 deux côtés ; pas d'entrée en double.
 
 Usage : check_lang.py [--root <dépôt>] [--missing]   (--missing : écrit les entrées manquantes, à compléter)
@@ -57,38 +57,43 @@ def main():
             fr = m.group(1).replace('&amp;', '&')
             ctx = m.group(3)
             used.setdefault((ctx + '|' if ctx else '') + fr, str(p.relative_to(root)))
-    table = {}
     errors = []
-    inc = src / 'app' / 'LangEn.inc'
-    for n, line in enumerate(inc.read_text(encoding='utf-8').splitlines(), 1):
-        s = line.strip()
-        if not s or s.startswith('//'):
-            continue
-        m = ENTRY.match(line)
-        if not m:
-            errors.append(f'{inc.name}:{n} : ligne illisible')
-            continue
-        fr, en = m.group(1), m.group(2)
-        if fr in table:
-            errors.append(f'{inc.name}:{n} : entrée en double « {fr} »')
-        table[fr] = en
-        if sorted(PH.findall(fr)) != sorted(PH.findall(en)):
-            errors.append(f'{inc.name}:{n} : {{n}} différents dans « {fr} » / « {en} »')
-        if not en:
-            errors.append(f'{inc.name}:{n} : traduction vide pour « {fr} »')
-    missing = [k for k in used if k not in table]
-    for k in missing:
-        errors.append(f'sans traduction ({used[k]}) : « {k} »')
-    for k in table:
-        if k not in used:
-            errors.append(f'entrée inutile : « {k} »')
-    if a.missing:
+    total = 0
+    for name in ('LangEn.inc', 'LangRu.inc'):  # anglais (Q25), russe (Q45 b)
+        inc = src / 'app' / name
+        table = {}
+        for n, line in enumerate(inc.read_text(encoding='utf-8').splitlines(), 1):
+            s = line.strip()
+            if not s or s.startswith('//'):
+                continue
+            m = ENTRY.match(line)
+            if not m:
+                errors.append(f'{name}:{n} : ligne illisible')
+                continue
+            fr, tr = m.group(1), m.group(2)
+            if fr in table:
+                errors.append(f'{name}:{n} : entrée en double « {fr} »')
+            table[fr] = tr
+            if sorted(PH.findall(fr)) != sorted(PH.findall(tr)):
+                errors.append(f'{name}:{n} : {{n}} différents dans « {fr} » / « {tr} »')
+            if not tr:
+                errors.append(f'{name}:{n} : traduction vide pour « {fr} »')
+        missing = [k for k in used if k not in table]
         for k in missing:
-            print('    {"%s", ""},' % k)
+            errors.append(f'{name} : sans traduction ({used[k]}) : « {k} »')
+        for k in table:
+            if k not in used:
+                errors.append(f'{name} : entrée inutile : « {k} »')
+        if a.missing and missing:
+            print(f'// {name}')
+            for k in missing:
+                print('    {"%s", ""},' % k)
+        total += len(table)
+    if a.missing:
         return 0
     for e in errors:
         print(e)
-    print(f'{len(used)} textes, {len(table)} traductions, {len(errors)} erreur(s)')
+    print(f'{len(used)} textes, {total} traductions (anglais et russe), {len(errors)} erreur(s)')
     return 1 if errors else 0
 
 

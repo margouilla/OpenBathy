@@ -679,6 +679,144 @@ int TestN2kState(const fs::path& dir, const std::vector<Line>& cap) {
   return 0;
 }
 
+// ================================================================ 3 bis. jeton d'accès Signal K (A-VALIDER Q45 c)
+// Faux serveur Signal K : demande d'accès (POST), suivi (GET : deux fois « PENDING », puis la réponse), flux qui
+// ferme toute connexion sans jeton. Jeton accordé : écrit dans hydrobridge.json, jamais dans l'état, la
+// configuration lue par les pages ni le brut ; donné à la connexion sans changer de session. Puis refus.
+int TestSignalKAccess(const fs::path& dir) {
+  const std::string kToken = "eyJhbGciOiJIUzI1NiJ9.essai-jeton.signature";
+  std::mutex m;
+  std::string posted, wsQuery;
+  int polls = 0;
+  bool approve = true;
+  net::WsServer srv;
+  net::WsServer::Options so;
+  so.address = "127.0.0.1";
+  so.port = 0;
+  so.path = "/signalk/v1/stream";
+  so.http = [&](const net::HttpRequest& rq, net::HttpResponse& rs) {
+    std::lock_guard<std::mutex> lk(m);
+    rs.contentType = "application/json";
+    if (rq.method == "POST" && rq.path == "/signalk/v1/access/requests") {
+      posted = rq.body;
+      polls = 0;
+      rs.status = 202;
+      rs.body = R"({"state":"PENDING","requestId":"r1","statusCode":202,"href":"/signalk/v1/requests/r1"})";
+    } else if (rq.method == "GET" && rq.path == "/signalk/v1/requests/r1") {
+      rs.status = 200;
+      if (++polls < 3) rs.body = R"({"state":"PENDING","requestId":"r1","statusCode":202,"href":"/signalk/v1/requests/r1"})";
+      else if (approve)
+        rs.body = R"({"state":"COMPLETED","requestId":"r1","statusCode":200,"accessRequest":{"permission":"APPROVED","token":")" +
+                  kToken + "\"}}";
+      else rs.body = R"({"state":"COMPLETED","requestId":"r1","statusCode":200,"accessRequest":{"permission":"DENIED"}})";
+    }
+  };
+  net::WsServer::Handlers sh;
+  sh.onOpen = [&](net::WsServer::ClientId c, const net::WsPeer& p) {
+    std::lock_guard<std::mutex> lk(m);
+    if (p.query.find("token=") == std::string::npos) {
+      srv.close(c);  // lecture anonyme refusée
+      return;
+    }
+    wsQuery = p.query;
+    srv.sendText(c, R"({"name":"signalk-server","version":"2.38.0","self":"vessels.urn:mrn:imo:mmsi:0","roles":["main"]})");
+  };
+  std::string err;
+  CHECK(srv.start(so, sh, err));
+
+  // réglages : jeton lu dans le fichier ; ailleurs « token_set » ; réglages de la page sans jeton : gardé
+  {
+    app::AppConfig c;
+    std::vector<std::string> errs;
+    CHECK(app::ParseConfig(R"({"format":"hydrobridge-config/1","data_dir":"x","connections":[{"name":"sk","kind":"signalk","address":"h","token":"abc"}]})",
+                           c, errs));
+    CHECK(c.connections.size() == 1 && c.connections[0].token == "abc");
+    CHECK(app::ConfigToJson(c, false).find("abc") == std::string::npos);
+    CHECK(app::ConfigToJson(c, false).find("\"token_set\":true") != std::string::npos);
+    CHECK(app::ConfigToJson(c, false, true, true, true).find("\"token\":\"abc\"") != std::string::npos);
+    app::AppConfig n;
+    Json j;
+    std::string e;
+    CHECK(Json::Parse(R"({"connections":[{"name":"sk","kind":"signalk","address":"h","port":3000,"token_set":true}]})", j, e));
+    CHECK(app::ConfigFromJson(j, c, n, errs) && n.connections[0].token == "abc");
+    CHECK(Json::Parse(R"({"connections":[{"name":"sk","kind":"signalk","address":"autre","port":3000}]})", j, e));
+    CHECK(app::ConfigFromJson(j, c, n, errs) && n.connections[0].token.empty());  // autre serveur : oublié
+    CHECK(Json::Parse(R"({"connections":[{"name":"u","kind":"udp","port":10110,"token":"x"}]})", j, e));
+    CHECK(!app::ConfigFromJson(j, c, n, errs));
+  }
+
+  const fs::path conf = dir / "jeton" / "conf";
+  const fs::path data = dir / "jeton" / "data";
+  fs::create_directories(conf);
+  app::AppConfig c = TestConfig(data, 0);
+  c.connections.resize(1);
+  c.connections[0].name = "sk";
+  c.connections[0].kind = io::ConnectionKind::SignalK;
+  c.connections[0].format = io::ConnectionFormat::SignalK;
+  c.connections[0].address = "127.0.0.1";
+  c.connections[0].port = srv.port();
+  c.connections[0].retryNs = S / 2;
+  c.sounders.clear();
+  c.forward.enabled = false;
+  c.forward.filters.clear();
+  const fs::path cpath = conf / "hydrobridge.json";
+  CHECK(WriteFile(cpath, app::ConfigToJson(c, true)));
+  app::AppOptions o;
+  o.configPath = cpath.u8string();
+  o.hbVersion = "0.0.0-essai";
+  o.localTrusted = true;
+  o.stateEveryNs = S / 5;
+  app::App a;
+  std::vector<std::string> errs;
+  CHECK(a.start(o, errs));
+  CHECK(a.recording());
+  const std::string session = a.session();
+  RawClient P;
+  CHECK(P.connect(a.port()));
+  CHECK(P.hello({"state", "config"}));
+  Json r = P.call("signalk_access", R"("connection":"inconnue")");
+  CHECK(r["type"].str() == "error" && r["code"].str() == "invalid");
+  r = P.call("signalk_access", R"("connection":"sk")");
+  CHECK(r["type"].str() == "signalk_access_ok");
+  CHECK(WaitFor([&] { return P.find("state", 0, "\"state\":\"pending\"") >= 0; }));
+  CHECK(WaitFor([&] { return P.find("state", 0, "\"state\":\"granted\"") >= 0; }, 20000));
+  {
+    std::lock_guard<std::mutex> lk(m);
+    CHECK(posted.find("\"description\":\"HydroBridge\"") != std::string::npos);
+    CHECK(posted.find("\"permissions\":\"readonly\"") != std::string::npos);
+    CHECK(posted.find("\"clientId\":\"hydrobridge-" + a.installId() + "\"") != std::string::npos);
+  }
+  CHECK(ReadFile(cpath).find("\"token\": \"" + kToken + "\"") != std::string::npos);
+  // la connexion reprend avec le jeton, même session
+  CHECK(WaitFor([&] {
+    std::lock_guard<std::mutex> lk(m);
+    return wsQuery.find("token=" + kToken) != std::string::npos;
+  }, 10000));
+  CHECK(a.session() == session);
+  Json cf = P.call("get_config");
+  CHECK(cf["config"]["connections"][size_t(0)]["token_set"].boolean());
+  CHECK(P.call("get_state")["signalk_access"][size_t(0)]["state"].str() == "granted");
+  for (size_t i = 0; i < P.count(); ++i) CHECK(P.at(static_cast<int>(i)).find(kToken) == std::string::npos);
+  // refus de l'administrateur
+  {
+    std::lock_guard<std::mutex> lk(m);
+    approve = false;
+  }
+  const size_t from = P.count();
+  r = P.call("signalk_access", R"("connection":"sk")");
+  CHECK(r["type"].str() == "signalk_access_ok");
+  CHECK(WaitFor([&] { return P.find("state", from, "\"state\":\"denied\"") >= 0; }, 20000));
+  CHECK(ReadFile(cpath).find(kToken) != std::string::npos);  // jeton précédent gardé
+  const std::string sdir = a.sessionDir();
+  a.stop();
+  srv.stop();
+  // jamais dans le brut ni le journal
+  for (const auto& f : fs::recursive_directory_iterator(util::U8Path(sdir)))
+    if (f.is_regular_file()) CHECK(ReadFile(f.path()).find(kToken) == std::string::npos);
+  std::printf("jeton Signal K : demande, approbation après %d suivis, connexion reprise avec le jeton, refus\n", 3);
+  return 0;
+}
+
 // ================================================================ 3. service en marche
 int TestService(const fs::path& dir, const std::vector<Line>& cap, const std::string& webDir) {
   const fs::path conf = dir / "service" / "conf";
@@ -828,6 +966,30 @@ int TestService(const fs::path& dir, const std::vector<Line>& cap, const std::st
   CHECK(r["network_next_launch"].boolean());
   r = P.call("set_config", R"("config":{"network":{"address":"127.0.0.1","port":0}})");
 
+  // langue par appareil (A-VALIDER Q45 b) : R en russe, P reste dans la langue du service (français)
+  {
+    RawClient R;
+    CHECK(R.connect(port));
+    CHECK(R.hello({"state"}));
+    CHECK(R.call("set_language", R"("language":"xx")")["code"].str() == "invalid");
+    r = R.call("set_language", R"("language":"ru")");
+    CHECK(r["type"].str() == "set_language_ok" && r["language"].str() == "ru");
+    r = R.call("inconnu");  // erreur dans la langue de l'appareil
+    CHECK(r["type"].str() == "error" && r["message"].str().find(u8"неизвестный тип сообщения") != std::string::npos);
+    r = P.call("inconnu");
+    CHECK(r["message"].str().find("type de message inconnu") != std::string::npos);
+    Json sr = R.call("get_state");  // journal dans la langue de l'appareil
+    bool ru = false;
+    for (size_t i = 0; i < sr["log"].size(); ++i)
+      ru = ru || sr["log"][i]["text"].str().find(u8"запись начата") != std::string::npos;
+    CHECK(ru);
+    const size_t rf = R.count(), pf = P.count();
+    r = P.call("set_config", R"("config":{"network":{"address":"127.0.0.1","port":0}})");  // une ligne de journal
+    CHECK(WaitFor([&] { return R.find("log", rf, u8"настройки сохранены") >= 0; }));
+    CHECK(WaitFor([&] { return P.find("log", pf, u8"réglages enregistrés") >= 0; }));
+    CHECK(app::CurrentLanguage() == app::Language::Fr);  // langue du service inchangée
+  }
+
   // appareil Q : jeton gardé par le « navigateur » ; liste, nouveau code, révocation
   RawClient Q;
   CHECK(Q.connect(port));
@@ -873,6 +1035,14 @@ int TestService(const fs::path& dir, const std::vector<Line>& cap, const std::st
     CHECK(Json::Parse(body, lj, e));
     CHECK(lj["language"].str() == "fr" && lj["t"].size() == app::EnglishTable().size());
     CHECK(lj["t"][u8"Réglages"].str() == "Settings" && lj["t"][u8"colonne|État"].str() == "State");
+  }
+  CHECK(HttpGet(port, "GET", "/lang.json?lang=ru", body) == 200);  // table russe (A-VALIDER Q45 b)
+  {
+    Json lj;
+    std::string e;
+    CHECK(Json::Parse(body, lj, e));
+    CHECK(lj["table"].str() == "ru" && lj["t"].size() == app::LanguageTable(app::Language::Ru).size());
+    CHECK(lj["t"][u8"Réglages"].str() == u8"Настройки");
   }
   CHECK(HttpGet(port, "GET", "/absent", body) == 404);
   CHECK(HttpGet(port, "POST", "/", body) == 405);
@@ -1028,6 +1198,7 @@ int Run(const std::vector<std::string>& args) {
   if (TestBricks(work)) return 1;
   if (TestFirstLaunch(work)) return 1;
   if (TestService(work, cap, webDir)) return 1;
+  if (TestSignalKAccess(work)) return 1;
   if (!n2kCapture.empty()) {
     std::vector<Line> n2k;
     if (!LoadCapture(n2kCapture, n2k)) {

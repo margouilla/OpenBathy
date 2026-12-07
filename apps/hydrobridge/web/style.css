@@ -1,6 +1,7 @@
 /* OpenBathy - HydroBridge : page web locale (T05b, A-VALIDER Q26)
    Copyright (C) 2026 Marcaurelio Franzetti - SPDX-License-Identifier: GPL-2.0-or-later
-   Thème clair ou sombre selon le système de l'appareil ; gros boutons (doigt, bateau qui bouge). */
+   Thème clair ou sombre selon le système de l'appareil ; mode nuit (rouge sur noir, bouton « Nuit », retenu par
+   appareil, A-VALIDER Q45 a) ; gros boutons (doigt, bateau qui bouge). */
 :root {
   color-scheme: light dark;
   --bg: #f4f6f8; --fg: #16202a; --card: #ffffff; --line: #d5dbe1; --muted: #5d6b78;
@@ -14,6 +15,15 @@
     --ok: #6fcf86; --input: #10151a;
   }
 }
+/* Mode nuit : rouges et ambres sombres sur noir, ni blanc ni bleu (vision de nuit au cockpit) */
+:root[data-theme=night] {
+  color-scheme: dark;
+  --bg: #000000; --fg: #b33a2e; --card: #0a0202; --line: #3a0d08; --muted: #7a2a20;
+  --accent: #8f2418; --rec: #b8321f; --warn: #c0661c; --warnbg: #1f0c02; --err: #ff4a32; --errbg: #2a0602;
+  --ok: #9a4a1a; --input: #000000; --onaccent: #000000;
+}
+:root[data-theme=night] input, :root[data-theme=night] select { accent-color: var(--accent); }
+:root[data-theme=night] img, :root[data-theme=night] svg { filter: grayscale(1) sepia(1) hue-rotate(-50deg) saturate(4) brightness(.6); }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }  /* même pour les éléments en flex */
 body { margin: 0; font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg);
@@ -31,7 +41,7 @@ nav { display: flex; padding: 0 8px; }
        padding: 12px 8px; font-size: 16px; cursor: pointer; }
 .tab.active { border-bottom-color: var(--accent); font-weight: 700; }
 .banner { padding: 8px 12px; font-weight: 600; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-.banner.sim { background: var(--rec); color: #fff; letter-spacing: .1em; justify-content: center; }
+.banner.sim { background: var(--rec); color: var(--onaccent, #fff); letter-spacing: .1em; justify-content: center; }
 .banner.ro { background: var(--warnbg); color: var(--fg); font-weight: 400; }
 .banner.lost { background: var(--line); color: var(--fg); }
 main { padding: 12px; max-width: 1200px; margin: 0 auto; }
@@ -65,7 +75,9 @@ table.devs td.pgns { white-space: normal; }
 button { font: inherit; }
 main button, header button.big, .banner button { min-height: 44px; padding: 8px 16px; border-radius: 6px;
        border: 1px solid var(--line); background: var(--card); color: var(--fg); cursor: pointer; }
-button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--onaccent, #fff); }
+#nightBtn[aria-pressed=true] { border-color: var(--accent); font-weight: 700; }
+select.lang { min-height: 44px; }
 button.danger { color: var(--err); }
 button:disabled { opacity: .5; cursor: default; }
 fieldset { border: 1px solid var(--line); border-radius: 8px; background: var(--card); margin: 0 0 12px;

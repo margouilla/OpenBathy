@@ -132,8 +132,10 @@ bool RegistryConfig(const std::string& text, AppConfig& out, bool& isConfig, std
 
 // Texte JSON : `pretty` sur plusieurs lignes (fichier) ; `withDataDir` faux : dossier des données omis (registre du
 // brut, configuration lue par un appareil non appairé : le chemin contient souvent le nom de l'utilisateur) ;
-// `withLanguage` faux : langue omise (registre)
-std::string ConfigToJson(const AppConfig& c, bool pretty, bool withDataDir = true, bool withLanguage = true);
+// `withLanguage` faux : langue omise (registre) ; `withToken` : jetons d'accès Signal K écrits (fichier
+// hydrobridge.json seulement ; sinon `"token_set": true`, A-VALIDER Q45 c)
+std::string ConfigToJson(const AppConfig& c, bool pretty, bool withDataDir = true, bool withLanguage = true,
+                         bool withToken = false);
 
 // Réécrit un JSON compact sur plusieurs lignes (indentation de 2 espaces)
 std::string PrettyJson(const std::string& compact);

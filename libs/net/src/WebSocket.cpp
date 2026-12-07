@@ -291,6 +291,7 @@ void WsServer::Impl::OnReady(mg_connection* conn, void* cb) {
   if (const mg_request_info* ri = mg_get_request_info(conn)) {
     peer.ip = ri->remote_addr;
     peer.address = peer.ip + ":" + std::to_string(ri->remote_port);
+    if (ri->query_string) peer.query = ri->query_string;
   }
   if (const char* o = mg_get_header(conn, "Origin")) peer.origin = o;
   if (const char* hh = mg_get_header(conn, "Host")) peer.host = hh;
@@ -307,6 +308,12 @@ int WsServer::Impl::OnHttp(mg_connection* conn, void* cb) {
   rq.query = ri->query_string ? ri->query_string : "";
   rq.ip = ri->remote_addr;
   if (const char* hh = mg_get_header(conn, "Host")) rq.host = hh;
+  if (rq.method == "POST" || rq.method == "PUT") {
+    char buf[4096];
+    int n = 0;
+    while (rq.body.size() < (64u << 10) && (n = mg_read(conn, buf, sizeof(buf))) > 0)
+      rq.body.append(buf, static_cast<size_t>(n));
+  }
   HttpResponse rs;
   try {
     d->opt.http(rq, rs);
@@ -453,6 +460,50 @@ void WsServer::close(ClientId id, bool afterQueued) {
 }
 
 // ============================================================ client
+
+bool HttpFetch(const std::string& host, int port, const std::string& method, const std::string& path,
+               const std::string& body, const std::string& contentType, int timeoutMs, int& status,
+               std::string& response, std::string& err) {
+  status = 0;
+  response.clear();
+  LibAcquire();
+  struct Release {
+    ~Release() { LibRelease(); }
+  } release;
+  if (!ProbeTcp(host, port, timeoutMs, err)) return false;
+  char ebuf[256] = {0};
+  mg_connection* c = mg_connect_client(host.c_str(), port, 0, ebuf, sizeof(ebuf));
+  if (!c) {
+    err = std::string("connexion HTTP impossible") + (ebuf[0] ? std::string(" (") + ebuf + ")" : "");
+    return false;
+  }
+  std::string head = method + " " + path + " HTTP/1.1\r\nHost: " + host + ":" + std::to_string(port) +
+                     "\r\nConnection: close\r\nAccept: application/json\r\n";
+  if (!body.empty() || method == "POST" || method == "PUT")
+    head += "Content-Type: " + contentType + "\r\nContent-Length: " + std::to_string(body.size()) + "\r\n";
+  head += "\r\n";
+  bool ok = mg_write(c, head.data(), head.size()) == static_cast<int>(head.size()) &&
+            (body.empty() || mg_write(c, body.data(), body.size()) == static_cast<int>(body.size()));
+  if (!ok) err = "requête HTTP non envoyée";
+  if (ok && mg_get_response(c, ebuf, sizeof(ebuf), timeoutMs) < 0) {
+    ok = false;
+    err = std::string("pas de réponse HTTP") + (ebuf[0] ? std::string(" (") + ebuf + ")" : "");
+  }
+  if (ok) {
+    const mg_response_info* ri = mg_get_response_info(c);
+    status = ri ? ri->status_code : 0;
+    char buf[4096];
+    int n = 0;
+    while (response.size() < (1u << 20) && (n = mg_read(c, buf, sizeof(buf))) > 0)
+      response.append(buf, static_cast<size_t>(n));
+    if (status <= 0) {
+      ok = false;
+      err = "réponse HTTP illisible";
+    }
+  }
+  mg_close_connection(c);
+  return ok;
+}
 
 struct WsClient::Impl {
   std::mutex m;  // protège conn (écriture, fermeture)

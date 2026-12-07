@@ -1692,3 +1692,16 @@ simplement **`HydroBridge`**.
 Récupérer le jeton : il est écrit en clair dans `hydrobridge.json` (champ `token` de la connexion Signal K), donc
 toujours lisible et copiable ; un jeton obtenu ailleurs peut y être écrit à la main ; perdu, expiré ou révoqué : le
 bouton « Demander l'accès » en redemande un.
+
+**Fait** (2026-12-07) :
+- a : bouton « Nuit » (rouge sur noir, retenu par appareil), vu à l'écran ; BathyView : rien (plus tard, à votre
+  demande).
+- b : langue de la page par appareil (Français, English, Русский dans la barre du haut ; sinon langue du
+  navigateur), état, journal et messages d'erreur de cet appareil dans sa langue ; la console garde la langue du
+  service (`ru` possible aussi). **Traduction russe faite par moi : à faire relire par un russophone** si vous en
+  connaissez un (`apps/hydrobridge/src/app/LangRu.inc`, 474 textes). Restent dans la langue du service : détails
+  venus du système (message d'un fichier, d'une connexion).
+- c : bouton « Demander l'accès » dans l'éditeur d'une connexion Signal K ; demande « HydroBridge » en lecture
+  seule ; jeton gardé dans `hydrobridge.json` (champ `token`, lisible et copiable), jamais montré par la page ni
+  écrit dans le brut. Essayé avec un faux serveur ; un essai sur votre signalk-server avec la sécurité activée
+  reste possible (commandes PowerShell sur demande).

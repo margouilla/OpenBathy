@@ -183,7 +183,7 @@ Connection::Connection(RawRecorder& rec, int id, const ConnectionConfig& cfg, Se
       t_ = MakeTcpClient(cfg.address, cfg.port, kConnectTimeoutMs);
       break;
     case ConnectionKind::SignalK:
-      t_ = MakeSignalK(cfg.address, cfg.port, kConnectTimeoutMs);
+      t_ = MakeSignalK(cfg.address, cfg.port, kConnectTimeoutMs, cfg.token);
       break;
     case ConnectionKind::SocketCan:
       t_ = MakeSocketCan(cfg.device);
@@ -192,6 +192,10 @@ Connection::Connection(RawRecorder& rec, int id, const ConnectionConfig& cfg, Se
 }
 
 Connection::~Connection() { stop(); }
+
+void Connection::setToken(const std::string& token) {
+  if (t_) t_->setToken(token);
+}
 
 void Connection::start() {
   if (th_.joinable()) return;

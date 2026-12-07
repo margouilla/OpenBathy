@@ -1,4 +1,4 @@
-// OpenBathy - HydroBridge : langue de l'interface (français, anglais)
+// OpenBathy - HydroBridge : langue de l'interface (français, anglais, russe)
 // Copyright (C) 2026 Marcaurelio Franzetti <marcaurelio.franzetti@gmail.com>
 //
 // This program is free software; you can redistribute it and/or modify
@@ -32,57 +32,89 @@ namespace hb::app {
 namespace {
 
 std::atomic<int> g_lang{static_cast<int>(Language::Fr)};
+thread_local int t_lang = -1;  // ScopedLanguage ; -1 : langue du service
 
-const std::unordered_map<std::string, const char*>& Map() {
-  static const std::unordered_map<std::string, const char*> m = [] {
-    std::unordered_map<std::string, const char*> r;
-    for (const auto& kv : EnglishTable()) r.emplace(kv.first, kv.second);
-    return r;
-  }();
-  return m;
-}
+using Table = std::vector<std::pair<const char*, const char*>>;
 
-}  // namespace
-
-const std::vector<std::pair<const char*, const char*>>& EnglishTable() {
-  static const std::vector<std::pair<const char*, const char*>> t = {
+const Table& English() {
+  static const Table t = {
 #include "app/LangEn.inc"
   };
   return t;
 }
 
-void SetLanguage(Language l) { g_lang.store(static_cast<int>(l)); }
-Language CurrentLanguage() { return static_cast<Language>(g_lang.load()); }
+const Table& Russian() {
+  static const Table t = {
+#include "app/LangRu.inc"
+  };
+  return t;
+}
 
-std::string LanguageCode(Language l) { return l == Language::En ? "en" : "fr"; }
+using Map = std::unordered_map<std::string, const char*>;
+
+Map MakeMap(const Table& t) {
+  Map r;
+  for (const auto& kv : t) r.emplace(kv.first, kv.second);
+  return r;
+}
+
+const Map& MapOf(Language l) {
+  static const Map en = MakeMap(English());
+  static const Map ru = MakeMap(Russian());
+  return l == Language::Ru ? ru : en;
+}
+
+}  // namespace
+
+const std::vector<Language>& AllLanguages() {
+  static const std::vector<Language> v = {Language::Fr, Language::En, Language::Ru};
+  return v;
+}
+
+const std::vector<std::pair<const char*, const char*>>& LanguageTable(Language l) {
+  static const Table none;
+  return l == Language::En ? English() : l == Language::Ru ? Russian() : none;
+}
+
+void SetLanguage(Language l) { g_lang.store(static_cast<int>(l)); }
+Language ServiceLanguage() { return static_cast<Language>(g_lang.load()); }
+Language CurrentLanguage() { return t_lang >= 0 ? static_cast<Language>(t_lang) : ServiceLanguage(); }
+
+ScopedLanguage::ScopedLanguage(Language l) : prev_(t_lang) { t_lang = static_cast<int>(l); }
+ScopedLanguage::~ScopedLanguage() { t_lang = prev_; }
+
+std::string LanguageCode(Language l) { return l == Language::En ? "en" : l == Language::Ru ? "ru" : "fr"; }
 
 bool ParseLanguage(const std::string& code, Language& out) {
-  if (code == "fr") {
-    out = Language::Fr;
-    return true;
-  }
-  if (code == "en") {
-    out = Language::En;
-    return true;
-  }
+  for (Language l : AllLanguages())
+    if (code == LanguageCode(l)) {
+      out = l;
+      return true;
+    }
   return false;
 }
 
 Language SystemLanguage() {
 #if defined(_WIN32)
-  return PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_FRENCH ? Language::Fr : Language::En;
+  const LANGID id = PRIMARYLANGID(GetUserDefaultUILanguage());
+  return id == LANG_FRENCH ? Language::Fr : id == LANG_RUSSIAN ? Language::Ru : Language::En;
 #else
   for (const char* v : {"LC_ALL", "LC_MESSAGES", "LANG"}) {
     const char* s = std::getenv(v);
-    if (s && *s) return std::strncmp(s, "fr", 2) == 0 ? Language::Fr : Language::En;
+    if (s && *s) {
+      if (std::strncmp(s, "fr", 2) == 0) return Language::Fr;
+      if (std::strncmp(s, "ru", 2) == 0) return Language::Ru;
+      return Language::En;
+    }
   }
   return Language::En;
 #endif
 }
 
 const char* Translate(const char* fr) {
-  if (!fr || CurrentLanguage() == Language::Fr) return fr;
-  const auto& m = Map();
+  const Language l = CurrentLanguage();
+  if (!fr || l == Language::Fr) return fr;
+  const auto& m = MapOf(l);
   auto it = m.find(fr);
   return it == m.end() ? fr : it->second;
 }

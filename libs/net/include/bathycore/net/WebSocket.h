@@ -48,6 +48,7 @@ struct WsPeer {
   std::string ip;       // « 192.168.4.2 »
   std::string origin;   // en-tête Origin (navigateur) ; vide sinon
   std::string host;     // en-tête Host
+  std::string query;    // après « ? » dans l'adresse de la WebSocket, tel que reçu
 };
 
 // Requête HTTP (hors WebSocket) et réponse
@@ -57,6 +58,7 @@ struct HttpRequest {
   std::string query;   // après « ? », tel que reçu
   std::string ip;      // adresse du client
   std::string host;    // en-tête Host
+  std::string body;    // corps (POST, PUT : 64 Kio au plus, au-delà coupé)
 };
 struct HttpResponse {
   int status = 404;
@@ -107,6 +109,13 @@ class WsServer {
   struct Impl;
   std::shared_ptr<Impl> d_;
 };
+
+// Requête HTTP cliente (http://host:port/path, sans TLS ; jeton d'accès Signal K, A-VALIDER Q45 c) : connexion
+// bornée à timeoutMs, réponse attendue timeoutMs au plus, corps lu jusqu'à 1 Mio. `body` non vide : envoyé avec
+// `contentType`. true et `status` (code HTTP), `response` (corps) ; false et `err` (français) si rien n'est revenu.
+bool HttpFetch(const std::string& host, int port, const std::string& method, const std::string& path,
+               const std::string& body, const std::string& contentType, int timeoutMs, int& status,
+               std::string& response, std::string& err);
 
 class WsClient {
  public:

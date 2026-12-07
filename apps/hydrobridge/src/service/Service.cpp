@@ -516,15 +516,17 @@ struct Service::Impl {
     return more;
   }
 
-  void broadcast(const std::string& topic, const std::string& t) {
+  std::vector<net::WsServer::ClientId> subscribed(const std::string& topic) {
     std::vector<net::WsServer::ClientId> ids;
-    {
-      std::lock_guard<std::mutex> lk(m);
-      for (const auto& kv : clients)
-        if (kv.second.hello && !kv.second.needStatus && (topic.empty() || kv.second.subs.count(topic)))
-          ids.push_back(kv.first);
-    }
-    for (auto c : ids) send(c, t);
+    std::lock_guard<std::mutex> lk(m);
+    for (const auto& kv : clients)
+      if (kv.second.hello && !kv.second.needStatus && (topic.empty() || kv.second.subs.count(topic)))
+        ids.push_back(kv.first);
+    return ids;
+  }
+
+  void broadcast(const std::string& topic, const std::string& t) {
+    for (auto c : subscribed(topic)) send(c, t);
   }
 
   // recM tenu ; `final` : dernières sondes de l'enregistrement (connexions déjà arrêtées)
@@ -765,6 +767,17 @@ bool Service::start(const ServiceOptions& o) {
   return true;
 }
 
+void Service::setSignalKToken(const std::string& connection, const std::string& token) {
+  Impl& d = *d_;
+  std::lock_guard<std::mutex> lk(d.recM);
+  for (auto& c : d.o.connections)
+    if (c.name == connection) c.token = token;
+  if (!d.rec) return;
+  for (auto& c : d.rec->o.connections)
+    if (c.name == connection) c.token = token;
+  d.rec->acq.setToken(connection, token);
+}
+
 bool Service::startRecording(const ServiceOptions* o) {
   Impl& d = *d_;
   if (!d.running) return false;
@@ -845,6 +858,11 @@ std::string Service::error() const {
 bool Service::sendTo(uint64_t client, const std::string& text) { return d_->ws.sendText(client, text); }
 
 void Service::publish(const std::string& topic, const std::string& text) { d_->broadcast(topic, text); }
+
+std::vector<uint64_t> Service::subscribers(const std::string& topic) const {
+  const auto ids = d_->subscribed(topic);
+  return std::vector<uint64_t>(ids.begin(), ids.end());
+}
 
 int Service::wsPort() const { return d_->ws.port(); }
 

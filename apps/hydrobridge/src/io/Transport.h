@@ -58,6 +58,8 @@ class Transport {
   virtual void close() = 0;
   // Vrai si chaque lecture est un datagramme entier (UDP)
   virtual bool datagram() const { return false; }
+  // Signal K : jeton d'accès pour les ouvertures suivantes (appelable depuis un autre fil) ; autres : sans effet
+  virtual void setToken(const std::string&) {}
   // Port local réellement ouvert (UDP, utile au port 0 des essais) ; 0 sinon
   virtual int localPort() const { return 0; }
 };
@@ -68,7 +70,8 @@ bool SerialBaudOk(int baud);
 std::unique_ptr<Transport> MakeSerial(const std::string& device, int baud);
 std::unique_ptr<Transport> MakeUdp(const std::string& bindAddress, int port);
 std::unique_ptr<Transport> MakeTcpClient(const std::string& host, int port, int connectTimeoutMs);
-std::unique_ptr<Transport> MakeSignalK(const std::string& host, int port, int connectTimeoutMs);
+std::unique_ptr<Transport> MakeSignalK(const std::string& host, int port, int connectTimeoutMs,
+                                       const std::string& token = std::string());
 // Bus CAN de Linux (`can0`) ; hors de Linux, l'ouverture échoue (« réglage refusé ») : SocketCanAvailable() faux
 std::unique_ptr<Transport> MakeSocketCan(const std::string& itf);
 bool SocketCanAvailable();

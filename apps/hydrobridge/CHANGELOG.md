@@ -2,6 +2,17 @@
 
 ## Non publié
 
+### 2026-12-07 — Mode nuit, langue par appareil et russe, jeton Signal K (A-VALIDER Q45)
+
+- **Mode nuit** de la page : bouton « Nuit » dans la barre du haut, rouge sur noir pour garder la vision de nuit,
+  retenu par chaque appareil.
+- **Langue par appareil** : chaque navigateur affiche la page, l'état, le journal et les messages d'erreur dans sa
+  langue (choix dans la barre du haut, retenu ; sinon langue du navigateur) ; la console garde la langue du service.
+- **Russe** : troisième langue de la page et du service (traduction à faire relire par un russophone).
+- **Serveur Signal K protégé** : bouton « Demander l'accès » dans l'éditeur de la connexion ; l'administrateur du
+  serveur approuve la demande « HydroBridge », HydroBridge garde le jeton dans `hydrobridge.json` et reprend la
+  lecture sans changer de session. Le jeton n'est jamais montré par la page ni écrit dans le brut.
+
 ### 2026-12-07 — Recette « direct » 0.11 : arrêts d'un serveur Signal K redatés
 
 - Un serveur Signal K qui retient ses messages puis les livre d'un coup (signalk-server : 0,3 à 0,65 s toutes les

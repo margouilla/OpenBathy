@@ -141,7 +141,7 @@ void HelpGeneral(const CliContext& c) {
   c.out(Tr("  info     décrit un brut (.hbr.mcap), un journal de sondes (.hbj) ou un dossier de session"));
   c.out(Tr("  rejeu    recalcule les sondes d'une session à partir du brut ; --servir : la sert à BathyView"));
   c.out(Tr("  export   écrit les sondes d'un journal en CSV (lisible par BathyView)"));
-  c.out(Tr("option de toutes les commandes : --langue fr|en"));
+  c.out(Tr("option de toutes les commandes : --langue fr|en|ru"));
 }
 
 void HelpInfo(const CliContext& c) {
