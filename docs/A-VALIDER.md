@@ -1683,3 +1683,12 @@ permises par défaut.
 - **Essais prévus** : a et b dans l'essai de la page (`hydrobridge_page_js`) ; c avec un serveur WebSocket local qui
   imite signalk-server (demande, approbation, refus, expiration), puis, si vous le voulez, un essai sur votre
   signalk-server avec la sécurité activée (commandes PowerShell données).
+
+**Réponse de l'auteur (2026-12-07)** : a **bouton** (option 1) ; BathyView et les couleurs de nuit d'OpenCPN :
+« je verrai ça plus tard dans une session » (noté, rien de fait) ; b **option 2** (langue par appareil pour la page,
+plus le russe) ; c **option 1** « si il y a toujours possibilité de récupérer le jeton » ; nom de la demande :
+simplement **`HydroBridge`**.
+
+Récupérer le jeton : il est écrit en clair dans `hydrobridge.json` (champ `token` de la connexion Signal K), donc
+toujours lisible et copiable ; un jeton obtenu ailleurs peut y être écrit à la main ; perdu, expiré ou révoqué : le
+bouton « Demander l'accès » en redemande un.
