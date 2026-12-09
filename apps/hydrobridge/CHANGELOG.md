@@ -2,6 +2,18 @@
 
 ## Non publié
 
+### 2026-12-09 — macOS : exécutable contrôlé, archive d'essai (T15)
+
+- **Archive d'essai** : `cmake --build build --target hb-package` écrit
+  `dist/HydroBridge-<version>_<système>-<architecture>.tar.gz` (`.zip` sous Windows) : exécutable tel que compilé
+  (page web et traductions incluses, signature ad hoc de macOS gardée), `LICENSE.txt`, `SOURCE.txt` (adresse des
+  sources et commit), licences du code tiers (MCAP C++, CivetWeb, miniz). Pour un essai à la main ; rien n'est
+  publié.
+- **Essai `hydrobridge_macos`** (macOS) : architectures demandées présentes (arm64 et x86_64 pour la CI), macOS
+  minimum, dépendances du système seulement (ni Homebrew, ni `/usr/local`, ni chemin de la machine de
+  compilation), signature ad hoc valide (sans elle, un exécutable arm64 est tué au lancement sur Apple Silicon),
+  lancement de `hydrobridge --version`. Comportement inchangé.
+
 ### 2026-12-07 — `sonar --mosaique` : mosaïque du sonar latéral avec la navigation de HydroBridge (T14d)
 
 - **`hydrobridge sonar <session> <journal>… --mosaique`** : place chaque ping de la voie latérale du journal avec

@@ -148,6 +148,7 @@ if(PD_BUILD_PLUGIN)
   else()
     include(${wxWidgets_USE_FILE})
     if(OCPN_API_DIR)
+      set(PD_OCPN_API_DIR ${OCPN_API_DIR})
       add_subdirectory(${OCPN_API_DIR} ${CMAKE_BINARY_DIR}/ocpn-api)
     else()
       include(FetchContent)
@@ -158,8 +159,13 @@ if(PD_BUILD_PLUGIN)
       if(NOT opencpn_libs_POPULATED)
         FetchContent_Populate(opencpn_libs)
       endif()
-      add_subdirectory(${opencpn_libs_SOURCE_DIR}/api-21 ${CMAKE_BINARY_DIR}/ocpn-api)
+      set(PD_OCPN_API_DIR ${opencpn_libs_SOURCE_DIR}/api-21)
+      add_subdirectory(${PD_OCPN_API_DIR} ${CMAKE_BINARY_DIR}/ocpn-api)
     endif()
+    # API d'OpenCPN réellement exigée (metadata.xml <api-version>) : 1.21 = OpenCPN 5.14.0 et suivants
+    # (GetHostApi, HostApi121 : marée d'OpenCPN). OpenCPN 5.12 (API 1.16 à 1.20) refuse alors le paquet au lieu
+    # d'échouer au chargement. Contrôlée par l'essai bathyview_symbols (d'après les en-têtes api-NN).
+    set(PD_API_VERSION 1.21)
 
     # avis de licence du code tiers (miniz, CivetWeb, delaunator-cpp : MIT) : paquet et installation (A-VALIDER Q18)
     set(PD_NOTICES ${CMAKE_CURRENT_BINARY_DIR}/third-party-licenses.txt)
@@ -171,6 +177,14 @@ if(PD_BUILD_PLUGIN)
                           ${wxWidgets_LIBRARIES} OpenGL::GL)
     # seuls create_pi et destroy_pi sont exportés (DECL_EXP)
     set_target_properties(BathyView_pi PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+    if(UNIX)
+      # wxWidgets sans assertions (wxDEBUG_LEVEL=0) : OpenCPN pour macOS livre un wxWidgets compilé ainsi
+      # (--disable-debug_flag), sans wxTheAssertHandler, wxOnAssert, wxTrap… : un plugin qui les demande n'est
+      # pas chargé (T15). Linux : sans effet sur le wxWidgets des distributions (niveau 1), qui accepte un
+      # plugin de niveau 0 ; vaut aussi pour un OpenCPN lié à un wxWidgets compilé sans assertions.
+      # Windows : inchangé (les DLL wxWidgets d'OpenCPN ont ces symboles).
+      target_compile_definitions(BathyView_pi PRIVATE wxDEBUG_LEVEL=0)
+    endif()
     if(PD_BUILD_TESTS)
       find_package(Python3 3.10 COMPONENTS Interpreter)
       if(Python3_Interpreter_FOUND)
@@ -178,6 +192,32 @@ if(PD_BUILD_PLUGIN)
         add_test(NAME bathyview_exports COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/check_exports.py
                  $<TARGET_FILE:BathyView_pi> --allow create_pi --allow destroy_pi --forbidden-only
                  --forbid "2pd|7catalog|5gauge|4noaa|6refmar|@pd@|@catalog@|@gauge@|@noaa@|@refmar@|sqlite3|BathyView|Bathy[A-Z]|^_?mg_|civetweb")
+        if(UNIX)
+          # symboles demandés à l'hôte (T15) : ni wxWidgets en mode débogage, ni information de type d'une classe
+          # d'OpenCPN, rien hors de l'API visée ; <api-version> = API réellement exigée
+          add_test(NAME bathyview_symbols COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/check_host_symbols.py
+                   $<TARGET_FILE:BathyView_pi> --api-dir ${PD_OCPN_API_DIR}
+                   --metadata ${CMAKE_CURRENT_BINARY_DIR}/metadata.xml)
+          # essai de l'essai : bibliothèque qui reproduit les défauts de PersonalDepth beta.15 sous macOS
+          add_library(bathyview_symbols_defaut SHARED ${OPENBATHY_ROOT}/tests/bathyview/symbols_defaut.cpp)
+          target_link_libraries(bathyview_symbols_defaut PRIVATE ocpn::api ${wxWidgets_LIBRARIES})
+          if(APPLE)
+            target_link_options(bathyview_symbols_defaut PRIVATE -undefined dynamic_lookup)
+          endif()
+          file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/symbols_defaut_metadata.xml
+               "<plugin version=\"1\"><api-version>1.18</api-version></plugin>\n")
+          add_test(NAME bathyview_symbols_defaut COMMAND ${Python3_EXECUTABLE} -I -B
+                   ${OPENBATHY_ROOT}/tools/check_host_symbols.py $<TARGET_FILE:bathyview_symbols_defaut>
+                   --api-dir ${PD_OCPN_API_DIR} --metadata ${CMAKE_CURRENT_BINARY_DIR}/symbols_defaut_metadata.xml
+                   --expect wx-debug --expect typeinfo-hote --expect hors-api --expect api-annoncee)
+        endif()
+        if(APPLE)
+          # bibliothèque du paquet darwin-wx32 : architectures, macOS minimum, wxWidgets pris dans OpenCPN.app,
+          # signature ad hoc valide (après PdMacFixWx.cmake)
+          add_test(NAME bathyview_macos COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/check_macos_binary.py
+                   $<TARGET_FILE:BathyView_pi> --archs ${OB_MACOS_ARCHS} ${OB_MACOS_MIN_ARGS}
+                   --allow @executable_path/../Frameworks/libwx_)
+        endif()
       endif()
     endif()
     if(APPLE)

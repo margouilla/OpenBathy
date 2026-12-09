@@ -23,6 +23,17 @@ if(APPLE)
   # ld d'Xcode 15+ : « ignoring duplicate libraries » pour une bibliothèque statique liée par deux chemins
   # (ex. bathycore::util directement et par bathycore::model) ; ordre normal produit par CMake, sans effet
   add_link_options(-Wl,-no_warn_duplicate_libraries)
+  # essais hydrobridge_macos et bathyview_macos (tools/check_macos_binary.py, T15) : architectures et macOS minimum
+  # demandés à la compilation
+  if(CMAKE_OSX_ARCHITECTURES)
+    string(REPLACE ";" "," OB_MACOS_ARCHS "${CMAKE_OSX_ARCHITECTURES}")
+  else()
+    set(OB_MACOS_ARCHS ${CMAKE_HOST_SYSTEM_PROCESSOR})
+  endif()
+  set(OB_MACOS_MIN_ARGS)
+  if(CMAKE_OSX_DEPLOYMENT_TARGET)
+    set(OB_MACOS_MIN_ARGS --min-macos ${CMAKE_OSX_DEPLOYMENT_TARGET})
+  endif()
 endif()
 
 if(CMAKE_SIZEOF_VOID_P EQUAL 8)

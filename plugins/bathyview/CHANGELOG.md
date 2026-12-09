@@ -85,6 +85,16 @@
   the new shared library `libs/geo`, also used by HydroBridge. Behaviour unchanged (same code, checked against
   independent reference values). BathyView reads the GeoTIFF mosaics written by HydroBridge like any other
   imagery (checked by a test).
+- **macOS: the plugin loads in OpenCPN 5.14** (task T15; PersonalDepth beta.15 never loaded on a tester's Mac).
+  The macOS (and Linux) library is built without wxWidgets assertions: OpenCPN for macOS ships a wxWidgets
+  without them (`Symbol not found: _wxTheAssertHandler`). The tide of OpenCPN no longer uses a `dynamic_cast` to
+  a class of OpenCPN (`HostApi121`). `metadata.xml` now announces **API 1.21**, the one BathyView really needs
+  (OpenCPN 5.14): OpenCPN 5.12 refuses the package at import instead of failing to load it (`symbol not found
+  '__ZTI10HostApi121'`). New tests `bathyview_symbols` (symbols asked from OpenCPN: no debug wxWidgets, no type
+  information of an OpenCPN class, nothing outside API 1.21, announced API = required API; checked to fail on
+  the old defects) and, on macOS, `bathyview_macos` (architectures, wxWidgets taken from OpenCPN.app,
+  signature). No download address yet in `metadata.xml`: the download arrow of *Options › Plugins* does not
+  work, the package is imported by hand.
 
 ### 0.1.0-beta.16 (unreleased)
 
@@ -693,6 +703,17 @@ crash of OpenCPN when opening the plugin panel.
   déplacé dans la nouvelle bibliothèque commune `libs/geo`, dont HydroBridge se sert aussi. Comportement inchangé
   (même code, vérifié sur des valeurs de référence calculées à part). BathyView lit les mosaïques GeoTIFF écrites
   par HydroBridge comme toute imagerie (vérifié par un essai).
+- **macOS : le plugin se charge dans OpenCPN 5.14** (tâche T15 ; PersonalDepth beta.15 ne s'est jamais chargé
+  sur le Mac d'un testeur). La bibliothèque macOS (et Linux) est compilée sans les assertions de wxWidgets :
+  OpenCPN pour macOS livre un wxWidgets qui n'en a pas (`Symbol not found: _wxTheAssertHandler`). La marée
+  d'OpenCPN n'utilise plus de `dynamic_cast` vers une classe d'OpenCPN (`HostApi121`). `metadata.xml` annonce
+  désormais l'**API 1.21**, celle que BathyView exige réellement (OpenCPN 5.14) : OpenCPN 5.12 refuse le paquet à
+  l'import au lieu d'échouer à son chargement (`symbol not found '__ZTI10HostApi121'`). Nouveaux essais
+  `bathyview_symbols` (symboles demandés à OpenCPN : pas de wxWidgets en mode débogage, pas d'information de type
+  d'une classe d'OpenCPN, rien hors de l'API 1.21, API annoncée = API exigée ; vérifié en échec sur les anciens
+  défauts) et, sous macOS, `bathyview_macos` (architectures, wxWidgets pris dans OpenCPN.app, signature). Pas
+  encore d'adresse de téléchargement dans `metadata.xml` : la flèche de téléchargement d'*Options › Plugins* ne
+  marche pas, le paquet s'importe à la main.
 
 ### 0.1.0-beta.16 (non publiée)
 

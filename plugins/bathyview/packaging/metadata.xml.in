@@ -4,7 +4,7 @@
   <version>@PD_VERSION@</version>
   <release>1</release>
   <summary>Personal bathymetry: XYZ, grids and TIN with a live colour ramp</summary>
-  <api-version>1.18</api-version>
+  <api-version>@PD_API_VERSION@</api-version>
   <open-source>yes</open-source>
   <author>Marcaurelio Franzetti (margouilla)</author>
   <source>https://github.com/margouilla/OpenBathy</source>

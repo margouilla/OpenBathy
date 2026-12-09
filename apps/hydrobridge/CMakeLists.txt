@@ -153,6 +153,36 @@ target_link_libraries(hydrobridge PRIVATE hb_cli)
 target_compile_definitions(hydrobridge PRIVATE HB_VERSION="${PROJECT_VERSION}")
 set_target_properties(hydrobridge PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 
+# ---- archive pour un essai à la main, sans publication (T15) :
+# cmake --build build --target hb-package  ->  dist/HydroBridge-<version>_<système>-<architecture>.tar.gz (.zip sous
+# Windows) : exécutable (page web et traductions incluses), licence GPL, licences du code tiers, adresse des sources
+set(HB_PRE "${PD_PRE}" CACHE STRING "suffixe de pré-version de l'archive (ex. dev.12) ; par défaut celui de BathyView")
+set(_hb_ver "${PROJECT_VERSION}")
+if(HB_PRE)
+  set(_hb_ver "${PROJECT_VERSION}-${HB_PRE}")
+endif()
+if(APPLE)
+  set(_hb_sys macos)
+  if(CMAKE_OSX_ARCHITECTURES MATCHES ";")
+    set(_hb_arch universal)
+  elseif(CMAKE_OSX_ARCHITECTURES)
+    set(_hb_arch ${CMAKE_OSX_ARCHITECTURES})
+  else()
+    set(_hb_arch ${CMAKE_HOST_SYSTEM_PROCESSOR})
+  endif()
+elseif(WIN32)
+  set(_hb_sys windows)
+  set(_hb_arch x64)
+else()
+  set(_hb_sys linux)
+  set(_hb_arch ${CMAKE_SYSTEM_PROCESSOR})
+endif()
+add_custom_target(hb-package
+  COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:hydrobridge> -DROOT=${OPENBATHY_ROOT}
+          -DNAME=HydroBridge-${_hb_ver}_${_hb_sys}-${_hb_arch} -DBIN=${CMAKE_CURRENT_BINARY_DIR}
+          -DOUT=${OPENBATHY_ROOT}/dist -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/HbPackage.cmake
+  DEPENDS hydrobridge VERBATIM)
+
 # ---- essais
 if(HB_BUILD_TESTS)
   add_executable(test_io ${OPENBATHY_ROOT}/tests/hydrobridge/test_io.cpp)
@@ -362,6 +392,12 @@ if(HB_BUILD_TESTS)
     # table de traduction : tout texte Tr("…") de HydroBridge traduit en anglais (A-VALIDER Q25)
     add_test(NAME hydrobridge_lang COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/check_lang.py
       --root ${OPENBATHY_ROOT})
+    if(APPLE)
+      # exécutable envoyé à un testeur (T15) : architectures, macOS minimum, bibliothèques du système seulement,
+      # signature ad hoc valide (Apple Silicon), lancement
+      add_test(NAME hydrobridge_macos COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/check_macos_binary.py
+        $<TARGET_FILE:hydrobridge> --archs ${OB_MACOS_ARCHS} ${OB_MACOS_MIN_ARGS} --run=--version)
+    endif()
     add_test(NAME hydrobridge_c2_attendu
       COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/c2_expected.py --check)
     # recette 0.2 (T08) : fichiers attendus reproduits ; corrections comparées à la vérité de HydroSim (seuils et

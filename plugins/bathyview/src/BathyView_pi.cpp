@@ -968,7 +968,7 @@ void BathyView_pi::UpdateTide(bool findStation) {
     // ------------------------------------------------------- station OpenCPN
     std::unique_ptr<HostApi> api;
     try { api = GetHostApi(); } catch (...) {}
-    HostApi121* a = dynamic_cast<HostApi121*>(api.get());
+    HostApi121* a = static_cast<HostApi121*>(api.get());  // pas de dynamic_cast (T15)
     if (!a) return U8("Marée indisponible : OpenCPN 5.14 ou plus récent requis");
     if (findStation || m_tideStation < 0 ||
         std::fabs(clat - m_tideRefLat) > 0.01 || std::fabs(clon - m_tideRefLon) > 0.01) {
@@ -3366,7 +3366,7 @@ std::vector<TideChartPoint> BathyView_pi::TideChartPoints(wxString& source, wxSt
     pts.push_back(p);
     std::unique_ptr<HostApi> api;
     try { api = GetHostApi(); } catch (...) {}
-    HostApi121* a = dynamic_cast<HostApi121*>(api.get());
+    HostApi121* a = static_cast<HostApi121*>(api.get());  // pas de dynamic_cast (T15)
     PlugIn_TideStation st;
     if (a && a->GetNearestTideStation(m_gauge.lat, m_gauge.lon, &st) &&
         gauge::DistanceKm(m_gauge.lon, m_gauge.lat, st.lon, st.lat) < 30) {
@@ -3410,7 +3410,7 @@ void BathyView_pi::TideChartSeries(const std::vector<TideChartPoint>& pts,
   }
   std::unique_ptr<HostApi> api;
   try { api = GetHostApi(); } catch (...) {}
-  HostApi121* a = dynamic_cast<HostApi121*>(api.get());
+  HostApi121* a = static_cast<HostApi121*>(api.get());  // pas de dynamic_cast (T15)
   if (m_set.tideSource == 2) {
     const GaugeProvider* prov = FindGaugeProvider(m_gauge.provider);
     for (size_t k = 0; k < pts.size(); ++k) {
@@ -3825,7 +3825,7 @@ int BathyView_pi::TideForMinutes(const std::map<int64_t, std::pair<double, doubl
   // stations de marée d'OpenCPN : la plus proche du début de la session
   std::unique_ptr<HostApi> api;
   try { api = GetHostApi(); } catch (...) {}
-  HostApi121* a = dynamic_cast<HostApi121*>(api.get());
+  HostApi121* a = static_cast<HostApi121*>(api.get());  // pas de dynamic_cast (T15)
   if (!a) return -1;
   if (station < 0) {
     PlugIn_TideStation st;

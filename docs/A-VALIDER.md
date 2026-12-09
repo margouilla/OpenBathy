@@ -1954,3 +1954,108 @@ pas.
 `sonar`), b 1 maintenant et b 2 (entrée « écran » du registre, réglée dans la page web) avec T14g, c 1 (pas
 automatique, `--pixel`), d 1 (bras de levier inconnu : nul avec avertissement), e 1 (un GeoTIFF par journal) ;
 f et g notés. Rien à changer dans le code (déjà appliqué).
+
+## Q49 — 2026-12-09 — T15 : essai de BathyView et HydroBridge sur le Mac d'un testeur (§ 6.2, points 1, 3, 4 et 6)
+
+Les trois défauts relevés dans les journaux du testeur sont corrigés dans BathyView (T15) : wxWidgets compilé sans
+assertions sous macOS et Linux, `static_cast` au lieu de `dynamic_cast` vers `HostApi121`, `<api-version>1.21`
+(OpenCPN 5.12 refuse le paquet, tout 5.14.x l'accepte). Nouvel essai `bathyview_symbols`, vérifié en échec sur
+l'ancien plugin. HydroBridge macOS : essai `hydrobridge_macos` (architectures, dépendances, signature ad hoc,
+lancement) et archive `hb-package`. Le résultat réel ne sera connu qu'après l'essai sur le Mac du testeur.
+
+**a) Texte du guide du testeur** (anglais) : [`testeurs/macos-test-guide.md`](testeurs/macos-test-guide.md) —
+import à la main dans OpenCPN 5.14.2, ne pas utiliser la flèche de téléchargement, BathyView part de zéro (nouveau
+dossier de base, PersonalDepth peut rester ou être désinstallé), lancement de HydroBridge malgré Gatekeeper,
+`~/Library/Logs/opencpn.log` en cas d'échec (à n'envoyer qu'à nous). Les numéros `dev.<n>` sont remplis à l'envoi.
+  Recommandation : valider (ou corriger) le texte ; l'envoyer tel quel dans le corps du courriel avec les deux
+  fichiers.
+
+**b) Passer Gatekeeper** pour `hydrobridge` reçu par courriel (exécutable signé ad hoc, non notarié) :
+  1. **Une commande dans Terminal** : `xattr -dr com.apple.quarantine <dossier>` après extraction, puis
+     `./hydrobridge` ; le guide donne aussi le recours 2 si la commande n'est pas passée.
+  2. **Réglages Système › Confidentialité et sécurité › « Ouvrir quand même »** après un premier refus, puis
+     confirmer « Ouvrir » : sans commande, mais trois allers-retours entre Terminal et Réglages.
+  3. **Signature Developer ID et notarisation par Apple** : aucun message, mais compte Apple Developer payant
+     (99 USD par an), certificat et mot de passe d'application dans les secrets de la CI ; à décider avant une
+     version publique, pas pour un essai.
+  Recommandation : 1 (avec 2 en recours, comme dans le guide) ; 3 à reconsidérer à la première publication.
+  Le paquet de BathyView n'est pas concerné : OpenCPN l'extrait lui-même, sans marque de quarantaine (PersonalDepth
+  beta.15 était allé jusqu'au chargement sur ce Mac).
+
+**c) Changements visibles** (pour information, déjà décidés) : OpenCPN 5.12 refuse BathyView à l'import ; la flèche
+de téléchargement d'*Options › Plugins* reste inutilisable tant qu'il n'y a pas de publication ; l'archive de
+HydroBridge contient l'exécutable, `LICENSE.txt`, `SOURCE.txt` (trois lignes en anglais : licence, adresse des
+sources et commit, code tiers) et `third-party/` (licences de MCAP C++, CivetWeb, miniz).
+
+**d) CI macOS** (`.github/`, à appliquer par l'auteur) :
+  1. **wxWidgets 3.2.9 compilé comme celui d'OpenCPN 5.14.2** (`--disable-debug --disable-debug_flag`, nouvelle
+     clé de cache) : la CI lie alors le plugin au même wxWidgets que le Mac du testeur ; un symbole absent du
+     wxWidgets d'OpenCPN échoue dès l'édition de liens, en plus de l'essai `bathyview_symbols`.
+  2. **Archive HydroBridge macOS** : `cmake --build build --target hb-package` et un artefact
+     `hydrobridge-macos-universal` (sans lui, aucune archive HydroBridge macOS ne sort de la CI : le point e en
+     dépend) ; l'artefact de BathyView ne prend plus que `dist/BathyView-*.tar.gz`.
+  Recommandation : appliquer les deux (modification ci-dessous, à poser telle quelle avec
+  `git apply` après avoir enregistré le bloc dans un fichier).
+
+```diff
+--- a/.github/workflows/build.yml
++++ b/.github/workflows/build.yml
+@@ -131,7 +131,7 @@
+     name: macOS 11+ universel (libs, HydroBridge, BathyView)
+     runs-on: macos-15
+     env:
+-      WX_VERSION: 3.2.8   # 3.2.6 ne compile plus avec le SDK de Xcode 16.4 ; ABI 3.2 : le plugin utilise le wx d'OpenCPN
++      WX_VERSION: 3.2.9   # celui d'OpenCPN 5.14.2 (ci/macos-universal-deps.sh), compilé comme lui sans assertions (T15)
+       MACOSX_DEPLOYMENT_TARGET: '11.0'
+     steps:
+       - uses: actions/checkout@v5
+@@ -143,7 +143,7 @@
+         uses: actions/cache@v5
+         with:
+           path: ~/wx-universal
+-          key: wx-${{ env.WX_VERSION }}-universal-macos11-v1
++          key: wx-${{ env.WX_VERSION }}-universal-macos11-nodebug-v1
+       - name: wxWidgets universel (arm64 + x86_64, macOS 11)
+         if: steps.wxcache.outputs.cache-hit != 'true'
+         run: |
+@@ -156,7 +156,8 @@
+             --with-macosx-version-min=11.0 --with-opengl \
+             --with-libpng=builtin --with-libjpeg=builtin --with-libtiff=builtin \
+             --with-zlib=builtin --with-expat=builtin --with-regex=builtin \
+-            --without-liblzma --disable-webview --disable-mediactrl
++            --without-liblzma --disable-webview --disable-mediactrl \
++            --disable-debug --disable-debug_flag
+           make -j"$(sysctl -n hw.ncpu)"
+           make install
+       - name: Outil mcap (essai hydrobridge_raw)
+@@ -176,10 +177,17 @@
+           lipo -info build/plugins/bathyview/libBathyView_pi.dylib
+           otool -L build/plugins/bathyview/libBathyView_pi.dylib
+           cmake --build build --target pd-package
++          cmake --build build --target hb-package
+       - uses: actions/upload-artifact@v6
+         with:
+           name: bathyview-darwin-wx32
+-          path: dist/*.tar.gz
++          path: dist/BathyView-*.tar.gz
++          if-no-files-found: error
++      # HydroBridge pour un essai à la main sur un Mac (T15) : pas de publication
++      - uses: actions/upload-artifact@v6
++        with:
++          name: hydrobridge-macos-universal
++          path: dist/HydroBridge-*.tar.gz
+           if-no-files-found: error
+ 
+   # BathyView : VS 2022 x86, wxWidgets 32 bits et msvcp140.dll d'OpenCPN 5.14 (empreinte contrôlée, D10)
+```
+
+**e) Paquets d'essai** (sans release ni publication) : tirés des artefacts de la CI (`gh run download`) une fois la
+CI verte avec d 2, rangés dans `dist/` (hors du dépôt) : `BathyView-0.1.0-dev.<n>_darwin-wx32-10-universal.tar.gz`
+et `HydroBridge-0.1.0-dev.<n>_macos-universal.tar.gz`. L'envoi au testeur est fait par l'auteur.
+  Recommandation : envoyer les deux fichiers et le guide au testeur, avec la consigne de ne pas les diffuser.
+
+**f) `Alire.txt`** (racine, hors suivi git : une seule ligne, l'adresse d'AnchorHold Web Viewer) : son contenu est
+repris dans [`bathyview/idees.md`](bathyview/idees.md) avec les demandes du testeur.
+  1. **Le supprimer.**
+  2. Le garder.
+  Recommandation : 1 (suppression d'un fichier local non suivi : à votre accord, § 6.2 point 6).
