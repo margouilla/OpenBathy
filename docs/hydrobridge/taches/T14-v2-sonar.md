@@ -268,3 +268,5 @@ T14f peut passer avant T14d si l'auteur préfère les attributs à la mosaïque.
   Contrat C2 v0.18 (points 14 et 18). Questions visibles : A-VALIDER **Q50** (recommandations appliquées).
   Étape suivante : **T14f** (attributs de fond), **après** l'ajout de la nature du fond à HydroSim (Q46 j 1), dans
   une session à part.
+- **2026-12-09** : CI de T14e (commits `fc7ea74`, `c314128` : essai `geo` corrigé pour i686, comparaison en quanta
+  entiers sous x87) : **9 plateformes vertes, macOS compris** (run 48364345197). T14e clos en attendant Q50.
