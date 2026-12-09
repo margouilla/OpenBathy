@@ -2140,3 +2140,7 @@ tuiles au niveau Z (… Mio compressés) », « tuiles envoyées : M messages, N
 servie à BathyView : <fichier>, N tuiles au niveau Z » (journal du service) ; BathyView « mosaïque », la description du point a, « Direct : imagerie »
 et « Direct : conversion de l'imagerie » (nom du travail en cours sur la base). Anglais et russe faits. À changer si un mot ne vous
 convient pas.
+
+**Réponse de l'auteur (2026-12-09) à Q50** : oui aux recommandations — a 1, b 1, c 1, d 1, e 1 (mesure sur
+Raspberry Pi 4 en Wi-Fi à faire par l'auteur), **f 2** (l'import ne cherche pas de fond quand le GeoTIFF déclare
+une valeur sans donnée : à faire au début de T14f), g gardé, h noté. Rien d'autre à changer.
