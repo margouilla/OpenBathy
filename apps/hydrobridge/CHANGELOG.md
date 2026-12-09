@@ -12,7 +12,8 @@
 - **Essai `hydrobridge_macos`** (macOS) : architectures demandées présentes (arm64 et x86_64 pour la CI), macOS
   minimum, dépendances du système seulement (ni Homebrew, ni `/usr/local`, ni chemin de la machine de
   compilation), signature ad hoc valide (sans elle, un exécutable arm64 est tué au lancement sur Apple Silicon),
-  lancement de `hydrobridge --version`. Comportement inchangé.
+  lancement de `hydrobridge --version`. L'exécutable universel est désormais signé ad hoc en entier après
+  l'édition de liens (seule la partie arm64 l'était : `codesign --verify` le refusait). Comportement inchangé.
 
 ### 2026-12-07 — `sonar --mosaique` : mosaïque du sonar latéral avec la navigation de HydroBridge (T14d)
 

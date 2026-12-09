@@ -152,6 +152,12 @@ add_executable(hydrobridge src/app/main.cpp)
 target_link_libraries(hydrobridge PRIVATE hb_cli)
 target_compile_definitions(hydrobridge PRIVATE HB_VERSION="${PROJECT_VERSION}")
 set_target_properties(hydrobridge PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+if(APPLE)
+  # signature ad hoc de tout l'exécutable universel (T15) : l'éditeur de liens ne signe que la partie arm64,
+  # « codesign --verify » refuse alors le fichier (essai hydrobridge_macos)
+  add_custom_command(TARGET hydrobridge POST_BUILD
+    COMMAND codesign --force -s - $<TARGET_FILE:hydrobridge> VERBATIM)
+endif()
 
 # ---- archive pour un essai à la main, sans publication (T15) :
 # cmake --build build --target hb-package  ->  dist/HydroBridge-<version>_<système>-<architecture>.tar.gz (.zip sous
