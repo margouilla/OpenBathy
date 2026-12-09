@@ -248,3 +248,5 @@ T14f peut passer avant T14d si l'auteur préfère les attributs à la mosaïque.
   (forme de la commande, bras de levier, pas, bras de levier inconnu, noms). Étape suivante : **T14e** (tuiles
   vers BathyView) ; rien à faire dans HydroSim avant T14e ; **avant T14f**, la nature du fond doit être ajoutée à
   HydroSim (Q46 j 1), dans une session à part.
+- **2026-12-09** : CI de T14d (commit `eab6366`) : **9 plateformes vertes, macOS compris** (Debian 12 et 13
+  x86_64 et arm64, armhf, Debian 12 i686, Windows 32 et 64 bits, macOS universel).
