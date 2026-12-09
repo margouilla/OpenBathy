@@ -788,6 +788,57 @@ void BathyDb::rollbackAll() {
   reloadSources(e);
 }
 
+namespace {
+
+// Levé maillé (import d'une grille ou d'une image, imagerie reçue de HydroBridge) : écart toléré entre deux nœuds,
+// en pixels du niveau `zs` (la maille en pixels ; 2 si elle est inconnue)
+int GridFillSpan(double step, double midLat, int zs) {
+  const double pxM = 156543.03392804097 * std::cos(midLat * M_PI / 180.0) / std::ldexp(1.0, zs);
+  return step > 0 ? std::max(2, std::min(16, (int)std::ceil(step / pxM + 0.25))) : 2;
+}
+
+// Une passe du comblement d'une tuile `key` (le long des lignes si `horiz`, sinon des colonnes) : pixels vides entre
+// deux nœuds distants de `k` pixels au plus, interpolés linéairement et marqués « comblés » ; voisins lus par
+// `tileAt` (nul : tuile absente). Rend vrai si `out` (copie de `t`) a changé.
+bool FillGridPass(const DepthTile& t, const std::pair<int, int>& key, bool horiz, int k,
+                  const std::function<const DepthTile*(const std::pair<int, int>&)>& tileAt, DepthTile& out) {
+  using TK = std::pair<int, int>;
+  auto at = [&](int i, int j) -> int32_t {
+    TK o = key;
+    while (i < 0) { o.first--; i += 256; }
+    while (i > 255) { o.first++; i -= 256; }
+    while (j < 0) { o.second--; j += 256; }
+    while (j > 255) { o.second++; j -= 256; }
+    if (o == key) return t.v[j * 256 + i];
+    const DepthTile* n2 = tileAt(o);
+    return n2 ? n2->v[j * 256 + i] : DepthTile::kEmpty;
+  };
+  bool changed = false;
+  out = t;
+  for (int j = 0; j < 256; ++j)
+    for (int i = 0; i < 256; ++i) {
+      if (t.v[j * 256 + i] != DepthTile::kEmpty) continue;
+      int32_t va = DepthTile::kEmpty, vb = DepthTile::kEmpty;
+      int da = 0, db = 0;
+      for (int d = 1; d < k && va == DepthTile::kEmpty; ++d) {
+        va = horiz ? at(i - d, j) : at(i, j - d);
+        da = d;
+      }
+      if (va == DepthTile::kEmpty) continue;
+      for (int d = 1; d + da <= k && vb == DepthTile::kEmpty; ++d) {
+        vb = horiz ? at(i + d, j) : at(i, j + d);
+        db = d;
+      }
+      if (vb == DepthTile::kEmpty) continue;
+      out.v[j * 256 + i] = (int32_t)std::llround(va + (double)(vb - va) * da / (da + db));
+      out.setFill(j * 256 + i, true);
+      changed = true;
+    }
+  return changed;
+}
+
+}  // namespace
+
 bool BathyDb::importCloud(const PointCloud& pc, DbSource meta, bool gridded, DbPriority prio,
                           std::string& err, const DbProgress& progress,
                           const std::atomic<bool>* cancel, int64_t* newId) {
@@ -1031,11 +1082,7 @@ bool BathyDb::importCloudImpl(const PointCloud* whole, const CloudFeed* feed, do
   //    jamais pris comme sondes chiffrées. Écart toléré : la maille en pixels
   //    (1 pixel vide si elle est inconnue).
   if (gridded) {
-    const double pxM = 156543.03392804097 * std::cos(midLat * M_PI / 180.0) / std::ldexp(1.0, zs);
-    auto span = [&](double step) {
-      return step > 0 ? std::max(2, std::min(16, (int)std::ceil(step / pxM + 0.25))) : 2;
-    };
-    const int kx = span(meta.gridStepX), ky = span(meta.gridStepY);
+    const int kx = GridFillSpan(meta.gridStepX, midLat, zs), ky = GridFillSpan(meta.gridStepY, midLat, zs);
     size_t q = 0;
     for (int pass = 0; pass < 2; ++pass) {
       const bool horiz = pass == 0;
@@ -1045,38 +1092,9 @@ bool BathyDb::importCloudImpl(const PointCloud* whole, const CloudFeed* feed, do
         const DepthTile* tp = tileAt(key);
         if (!tp) continue;
         const DepthTile t = *tp;
-        auto at = [&](int i, int j) -> int32_t {
-          TK o = key;
-          while (i < 0) { o.first--; i += 256; }
-          while (i > 255) { o.first++; i -= 256; }
-          while (j < 0) { o.second--; j += 256; }
-          while (j > 255) { o.second++; j -= 256; }
-          if (o == key) return t.v[j * 256 + i];
-          const DepthTile* n2 = tileAt(o);
-          return n2 ? n2->v[j * 256 + i] : DepthTile::kEmpty;
-        };
-        bool changed = false;
-        DepthTile out = t;
-        for (int j = 0; j < 256; ++j)
-          for (int i = 0; i < 256; ++i) {
-            if (t.v[j * 256 + i] != DepthTile::kEmpty) continue;
-            int32_t va = DepthTile::kEmpty, vb = DepthTile::kEmpty;
-            int da = 0, db = 0;
-            for (int d = 1; d < k && va == DepthTile::kEmpty; ++d) {
-              va = horiz ? at(i - d, j) : at(i, j - d);
-              da = d;
-            }
-            if (va == DepthTile::kEmpty) continue;
-            for (int d = 1; d + da <= k && vb == DepthTile::kEmpty; ++d) {
-              vb = horiz ? at(i + d, j) : at(i, j + d);
-              db = d;
-            }
-            if (vb == DepthTile::kEmpty) continue;
-            out.v[j * 256 + i] = (int32_t)std::llround(va + (double)(vb - va) * da / (da + db));
-            out.setFill(j * 256 + i, true);
-            changed = true;
-          }
-        if (changed) filled.emplace(key, std::move(out));  // appliqué après le parcours (voisins inchangés)
+        DepthTile out;
+        if (FillGridPass(t, key, horiz, k, tileAt, out))
+          filled.emplace(key, std::move(out));  // appliqué après le parcours (voisins inchangés)
         if (progress && (++q % 32 == 0))
           progress(0.4f + 0.1f * q / (2 * keysZs.size()), pd::tr("Comblement des trous"));
       }
@@ -1443,13 +1461,190 @@ bool BathyDb::updateLiveImpl(DbSource& meta, const std::vector<LivePixel>& px, D
   }
   meta.lonMin = std::min(meta.lonMin, lo0); meta.lonMax = std::max(meta.lonMax, lo1);
   meta.latMin = std::min(meta.latMin, la0); meta.latMax = std::max(meta.latMax, la1);
-  if (!buildPyramid(meta.id, zs, child, level, true, touched, err, nullptr, cancel)) return false;
+  // enfants non touchés par ce passage relus dans la base (T14e : sinon le parent ne gardait que les cases de ce
+  // passage)
+  if (!buildPyramid(meta.id, zs, child, level, true, touched, err, nullptr, cancel, true)) return false;
   if (!upsertSource(meta, err)) return false;
   bool found = false;
   for (auto& s : sources_)
     if (s.id == meta.id) { s = meta; found = true; }
   if (!found) sources_.push_back(meta);
   // tuiles fusionnées plus fines que la source sur l'emprise de ce passage
+  DbSource box = meta;
+  box.lonMin = lo0; box.lonMax = lo1; box.latMin = la0; box.latMax = la1;
+  affectedByBox(box, touched);
+  if (!remergeSet(touched, prio, err, nullptr, cancel)) return false;
+  return commitAll(err);
+}
+
+// ------------------------------------------------------------- imagerie reçue de HydroBridge (T14e)
+bool BathyDb::nativeKeys(int64_t id, int zs, std::set<std::pair<int, int>>& keys, std::string& err) {
+  keys.clear();
+  if (!flushWrites(err)) return false;  // tuiles en attente écrites : fichiers des nouvelles cellules créés
+  for (DbCell* c : allCells(err)) {
+    sqlite3_stmt* q = nullptr;
+    sqlite3_prepare_v2(c->db, "SELECT x,y FROM src_tiles WHERE src=? AND z=?", -1, &q, nullptr);
+    sqlite3_bind_int64(q, 1, id);
+    sqlite3_bind_int(q, 2, zs);
+    while (sqlite3_step(q) == SQLITE_ROW) keys.insert({sqlite3_column_int(q, 0), sqlite3_column_int(q, 1)});
+    sqlite3_finalize(q);
+  }
+  return true;
+}
+
+bool BathyDb::updateLiveImagery(DbSource& meta, double midLat, const std::vector<ImageryTile>& tiles,
+                                DbPriority prio, std::string& err, const std::atomic<bool>* cancel) {
+  if (updateLiveImageryImpl(meta, midLat, tiles, prio, err, cancel)) return true;
+  rollbackAll();
+  return false;
+}
+
+bool BathyDb::updateLiveImageryImpl(DbSource& meta, double midLat, const std::vector<ImageryTile>& tiles,
+                                    DbPriority prio, std::string& err, const std::atomic<bool>* cancel) {
+  using TK = std::pair<int, int>;
+  if (kind_ != DbKind::Imagery) { err = "base de bathymétrie"; return false; }
+  // tuiles reçues → valeurs rangées comme à l'import (niveau × 1000), pixels mesurés
+  std::map<TK, DepthTile> recv;
+  for (const ImageryTile& it : tiles) {
+    if (it.px.size() != (size_t)DepthTile::kN) { err = "tuile d'imagerie de taille invalide"; return false; }
+    DepthTile t;
+    t.reset();
+    bool any = false;
+    for (int q = 0; q < DepthTile::kN; ++q)
+      if (it.px[(size_t)q]) {
+        t.v[(size_t)q] = (int32_t)it.px[(size_t)q] * 1000;
+        any = true;
+      }
+    if (any) recv[TK(it.x, it.y)] = std::move(t);  // reçue deux fois : la dernière
+  }
+  if (recv.empty()) return true;
+  const DbSource* old = meta.id ? source(meta.id) : nullptr;
+  const double bw = meta.lonMin, be = meta.lonMax, bs = meta.latMin, bn = meta.latMax;
+  if (old) {
+    const DbSource given = meta;
+    meta = *old;  // valeurs rangées dans la base (rang, visibilité, classe changés par l'utilisateur)
+    meta.vlo = given.vlo;
+    meta.vhi = given.vhi;
+  } else {
+    if (meta.level <= 0) { err = "niveau de l'imagerie reçue"; return false; }
+    std::mt19937_64 rng((uint64_t)std::chrono::high_resolution_clock::now().time_since_epoch().count() ^
+                        (uint64_t)std::random_device{}());
+    meta.id = (int64_t)(rng() >> 2) + 1;
+    int maxRank = -1;
+    for (const auto& s : sources_) maxRank = std::max(maxRank, s.rank);
+    meta.rank = maxRank + 1;
+    if (meta.imported.empty()) meta.imported = Today();
+    if (meta.date.empty()) meta.date = meta.imported;
+    meta.datum = (int)Datum::Free;  // imagerie : valeurs gardées telles quelles
+  }
+  const int zs = meta.level;
+  std::set<TK> native;
+  if (old && !nativeKeys(meta.id, zs, native, err)) return false;
+  // tuiles d'origine (sans les pixels comblés) : reçues, sinon relues
+  std::map<TK, DepthTile> orig;
+  auto origAt = [&](const TK& k) -> const DepthTile* {
+    auto r = recv.find(k);
+    if (r != recv.end()) return &r->second;
+    if (!native.count(k)) return nullptr;
+    auto it = orig.find(k);
+    if (it == orig.end()) {
+      DepthTile t;
+      if (!readSrc(meta.id, zs, k.first, k.second, t)) return nullptr;
+      for (int q = 0; q < DepthTile::kN; ++q)
+        if (t.isFill(q)) {
+          t.v[(size_t)q] = DepthTile::kEmpty;
+          t.setFlags(q, 0);
+        }
+      it = orig.emplace(k, std::move(t)).first;
+    }
+    return &it->second;
+  };
+  for (const auto& kv : recv) native.insert(kv.first);
+  // tuiles dont le comblement peut changer : reçues et leurs voisines (une maille fait au plus 16 pixels) ; passe
+  // le long des lignes aussi sur leurs voisines du dessus et du dessous (lues par la passe des colonnes)
+  std::set<TK> affected, hset;
+  for (const auto& kv : recv)
+    for (int dy = -1; dy <= 1; ++dy)
+      for (int dx = -1; dx <= 1; ++dx) {
+        const TK k(kv.first.first + dx, kv.first.second + dy);
+        if (native.count(k)) affected.insert(k);
+      }
+  for (const TK& k : affected)
+    for (int dy = -1; dy <= 1; ++dy) {
+      const TK v(k.first, k.second + dy);
+      if (native.count(v)) hset.insert(v);
+    }
+  const int kx = GridFillSpan(meta.gridStepX, midLat, zs), ky = GridFillSpan(meta.gridStepY, midLat, zs);
+  std::map<TK, DepthTile> hmap;
+  for (const TK& k : hset) {
+    if (cancel && *cancel) { err = "Annulé"; return false; }
+    const DepthTile* t = origAt(k);
+    if (!t) continue;
+    DepthTile out;
+    FillGridPass(*t, k, true, kx, origAt, out);
+    hmap.emplace(k, std::move(out));
+  }
+  auto hAt = [&](const TK& k) -> const DepthTile* {
+    auto it = hmap.find(k);
+    return it == hmap.end() ? nullptr : &it->second;
+  };
+  std::map<TK, DepthTile> level;
+  std::set<Key> touched;
+  for (const TK& k : affected) {
+    const DepthTile* t = hAt(k);
+    if (!t) continue;
+    DepthTile out;
+    FillGridPass(*t, k, false, ky, hAt, out);
+    if (!writeSrc(meta.id, zs, k.first, k.second, out, err)) return false;
+    touched.insert(Key(zs, k.first, k.second));
+    level.emplace(k, std::move(out));
+  }
+  // statistiques : toutes les tuiles natives (comme l'import : pixels comblés compris)
+  long long count = 0;
+  int32_t lo = INT32_MAX, hi = INT32_MIN;
+  for (const TK& key : native) {
+    DepthTile tmp;
+    const DepthTile* t = nullptr;
+    auto it = level.find(key);
+    if (it != level.end()) t = &it->second;
+    else if (readSrc(meta.id, zs, key.first, key.second, tmp)) t = &tmp;
+    if (!t) continue;
+    for (int q = 0; q < DepthTile::kN; ++q) {
+      const int32_t v = t->v[q];
+      if (v != DepthTile::kEmpty && !t->isInterp(q)) { ++count; lo = std::min(lo, v); hi = std::max(hi, v); }
+    }
+  }
+  meta.count = count;
+  if (count) {
+    meta.zmin = lo / 1000.f;
+    meta.zmax = hi / 1000.f;
+  }
+  // emprise : celle des points de la mosaïque si elle est donnée, sinon celle des tuiles rangées ; fusion refaite
+  // sur les tuiles écrites (comblement des voisines compris)
+  double lo0 = 1e9, lo1 = -1e9, la0 = 1e9, la1 = -1e9;
+  for (const auto& kv : level) {
+    double w, n, e, s;
+    PixelToLonLat(zs, kv.first.first * 256.0, kv.first.second * 256.0, w, n);
+    PixelToLonLat(zs, kv.first.first * 256.0 + 256, kv.first.second * 256.0 + 256, e, s);
+    lo0 = std::min(lo0, w); lo1 = std::max(lo1, e);
+    la0 = std::min(la0, s); la1 = std::max(la1, n);
+  }
+  if (bw <= be && bs <= bn && (bw != 0 || be != 0)) {
+    meta.lonMin = bw; meta.lonMax = be; meta.latMin = bs; meta.latMax = bn;
+  } else if (!old) {
+    meta.lonMin = lo0; meta.lonMax = lo1; meta.latMin = la0; meta.latMax = la1;
+  } else {
+    meta.lonMin = std::min(meta.lonMin, lo0); meta.lonMax = std::max(meta.lonMax, lo1);
+    meta.latMin = std::min(meta.latMin, la0); meta.latMax = std::max(meta.latMax, la1);
+  }
+  std::set<TK> child;
+  for (const auto& kv : level) child.insert(kv.first);
+  if (!buildPyramid(meta.id, zs, child, level, true, touched, err, nullptr, cancel, true)) return false;
+  if (!upsertSource(meta, err)) return false;
+  bool found = false;
+  for (auto& s : sources_)
+    if (s.id == meta.id) { s = meta; found = true; }
+  if (!found) sources_.push_back(meta);
   DbSource box = meta;
   box.lonMin = lo0; box.lonMax = lo1; box.latMin = la0; box.latMax = la1;
   affectedByBox(box, touched);
@@ -1585,7 +1780,9 @@ bool BathyDb::buildPyramid(int64_t id, int zs, std::set<std::pair<int, int>> chi
                            std::map<std::pair<int, int>, DepthTile>& level, bool keepAll,
                            std::set<Key>& touched, std::string& err,
                            const std::function<void(float)>& progress,
-                           const std::atomic<bool>* cancel) {
+                           const std::atomic<bool>* cancel, bool siblings) {
+  // `siblings` : mise à jour partielle d'une source déjà rangée ; les enfants absents de `child` sont relus dans la
+  // base (sinon le parent ne serait fait que des enfants changés)
   using TK = std::pair<int, int>;
   for (int z = zs - 1; z >= kDbMinLevel; --z) {
     if (cancel && *cancel) { err = "Annulé"; return false; }
@@ -1605,7 +1802,7 @@ bool BathyDb::buildPyramid(int64_t id, int zs, std::set<std::pair<int, int>> chi
       for (int dy = 0; dy < 2; ++dy)
         for (int dx = 0; dx < 2; ++dx) {
           const TK ck(2 * p.first + dx, 2 * p.second + dy);
-          if (!child.count(ck)) continue;
+          if (!siblings && !child.count(ck)) continue;
           DepthTile tmp;
           const DepthTile* c = nullptr;
           auto it = level.find(ck);
@@ -2500,6 +2697,25 @@ bool BathyDb::setParams(const std::vector<int64_t>& ids, const std::string& para
   for (auto& d : sources_)
     if (std::find(ids.begin(), ids.end(), d.id) != ids.end()) d.params = params;
   return commitAll(err);
+}
+
+bool BathyDb::setDescription(int64_t id, const std::string& name, const std::string& path,
+                             const std::string& group, const std::string& params, const std::string& info,
+                             std::string& err) {
+  for (auto& d : sources_) {
+    if (d.id != id) continue;
+    DbSource m = d;
+    m.name = name;
+    m.path = path;
+    m.group = group;
+    m.params = params;
+    m.info = info;
+    if (!flushWrites(err) || !upsertSource(m, err)) return false;
+    d = m;
+    return commitAll(err);
+  }
+  err = "source inconnue";
+  return false;
 }
 
 // Date du levé (AAAA-MM-JJ) : métadonnée ; la fusion n'est refaite, sur les

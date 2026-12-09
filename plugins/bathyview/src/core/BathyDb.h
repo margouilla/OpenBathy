@@ -103,6 +103,13 @@ using DbProgress = std::function<void(float, const std::string&)>;
 class DbCell;  // un fichier SQLite
 struct LivePixel;  // LiveGrid.h
 
+// Tuile d'imagerie reçue de HydroBridge (messages `tiles`, T14e) : 256 × 256 niveaux 8 bits au niveau natif de la
+// source (ligne j, colonne i : px[j * 256 + i]), 0 = sans donnée
+struct ImageryTile {
+  int x = 0, y = 0;
+  std::vector<uint8_t> px;
+};
+
 // Quadrilatère convexe en (lon, y Mercator en degrés), sommets dans l'ordre
 struct ViewQuad {
   double x[4], y[4];
@@ -160,6 +167,13 @@ class BathyDb {
   // des seules tuiles touchées. `meta` reçoit la source à jour ; `skipped` : cases hors de la surface de référence.
   bool updateLiveSource(DbSource& meta, const std::vector<LivePixel>& px, DbPriority prio, std::string& err,
                         const std::atomic<bool>* cancel = nullptr, long long* skipped = nullptr);
+  // Imagerie reçue de HydroBridge (T14e, base d'imagerie) : au premier appel (meta.id == 0) la source est créée
+  // (meta.level, res, gridStepX/Y, vunit, vlo, vhi, emprise des points : ceux de la mosaïque) ; les tuiles `tiles`
+  // remplacent ensuite ses tuiles natives (valeur rangée : niveau), trous entre deux nœuds de la grille comblés
+  // autour d'elles, statistiques, pyramide et fusion : la source est celle que donnerait l'import du GeoTIFF de la
+  // mosaïque (sans fond détecté). `midLat` : latitude du milieu de la mosaïque. Échec : rien de ce passage gardé.
+  bool updateLiveImagery(DbSource& meta, double midLat, const std::vector<ImageryTile>& tiles, DbPriority prio,
+                         std::string& err, const std::atomic<bool>* cancel = nullptr);
   bool removeSource(int64_t id, DbPriority prio, std::string& err,
                     const DbProgress& progress = nullptr) {
     return removeSources({id}, prio, err, progress);
@@ -180,6 +194,9 @@ class BathyDb {
                 std::string& err, const DbProgress& progress = nullptr);
   // réglages d'import déclarés (sources importées avant leur enregistrement)
   bool setParams(const std::vector<int64_t>& ids, const std::string& params, std::string& err);
+  // Nom, chemin, classe, réglages et information d'une source (conversion d'une source du direct, T14e)
+  bool setDescription(int64_t id, const std::string& name, const std::string& path, const std::string& group,
+                      const std::string& params, const std::string& info, std::string& err);
   // Rangs manuels (ordre de la liste) ; refusionne si la règle est « manuelle »
   bool setRanks(const std::vector<int64_t>& order, DbPriority prio, std::string& err,
                 const DbProgress& progress = nullptr);
@@ -263,7 +280,7 @@ class BathyDb {
                     std::map<std::pair<int, int>, DepthTile>& level, bool keepAll,
                     std::set<std::tuple<int, int, int>>& touched, std::string& err,
                     const std::function<void(float)>& progress,
-                    const std::atomic<bool>* cancel = nullptr);
+                    const std::atomic<bool>* cancel = nullptr, bool siblings = false);
   bool commitAll(std::string& err);
 
   void rollbackAll();
@@ -280,6 +297,10 @@ class BathyDb {
   std::string flushErr_;
   bool flushWrites(std::string& err);
   bool writeMerged(int z, int x, int y, DepthTile&& t, std::string& err);
+  bool updateLiveImageryImpl(DbSource& meta, double midLat, const std::vector<ImageryTile>& tiles,
+                             DbPriority prio, std::string& err, const std::atomic<bool>* cancel);
+  // Tuiles natives d'une source (toutes les cellules)
+  bool nativeKeys(int64_t id, int zs, std::set<std::pair<int, int>>& keys, std::string& err);
   bool updateLiveImpl(DbSource& meta, const std::vector<LivePixel>& px, DbPriority prio, std::string& err,
                       const std::atomic<bool>* cancel, long long* skipped);
   bool importCloudImpl(const PointCloud* whole, const CloudFeed* feed, double midLat, DbSource meta,

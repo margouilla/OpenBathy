@@ -81,6 +81,15 @@
   replaced by a single one in `libs/sonar`. Same soundings and same mosaic as before (fingerprints unchanged). One
   fix: in a `.sl3` log, a frame with a short header (128 bytes, some channels of version 2 logs, e.g. channel 9)
   no longer stops the side-scan import; the depths import already read past it.
+- **Side-scan mosaic received from HydroBridge** (task T14e, contract C2 v0.18): the live client subscribes to
+  `tiles`; the tiles of each product (side-scan mosaic computed by HydroBridge) are stored in the **imagery**
+  database (`.pdi`) as a "Live" source of the session (marked SIMULATION when needed), gaps between grid nodes
+  filled, statistics, pyramid and redraw: the source is the one an import of the same GeoTIFF would give (checked
+  by a test). Missing messages are fetched again; a recomputed mosaic replaces its source. When the session is
+  converted into a normal source, its mosaics become normal sources too ("HydroBridge" class). The SIMULATION
+  banner also follows displayed simulated imagery. Name and presentation: A-VALIDER **Q50**.
+- Live sources: the pyramid of a "Live" depth source now keeps the cells of earlier passes (a parent tile was only
+  made of the tiles changed by the last pass).
 - **Web Mercator tiles** (task T14d): the tile arithmetic of the imagery and soundings bases (`WebMerc`) moved to
   the new shared library `libs/geo`, also used by HydroBridge. Behaviour unchanged (same code, checked against
   independent reference values). BathyView reads the GeoTIFF mosaics written by HydroBridge like any other
@@ -699,6 +708,15 @@ crash of OpenCPN when opening the plugin panel.
   inchangées). Une correction : dans un journal `.sl3`, une trame à entête court (128 octets, certaines voies des
   journaux de version 2, par exemple la voie 9) n'arrête plus l'import du sonar latéral ; l'import des profondeurs
   la passait déjà.
+- **Mosaïque du sonar latéral reçue de HydroBridge** (tâche T14e, contrat C2 v0.18) : le client du direct s'abonne
+  à `tiles` ; les tuiles de chaque produit (mosaïque calculée par HydroBridge) sont rangées dans la base
+  d'**imagerie** (`.pdi`) comme source « Direct » de la session (marquée SIMULATION si besoin), trous entre les
+  nœuds de la grille comblés, statistiques, pyramide et redessin : la source est celle que donnerait l'import du
+  même GeoTIFF (vérifié par un essai). Les messages manquants sont redemandés ; une mosaïque recalculée remplace sa
+  source. Quand la session est convertie en source normale, ses mosaïques le sont aussi (classe « HydroBridge »).
+  Le bandeau SIMULATION suit aussi l'imagerie simulée affichée. Nom et présentation : A-VALIDER **Q50**.
+- Sources « Direct » : la pyramide d'une source de profondeurs garde maintenant les cases des passages précédents
+  (une tuile parente n'était faite que des tuiles changées au dernier passage).
 - **Tuiles Web Mercator** (tâche T14d) : le calcul des tuiles des bases d'imagerie et de sondes (`WebMerc`) est
   déplacé dans la nouvelle bibliothèque commune `libs/geo`, dont HydroBridge se sert aussi. Comportement inchangé
   (même code, vérifié sur des valeurs de référence calculées à part). BathyView lit les mosaïques GeoTIFF écrites

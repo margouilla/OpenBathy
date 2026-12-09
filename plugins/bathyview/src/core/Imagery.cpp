@@ -19,12 +19,17 @@
 #include <cstdio>
 #include <map>
 
+#include "bathycore/geo/RasterTiles.h"
+
 #include "GeoTiff.h"
 #include "Lang.h"
 #include "PointCloud.h"
 #include "Projection.h"
 
 namespace pd {
+
+// positions des points rangés : même pas que le découpage en tuiles de libs/geo (imagerie reçue de HydroBridge)
+static_assert(PointCloud::kQ == bathycore::geo::kPointQuantumDeg, "pas des positions");
 
 namespace {
 
@@ -54,22 +59,23 @@ bool AnalyzeImagery(const std::string& path, const ImageryOptions& o, ImageryInf
     if (crs && !crs->toWGS84(G.x0 + 0.5 * G.width * G.dx, yc, lon, lat)) lat = 0;
     info.midLat = lat;
   }
+  // pas, résolution et échantillonnage de l'étirement : libs/geo (mêmes calculs que les tuiles envoyées par
+  // HydroBridge, T14e)
   if (!crs || crs->isGeographic()) {
-    info.stepX = G.dx * 111320.0 * std::cos(info.midLat * M_PI / 180.0);
-    info.stepY = G.dy * 110574.0;
+    bathycore::geo::GeographicSteps(G.dx, G.dy, info.midLat, info.stepX, info.stepY);
   } else {
     info.stepX = G.dx * crs->unitToMeter();
     info.stepY = G.dy * crs->unitToMeter();
   }
-  info.resM = std::max(std::min(info.stepX, info.stepY), 0.5 * std::max(info.stepX, info.stepY));
+  info.resM = bathycore::geo::ImageryResolution(info.stepX, info.stepY);
   // lignes échantillonnées (au plus 400) et bords de l'image
-  const int nRows = std::min(G.height, 400);
-  const int stride = std::max(1, (int)((double)G.width * nRows / 1500000.0));
+  const int nRows = bathycore::geo::StretchRowCount(G.height);
+  const int stride = bathycore::geo::StretchColumnStep(G.width, nRows);
   std::vector<float> row(G.width), vals, border;
   vals.reserve((size_t)G.width / stride * nRows);
   for (int k = 0; k < nRows; ++k) {
     if (cancel && *cancel) { err = "Annulé"; return false; }
-    const int r = nRows == 1 ? 0 : (int)std::lround((double)k * (G.height - 1) / (nRows - 1));
+    const int r = bathycore::geo::StretchRow(k, nRows, G.height);
     if (!t.readRow(r, row.data(), err)) return false;
     for (int c = 0; c < G.width; c += stride)
       if (!std::isnan(row[c]) && !IsNoData(row[c], o.nodata)) vals.push_back(row[c]);
@@ -108,10 +114,7 @@ bool AnalyzeImagery(const std::string& path, const ImageryOptions& o, ImageryInf
   if (vals.empty()) { err = pd::tr("Image vide"); return false; }
   // étirement : 2 % et 98 % des valeurs
   std::sort(vals.begin(), vals.end());
-  info.lo = vals[(size_t)(0.02 * (vals.size() - 1))];
-  info.hi = vals[(size_t)(0.98 * (vals.size() - 1))];
-  if (info.hi <= info.lo) { info.lo = vals.front(); info.hi = vals.back(); }
-  if (info.hi <= info.lo) info.hi = info.lo + 1;
+  bathycore::geo::Stretch2to98(vals, info.lo, info.hi);
   // unité
   if (!G.palette.empty() || (G.bits == 8 && G.sampleFormat != 3)) info.unit = pd::tr("niveau");
   else if (G.sampleFormat == 3 && vals.front() >= -120 && vals.back() <= 30 && info.lo < 0) info.unit = "dB";

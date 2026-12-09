@@ -123,6 +123,22 @@ donner un autre) ; toutes les phrases du brut sont renvoyées. Le service ne doi
 port). Arrêt à la fin de la session, ou par **Ctrl+C**. Rien n'est écrit dans le dossier de la session (journal
 temporaire, effacé à la fin) ; la session servie a son propre identifiant et l'état `replay`.
 
+**Mosaïques du sonar latéral** (T14e) : celles que `sonar --mosaique` a écrites dans le dossier `sonar` de la
+session (recette de la même session, empreinte du GeoTIFF vérifiée) sont annoncées au départ, puis envoyées en
+tuiles à BathyView **une fois les sondes rejouées**, avant la fin de session ; BathyView les range dans sa base
+d'imagerie (source « Direct » de la session, marquée SIMULATION si besoin). Aucune option à donner.
+
+```
+mosaïque servie après le rejeu : Sonar0001.mosaique.tif, 126 tuiles au niveau 20 (3.56 Mio compressés)
+…
+rejeu servi terminé : … sondes, … phrases renvoyées vers OpenCPN
+tuiles envoyées : 2 messages, 126 tuiles, 3729379 octets compressés
+```
+
+Le service (`hydrobridge` sans commande) fait de même pour la dernière session : une mosaïque calculée pendant ou
+après l'enregistrement est envoyée dès qu'elle est écrite (dossier relu toutes les 5 s). Moment de l'envoi, forme
+et nom de la source dans BathyView : A-VALIDER **Q50** (recommandations appliquées en attendant la réponse).
+
 ## `export` — sondes en CSV
 
 ```powershell

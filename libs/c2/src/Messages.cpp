@@ -15,8 +15,11 @@
 
 #include "bathycore/c2/Messages.h"
 
+#include "bathycore/geo/WebMerc.h"
 #include "bathycore/util/JsonWriter.h"
+#include "bathycore/util/Zlib.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 
@@ -112,6 +115,23 @@ bool ReadReals(const Json& j, const char* name, std::vector<double>& out, bool n
 int64_t Int64(const Json& j, int64_t def) { return IsInt(j) ? static_cast<int64_t>(j.num()) : def; }
 int IntOr(const Json& j, int def) { return IsInt(j) ? static_cast<int>(j.num()) : def; }
 
+// Emprise [ouest, sud, est, nord] ; false si absente ou invalide
+bool ReadBox(const Json& j, double box[4]) {
+  if (!j.isArray() || j.size() != 4) return false;
+  size_t k = 0;
+  for (const Json& x : j.items()) {
+    if (x.type() != Json::Number || !std::isfinite(x.num())) return false;
+    box[k++] = x.num();
+  }
+  return box[0] <= box[2] && box[1] <= box[3];
+}
+
+void WriteBox(JsonWriter& w, const char* name, const double box[4]) {
+  w.key(name).beginArray();
+  for (int k = 0; k < 4; ++k) w.value(Round(box[k], 1e8));
+  w.endArray();
+}
+
 }  // namespace
 
 // ============================================================ écriture
@@ -126,7 +146,13 @@ std::string Encode(const Hello& m) {
   if (m.hasResume) {
     w.key("resume").beginObject().key("session").value(m.resumeSession).key("soundings").beginObject();
     for (const auto& kv : m.resumeSoundings) w.key(std::to_string(kv.first)).value(kv.second);
-    w.endObject().endObject();
+    w.endObject();
+    if (!m.resumeTiles.empty()) {
+      w.key("tiles").beginObject();
+      for (const auto& kv : m.resumeTiles) w.key(kv.first).value(kv.second);
+      w.endObject();
+    }
+    w.endObject();
   }
   w.endObject();
   return w.str();
@@ -162,7 +188,32 @@ std::string Encode(const Status& m) {
     w.key("order_refused").value(s.orderRefused).endObject();
   }
   w.endArray();
-  w.key("products").beginArray().endArray();
+  w.key("products").beginArray();
+  for (const auto& p : m.products) {
+    w.beginObject().key("id").value(p.id).key("kind").value(p.kind);
+    if (p.chan >= 0) w.key("chan").value(p.chan);
+    if (p.fkhz >= 0) w.key("f_khz").value(p.fkhz);
+    if (!p.unit.empty()) w.key("unit").value(p.unit);
+    if (std::isfinite(p.pixelM)) w.key("pixel_m").value(Round(p.pixelM, 1e4));
+    if (p.level >= 0) w.key("level").value(p.level);
+    w.key("simulated").value(p.simulated);
+    if (!p.rev.empty()) w.key("rev").value(p.rev);
+    if (!p.log.empty()) w.key("log").value(p.log);
+    if (p.t0 >= 0) w.key("t0").value(p.t0);
+    if (p.t1 >= 0) w.key("t1").value(p.t1);
+    if (p.hasBbox) WriteBox(w, "bbox", p.bbox);
+    if (p.hasGrid) {  // valeurs exactes (17 chiffres) : géométrie de l'import d'un GeoTIFF dans BathyView
+      w.key("grid").beginObject().key("lon_west").value(p.lonWest).key("lat_north").value(p.latNorth);
+      w.key("d_lon").value(p.dLon).key("d_lat").value(p.dLat).key("width").value(p.width);
+      w.key("height").value(p.height).endObject();
+    }
+    if (p.hasStretch) w.key("stretch").beginArray().value(p.lo).value(p.hi).endArray();
+    if (p.kind != "contacts") {
+      w.key("tiles").value(p.tiles).key("seq").value(p.seq).key("final").value(p.isFinal);
+    }
+    w.endObject();
+  }
+  w.endArray();
   if (m.hasNav) {
     const auto src = [&w](const char* k, const StatusNavSource& x) {
       w.key(k);
@@ -230,6 +281,23 @@ std::string Encode(const SessionEnd& m) {
   return w.str();
 }
 
+std::string Encode(const Tiles& m) {
+  JsonWriter w;
+  Head(w, "tiles");
+  w.key("session").value(m.session).key("product").value(m.product).key("seq").value(m.seq);
+  w.key("kind").value(m.kind).key("level").value(m.level);
+  w.key("tiles").beginArray();
+  for (const auto& t : m.tiles)
+    w.beginObject().key("x").value(t.x).key("y").value(t.y).key("bin").value(t.bin).endObject();
+  w.endArray();
+  if (m.hasBbox) WriteBox(w, "bbox", m.bbox);
+  w.key("final").value(m.isFinal).key("simulated").value(m.simulated);
+  if (m.replay) w.key("replay").value(true);
+  if (m.req >= 0) w.key("req").value(m.req);
+  w.endObject();
+  return w.str();
+}
+
 std::string Encode(const Fetch& m) {
   JsonWriter w;
   Head(w, "fetch");
@@ -240,6 +308,11 @@ std::string Encode(const Fetch& m) {
       w.key("from_seq").value(m.fromSeq);
     else
       w.key("from_t").value(m.fromT < 0 ? 0 : m.fromT);
+    w.endObject();
+  }
+  if (m.hasTiles) {
+    w.key("tiles").beginObject().key("product").value(m.tilesProduct);
+    if (m.tilesHasBbox) WriteBox(w, "bbox", m.tilesBbox);
     w.endObject();
   }
   w.endObject();
@@ -304,6 +377,13 @@ bool Decode(const Json& j, Hello& m, std::string& err) {
       }
       m.resumeSoundings[static_cast<int>(id)] = static_cast<int64_t>(kv.second.num());
     }
+    for (const auto& kv : r["tiles"].members()) {
+      if (kv.first.empty() || !IsInt(kv.second) || kv.second.num() < 0) {
+        err = "hello : resume.tiles invalide";
+        return false;
+      }
+      m.resumeTiles[kv.first] = static_cast<int64_t>(kv.second.num());
+    }
   }
   return true;
 }
@@ -354,6 +434,45 @@ bool Decode(const Json& j, Status& m, std::string& err) {
     src(jn["attitude"], m.nav.attitude);
     src(jn["heave"], m.nav.heave);
     m.nav.pashrVariantMissing = jn["pashr_variant_missing"].boolean();
+  }
+  for (const Json& p : j["products"].items()) {
+    StatusProduct x;
+    x.id = p["id"].str();
+    if (x.id.empty()) continue;
+    x.kind = p["kind"].str("mosaic");
+    x.simulated = p["simulated"].boolean();
+    x.chan = IntOr(p["chan"], -1);
+    x.fkhz = IntOr(p["f_khz"], -1);
+    x.unit = p["unit"].str();
+    if (p["pixel_m"].type() == Json::Number) x.pixelM = p["pixel_m"].num();
+    x.level = IntOr(p["level"], -1);
+    x.rev = p["rev"].str();
+    x.log = p["log"].str();
+    x.t0 = Int64(p["t0"], -1);
+    x.t1 = Int64(p["t1"], -1);
+    x.hasBbox = ReadBox(p["bbox"], x.bbox);
+    const Json& g = p["grid"];
+    if (g.isObject() && g["d_lon"].num(0) > 0 && g["d_lat"].num(0) > 0 && IsInt(g["width"]) && IsInt(g["height"]) &&
+        g["width"].num() > 0 && g["height"].num() > 0) {
+      x.hasGrid = true;
+      x.lonWest = g["lon_west"].num();
+      x.latNorth = g["lat_north"].num();
+      x.dLon = g["d_lon"].num();
+      x.dLat = g["d_lat"].num();
+      x.width = static_cast<int>(g["width"].num());
+      x.height = static_cast<int>(g["height"].num());
+    }
+    const Json& st = p["stretch"];
+    if (st.isArray() && st.size() == 2 && st.items()[0].type() == Json::Number &&
+        st.items()[1].type() == Json::Number) {
+      x.hasStretch = true;
+      x.lo = st.items()[0].num();
+      x.hi = st.items()[1].num();
+    }
+    x.tiles = Int64(p["tiles"], 0);
+    x.seq = Int64(p["seq"], 0);
+    x.isFinal = p["final"].boolean();
+    m.products.push_back(x);
   }
   const Json& jr = j["journal"];
   if (jr.isObject()) {
@@ -461,6 +580,53 @@ bool Decode(const Json& j, SessionEnd& m, std::string&) {
   return true;
 }
 
+bool Decode(const Json& j, Tiles& m, std::string& err) {
+  m = Tiles();
+  m.session = j["session"].str();
+  m.product = j["product"].str();
+  m.seq = Int64(j["seq"], -1);
+  m.kind = j["kind"].str("mosaic");
+  m.level = IntOr(j["level"], -1);
+  m.isFinal = j["final"].boolean();
+  m.simulated = j["simulated"].boolean();
+  m.replay = j["replay"].boolean();
+  m.req = Int64(j["req"], -1);
+  if (m.session.empty() || m.product.empty() || m.seq < 0 || m.level < 0 || m.level > 30) {
+    err = "tiles : session, product, seq ou level invalide";
+    return false;
+  }
+  if (j.has("bbox")) {
+    if (!ReadBox(j["bbox"], m.bbox)) {
+      err = "tiles : bbox invalide";
+      return false;
+    }
+    m.hasBbox = true;
+  }
+  const Json& jt = j["tiles"];
+  if (!jt.isArray()) {
+    err = "tiles : liste des tuiles absente";
+    return false;
+  }
+  const double n = std::ldexp(1.0, m.level);
+  for (const Json& t : jt.items()) {
+    TileRef r;
+    if (!IsInt(t["x"]) || !IsInt(t["y"]) || !IsInt(t["bin"]) || t["x"].num() < 0 || t["y"].num() < 0 ||
+        t["x"].num() >= n || t["y"].num() >= n) {
+      err = "tiles : tuile invalide";
+      return false;
+    }
+    r.x = static_cast<int64_t>(t["x"].num());
+    r.y = static_cast<int64_t>(t["y"].num());
+    r.bin = static_cast<int>(t["bin"].num());
+    if (r.bin != static_cast<int>(m.tiles.size()) + 1) {  // un binaire par tuile, dans l'ordre (§ 4.3)
+      err = "tiles : numéros des binaires joints hors d'ordre";
+      return false;
+    }
+    m.tiles.push_back(r);
+  }
+  return true;
+}
+
 bool Decode(const Json& j, Fetch& m, std::string& err) {
   m = Fetch();
   m.session = j["session"].str();
@@ -480,6 +646,22 @@ bool Decode(const Json& j, Fetch& m, std::string& err) {
       return false;
     }
   }
+  const Json& t = j["tiles"];
+  if (t.isObject()) {
+    m.hasTiles = true;
+    m.tilesProduct = t["product"].str();
+    if (m.tilesProduct.empty()) {
+      err = "fetch : tiles sans product";
+      return false;
+    }
+    if (t.has("bbox")) {
+      if (!ReadBox(t["bbox"], m.tilesBbox)) {
+        err = "fetch : tiles.bbox invalide";
+        return false;
+      }
+      m.tilesHasBbox = true;
+    }
+  }
   return true;
 }
 
@@ -493,6 +675,56 @@ bool Decode(const Json& j, Error& m, std::string&) {
   m.message = j["message"].str();
   m.req = Int64(j["req"], -1);
   return true;
+}
+
+// ============================================================ binaires joints
+
+std::string EncodeBinary(uint32_t bin, const std::string& payload) {
+  std::string b;
+  b.reserve(kBinHeader + payload.size());
+  const uint32_t size = static_cast<uint32_t>(payload.size());
+  for (uint32_t v : {bin, size})
+    for (int k = 0; k < 4; ++k) b.push_back(static_cast<char>((v >> (8 * k)) & 0xFF));
+  b += payload;
+  return b;
+}
+
+bool DecodeBinary(const std::string& msg, uint32_t& bin, std::string& payload, std::string& err) {
+  if (msg.size() < kBinHeader) {
+    err = "message binaire incomplet";
+    return false;
+  }
+  const auto u32 = [&](size_t p) {
+    return uint32_t(uint8_t(msg[p])) | uint32_t(uint8_t(msg[p + 1])) << 8 | uint32_t(uint8_t(msg[p + 2])) << 16 |
+           uint32_t(uint8_t(msg[p + 3])) << 24;
+  };
+  bin = u32(0);
+  const uint32_t size = u32(4);
+  if (static_cast<uint64_t>(size) != msg.size() - kBinHeader) {
+    err = "message binaire : taille annoncée différente de la taille reçue";
+    return false;
+  }
+  payload.assign(msg, kBinHeader, std::string::npos);
+  return true;
+}
+
+bool CompressTile(const uint8_t* px, std::string& out, int level) {
+  std::vector<uint8_t> z;
+  if (!util::ZlibCompress(px, kTileBytes, level, z)) return false;
+  out.assign(reinterpret_cast<const char*>(z.data()), z.size());
+  return true;
+}
+
+bool InflateTile(const std::string& payload, std::vector<uint8_t>& px) {
+  px.assign(kTileBytes, 0);
+  return util::ZlibUncompress(reinterpret_cast<const uint8_t*>(payload.data()), payload.size(), px.data(),
+                              kTileBytes);
+}
+
+bool TileInBox(int z, int64_t x, int64_t y, const double box[4]) {
+  double w = 0, e = 0, s = 0, n = 0;
+  geo::TileBounds(z, static_cast<int>(x), static_cast<int>(y), w, e, s, n);
+  return e >= box[0] && w <= box[2] && n >= box[1] && s <= box[3];
 }
 
 // ============================================================ modèle de sonde

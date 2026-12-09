@@ -2073,3 +2073,70 @@ du guide par l'auteur ; f `Alire.txt` déjà supprimé par l'auteur.
   3.2.9 sans débogage ; 73 essais macOS réussis). Paquets prêts dans `dist/t15/` (hors dépôt) :
   `BathyView-0.1.0-dev.104_darwin-wx32-10-universal.tar.gz` et `HydroBridge-0.1.0-dev.104_macos-universal.tar.gz` ;
   numéros remplis dans le guide.
+
+## Q50 — 2026-12-09 — T14e : mosaïque du sonar latéral envoyée à BathyView en tuiles (§ 6.2, points 1, 4 et 5)
+
+La mosaïque calculée par `hydrobridge sonar --mosaique` arrive maintenant dans BathyView sans import : HydroBridge
+l'envoie en tuiles (messages `tiles`, contrat C2 v0.18), BathyView la range dans sa base d'imagerie. Essayé sur le
+set T14d de HydroSim : 126 tuiles servies identiques au GeoTIFF, et dans BathyView une source identique au pixel près
+à l'import du même GeoTIFF. Ce qui suit est visible ; j'ai appliqué mes recommandations pour avancer, tout se change
+sans toucher au calcul. (La tâche nommait cette question Q49 ; Q49 existait déjà, pour T15.)
+
+**a) Nom et présentation de la source dans BathyView.**
+  1. **Une source d'imagerie par mosaïque** (appliqué), classe « Direct » pendant la session, nommée
+     « Direct 2026-11-26 10:00 mosaïque hds.sl2 SIMULATION » (date et heure du premier ping, journal d'origine,
+     SIMULATION si simulée) ; description « Mosaïque du sonar latéral de HydroBridge, session …, journal … ; pixel
+     … × … m, affichage … – … niveau ». Mosaïque recalculée : la source est remplacée (même nom).
+  2. Une seule source d'imagerie par session, toutes mosaïques réunies.
+  Recommandation : 1 (même choix qu'un GeoTIFF par journal, Q48 e 1 ; chaque écran a ses réglages).
+
+**b) Option de commande.**
+  1. **Aucune option** (appliqué) : toute mosaïque de la session est servie ; `rejeu --servir` l'annonce au départ
+     (« mosaïque servie après le rejeu : … ») et donne à la fin le nombre de tuiles envoyées.
+  2. Option `--sans-mosaique` (`--no-mosaic`) de `rejeu --servir` pour ne servir que les sondes.
+  Recommandation : 1 (BathyView ne la reçoit que s'il s'abonne ; 2 possible plus tard si l'envoi gêne).
+
+**c) Moment de l'envoi.**
+  1. **Service** : mosaïques de la dernière session envoyées dès qu'elles sont écrites (dossier `sonar` relu toutes
+     les 5 s), puis à tout client qui se connecte ; **`rejeu --servir`** : une fois les sondes rejouées, avant la fin
+     de session (appliqué).
+  2. `rejeu --servir` : mosaïque envoyée dès le départ (la carte se remplit avant les sondes).
+  Recommandation : 1 (ordre naturel : la mosaïque vient du post-traitement, après le levé).
+
+**d) Fréquence et taille des lots** (contrat C2 § 8 point 14).
+  1. **Au plus 64 tuiles par message** ; mosaïque calculée après coup envoyée d'un trait, aussi vite que la file du
+     client reste sous 1 Mio ; plus tard, produit qui change en direct (V3) : au plus un message par seconde et par
+     produit (appliqué). BathyView range ce qu'il reçoit au plus toutes les 2 s, tout de suite au dernier lot.
+  2. Un message par seconde dans tous les cas (126 tuiles : 2 s au lieu d'un trait).
+  Recommandation : 1.
+
+**e) Transport zlib** (contrat C2 § 8 point 18). Mesures sur PC (mosaïque du set T14d, 4 729 × 1 678 pixels à
+0,10 m, 126 tuiles au niveau 20) : 7,88 Mio bruts → 3,56 Mio compressés (rapport 2,2 : une mosaïque est bruitée) ;
+découpage et compression 0,40 s ; envoi et réception en boucle locale 0,06 s ; décompression 0,03 s.
+  1. **Garder zlib** (appliqué) : la compression est faite une fois par version de la mosaïque ; à 10 Mbit/s
+     (Wi-Fi faible), 3,6 Mio passent en 3 s environ contre 6,6 s sans compression.
+  Reste à faire par l'auteur, quand il le pourra : lancer `rejeu --servir` sur un **Raspberry Pi 4** avec BathyView
+  sur un autre ordinateur **en Wi-Fi**, et me donner les lignes « mosaïque servie… » et « tuiles envoyées… » et le
+  temps d'apparition de la mosaïque dans BathyView. Point 18 rouvert si la compression y dépasse quelques secondes.
+  Recommandation : 1, mesure sur le Raspberry Pi à faire.
+
+**f) Faux « fond » à l'import d'une mosaïque de HydroBridge** (constaté en T14e). L'import d'imagerie de BathyView
+prend pour un fond uniforme à retirer toute valeur qui couvre plus du quart du bord de l'image ; sur la mosaïque du
+set T14d, le niveau 1 (le plus sombre) l'est, et ses pixels sont retirés à l'import. Les tuiles reçues, elles,
+gardent toutes les valeurs (0 seul = absent).
+  1. **Laisser ainsi** (appliqué) : l'envoi direct est juste ; l'import garde sa règle, utile pour les GeoTIFF
+     extérieurs à fond noir ou blanc.
+  2. À l'import, ne pas chercher de fond quand le GeoTIFF déclare une valeur sans donnée (`GDAL_NODATA`, ce que
+     HydroBridge écrit) : import et envoi donnent alors la même chose.
+  Recommandation : 2 (petit changement de BathyView, que je ferai si vous l'acceptez).
+
+**g) Conversion avec la session.** Quand la session « Direct » est convertie en source normale (bouton existant),
+ses mosaïques deviennent aussi des sources normales (classe « HydroBridge », même nom sans « Direct »). Aucun
+nouveau bouton.
+  Recommandation : garder ainsi.
+
+**h) Textes visibles ajoutés** (décidés par moi) : HydroBridge « mosaïque servie après le rejeu : <fichier>, N
+tuiles au niveau Z (… Mio compressés) », « tuiles envoyées : M messages, N tuiles, … octets compressés », « mosaïque
+servie à BathyView : <fichier>, N tuiles au niveau Z » (journal du service) ; BathyView « mosaïque », la description du point a, « Direct : imagerie »
+et « Direct : conversion de l'imagerie » (nom du travail en cours sur la base). Anglais et russe faits. À changer si un mot ne vous
+convient pas.

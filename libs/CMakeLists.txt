@@ -103,8 +103,25 @@ set_target_properties(bathycore_net PROPERTIES POSITION_INDEPENDENT_CODE ON
   CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 add_library(bathycore::net ALIAS bathycore_net)
 
+# ---- geo : tuiles Web Mercator (reprises de BathyView, T14d), écriture et relecture GeoTIFF 8 bits en lon/lat WGS84,
+#      découpage d'une image en tuiles du niveau natif (T14e) ; dépend de util
+add_library(bathycore_geo STATIC
+  geo/include/bathycore/geo/WebMerc.h
+  geo/include/bathycore/geo/GeoTiffWriter.h
+  geo/include/bathycore/geo/GeoTiffReader.h
+  geo/include/bathycore/geo/RasterTiles.h
+  geo/src/WebMerc.cpp
+  geo/src/GeoTiffWriter.cpp
+  geo/src/GeoTiffReader.cpp
+  geo/src/RasterTiles.cpp)
+target_include_directories(bathycore_geo PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/geo/include)
+target_link_libraries(bathycore_geo PUBLIC bathycore::util)
+set_target_properties(bathycore_geo PROPERTIES POSITION_INDEPENDENT_CODE ON
+  CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+add_library(bathycore::geo ALIAS bathycore_geo)
+
 # ---- c2 : messages du contrat C2 (protocole 2.0) et client du direct (BathyView, ligne de commande, essais) ;
-#      dépend de util, model, net
+#      dépend de util, model, net, geo (tuiles des messages tiles, T14e)
 add_library(bathycore_c2 STATIC
   c2/include/bathycore/c2/Messages.h
   c2/include/bathycore/c2/Client.h
@@ -113,22 +130,11 @@ add_library(bathycore_c2 STATIC
   c2/src/Client.cpp
   c2/src/SessionFetch.cpp)
 target_include_directories(bathycore_c2 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/c2/include)
-target_link_libraries(bathycore_c2 PUBLIC bathycore::util bathycore::model bathycore::net)
+target_link_libraries(bathycore_c2 PUBLIC bathycore::util bathycore::model bathycore::net bathycore::geo)
 set_target_properties(bathycore_c2 PROPERTIES POSITION_INDEPENDENT_CODE ON
   CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 add_library(bathycore::c2 ALIAS bathycore_c2)
 
-# ---- geo : tuiles Web Mercator (reprises de BathyView, T14d), écriture GeoTIFF 8 bits en lon/lat WGS84 ; dépend de util
-add_library(bathycore_geo STATIC
-  geo/include/bathycore/geo/WebMerc.h
-  geo/include/bathycore/geo/GeoTiffWriter.h
-  geo/src/WebMerc.cpp
-  geo/src/GeoTiffWriter.cpp)
-target_include_directories(bathycore_geo PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/geo/include)
-target_link_libraries(bathycore_geo PUBLIC bathycore::util)
-set_target_properties(bathycore_geo PROPERTIES POSITION_INDEPENDENT_CODE ON
-  CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
-add_library(bathycore::geo ALIAS bathycore_geo)
 
 # ---- sonar : journaux d'écran Lowrance / Simrad / B&G (.sl2, .sl3) : profondeurs, mosaïque de sonar latéral,
 #      décalage sonde / antenne ; repris de BathyView à l'identique (T14a) ; lecteur unique SonarLog, ping par

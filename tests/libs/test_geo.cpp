@@ -20,10 +20,13 @@
 //    NoData, pixels), chemin UTF-8, remplacement d'un fichier existant, refus d'une image vide ou mal géoréférencée.
 //    La relecture par le lecteur de BathyView est essayée dans tests/bathyview/test_core.cpp.
 
+#include "bathycore/geo/GeoTiffReader.h"
 #include "bathycore/geo/GeoTiffWriter.h"
+#include "bathycore/geo/RasterTiles.h"
 #include "bathycore/geo/WebMerc.h"
 #include "bathycore/util/FileOpen.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -240,6 +243,108 @@ int TestGeoTiff(const fs::path& dir) {
   return 0;
 }
 
+// Relecture des GeoTIFF écrits (T14e) et découpage en tuiles, comparé à un calcul pixel par pixel
+int TestRasterTiles(const fs::path& dir) {
+  geo::GeoRaster8 r;
+  r.width = 413;
+  r.height = 377;
+  r.lonWest = 5.3012345;
+  r.latNorth = 43.2087654;
+  r.dLon = 1.25e-6;  // ~0,1 m
+  r.dLat = 0.9e-6;
+  r.data.assign(size_t(r.width) * r.height, 0);
+  for (int y = 20; y < r.height - 7; ++y)
+    for (int x = 3 + y / 9; x < r.width - 11; ++x) r.at(x, y) = uint8_t(1 + (x * 31 + y * 17) % 250);
+  const std::string path = (dir / fs::u8path(u8"tuilage é.tif")).u8string();
+  std::string err;
+  CHECK(geo::WriteGeoTiff8(path, r, err));
+  // relecture : identique
+  geo::GeoRaster8 b;
+  CHECK(geo::ReadGeoTiff8(path, b, err));
+  CHECK(b.width == r.width && b.height == r.height && b.lonWest == r.lonWest && b.latNorth == r.latNorth);
+  CHECK(b.dLon == r.dLon && b.dLat == r.dLat && b.hasNoData && b.noData == 0 && b.data == r.data);
+  std::string bytes;
+  CHECK(geo::EncodeGeoTiff8(r, bytes, err));
+  {  // refus : compression, 16 bits, fichier tronqué, pas un TIFF
+    std::string x = bytes;
+    std::map<int, Tag> t;
+    CHECK(ParseTiff(x, t));
+    CHECK(!geo::DecodeGeoTiff8(x.substr(0, x.size() / 2), b, err) && !err.empty());
+    CHECK(!geo::DecodeGeoTiff8("MM\0*", b, err));
+    // balise 259 (compression) passée à 5 (LZW) dans l'IFD
+    const uint32_t ifd = uint8_t(x[4]) | uint32_t(uint8_t(x[5])) << 8 | uint32_t(uint8_t(x[6])) << 16 |
+                         uint32_t(uint8_t(x[7])) << 24;
+    const uint16_t n = uint16_t(uint8_t(x[ifd]) | uint8_t(x[ifd + 1]) << 8);
+    bool done = false;
+    for (uint16_t k = 0; k < n; ++k) {
+      const size_t e = ifd + 2 + size_t(k) * 12;
+      const int tag = uint8_t(x[e]) | uint8_t(x[e + 1]) << 8;
+      if (tag == 259) {
+        x[e + 8] = 5;
+        done = true;
+      }
+    }
+    CHECK(done && !geo::DecodeGeoTiff8(x, b, err));
+  }
+  // géométrie : niveau natif de l'import d'imagerie de BathyView
+  const geo::RasterGround g = geo::GroundOf(r);
+  CHECK(Near(g.midLat, r.latNorth - 0.5 * r.height * r.dLat));
+  CHECK(g.level == geo::LevelForResolution(g.resM, g.midLat) && g.level >= 20 && g.level <= geo::kDbMaxLevel);
+  // tuiles : chaque point (centre arrondi au 1e-7°) dans son pixel, le plus faible gardé
+  std::vector<geo::Tile8> tiles;
+  CHECK(geo::TileRaster8(r, g.level, tiles) && !tiles.empty());
+  std::map<std::pair<int64_t, int64_t>, uint8_t> ref;
+  const auto q = [](double d) { return std::llround(d / geo::kPointQuantumDeg) * geo::kPointQuantumDeg; };
+  for (int y = 0; y < r.height; ++y)
+    for (int x = 0; x < r.width; ++x) {
+      const uint8_t v = r.at(x, y);
+      if (!v) continue;
+      double gx = 0, gy = 0;
+      geo::LonLatToPixel(g.level, q(r.lonOf(x)), q(r.latOf(y)), gx, gy);
+      const auto key = std::make_pair(int64_t(std::floor(gx)), int64_t(std::floor(gy)));
+      auto it = ref.find(key);
+      if (it == ref.end() || v < it->second) ref[key] = v;
+    }
+  size_t filled = 0;
+  for (size_t k = 0; k < tiles.size(); ++k) {
+    const geo::Tile8& t = tiles[k];
+    CHECK(t.px.size() == size_t(geo::kTilePixels));
+    if (k) CHECK(tiles[k - 1].y < t.y || (tiles[k - 1].y == t.y && tiles[k - 1].x < t.x));
+    for (int j = 0; j < 256; ++j)
+      for (int i = 0; i < 256; ++i) {
+        const uint8_t v = t.px[size_t(j) * 256 + size_t(i)];
+        if (!v) continue;
+        ++filled;
+        auto it = ref.find(std::make_pair(int64_t(t.x) * 256 + i, int64_t(t.y) * 256 + j));
+        CHECK(it != ref.end() && it->second == v);
+      }
+  }
+  CHECK(filled == ref.size());
+  const size_t tileCount = tiles.size();
+  // emprise des points
+  double w = 0, e = 0, s = 0, n = 0;
+  CHECK(geo::RasterDataBounds(r, w, e, s, n));
+  CHECK(w == q(r.lonOf(3 + 20 / 9)) && e == q(r.lonOf(r.width - 12)) && n == q(r.latOf(20)) &&
+        s == q(r.latOf(r.height - 8)));
+  // étirement 2–98 %
+  std::vector<float> vals;
+  for (int k = 1; k <= 100; ++k) vals.push_back(float(k));
+  double lo = 0, hi = 0;
+  geo::Stretch2to98(vals, lo, hi);
+  CHECK(lo == 2 && hi == 98);
+  geo::Stretch2to98(std::vector<float>(5, 7.f), lo, hi);
+  CHECK(lo == 7 && hi == 8);
+  CHECK(geo::RasterStretch(r, lo, hi) && lo >= 1 && hi <= 251 && lo < hi);
+  CHECK(geo::StretchRowCount(1000) == 400 && geo::StretchRow(399, 400, 1000) == 999 && geo::StretchRow(0, 1, 1) == 0);
+  // image vide : aucune tuile
+  geo::GeoRaster8 z = r;
+  std::fill(z.data.begin(), z.data.end(), 0);
+  CHECK(!geo::TileRaster8(z, g.level, tiles) && tiles.empty() && !geo::RasterDataBounds(z, w, e, s, n));
+  std::printf("relecture GeoTIFF et tuiles du niveau %d : OK (%zu tuiles, %zu pixels)\n", g.level, tileCount,
+              filled);
+  return 0;
+}
+
 int Run(const std::vector<std::string>& args) {
   std::string dir;
   for (size_t i = 1; i + 1 < args.size(); ++i)
@@ -252,7 +357,7 @@ int Run(const std::vector<std::string>& args) {
   std::error_code ec;
   fs::remove_all(base, ec);
   fs::create_directories(base);
-  if (TestWebMerc() || TestGeoTiff(base)) return 1;
+  if (TestWebMerc() || TestGeoTiff(base) || TestRasterTiles(base)) return 1;
   fs::remove_all(base, ec);
   std::printf("Tous les essais de geo réussis\n");
   return 0;

@@ -1325,3 +1325,7 @@
 {"lecture du journal", "reading the log"},
 {"Aucune sonde du journal n'a de hauteur de marée", "No sounding of the log has a tide height"},
 {"Aucune sonde retenue dans le journal (valides, ou douteuses si la case est cochée)", "No sounding kept in the log (valid ones, or doubtful ones if the box is ticked)"},
+{"mosaïque", "mosaic"},
+{"Mosaïque du sonar latéral de HydroBridge, session %s, journal %s ; pixel %.2f × %.2f m, affichage %g – %g %s", "HydroBridge side-scan mosaic, session %s, log %s; pixel %.2f × %.2f m, display %g – %g %s"},
+{"Direct : conversion de l'imagerie", "Live: imagery conversion"},
+{"Direct : imagerie", "Live: imagery"},

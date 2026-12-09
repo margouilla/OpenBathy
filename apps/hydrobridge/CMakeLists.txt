@@ -93,9 +93,11 @@ add_library(hb_service STATIC
   src/service/SoundingStore.h
   src/service/SoundingStore.cpp
   src/service/Service.h
-  src/service/Service.cpp)
+  src/service/Service.cpp
+  src/service/Imagery.h
+  src/service/Imagery.cpp)
 target_include_directories(hb_service PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(hb_service PUBLIC hb_io hb_process bathycore::c2)
+target_link_libraries(hb_service PUBLIC hb_io hb_process bathycore::c2 bathycore::geo)
 set_target_properties(hb_service PROPERTIES POSITION_INDEPENDENT_CODE ON
   CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 
@@ -386,6 +388,13 @@ if(HB_BUILD_TESTS)
     --cibles ${_hb_d}/hydrosim_cibles_t14d.tsv --lateral ${_hb_d}/hydrosim_lateral_t14d.tsv
     --log ${_hb_d}/simule_hds_t14d.sl2)
   set_tests_properties(hydrobridge_sonar_mosaic PROPERTIES TIMEOUT 600)
+  # mosaïque servie en tuiles à BathyView (T14e) : rejeu servi, client du direct de libs/c2, tuiles comparées au
+  # GeoTIFF relu et découpé par libs/geo, fetch d'une emprise, resume.tiles, débit
+  add_executable(test_sonar_tiles ${OPENBATHY_ROOT}/tests/hydrobridge/test_sonar_tiles.cpp)
+  target_link_libraries(test_sonar_tiles PRIVATE hb_cli)
+  add_test(NAME hydrobridge_sonar_tiles COMMAND test_sonar_tiles --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_sonar_tiles
+    --capture ${_hb_d}/hydrosim_n2k_t14d.tsv --log ${_hb_d}/simule_hds_t14d.sl2)
+  set_tests_properties(hydrobridge_sonar_tiles PROPERTIES TIMEOUT 600)
 
   # page web : syntaxe du JavaScript (Node.js, s'il est là ; présent sur les machines de la CI)
   find_program(HB_NODE NAMES node nodejs DOC "Node.js, facultatif (essai hydrobridge_page_js)")

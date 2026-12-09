@@ -2,6 +2,23 @@
 
 ## Non publié
 
+### 2026-12-09 — mosaïque du sonar latéral envoyée à BathyView en tuiles (T14e)
+
+- **Messages `tiles`** (contrat C2 v0.18) : les mosaïques calculées par `sonar --mosaique` pour la session sont
+  annoncées dans `status.products` (identifiant stable par journal, nature « mosaic », simulé, emprise, grille,
+  étirement, niveau, version `rev`) et envoyées en tuiles Web Mercator du niveau natif (découpage de `libs/geo`,
+  256 × 256 niveaux compressés zlib, au plus 64 par message, binaires joints) aux clients abonnés à `tiles` ; le
+  dernier lot porte `final`. `fetch` d'une emprise (puis `fetch_end`) et `resume.tiles` servis. Un message et ses
+  binaires partent d'un seul envoi.
+- **`rejeu --servir`** : mosaïques de la session servies une fois les sondes rejouées, avant la fin de session,
+  marquées `replay` ; nombre de tuiles et octets envoyés affichés. **Service** : mosaïques de la dernière session
+  servies dès qu'elles sont écrites (dossier `sonar` relu toutes les 5 s ; GeoTIFF contrôlé par l'empreinte de sa
+  recette, relu seulement s'il change). Aucune option nouvelle. Moment de l'envoi, forme et nom de la source dans
+  BathyView : A-VALIDER **Q50** (recommandations appliquées en attendant).
+- Messages en anglais et en russe ; aide de `rejeu` ; `ligne-de-commande.md` et `command-line.md`.
+- Mesure (mosaïque du set T14d, 126 tuiles) : 3,56 Mio compressés pour 7,88 Mio bruts, découpage et compression
+  0,4 s sur PC, envoi en boucle locale 0,06 s. Nouvel essai `hydrobridge_sonar_tiles`.
+
 ### 2026-12-09 — macOS : exécutable contrôlé, archive d'essai (T15)
 
 - **Archive d'essai** : `cmake --build build --target hb-package` écrit

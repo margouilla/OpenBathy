@@ -168,6 +168,8 @@ void HelpReplay(const CliContext& c) {
   c.out(Tr("  --remplacer          remplace le journal de la même session déjà dans ce dossier"));
   c.out(Tr("  --servir             sert la session rejouée à BathyView comme le direct et renvoie la navigation"));
   c.out(Tr("                       vers OpenCPN (réseau et renvoi de la configuration) ; Ctrl+C pour arrêter"));
+  c.out(Tr("                       mosaïques du sonar latéral de la session (sonar --mosaique) envoyées en tuiles"));
+  c.out(Tr("                       à BathyView une fois la session rejouée"));
   c.out(Tr("  --vitesse <x>        rythme du rejeu servi : 1 = celui d'origine (0,1 à 100)"));
   c.out(Tr("  --pashr <connexion>=<variante>"));
   c.out(Tr("                       variante de $PASHR essayée pour ce rejeu (novatel, sbg, sbg_wassp) au lieu de"));
@@ -933,6 +935,24 @@ int CmdReplayServe(const Parsed& p, const CliContext& c, const RawSessionInfo& s
   const io::ForwardStatus fs0 = svc.forwardStatus();
   if (fwd.enabled) c.out(Format(Tr("navigation renvoyée vers OpenCPN : UDP {0}"), {fs0.destination}));
   else c.out(Tr("navigation non renvoyée vers OpenCPN (renvoi désactivé dans la configuration)"));
+  // mosaïques du sonar latéral de la session (T14e : `sonar --mosaique`, dossier <session>/sonar) : tuiles servies
+  // une fois la session rejouée
+  {
+    service::MosaicCatalog cat;
+    std::vector<std::string> notes;
+    const std::string sonarDir =
+        s.files.empty() ? std::string()
+                        : (bathycore::util::U8Path(s.files.front()).parent_path() / "sonar").u8string();
+    cat.scan(sonarDir, s.sessionId, s.simulated, &notes);
+    for (const auto& n : notes) c.err(n);
+    for (const auto& pr : cat.products()) {
+      char mb[32];
+      std::snprintf(mb, sizeof mb, "%.2f", double(pr->bytes) / (1024.0 * 1024.0));
+      c.out(Format(Tr("mosaïque servie après le rejeu : {0}, {1} tuiles au niveau {2} ({3} Mio compressés)"),
+                   {pr->tifName, std::to_string(pr->info.tiles), std::to_string(pr->info.level), std::string(mb)}));
+    }
+    if (!cat.products().empty()) svc.setProducts(svc.session(), cat.products());
+  }
   if (s.simulated) c.out(Tr("SIMULATION : données simulées (HydroSim)"));
   c.out(Tr("Ctrl+C pour arrêter"));
   if (c.onServing) c.onServing(svc.wsPort());
@@ -950,10 +970,18 @@ int CmdReplayServe(const Parsed& p, const CliContext& c, const RawSessionInfo& s
   // charge de la machine)
   for (int i = 0; i < 200 && !interrupted && svc.forwardStatus().pending > 0; ++i)
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  // tuiles des mosaïques : envoyées aux clients connectés avant la fin de session (un client trop lent est fermé
+  // par la file du WebSocket : l'attente finit)
+  if (!interrupted && !svc.products().empty()) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));  // tuiles mises en file au passage suivant
+    while (svc.tilesPending() && !(c.stop && c.stop->load()))
+      std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  }
   svc.stopRecording();
   const auto rc = svc.recipeCounters();
   const auto fw = svc.forwardStatus();
   svc.stop();
+  const service::ServiceStats sst = svc.stats();
   cleanup();
   if (!rerr.empty() && !interrupted) {
     c.err(Format(Tr("rejeu impossible : {0}"), {rerr}));
@@ -962,6 +990,9 @@ int CmdReplayServe(const Parsed& p, const CliContext& c, const RawSessionInfo& s
   c.out(Format(interrupted ? Tr("rejeu servi arrêté : {0} sondes, {1} phrases renvoyées vers OpenCPN")
                            : Tr("rejeu servi terminé : {0} sondes, {1} phrases renvoyées vers OpenCPN"),
                {std::to_string(rc.produced), std::to_string(fw.sent)}));
+  if (sst.tileMessages)
+    c.out(Format(Tr("tuiles envoyées : {0} messages, {1} tuiles, {2} octets compressés"),
+                 {std::to_string(sst.tileMessages), std::to_string(sst.tilesSent), std::to_string(sst.tileBytes)}));
   return kOk;
 }
 

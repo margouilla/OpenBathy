@@ -15,7 +15,8 @@
 
 // Une seule implémentation des messages pour HydroBridge (écrivain) et BathyView (lecteur) : écriture par
 // bathycore::util::JsonWriter, lecture par bathycore::util::Json. Messages de cette version : hello, status,
-// soundings, journal, session_end, fetch, fetch_end, error (tiles et contacts : plus tard).
+// soundings, journal, session_end, tiles (T14e : texte et binaires joints, § 4.4), fetch, fetch_end, error
+// (contacts : plus tard).
 // Règles de lecture (§ 4.1, § 4.3) : champs et types inconnus ignorés ; majeure de `proto` différente de 2 refusée ;
 // lot de sondes sans `zref`, colonnes de longueurs différentes ou `dt` décroissant refusés.
 // Valeurs inconnues : NaN pour les réels, -1 pour les entiers (colonne présente, valeur `null`).
@@ -38,6 +39,9 @@ constexpr const char* kProto = "2.0";
 constexpr int kDefaultPort = 10120;
 constexpr const char* kPath = "/v2";
 constexpr size_t kMaxBatch = 2000;  // sondes par message (§ 4.3)
+constexpr size_t kMaxTilesPerMessage = 64;  // tuiles par message `tiles` (§ 4.3, point 14 du § 8 : T14e)
+constexpr size_t kBinHeader = 8;            // entête d'un message binaire joint (§ 4.4)
+constexpr size_t kTileBytes = 256 * 256;    // tuile : 256 × 256 niveaux de 8 bits
 
 // ---- hello (BathyView → HydroBridge)
 struct Hello {
@@ -48,6 +52,7 @@ struct Hello {
   bool hasResume = false;
   std::string resumeSession;
   std::map<int, int64_t> resumeSoundings;  // flux → dernier seq reçu
+  std::map<std::string, int64_t> resumeTiles;  // produit → dernier seq reçu (T14e)
 };
 
 // ---- status (HydroBridge → BathyView)
@@ -86,6 +91,29 @@ struct StatusNav {
   StatusNavSource heading, attitude, heave;
   bool pashrVariantMissing = false;  // $PASHR reçue sans variante réglée : pilonnement écarté
 };
+// Produit d'imagerie (contrat C2 § 2, § 4.3 ; T14e) : décrit les tuiles des messages `tiles` de même `id`
+struct StatusProduct {
+  std::string id;               // UUID, stable pour un même journal d'une même session
+  std::string kind = "mosaic";  // mosaic | bottom_intensity | hardness | contacts
+  bool simulated = false;
+  int chan = -1, fkhz = -1;     // facultatifs : -1 absent
+  std::string unit;             // « niveau » ou « dB » ; vide : absent
+  double pixelM = std::numeric_limits<double>::quiet_NaN();  // pas du pixel de la mosaïque (m)
+  int level = -1;               // niveau Web Mercator natif des tuiles
+  std::string rev;              // version du contenu (empreinte) : change si le produit est recalculé
+  std::string log;              // journal d'origine (nom du fichier)
+  int64_t t0 = -1, t1 = -1;     // µs UTC du premier et du dernier ping ; -1 : inconnus
+  bool hasBbox = false;
+  double bbox[4] = {0, 0, 0, 0};  // ouest, sud, est, nord (WGS84) des données
+  bool hasGrid = false;           // grille de la mosaïque (degrés WGS84)
+  double lonWest = 0, latNorth = 0, dLon = 0, dLat = 0;
+  int width = 0, height = 0;
+  bool hasStretch = false;
+  double lo = 0, hi = 0;          // étirement d'affichage des niveaux (2–98 %)
+  int64_t tiles = 0;              // tuiles du produit
+  int64_t seq = 0;                // dernier seq des messages `tiles` du produit
+  bool isFinal = false;           // le produit ne changera plus
+};
 struct Status {
   std::string hbVersion;
   std::string host;  // identifiant anonyme de l'installation (jamais le nom de la machine, A-VALIDER Q16 a)
@@ -97,6 +125,7 @@ struct Status {
   std::vector<StatusStream> streams;
   bool hasNav = false;  // « nav » absent : inconnu (versions < 0.8, ou pas de session active)
   StatusNav nav;
+  std::vector<StatusProduct> products;  // produits d'imagerie de la session (T14e)
   bool hasJournal = false;
   std::string journalName;
   uint64_t journalRecords = 0;
@@ -133,7 +162,26 @@ struct SessionEnd {
   uint64_t records = 0;
 };
 
-// ---- fetch (BathyView → HydroBridge) ; tiles / contacts : pas encore servis (fetch_end seul)
+// ---- tiles (HydroBridge → BathyView, T14e) : tuiles du niveau natif, pixels en messages binaires joints (§ 4.4)
+struct TileRef {
+  int64_t x = 0, y = 0;  // tuile Web Mercator du niveau `level`
+  int bin = 0;           // numéro du message binaire joint (1, 2… dans l'ordre)
+};
+struct Tiles {
+  std::string session, product;
+  int64_t seq = 0;              // croît de 1 par produit et par session
+  std::string kind = "mosaic";
+  int level = 0;
+  std::vector<TileRef> tiles;
+  bool hasBbox = false;
+  double bbox[4] = {0, 0, 0, 0};  // ouest, sud, est, nord de la partie changée
+  bool isFinal = false;           // « final » : le produit ne changera plus
+  bool simulated = false;
+  bool replay = false;
+  int64_t req = -1;               // réponse à fetch : numéro de la demande
+};
+
+// ---- fetch (BathyView → HydroBridge) ; contacts : pas encore servis (fetch_end seul)
 struct Fetch {
   std::string session;
   int64_t req = 0;
@@ -141,6 +189,10 @@ struct Fetch {
   int stream = 0;
   int64_t fromSeq = -1;  // -1 : par temps
   int64_t fromT = -1;    // µs UTC ; 0 : toute la session
+  bool hasTiles = false;  // T14e : tuiles d'un produit, de toute son emprise ou de `bbox`
+  std::string tilesProduct;
+  bool tilesHasBbox = false;
+  double tilesBbox[4] = {0, 0, 0, 0};
 };
 struct FetchEnd {
   int64_t req = 0;
@@ -157,6 +209,7 @@ std::string Encode(const Status& m);
 std::string Encode(const Soundings& m);
 std::string Encode(const Journal& m);
 std::string Encode(const SessionEnd& m);
+std::string Encode(const Tiles& m);
 std::string Encode(const Fetch& m);
 std::string Encode(const FetchEnd& m);
 std::string Encode(const Error& m);
@@ -170,9 +223,22 @@ bool Decode(const util::Json& j, Status& m, std::string& err);
 bool Decode(const util::Json& j, Soundings& m, std::string& err);
 bool Decode(const util::Json& j, Journal& m, std::string& err);
 bool Decode(const util::Json& j, SessionEnd& m, std::string& err);
+// tiles : niveau 0 à 30, x et y dans le niveau, bin = 1, 2… dans l'ordre (un binaire par tuile), bbox de 4 nombres
+bool Decode(const util::Json& j, Tiles& m, std::string& err);
 bool Decode(const util::Json& j, Fetch& m, std::string& err);
 bool Decode(const util::Json& j, FetchEnd& m, std::string& err);
 bool Decode(const util::Json& j, Error& m, std::string& err);
+
+// ---- messages binaires joints (§ 4.4) : entête petit-boutien uint32 bin, uint32 taille, puis les octets
+std::string EncodeBinary(uint32_t bin, const std::string& payload);
+// false et `err` si le message est plus court que l'entête ou si la taille annoncée n'est pas celle reçue
+bool DecodeBinary(const std::string& msg, uint32_t& bin, std::string& payload, std::string& err);
+// Tuile : 65 536 niveaux compressés zlib (libs/util) ; `level` 1 à 9
+bool CompressTile(const uint8_t* px, std::string& out, int level = 6);
+// Décompression contrôlée (adler32 vérifié, exactement 65 536 octets) ; false sinon
+bool InflateTile(const std::string& payload, std::vector<uint8_t>& px);
+// Tuiles Web Mercator qui touchent l'emprise (ouest, sud, est, nord) au niveau z
+bool TileInBox(int z, int64_t x, int64_t y, const double box[4]);
 
 // ---- passage au modèle de sonde (bathycore::model, .hbj)
 // Lot → sondes (flux, état, drapeaux simulé / rejeu, colonnes facultatives ; inconnues : valeurs « absent » du

@@ -95,10 +95,19 @@ struct Client::Impl {
   bool linkClosed = false;
   int64_t nextReq = 1;
 
+  bool broken = false;  // connexion condamnée (erreur de protocole) : messages suivants ignorés
+
   // état de la session
   ClientView v;
   std::vector<LiveSounding> data;
   std::map<int, StreamTrack> tracks;
+  // tuiles (T14e)
+  std::map<std::string, StreamTrack> ptracks;   // produit → seq des messages tiles reçus
+  std::map<std::string, std::string> prevRev;   // produit → version du contenu connue
+  std::vector<TileBatch> tq;                    // lots en attente de takeTiles
+  bool binWait = false;                         // binaires joints attendus
+  Tiles pending;
+  TileBatch building;
 
   // ---- appelé sous le verrou
   void newSession(const std::string& s) {
@@ -107,8 +116,101 @@ struct Client::Impl {
     v.received = v.dropped = v.lost = v.refused = 0;
     data.clear();
     tracks.clear();
+    ptracks.clear();
+    prevRev.clear();
+    v.tileBatches = v.tilesReceived = v.tileBytes = v.tilesLost = 0;
     ++v.generation;
     ++v.changes;
+  }
+
+  void queueTileFetch(const std::string& product, StreamTrack& t) {
+    Fetch f;
+    f.session = v.session;
+    f.req = nextReq++;
+    f.hasTiles = true;
+    f.tilesProduct = product;
+    for (const auto& p : v.status.products)  // emprise du produit (§ 4.3), sinon toutes ses tuiles
+      if (p.id == product && p.hasBbox) {
+        f.tilesHasBbox = true;
+        for (int k = 0; k < 4; ++k) f.tilesBbox[k] = p.bbox[k];
+      }
+    t.fetchReq = f.req;
+    outbox.push_back(Encode(f));
+    ++v.fetches;
+    cv.notify_all();
+  }
+
+  // message tiles complet (binaires reçus)
+  void onTileBatch() {
+    TileBatch b = std::move(building);
+    building = TileBatch();
+    if (b.session != v.session) return;  // autre session : status suit
+    StreamTrack& t = ptracks[b.product];
+    if (t.has(b.seq)) return;  // déjà reçu (direct et rejeu mêlés)
+    const int64_t before = t.maxSeq;
+    t.add(b.seq);
+    ++v.tileBatches;
+    v.tilesReceived += b.tiles.size();
+    ++v.changes;
+    tq.push_back(std::move(b));
+    // trou de seq : fetch de l'emprise du produit
+    if (tq.back().seq > before + 1 && t.fetchReq < 0) queueTileFetch(tq.back().product, t);
+  }
+
+  void onTiles(const util::Json& j) {
+    std::string err;
+    if (!Decode(j, pending, err)) {  // binaires annoncés illisibles : connexion fermée, reprise par resume
+      fail("tiles : " + err);
+      return;
+    }
+    building = TileBatch();
+    building.session = pending.session;
+    building.product = pending.product;
+    building.kind = pending.kind;
+    building.seq = pending.seq;
+    building.level = pending.level;
+    building.isFinal = pending.isFinal;
+    building.simulated = pending.simulated;
+    building.replay = pending.replay;
+    building.hasBbox = pending.hasBbox;
+    for (int k = 0; k < 4; ++k) building.bbox[k] = pending.bbox[k];
+    building.tiles.reserve(pending.tiles.size());
+    if (pending.tiles.empty()) {
+      onTileBatch();
+    } else {
+      binWait = true;
+    }
+  }
+
+  void onBinary(const std::string& data) {
+    std::lock_guard<std::mutex> lk(m);
+    if (broken) return;
+    if (!binWait) {  // aucun message texte n'en annonce (§ 4.4) : connexion fermée
+      fail("message binaire inattendu");
+      return;
+    }
+    uint32_t bin = 0;
+    std::string payload, err;
+    const size_t k = building.tiles.size();
+    if (!DecodeBinary(data, bin, payload, err)) {
+      fail(err);
+      return;
+    }
+    if (static_cast<int>(bin) != pending.tiles[k].bin) {
+      fail("message binaire inattendu (numéro " + std::to_string(bin) + ")");
+      return;
+    }
+    std::vector<uint8_t> px;
+    if (!InflateTile(payload, px)) {
+      fail("tuile illisible (zlib, adler32 ou taille)");
+      return;
+    }
+    v.tileBytes += payload.size();
+    building.tiles.push_back({pending.tiles[k].x, pending.tiles[k].y, std::move(payload)});
+    if (building.tiles.size() == pending.tiles.size()) {
+      binWait = false;
+      onTileBatch();
+    }
   }
 
   void queueFetch(int stream, StreamTrack& t, int64_t fromSeq) {
@@ -127,6 +229,8 @@ struct Client::Impl {
   void fail(const std::string& e) {
     v.error = e;
     closeReq = true;
+    broken = true;
+    binWait = false;
     cv.notify_all();
   }
 
@@ -175,6 +279,11 @@ struct Client::Impl {
     std::string type, err;
     bool major = false;
     std::lock_guard<std::mutex> lk(m);
+    if (broken) return;
+    if (binWait) {  // les binaires annoncés suivent immédiatement leur message (§ 4.4)
+      fail("binaires joints manquants");
+      return;
+    }
     if (!ParseEnvelope(text, j, type, major, err)) {
       v.error = "message illisible : " + err;
       return;
@@ -192,6 +301,12 @@ struct Client::Impl {
         return;
       }
       if (st.session != v.session) newSession(st.session);
+      // produit recalculé (autre version du contenu) : ses lots sont de nouveau attendus depuis le seq 1
+      for (const auto& p : st.products) {
+        std::string& r = prevRev[p.id];
+        if (!r.empty() && r != p.rev) ptracks.erase(p.id);
+        r = p.rev;
+      }
       // journal tenu à jour par les messages journal entre deux status
       v.status = st;
       v.hasStatus = true;
@@ -201,6 +316,8 @@ struct Client::Impl {
       ++v.changes;
     } else if (type == "soundings") {
       onSoundings(j);
+    } else if (type == "tiles") {
+      onTiles(j);
     } else if (type == "journal") {
       Journal jr;
       Decode(j, jr, err);
@@ -224,6 +341,11 @@ struct Client::Impl {
         kv.second.fetchReq = -1;
         v.lost += kv.second.giveUp();  // ce que le service n'a pas pu rendre
       }
+      for (auto& kv : ptracks) {
+        if (kv.second.fetchReq != fe.req) continue;
+        kv.second.fetchReq = -1;
+        v.tilesLost += kv.second.giveUp();
+      }
     } else if (type == "error") {
       Error e;
       Decode(j, e, err);
@@ -232,11 +354,14 @@ struct Client::Impl {
         v.state = LinkState::Incompatible;
         fail(v.error);
       }
-      if (e.req >= 0)
+      if (e.req >= 0) {
         for (auto& kv : tracks)
           if (kv.second.fetchReq == e.req) kv.second.fetchReq = -1;
+        for (auto& kv : ptracks)
+          if (kv.second.fetchReq == e.req) kv.second.fetchReq = -1;
+      }
     }
-    // autres types (tiles, contacts…) : ignorés (§ 4.1)
+    // autres types (contacts…) : ignorés (§ 4.1)
   }
 
   std::string helloText() {
@@ -249,6 +374,7 @@ struct Client::Impl {
       h.hasResume = true;
       h.resumeSession = v.session;
       for (const auto& kv : tracks) h.resumeSoundings[kv.first] = kv.second.maxSeq;
+      for (const auto& kv : ptracks) h.resumeTiles[kv.first] = kv.second.maxSeq;
     } else if (!opt.resumeSession.empty()) {  // reprise d'une session connue avant le lancement : tout depuis le seq 1
       h.hasResume = true;
       h.resumeSession = opt.resumeSession;
@@ -272,14 +398,14 @@ struct Client::Impl {
         if (v.state != LinkState::Incompatible) v.state = LinkState::Connecting;
         outbox.clear();
         closeReq = linkClosed = false;
+        broken = binWait = false;
         ++v.changes;
       }
       net::WsClient ws;
       net::WsClient::Handlers h;
       h.onMessage = [this](net::WsMessage&& msg) {
-        if (msg.binary) {  // aucun type à données jointes demandé : connexion fermée (§ 4.4)
-          std::lock_guard<std::mutex> lk(m);
-          fail("message binaire inattendu");
+        if (msg.binary) {  // binaire joint d'un message tiles (§ 4.4)
+          onBinary(msg.data);
           return;
         }
         onText(msg.data);
@@ -310,6 +436,10 @@ struct Client::Impl {
         for (auto& kv : tracks) {
           kv.second.fetchReq = -1;
           if (const int64_t hole = kv.second.firstHole()) queueFetch(kv.first, kv.second, hole);
+        }
+        for (auto& kv : ptracks) {
+          kv.second.fetchReq = -1;
+          if (kv.second.firstHole()) queueTileFetch(kv.first, kv.second);
         }
       }
       for (;;) {
@@ -379,7 +509,15 @@ ClientView Client::view() const {
   std::lock_guard<std::mutex> lk(d_->m);
   ClientView v = d_->v;
   v.count = d_->data.size();
+  v.tilesQueued = d_->tq.size();
   return v;
+}
+
+size_t Client::takeTiles(std::vector<TileBatch>& out) {
+  std::lock_guard<std::mutex> lk(d_->m);
+  out.clear();
+  out.swap(d_->tq);
+  return out.size();
 }
 
 uint64_t Client::copy(uint64_t generation, size_t from, std::vector<LiveSounding>& out) const {

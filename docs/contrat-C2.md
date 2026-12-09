@@ -1,12 +1,22 @@
-# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.17)
+# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.18)
 
-Statut : **v0.17 du 2026-12-07** (arrêts d'un serveur Signal K redatés, recette 0.11). Protocole **2.0** inchangé pour BathyView ; les commandes
+Statut : **v0.18 du 2026-12-09** (messages `tiles` : mosaïque du sonar latéral, T14e). Protocole **2.0** inchangé pour BathyView ; les commandes
 de la page web (types ajoutés, `proto` 2.1) sont décrites à part : [`hydrobridge/interface-commande.md`](hydrobridge/interface-commande.md).
 Implémenté :
-`hello`, `status`, `soundings`, `journal`, `session_end`, `fetch` (sondes), `fetch_end`, `error` — messages dans
-`libs/c2` (une seule implémentation pour les deux produits), transport WebSocket dans `libs/net` (CivetWeb 1.16),
-service dans `apps/hydrobridge/src/service/`, client du direct dans BathyView. `tiles` et `contacts` : pas encore
-(un `fetch` de tuiles ou de contacts reçoit seulement `fetch_end`).
+`hello`, `status` (avec `products`), `soundings`, `journal`, `session_end`, `tiles` et ses binaires joints,
+`fetch` (sondes, tuiles), `fetch_end`, `error` — messages dans `libs/c2` (une seule implémentation pour les deux
+produits), découpage en tuiles dans `libs/geo`, transport WebSocket dans `libs/net` (CivetWeb 1.16), service dans
+`apps/hydrobridge/src/service/`, client du direct dans BathyView. `contacts` : pas encore (un `fetch` de contacts
+reçoit seulement `fetch_end`).
+
+Changements de la v0.18 depuis la v0.17 (T14e ; ajouts compatibles, aucun changement de format des sondes ni du
+`.hbj`) :
+- **`status.products`** rempli (§ 4.3) : un produit par mosaïque du sonar latéral de la session (`hydrobridge sonar
+  --mosaique`) ; champs ajoutés `rev`, `log`, `t0`, `t1`, `bbox`, `grid`, `stretch`, `tiles`, `seq`, `final`.
+- **`tiles`** et ses **binaires joints** servis (§ 4.3, § 4.4) : tuiles du niveau natif, au plus 64 par message ;
+  `fetch` de tuiles (emprise facultative) et `resume.tiles` servis.
+- Points 14 et 18 du § 8 tranchés (lots, fréquence ; transport zlib confirmé en boucle locale, Raspberry Pi à
+  mesurer).
 
 Changements de la v0.17 depuis la v0.16 (A-VALIDER Q44 a ; aucun changement de format des messages ni du `.hbj`) :
 - Recette « direct » **0.11** (§ 3 bis) : **arrêts d'un serveur Signal K** reconnus (connexion active muette plus de
@@ -207,6 +217,9 @@ Mosaïque de sonar latéral ou couche d'attribut de fond, envoyée en tuiles par
 rangée par BathyView, seul écrivain de la base (§ 4 bis) : nature (`mosaic`, `bottom_intensity`, `hardness`), voie(s) et fréquence, unité (`dB` ou `niveau`),
 valeur absente, étirement 2–98 %, pas du pixel, emprise, couverture (polygone GeoJSON WGS84), session, recette,
 date, **simulé**. Le format des fichiers de la base est celui de BathyView (futur `libs/c3`).
+Identifiant (v0.18) : UUID stable pour un même journal d'une même session (forme 8-4-4-4-12, version 5, tiré de
+l'empreinte SHA-256 de « hydrobridge/mosaic/<session>/<empreinte du journal> ») ; `rev` : version du contenu
+(16 premiers caractères de l'empreinte du GeoTIFF), change quand la mosaïque est recalculée.
 
 ### Contact (envoyé par HydroBridge, rangé par BathyView dans sa base C3)
 | Champ | Contenu |
@@ -588,7 +601,14 @@ hausse de `order_refused`, au plus une fois toutes les 5 s).
              "chan":0,"f_khz":200,                  // facultatifs : si constants pour le flux
              "order_refused":0}],                   // G5 : sondes refusées pour ordre, depuis le début de session
  "products":[{"id":"b81e…uuid","kind":"mosaic","chan":5,"f_khz":455,"unit":"niveau",
-              "pixel_m":0.10,"level":19,"simulated":false},
+              "pixel_m":0.10,"level":19,"simulated":false,
+              "rev":"9c41d2…","log":"hds.sl2",              // v0.18 : version du contenu, journal d'origine
+              "t0":1795687320000000,"t1":1795687920000000,   // µs UTC du premier et du dernier ping
+              "bbox":[-4.4950,48.3790,-4.4870,48.3830],     // emprise des pixels remplis (centres)
+              "grid":{"lon_west":-4.49503,"lat_north":48.38302,"d_lon":1.3e-6,"d_lat":9e-7,
+                      "width":4729,"height":1678},           // grille de la mosaïque (degrés WGS84, 17 chiffres)
+              "stretch":[12,201],                            // étirement d'affichage 2–98 % des niveaux
+              "tiles":126,"seq":2,"final":true},             // tuiles, dernier seq des messages tiles
              {"id":"c02d…uuid","kind":"contacts","simulated":false}],
  "nav":{"heading":{"sensor":1,"sentence":"HDT","variant":"","rate_hz":10.0},   // facultatif (v0.8) ; null : aucune
         "attitude":{"sensor":1,"sentence":"PASHR","variant":"","rate_hz":10.0},
@@ -596,6 +616,10 @@ hausse de `order_refused`, au plus une fois toutes les 5 s).
         "pashr_variant_missing":false},             // $PASHR reçue sans variante réglée : pilonnement écarté
  "journal":{"name":"2026-11-28_0930_3f2a.hbj","records":12345}}   // nom seul : le fichier reste chez HydroBridge
 ```
+- `products` (v0.18) : produits d'imagerie de la session ; `idle` compris (dernière session). `grid` et `stretch`
+  donnent à BathyView la géométrie et l'étirement de l'import du GeoTIFF de la même mosaïque (même niveau natif,
+  même pas au sol, mêmes bornes d'affichage) ; `level` : niveau natif des tuiles (règle de l'import d'imagerie de
+  BathyView : pas au sol à la latitude du milieu, `libs/geo` `GroundOf`).
 - `nav` (v0.8, recette 0.2 ; PGN en v0.9) : source de chaque correction (connexion, phrase `HDT` / `THS` / `HDG` /
   `PASHR` / `XDR` / `COG` pour la route fond, ou PGN `PGN 127250` / `PGN 127257` / `PGN 127252`, variante de `$PASHR`, cadence sur 10 s) ; `null` si la grandeur n'est pas
   disponible. Ajout compatible : BathyView l'ignore.
@@ -633,8 +657,8 @@ hausse de `order_refused`, au plus une fois toutes les 5 s).
 
 **`session_end`** : `{"type":"session_end","proto":"2.0","session":"…","records":N,"recipe":"…"}`.
 
-**`tiles`** : tuiles d'imagerie au niveau natif qui viennent de changer (au plus un message par seconde et par
-produit). Les pixels suivent en messages binaires (§ 4.4), un par tuile, dans l'ordre de `tiles`.
+**`tiles`** : tuiles d'imagerie au niveau natif qui viennent de changer. Les pixels suivent en messages binaires
+(§ 4.4), un par tuile, dans l'ordre de `tiles`.
 ```json
 {"type":"tiles","proto":"2.0","session":"3f2a…","product":"b81e…uuid","seq":57,
  "kind":"mosaic",                                         // mosaic | bottom_intensity | hardness
@@ -644,9 +668,21 @@ produit). Les pixels suivent en messages binaires (§ 4.4), un par tuile, dans l
  "final":false,                                           // vrai : le produit ne changera plus
  "simulated":false}
 ```
-- Tuile : 256 × 256 pixels sur 8 bits (0 = absent, 1 à 255 = niveau après étirement). Unité, étirement et pas du
+- Tuile : 256 × 256 pixels sur 8 bits (0 = absent, 1 à 255 = niveau de la mosaïque). Unité, étirement et pas du
   pixel : `status.products`.
-- `seq` croît de 1 par produit et par session ; un trou ⇒ `fetch` de l'emprise du produit.
+- Découpage (v0.18, `libs/geo` `TileRaster8`, le même pour les deux produits) : chaque pixel rempli de la mosaïque
+  est un point à son centre, position arrondie au 1e-7°, rangé dans le pixel Web Mercator qui le contient ; deux
+  points dans un même pixel : le plus faible. Les trous entre deux nœuds de la grille ne sont pas comblés dans les
+  tuiles : BathyView les comble comme à l'import d'une image.
+- Lots (v0.18, point 14) : au plus **64 tuiles** par message, rangées par rangée puis colonne ; `bbox` : emprise
+  des tuiles du lot ; le dernier lot d'un produit qui ne changera plus porte `final`. Mosaïque calculée après coup
+  (commande `sonar --mosaique`) : envoyée d'un trait, aussi vite que la file du client reste sous 1 Mio ;
+  produit qui change en direct (plus tard) : au plus un message par seconde et par produit.
+- Quand : service autonome, mosaïques de la dernière session dès qu'elles sont écrites (dossier `sonar` relu toutes
+  les 5 s) ; `rejeu --servir`, mosaïques de la session une fois les sondes rejouées, avant `session_end`, marquées
+  `"replay":true`. Envoyées aux clients abonnés à `tiles` (`hello.subscribe`).
+- `seq` croît de 1 par produit et par session ; un trou ⇒ `fetch` de l'emprise du produit (`status.products.bbox`).
+  Produit recalculé (`rev` changé) : ses `seq` repartent de 1, BathyView remplace sa source.
 - BathyView range les tuiles dans **sa** base (source « Direct » de la session, marquée simulée si besoin),
   calcule la pyramide, et redessine l'emprise `bbox`.
 
@@ -673,6 +709,10 @@ produit). Les pixels suivent en messages binaires (§ 4.4), un par tuile, dans l
  "contacts":{"product":"c02d…"}}                     // facultatif : tous les contacts
 ```
 Réponse : les messages demandés, avec `"replay":true` et `"req":12`, puis `{"type":"fetch_end","req":12}`.
+Tuiles (v0.18) : les messages `tiles` du produit, chacun avec son `seq` d'origine, réduits aux tuiles qui touchent
+`bbox` (messages sans tuile dans l'emprise : omis) ; produit inconnu : `fetch_end` seul. `resume.tiles` d'un
+`hello` : messages des produits à partir du `seq` qui suit celui donné (produit absent : en entier, client abonné
+à `tiles`).
 Une session entière se redemande par `"from_t":0` ; HydroBridge relit alors son `.hbj`. Les messages `replay`
 peuvent arriver mêlés aux messages en direct : BathyView les reconnaît par `seq`.
 
@@ -685,6 +725,14 @@ connexion, d'autant de messages binaires, dans l'ordre. Chaque message binaire :
 petit-boutien `uint32 bin`, `uint32 taille`, puis les octets. Tuile : 65 536 octets compressés zlib (zlib de
 `libs/util`, adler32 contrôlé) ; vignette : PNG. Un message binaire inattendu ou incomplet ferme la connexion
 (BathyView se reconnecte et rattrape par `resume`).
+- v0.18 : HydroBridge met un message texte et ses binaires dans la file du client d'un seul coup (`WsServer::sendAll`
+  de `libs/net`) ; aucun autre message ne peut s'intercaler. Le client de `libs/c2` ferme la connexion sur : binaire
+  sans message qui l'annonce, numéro `bin` hors d'ordre, taille annoncée différente de la taille reçue, tuile
+  illisible (zlib, adler32, pas exactement 65 536 octets), message texte reçu avant tous les binaires annoncés.
+- Mesures (T14e, mosaïque du set T14d de HydroSim, 4 729 × 1 678 pixels à 0,10 m, 126 tuiles au niveau 20) :
+  tuiles compressées au niveau zlib 6 à 3,56 Mio pour 7,88 Mio bruts (rapport 2,2 : une mosaïque est bruitée) ;
+  découpage et compression 0,40 s sur PC (≈ 20 Mio/s bruts) ; envoi et réception en boucle locale 0,06 s ;
+  décompression 0,03 s (≈ 270 Mio/s).
 
 ## 4 bis. Base de BathyView : seul écrivain
 
@@ -846,13 +894,17 @@ bit 5 édité (état forcé par l'utilisateur) · bits 6 à 15 réservés.
 13. ~~Modification des contacts depuis BathyView~~ → **fermé par D8** : surcouche dans la base de BathyView,
     repérée par l'UUID du contact, reprise par le post-traitement comme éditions ; ni écriture dans le fichier de
     HydroBridge, ni commande vers HydroBridge.
-14. Fréquence des messages `TILES` (au plus 1 / s par base, proposé) et taille des lots de tuiles.
+14. ~~Fréquence des messages `TILES` et taille des lots~~ → **v0.18** (T14e, A-VALIDER Q50 d) : au plus 64 tuiles
+    par message ; mosaïque calculée après coup envoyée d'un trait (file du client sous 1 Mio) ; au plus un message
+    par seconde et par produit pour un produit qui change en direct (à appliquer avec T14f et suivantes).
 15. Codes de voie (`chan`) : table du § 2 à confirmer pour Humminbird et Garmin (décodeurs).
 16. Format de la recette (liste des étapes, paramètres, empreinte) : à définir (conception v0.3, § 13).
 17. ~~Ordre des sondes, champ absent~~ → **fermés par G4 et G5** (architecture v0.9, § 3.2) : § 4 et § 6.5 ; écrivain
     de `bathycore/model` `v0.1.1`.
 18. Transport (v0.5) : port 10120 et mémoire de 10 min **retenus** (v0.6, session 4) ; entête binaire de 8 octets
-    et tuiles 256 × 256 sur 8 bits compressées zlib : à confirmer avec `tiles` (essai de débit sur Raspberry Pi).
+    et tuiles 256 × 256 sur 8 bits compressées zlib : **gardés** (v0.18, mesures du § 4.4 en boucle locale sur PC) ;
+    reste à mesurer sur un Raspberry Pi 4 et en Wi-Fi (A-VALIDER Q50 e) : la compression d'une mosaïque est faite une
+    fois par version du produit, l'envoi de 3,6 Mio prend quelques secondes à 10 Mbit/s.
 19. ~~Accès réseau au service~~ → **fermé** (A-VALIDER Q5) : réseau du bord, lecture libre, commandes avec code
     d'appairage (§ 4.2). Forme du code et de son stockage : **fermé** (A-VALIDER Q24, T05a) :
     `hydrobridge/interface-commande.md` § 1.

@@ -9,6 +9,7 @@ Bibliothèques communes (`libs/`, ex-`bathycore`). Pas de document de conception
 | `util` | Convention D9 : ouverture des fichiers (chemins UTF-8, positions 64 bits) ; JSON, SHA-256 (FIPS 180-4), lecture des nombres, zlib et archives zip / 7z, repris de PersonalDepth ; code tiers (D13) : [`../../deps/README.md`](../../deps/README.md) ; comparaison avec l'ancien code : [`bathycore-util-comparaison-decompression.md`](bathycore-util-comparaison-decompression.md) | architecture § 7 et § 8.1 |
 | `model` | Contrat C2 v0.5, § 2 (sonde) et § 6 (journal `.hbj`, version G3) | [`../contrat-C2.md`](../contrat-C2.md) |
 | `sonar` | Conception de HydroBridge v0.3, § 7 ; tâche T14 (plan de la V2) | [`sonar.md`](sonar.md) |
-| `geo` | Tuiles Web Mercator (reprises de BathyView), GeoTIFF 8 bits WGS84 (contrat C2 § 4 bis point 4) ; tâche T14d | [`geo.md`](geo.md) |
+| `geo` | Tuiles Web Mercator (reprises de BathyView), GeoTIFF 8 bits WGS84 (contrat C2 § 4 bis point 4) ; tâche T14d ; relecture et découpage en tuiles : tâche T14e | [`geo.md`](geo.md) |
+| `c2` | Contrat C2 § 4 (messages, client du direct) ; tuiles d'imagerie : tâche T14e | [`c2.md`](c2.md) |
 
 Données de référence des essais : [`../../tests/libs/data/LISEZMOI.md`](../../tests/libs/data/LISEZMOI.md).

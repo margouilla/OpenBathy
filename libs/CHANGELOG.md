@@ -2,6 +2,23 @@
 
 ## Non publié
 
+### 2026-12-09 — `c2`, `geo`, `net` : tuiles d'imagerie (T14e)
+
+- **`c2`** : messages **`tiles`** (`Tiles`, `TileRef`) et **binaires joints** (`EncodeBinary`, `DecodeBinary` :
+  entête petit-boutien de 8 octets, octet par octet), tuiles zlib (`CompressTile`, `InflateTile` : adler32,
+  exactement 65 536 octets), `TileInBox` ; `status.products` (`StatusProduct`) ; `fetch` de tuiles (produit,
+  emprise) ; `hello` `resume.tiles` ; `kMaxTilesPerMessage` = 64. Client du direct : tuiles reçues et contrôlées,
+  gardées compressées jusqu'à `takeTiles` ; trou de `seq` → `fetch` de l'emprise du produit ; erreur de protocole
+  (binaire inattendu, incomplet, illisible, texte avant la fin des binaires) → connexion fermée, reprise par
+  `resume.tiles` ; produit recalculé (`rev`) redemandé depuis le seq 1. Dépend maintenant de `geo`.
+- **`geo`** : **`ReadGeoTiff8`** / `DecodeGeoTiff8` (relecture stricte des GeoTIFF écrits par `EncodeGeoTiff8`) ;
+  `RasterTiles.h` : **`TileRaster8`** (image 8 bits → tuiles Web Mercator du niveau natif, règle des points de
+  l'import d'imagerie de BathyView), `GroundOf` (niveau natif, pas au sol), `RasterDataBounds`, étirement 2–98 %
+  (`RasterStretch`, `Stretch2to98` et l'échantillonnage de BathyView).
+- **`net`** : `WsServer::sendAll` (plusieurs messages mis dans la file d'un client d'un seul coup : un message et
+  ses binaires joints ne sont jamais séparés).
+- Essais `c2` et `geo` complétés.
+
 ### 2026-12-07 — `geo` (nouvelle) et `sonar` : mosaïque avec une navigation donnée, GeoTIFF (T14d)
 
 - **`libs/geo`** (`bathycore::geo`, nouvelle, sans wxWidgets) : `WebMerc.h` (tuiles Web Mercator, reprises telles

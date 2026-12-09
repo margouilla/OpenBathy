@@ -1325,3 +1325,7 @@
 {"lecture du journal", "чтение журнала"},
 {"Aucune sonde du journal n'a de hauteur de marée", "Ни у одного промера журнала нет высоты прилива"},
 {"Aucune sonde retenue dans le journal (valides, ou douteuses si la case est cochée)", "В журнале нет подходящих промеров (достоверных, или сомнительных, если отмечен флажок)"},
+{"mosaïque", "мозаика"},
+{"Mosaïque du sonar latéral de HydroBridge, session %s, journal %s ; pixel %.2f × %.2f m, affichage %g – %g %s", "Мозаика гидролокатора бокового обзора HydroBridge, сессия %s, журнал %s; пиксель %.2f × %.2f м, отображение %g – %g %s"},
+{"Direct : conversion de l'imagerie", "Прямой приём: преобразование изображений"},
+{"Direct : imagerie", "Прямой приём: изображения"},

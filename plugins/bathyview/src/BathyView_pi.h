@@ -515,6 +515,32 @@ class BathyView_pi : public opencpn_plugin_118 {
     std::string err;
   };
   std::shared_ptr<LiveJobResult> m_liveJob;
+  // Imagerie du direct (T14e) : tuiles d'un produit de HydroBridge (mosaïque du sonar latéral) rangées dans la base
+  // d'imagerie comme source « session » ; une par produit et par session
+  using TileKey = std::pair<int64_t, int64_t>;
+  struct LiveImageryState {
+    std::string session, product, rev;
+    bathycore::c2::StatusProduct info;           // description (status.products)
+    std::map<TileKey, std::string> pending;      // tuiles reçues à ranger (compressées)
+    bool finalSeen = false;                      // dernier lot reçu
+    int64_t replaceId = 0;                       // source d'une version précédente du produit, à retirer
+    pd::DbSource meta;                           // source (id 0 : pas encore créée)
+    uint64_t stored = 0;                         // tuiles rangées
+    std::string error;
+    wxLongLong lastTryMs = 0;
+  };
+  std::vector<LiveImageryState> m_liveImg;
+  std::vector<bathycore::c2::TileBatch> m_liveTileHold;  // lots arrivés avant la description de leur produit
+  struct LiveImgJobResult {
+    std::string session, product;
+    bool done = false, ok = false, convert = false;
+    pd::DbSource meta;
+    std::map<TileKey, std::string> tiles;  // rendues à l'état en cas d'échec
+    std::string err;
+  };
+  std::shared_ptr<LiveImgJobResult> m_liveImgJob;
+  void LiveImageryIntake(const bathycore::c2::ClientView& v);
+  void LiveImageryTick();
   // Journaux de HydroBridge (T07b) : une tâche à la fois — lecture (et réception de la session) dans le fil de la
   // base, marée sur le fil principal, puis import
   struct HbjRead {

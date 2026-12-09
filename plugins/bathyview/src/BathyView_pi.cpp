@@ -50,6 +50,7 @@
 #include "core/Triangulate.h"
 #include "core/GeoGrid.h"
 #include "core/Imagery.h"
+#include "bathycore/geo/RasterTiles.h"
 #include "core/SideScan.h"
 #include "core/TideUnits.h"
 
@@ -393,6 +394,7 @@ void BathyView_pi::OnTick() {
   PerfLogTick();
   UpdateLive();
   LiveStoreTick();
+  LiveImageryTick();
   // sondes et valeurs décalées pendant le déplacement : nouvelle sélection à l'arrêt
   if (m_renderer && m_renderer->LabelsShifted() && (wxGetLocalTimeMillis() - m_vpMoveTime).ToDouble() > 300) {
     m_renderer->RefreshLabels();
@@ -473,6 +475,26 @@ void BathyView_pi::FinishDbJob() {
       if (!m_dbJobQuiet || !m_dbErr.empty())
         m_dbLast = m_dbErr.empty() ? m_dbTitle + U8(" : terminé").ToStdString(wxConvUTF8)
                                    : m_dbTitle + " : " + m_dbErr;
+    }
+    if (m_liveImgJob && m_liveImgJob->done) {  // imagerie du direct rangée (T14e)
+      const std::shared_ptr<LiveImgJobResult> r = m_liveImgJob;
+      m_liveImgJob.reset();
+      for (auto& S : m_liveImg) {
+        if (S.session != r->session || S.product != r->product) continue;
+        if (r->ok && r->convert) {
+          S.meta.path.clear();  // source normale : plus « du direct »
+          S.meta.group = kHbjGroup;
+        } else if (r->ok) {
+          if (r->meta.id) S.meta = r->meta;
+          S.stored += r->tiles.size();
+          S.replaceId = 0;
+          S.error.clear();
+        } else {
+          for (auto& kv : r->tiles) S.pending.emplace(kv.first, std::move(kv.second));  // reçues depuis : gardées
+          S.error = r->err;
+          wxLogMessage("BathyView : direct, imagerie : %s", wxString::FromUTF8(r->err.c_str()));
+        }
+      }
     }
     if (m_liveJob && m_liveJob->done) {  // résultat de la mise en grille du direct
       const LiveJobResult r = *m_liveJob;
@@ -3622,6 +3644,7 @@ void BathyView_pi::UpdateLive() {
   for (const auto& s : add)
     if (m_liveFirstUs == 0 || s.t_us < m_liveFirstUs) m_liveFirstUs = s.t_us;
   LiveIntake(v);  // sondes à ranger dans la source « Direct » de la session
+  LiveImageryIntake(v);  // tuiles d'imagerie à ranger dans la base d'imagerie (T14e)
   if (v.state != m_liveView.state) {  // journal d'OpenCPN (opencpn.log) : diagnostic du direct
     static const char* const kState[] = {"arrêté", "connexion", "connecté", "déconnecté", "version incompatible"};
     wxLogMessage("BathyView : HydroBridge %s:%d %s%s", wxString::FromUTF8(m_set.liveHost.c_str()), m_set.livePort,
@@ -3973,7 +3996,199 @@ void BathyView_pi::LiveStoreTick() {
   }
 }
 
+// ------------------------------------------------- imagerie du direct (T14e, contrat C2 § 4.3)
+namespace {
+constexpr long kLiveImgPassMs = 2000;  // tuiles regroupées : un passage toutes les 2 s au plus (dernier lot : aussitôt)
+
+// Nom d'une source d'imagerie tirée d'une session : « Direct 2026-11-26 10:00 mosaïque hds.sl2 SIMULATION »
+std::string ImagerySourceName(const std::string& prefix, const bathycore::c2::StatusProduct& p) {
+  std::string n = pd::SessionSourceName(prefix, p.t0 > 0 ? p.t0 : 0, false, false);
+  n += std::string(" ") + pd::tr("mosaïque");
+  if (!p.log.empty()) n += " " + p.log;
+  if (p.simulated) n += " SIMULATION";
+  return n;
+}
+
+std::string ImageryParams(bool live, const std::string& session, const bathycore::c2::StatusProduct& p) {
+  return std::string(live ? "live=1\n" : "hbj=1\n") + "session=" + session + "\nproduct=" + p.id + "\nrev=" + p.rev +
+         "\nkind=" + p.kind + "\nlog=" + p.log + "\nsimulated=" + (p.simulated ? "1" : "0") + "\n";
+}
+
+std::string ImageryInfoText(const std::string& session, const bathycore::c2::StatusProduct& p, double stepX,
+                            double stepY) {
+  char b[512];
+  std::snprintf(b, sizeof b,
+                pd::tr("Mosaïque du sonar latéral de HydroBridge, session %s, journal %s ; pixel %.2f × %.2f m, "
+                       "affichage %g – %g %s"),
+                session.c_str(), p.log.c_str(), stepX, stepY, p.lo, p.hi, pd::tr("niveau"));
+  return b;
+}
+
+double Requantize(double deg) {  // position rangée d'un point (pd::PointCloud)
+  return (int32_t)std::llround(deg / pd::PointCloud::kQ) * pd::PointCloud::kQ;
+}
+}  // namespace
+
+// Lots de tuiles reçus : rangés par produit (description dans status.products)
+void BathyView_pi::LiveImageryIntake(const bathycore::c2::ClientView& v) {
+  if (!m_live) return;
+  std::vector<bathycore::c2::TileBatch> got;
+  m_live->takeTiles(got);
+  for (auto& b : got) m_liveTileHold.push_back(std::move(b));
+  std::vector<bathycore::c2::TileBatch> keep;
+  for (auto& b : m_liveTileHold) {
+    const bathycore::c2::StatusProduct* info = nullptr;
+    if (v.hasStatus && v.status.session == b.session)
+      for (const auto& p : v.status.products)
+        if (p.id == b.product) info = &p;
+    if (!info) {  // description pas encore reçue : gardé (session courante seulement)
+      if (b.session == v.session && keep.size() < 4096) keep.push_back(std::move(b));
+      continue;
+    }
+    if (info->kind != "mosaic" || !info->hasGrid || b.level != info->level) continue;  // autres produits : plus tard
+    LiveImageryState* S = nullptr;
+    for (auto& x : m_liveImg)
+      if (x.session == b.session && x.product == b.product) S = &x;
+    if (!S) {
+      m_liveImg.emplace_back();
+      S = &m_liveImg.back();
+      S->session = b.session;
+      S->product = b.product;
+      S->rev = info->rev;
+      // source déjà rangée (OpenCPN relancé) : reprise si même version, sinon remplacée
+      for (const auto& d : m_imgSources) {
+        std::string ses;
+        if (!IsLiveSource(d, &ses) || ses != b.session || ParamValue(d.params, "product") != b.product) continue;
+        if (ParamValue(d.params, "rev") == info->rev) S->meta = d;
+        else S->replaceId = d.id;
+      }
+    } else if (S->rev != info->rev) {  // produit recalculé : nouvelle source à la place de l'ancienne
+      if (S->meta.id) S->replaceId = S->meta.id;
+      S->meta = pd::DbSource();
+      S->pending.clear();
+      S->finalSeen = false;
+      S->stored = 0;
+      S->rev = info->rev;
+    }
+    S->info = *info;
+    for (auto& t : b.tiles) S->pending[TileKey(t.x, t.y)] = std::move(t.z);
+    if (b.isFinal) S->finalSeen = true;
+  }
+  m_liveTileHold.swap(keep);
+}
+
+// Un passage à la fois, dans le fil de la base d'imagerie : tuiles rangées, ou source convertie avec sa session
+void BathyView_pi::LiveImageryTick() {
+  if (m_liveImgJob || m_liveJob || m_dbBusy || m_dbThread.joinable() || m_set.dbFolder.empty()) return;
+  const wxLongLong now = wxGetLocalTimeMillis();
+  for (auto& S : m_liveImg) {
+    // source supprimée par l'utilisateur : plus rien n'y est rangé (redemandée seulement avec la session)
+    if (S.meta.id) {
+      bool found = false;
+      for (const auto& d : m_imgSources) found = found || d.id == S.meta.id;
+      if (!found && S.pending.empty()) continue;
+      if (!found) S.meta = pd::DbSource();
+    }
+    const bool convert = S.meta.id && S.finalSeen && S.pending.empty() && IsLiveSource(S.meta) &&
+                         SessionConverted(S.session);
+    if (S.pending.empty() && !convert) continue;
+    if (!convert && !S.finalSeen && (now - S.lastTryMs).ToLong() < kLiveImgPassMs) continue;
+    if ((now - S.lastTryMs).ToLong() < 500) continue;  // échec : nouvel essai un peu plus tard
+    S.lastTryMs = now;
+    const bathycore::c2::StatusProduct& p = S.info;
+    const bathycore::geo::RasterGround g = bathycore::geo::GroundOf(p.latNorth, p.dLon, p.dLat, p.height);
+    auto res = std::make_shared<LiveImgJobResult>();
+    res->session = S.session;
+    res->product = S.product;
+    res->convert = convert;
+    const DbPriority prio = (DbPriority)m_set.dbPriority;
+    if (convert) {  // session convertie en source normale : l'imagerie aussi (classe et nom « HydroBridge »)
+      const int64_t id = S.meta.id;
+      const std::string name = ImagerySourceName(kHbjGroup, p), params = ImageryParams(false, S.session, p);
+      const std::string info = ImageryInfoText(S.session, p, g.stepX, g.stepY);
+      m_liveImgJob = res;
+      m_dbJobQuiet = true;
+      StartDbJob(pd::tr("Direct : conversion de l'imagerie"),
+                 [res, id, name, params, info](BathyDb& db, std::string& err, const DbProgress&) {
+                   res->ok = db.setDescription(id, name, std::string(), kHbjGroup, params, info, err);
+                   res->err = err;
+                   res->done = true;
+                   return res->ok;
+                 },
+                 DbKind::Imagery);
+      if (!m_dbThread.joinable()) m_liveImgJob.reset();
+      return;
+    }
+    DbSource m = S.meta;
+    if (!m.id) {  // première fois : description de la source (comme l'import du GeoTIFF de la mosaïque)
+      m.name = ImagerySourceName(pd::tr(kLiveGroup), p);
+      m.path = std::string(kLivePathPrefix) + S.session;
+      m.date = p.t0 > 0 ? LiveSourceDate(p.t0) : std::string();
+      m.group = pd::tr(kLiveGroup);
+      m.level = p.level;
+      m.res = g.resM;
+      m.gridStepX = g.stepX;
+      m.gridStepY = g.stepY;
+      m.crs = "WGS84";
+      m.vunit = p.unit == "niveau" ? std::string(pd::tr("niveau")) : p.unit;
+      m.params = ImageryParams(true, S.session, p);
+      m.info = ImageryInfoText(S.session, p, g.stepX, g.stepY);
+    }
+    m.vlo = p.hasStretch ? p.lo : 0;
+    m.vhi = p.hasStretch ? p.hi : 255;
+    if (p.hasBbox) {  // emprise des points de la mosaïque (positions rangées comme à l'import)
+      m.lonMin = Requantize(p.bbox[0]);
+      m.latMin = Requantize(p.bbox[1]);
+      m.lonMax = Requantize(p.bbox[2]);
+      m.latMax = Requantize(p.bbox[3]);
+    }
+    res->tiles.swap(S.pending);
+    const int64_t replaceId = S.replaceId;
+    const double midLat = g.midLat;
+    m_liveImgJob = res;
+    m_dbJobQuiet = true;
+    StartDbJob(pd::tr("Direct : imagerie"),
+               [res, m, midLat, prio, replaceId](BathyDb& db, std::string& err, const DbProgress&) {
+                 std::vector<ImageryTile> tiles;
+                 tiles.reserve(res->tiles.size());
+                 for (const auto& kv : res->tiles) {
+                   ImageryTile t;
+                   t.x = (int)kv.first.first;
+                   t.y = (int)kv.first.second;
+                   if (!bathycore::c2::InflateTile(kv.second, t.px)) continue;  // contrôlée à la réception
+                   tiles.push_back(std::move(t));
+                 }
+                 bool ok = true;
+                 if (replaceId) {  // version précédente du produit
+                   bool had = false;
+                   for (const auto& d : db.sources()) had = had || d.id == replaceId;
+                   if (had) ok = db.removeSources({replaceId}, prio, err);
+                 }
+                 DbSource mm = m;
+                 ok = ok && db.updateLiveImagery(mm, midLat, tiles, prio, err);
+                 res->ok = ok;
+                 res->err = err;
+                 res->meta = mm;
+                 res->done = true;
+                 return ok;
+               },
+               DbKind::Imagery);
+    if (!m_dbThread.joinable()) {  // refusée : tuiles rendues
+      S.pending.swap(res->tiles);
+      m_liveImgJob.reset();
+    }
+    return;  // un passage à la fois
+  }
+}
+
 bool BathyView_pi::SimSourceShown() const {
+  if (m_set.shown && m_set.imgShow)  // imagerie simulée affichée (mosaïque reçue d'une session simulée, T14e)
+    for (const auto& d : m_imgSources) {
+      if (!d.visible || !IsSimulatedSource(d)) continue;
+      if (!m_vpValid || (d.lonMax >= m_vpBox[0] && d.lonMin <= m_vpBox[1] && d.latMax >= m_vpBox[2] &&
+                         d.latMin <= m_vpBox[3]))
+        return true;
+    }
   if (!BathyNeeded()) return false;
   for (const auto& d : m_dbSources) {
     if (!d.visible || !IsSimulatedSource(d)) continue;
@@ -4021,6 +4236,7 @@ bathycore::c2::ClientOptions BathyView_pi::LiveClientOptions() const {
   o.version = std::to_string(PLUGIN_VERSION_MAJOR) + "." + std::to_string(PLUGIN_VERSION_MINOR) + "." +
               std::to_string(PLUGIN_VERSION_PATCH);
   o.clientId = m_set.liveClientId;
+  o.subscribe = {"status", "soundings", "journal", "tiles"};  // tiles : imagerie de HydroBridge (T14e)
   return o;
 }
 

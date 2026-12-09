@@ -19,6 +19,11 @@
 // `maxSoundings`, les plus anciennes retirées au-delà), une seule fois chacune (lots reconnus par flux et `seq`) ;
 // un trou de `seq` déclenche un `fetch`, une reconnexion un `resume`. Lecture seule : le client n'envoie que
 // `hello` et `fetch` (§ 4.2). Nouvelle session : sondes de la précédente oubliées.
+// Tuiles d'imagerie (T14e, abonnement « tiles ») : chaque message `tiles` et ses binaires joints (§ 4.4) sont
+// contrôlés (numéros, tailles, zlib et adler32, 65 536 octets) puis gardés compressés jusqu'à `takeTiles` ; un trou de
+// `seq` d'un produit déclenche un `fetch` de son emprise, une reconnexion un `resume.tiles` ; un binaire inattendu,
+// incomplet ou illisible ferme la connexion (reprise par `resume`). Un produit recalculé (`rev` changé dans
+// `status.products`) est redemandé en entier.
 // Utilisé par BathyView (couche « direct »), et plus tard par la ligne de commande ; essais : tests/libs/test_c2.cpp
 // et tests/hydrobridge/test_ws.cpp.
 #pragma once
@@ -56,6 +61,22 @@ struct ClientOptions {
   std::string resumeSession;
 };
 
+// Tuile reçue (T14e) : position au niveau du lot, niveaux compressés zlib (InflateTile)
+struct LiveTile {
+  int64_t x = 0, y = 0;
+  std::string z;
+};
+// Lot de tuiles reçu (un message `tiles` et ses binaires)
+struct TileBatch {
+  std::string session, product, kind;
+  int64_t seq = 0;
+  int level = 0;
+  bool isFinal = false, simulated = false, replay = false;
+  bool hasBbox = false;
+  double bbox[4] = {0, 0, 0, 0};
+  std::vector<LiveTile> tiles;
+};
+
 // Sonde gardée par le client (32 octets)
 struct LiveSounding {
   int64_t t_us = 0;
@@ -86,6 +107,11 @@ struct ClientView {
   uint64_t dropped = 0;        // retirées de la mémoire (au-delà de maxSoundings)
   uint64_t lost = 0;           // lots jamais reçus (trous restés après fetch)
   uint64_t refused = 0;        // lots refusés (sans zref, colonnes incohérentes…)
+  uint64_t tileBatches = 0;    // messages tiles reçus dans la session (doublons exclus, T14e)
+  uint64_t tilesReceived = 0;  // tuiles reçues dans la session
+  uint64_t tileBytes = 0;      // octets des binaires joints reçus (compressés)
+  uint64_t tilesLost = 0;      // messages tiles jamais reçus (trous restés après fetch)
+  size_t tilesQueued = 0;      // lots en attente de takeTiles
   uint64_t changes = 0;        // compteur de changements (sondes, status) : à comparer pour redessiner
   // essais
   uint64_t connects = 0, hellos = 0, fetches = 0;
@@ -115,6 +141,8 @@ class Client {
                         uint64_t* missed = nullptr) const;
   // Oublie les sondes gardées (la session continue : les lots déjà reçus ne sont pas redemandés)
   void clear();
+  // Lots de tuiles reçus depuis le dernier appel (dans l'ordre d'arrivée) ; rend leur nombre
+  size_t takeTiles(std::vector<TileBatch>& out);
 
  private:
   struct Impl;

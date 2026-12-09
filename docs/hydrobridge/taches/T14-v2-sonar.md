@@ -252,3 +252,19 @@ T14f peut passer avant T14d si l'auteur préfère les attributs à la mosaïque.
   x86_64 et arm64, armhf, Debian 12 i686, Windows 32 et 64 bits, macOS universel).
 - **2026-12-09** : Q48 : **recommandations acceptées** par l'auteur ; rien à changer. Entrée « écran » du registre
   (bras de levier du transducteur de chaque écran, réglée dans la page web) à faire avec **T14g**. T14d clos.
+- **2026-12-09** : **T14e fait** (sans rien changer à HydroSim ni à PersonalDepth). `libs/c2` : messages `tiles`
+  (au plus 64 tuiles), binaires joints (entête de 8 octets, tuile zlib contrôlée), `status.products`, `fetch` de
+  tuiles avec emprise, `resume.tiles` ; client du direct : trou de `seq` → `fetch` de l'emprise, binaire inattendu
+  ou incomplet → reconnexion. `libs/geo` : relecture stricte de nos GeoTIFF, découpage en tuiles du niveau natif
+  (`TileRaster8`, règle de l'import d'imagerie de BathyView, qui prend maintenant ces fonctions ici). `libs/net` :
+  `WsServer::sendAll`. HydroBridge : mosaïques du dossier `sonar` de la session (recette de la même session,
+  empreinte vérifiée) servies par le service (dossier relu toutes les 5 s) et par `rejeu --servir` (après les
+  sondes, `replay`, `final`). BathyView : tuiles rangées dans la base `.pdi` (source « Direct » de la session,
+  trous comblés, pyramide, redessin), mosaïque recalculée → source remplacée, conversion avec la session ; la
+  pyramide d'une source « Direct » de profondeurs gardait mal les tuiles sœurs : corrigé. Essais : `c2`, `geo`,
+  `hydrobridge_sonar_tiles` (set T14d de HydroSim : 126 tuiles servies identiques au GeoTIFF, fetch d'un quart
+  de l'emprise : 37 tuiles), `bathyview_core` (tuiles reçues en lots mêlés = import du GeoTIFF au pixel près).
+  Débit (PC) : 3,56 Mio compressés pour 7,88 Mio, compression 0,40 s, boucle locale 0,06 s, décompression 0,03 s.
+  Contrat C2 v0.18 (points 14 et 18). Questions visibles : A-VALIDER **Q50** (recommandations appliquées).
+  Étape suivante : **T14f** (attributs de fond), **après** l'ajout de la nature du fond à HydroSim (Q46 j 1), dans
+  une session à part.

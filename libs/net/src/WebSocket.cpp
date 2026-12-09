@@ -434,6 +434,30 @@ bool WsServer::send(ClientId id, WsMessage msg) {
   return false;
 }
 
+bool WsServer::sendAll(ClientId id, std::vector<WsMessage> msgs) {
+  if (!d_) return false;
+  auto c = d_->find(id);
+  if (!c) return false;
+  size_t bytes = 0;
+  for (const auto& m : msgs) bytes += m.data.size();
+  {
+    std::lock_guard<std::mutex> lk(c->qm);
+    if (c->gone || c->closing || c->closeAfter) return false;
+    if (c->qbytes + bytes > d_->opt.maxQueueBytes) {
+      c->closing = true;  // client trop lent : fermé, il rattrapera par resume
+      c->q.clear();
+      c->qbytes = 0;
+    } else {
+      c->qbytes += bytes;
+      for (auto& m : msgs) c->q.push_back(std::move(m));
+      c->qcv.notify_all();
+      return true;
+    }
+  }
+  c->qcv.notify_all();
+  return false;
+}
+
 size_t WsServer::queued(ClientId id) const {
   if (!d_) return 0;
   auto c = d_->find(id);

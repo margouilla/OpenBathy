@@ -112,6 +112,15 @@ the configuration file (`--config` for another one); all raw sentences are forwa
 the same time (same port). Stops at the end of the session or with **Ctrl+C**. Nothing is written in the session
 folder; the served session has its own id and the `replay` state.
 
+**Side-scan mosaics** (T14e): those written by `sonar --mosaic` in the session's `sonar` folder (recipe of the same
+session, GeoTIFF fingerprint checked) are announced at start, then sent as tiles to BathyView **once the soundings
+have been replayed**, before the end of the session; BathyView stores them in its imagery database (the session's
+"Live" source, marked SIMULATION if needed). No option needed.
+
+The service (`hydrobridge` with no command) does the same for the last session: a mosaic computed during or after
+the recording is sent as soon as it is written (folder read every 5 s). When it is sent, form and name of the
+source in BathyView: A-VALIDER **Q50** (recommendations applied pending the answer).
+
 ## `export` — soundings as CSV
 
 ```powershell

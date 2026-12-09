@@ -22,8 +22,10 @@
 
 #include "bathycore/c2/Client.h"
 #include "bathycore/c2/Messages.h"
+#include "bathycore/geo/WebMerc.h"
 #include "bathycore/net/WebSocket.h"
 #include "bathycore/util/Json.h"
+#include "bathycore/util/Zlib.h"
 
 #include <atomic>
 #include <chrono>
@@ -399,6 +401,14 @@ struct FakeHb {
     }
     srv.sendText(c, t);
   }
+  void sendAll(std::vector<net::WsMessage> msgs) {
+    net::WsServer::ClientId c;
+    {
+      std::lock_guard<std::mutex> lk(m);
+      c = client;
+    }
+    srv.sendAll(c, std::move(msgs));
+  }
   // attend le n-ième message reçu (à partir de 1) et le rend
   bool wait(size_t n, std::string& out, int ms = 8000) {
     std::unique_lock<std::mutex> lk(m);
@@ -575,6 +585,276 @@ int TestClient() {
   return 0;
 }
 
+// ---------------------------------------------------------------- 4. tuiles d'imagerie (T14e)
+std::vector<uint8_t> TilePixels(int seed) {
+  std::vector<uint8_t> px(kTileBytes, 0);
+  for (size_t i = 0; i < px.size(); ++i)
+    if ((i / 256 + seed) % 3) px[i] = static_cast<uint8_t>(1 + (i * 7 + static_cast<size_t>(seed)) % 255);
+  return px;
+}
+
+// message tiles et ses binaires (un par tuile)
+std::vector<net::WsMessage> TilesMsgs(const Tiles& t, const std::vector<std::vector<uint8_t>>& px) {
+  std::vector<net::WsMessage> v;
+  v.push_back({false, Encode(t)});
+  for (size_t k = 0; k < px.size(); ++k) {
+    std::string z;
+    CompressTile(px[k].data(), z);
+    v.push_back({true, EncodeBinary(static_cast<uint32_t>(k + 1), z)});
+  }
+  return v;
+}
+
+Tiles MakeTiles(const std::string& session, const std::string& product, int64_t seq, int n) {
+  Tiles t;
+  t.session = session;
+  t.product = product;
+  t.seq = seq;
+  t.level = 19;
+  for (int k = 0; k < n; ++k) t.tiles.push_back({270000 + seq, 180000 + k, k + 1});
+  t.hasBbox = true;
+  t.bbox[0] = 5.30;
+  t.bbox[1] = 43.20;
+  t.bbox[2] = 5.31;
+  t.bbox[3] = 43.21;
+  t.simulated = true;
+  return t;
+}
+
+int TestTilesMessages() {
+  Json j;
+  std::string type, err;
+  bool major = false;
+  // tiles : aller-retour
+  Tiles t = MakeTiles("S", "P", 7, 3);
+  t.isFinal = true;
+  t.replay = true;
+  t.req = 4;
+  CHECK(ParseEnvelope(Encode(t), j, type, major, err) && type == "tiles" && major);
+  Tiles t2;
+  CHECK(Decode(j, t2, err));
+  CHECK(t2.session == "S" && t2.product == "P" && t2.seq == 7 && t2.kind == "mosaic" && t2.level == 19);
+  CHECK(t2.tiles.size() == 3 && t2.tiles[2].x == 270007 && t2.tiles[2].y == 180002 && t2.tiles[2].bin == 3);
+  CHECK(t2.isFinal && t2.simulated && t2.replay && t2.req == 4 && t2.hasBbox && t2.bbox[3] == 43.21);
+  // refus : binaires hors d'ordre, tuile hors du niveau, niveau invalide, bbox inversée
+  {
+    Tiles b = t;
+    b.tiles[1].bin = 3;
+    CHECK(ParseEnvelope(Encode(b), j, type, major, err) && !Decode(j, t2, err));
+    b = t;
+    b.tiles[0].x = int64_t(1) << 19;
+    CHECK(ParseEnvelope(Encode(b), j, type, major, err) && !Decode(j, t2, err));
+    b = t;
+    b.level = 31;
+    CHECK(ParseEnvelope(Encode(b), j, type, major, err) && !Decode(j, t2, err));
+    b = t;
+    b.bbox[0] = 6;
+    CHECK(ParseEnvelope(Encode(b), j, type, major, err) && !Decode(j, t2, err));
+  }
+  // fetch d'une emprise, hello avec resume.tiles
+  Fetch f;
+  f.session = "S";
+  f.req = 9;
+  f.hasTiles = true;
+  f.tilesProduct = "P";
+  f.tilesHasBbox = true;
+  f.tilesBbox[0] = -1.5, f.tilesBbox[1] = 47.25, f.tilesBbox[2] = -1.25, f.tilesBbox[3] = 47.5;
+  CHECK(ParseEnvelope(Encode(f), j, type, major, err) && type == "fetch");
+  Fetch f2;
+  CHECK(Decode(j, f2, err) && f2.hasTiles && !f2.hasSoundings && f2.tilesProduct == "P" && f2.tilesHasBbox);
+  CHECK(f2.tilesBbox[0] == -1.5 && f2.tilesBbox[3] == 47.5);
+  Hello h;
+  h.from = "BathyView";
+  h.hasResume = true;
+  h.resumeSession = "S";
+  h.resumeTiles["P"] = 57;
+  CHECK(ParseEnvelope(Encode(h), j, type, major, err));
+  Hello h2;
+  CHECK(Decode(j, h2, err) && h2.resumeTiles.at("P") == 57 && h2.resumeSoundings.empty());
+  // status.products : grille exacte (17 chiffres), étirement, emprise
+  Status st;
+  st.session = "S";
+  StatusProduct p;
+  p.id = "P";
+  p.simulated = true;
+  p.chan = 5;
+  p.unit = "niveau";
+  p.pixelM = 0.1;
+  p.level = 21;
+  p.rev = "abcdef";
+  p.log = "x.sl2";
+  p.t0 = 1795687320000000LL;
+  p.t1 = 1795687920000000LL;
+  p.hasBbox = true;
+  p.bbox[0] = 5.3, p.bbox[1] = 43.2, p.bbox[2] = 5.31, p.bbox[3] = 43.21;
+  p.hasGrid = true;
+  p.lonWest = 5.300000012345678;
+  p.latNorth = 43.21000000987654;
+  p.dLon = 1.2345678901234567e-6;
+  p.dLat = 9.012345678901234e-7;
+  p.width = 1234;
+  p.height = 987;
+  p.hasStretch = true;
+  p.lo = 12;
+  p.hi = 201;
+  p.tiles = 40;
+  p.seq = 1;
+  p.isFinal = true;
+  st.products.push_back(p);
+  CHECK(ParseEnvelope(Encode(st), j, type, major, err));
+  Status st2;
+  CHECK(Decode(j, st2, err) && st2.products.size() == 1);
+  const StatusProduct& q = st2.products[0];
+  CHECK(q.id == "P" && q.kind == "mosaic" && q.simulated && q.chan == 5 && q.fkhz == -1 && q.unit == "niveau");
+  CHECK(q.level == 21 && q.rev == "abcdef" && q.log == "x.sl2" && q.t0 == p.t0 && q.t1 == p.t1);
+  CHECK(q.hasGrid && q.lonWest == p.lonWest && q.latNorth == p.latNorth && q.dLon == p.dLon && q.dLat == p.dLat);
+  CHECK(q.width == 1234 && q.height == 987 && q.hasStretch && q.lo == 12 && q.hi == 201);
+  CHECK(q.tiles == 40 && q.seq == 1 && q.isFinal && q.hasBbox && q.bbox[2] == 5.31);
+  // binaires joints : entête petit-boutien, taille contrôlée
+  const std::string bin = EncodeBinary(0x01020304u, "abc");
+  CHECK(bin.size() == 11 && bin[0] == 4 && bin[3] == 1 && bin[4] == 3 && bin[5] == 0);
+  uint32_t n = 0;
+  std::string payload;
+  CHECK(DecodeBinary(bin, n, payload, err) && n == 0x01020304u && payload == "abc");
+  CHECK(!DecodeBinary(bin.substr(0, 10), n, payload, err) && !DecodeBinary("1234567", n, payload, err));
+  // tuile zlib : aller-retour exact ; données abîmées ou mauvaise taille refusées
+  const std::vector<uint8_t> px = TilePixels(1);
+  std::string z;
+  CHECK(CompressTile(px.data(), z) && z.size() < kTileBytes);
+  std::vector<uint8_t> back;
+  CHECK(InflateTile(z, back) && back == px);
+  std::string bad = z;
+  bad[bad.size() / 2] ^= 0x55;
+  CHECK(!InflateTile(bad, back));
+  std::vector<uint8_t> big(kTileBytes + 1, 3);
+  std::vector<uint8_t> zb;
+  CHECK(util::ZlibCompress(big.data(), big.size(), 6, zb));
+  CHECK(!InflateTile(std::string(zb.begin(), zb.end()), back));
+  // tuile dans une emprise
+  const double box[4] = {5.30, 43.20, 5.31, 43.21};
+  double gx = 0, gy = 0;
+  geo::LonLatToPixel(19, 5.305, 43.205, gx, gy);
+  CHECK(TileInBox(19, int64_t(gx) / 256, int64_t(gy) / 256, box));
+  CHECK(!TileInBox(19, int64_t(gx) / 256 + 50, int64_t(gy) / 256, box));
+  std::printf("messages tiles, binaires joints, produits : OK (tuile %zu octets compressés)\n", z.size());
+  return 0;
+}
+
+int TestTilesClient() {
+  FakeHb hb;
+  std::string err;
+  CHECK(hb.start(err));
+  const std::string S = "33333333-0000-4000-8000-000000000000";
+  Client cl;
+  ClientOptions o;
+  o.host = "127.0.0.1";
+  o.port = hb.srv.port();
+  o.version = "essai";
+  o.clientId = "cccccccc-0000-4000-8000-000000000000";
+  o.retryMs = 200;
+  o.subscribe = {"status", "soundings", "journal", "tiles"};
+  cl.start(o);
+  std::string msg;
+  Json j;
+  std::string type;
+  bool major = false;
+  CHECK(hb.wait(1, msg));
+  Hello h;
+  CHECK(ParseEnvelope(msg, j, type, major, err) && Decode(j, h, err) && h.subscribe.size() == 4);
+  Status st;
+  st.session = S;
+  st.state = "replay";
+  StatusProduct p;
+  p.id = "P1";
+  p.rev = "r1";
+  p.level = 19;
+  p.hasBbox = true;
+  p.bbox[0] = 5.30, p.bbox[1] = 43.20, p.bbox[2] = 5.31, p.bbox[3] = 43.21;
+  st.products.push_back(p);
+  hb.send(Encode(st));
+  CHECK(WaitFor([&] { return cl.view().state == LinkState::Connected && cl.view().status.products.size() == 1; }));
+
+  // lots 1 et 2 (deux tuiles chacun) ; lot vide (aucune tuile) accepté
+  std::vector<std::vector<uint8_t>> two = {TilePixels(1), TilePixels(2)};
+  hb.sendAll(TilesMsgs(MakeTiles(S, "P1", 1, 2), two));
+  hb.sendAll(TilesMsgs(MakeTiles(S, "P1", 2, 2), two));
+  CHECK(WaitFor([&] { return cl.view().tileBatches == 2; }));
+  std::vector<TileBatch> got;
+  CHECK(cl.takeTiles(got) == 2 && got[0].seq == 1 && got[1].seq == 2 && got[1].tiles.size() == 2);
+  std::vector<uint8_t> px;
+  CHECK(InflateTile(got[0].tiles[1].z, px) && px == two[1] && got[0].tiles[1].y == 180001);
+  CHECK(got[0].simulated && got[0].level == 19 && got[0].product == "P1" && !got[0].isFinal);
+
+  // lot 4 : trou → fetch de l'emprise du produit
+  hb.sendAll(TilesMsgs(MakeTiles(S, "P1", 4, 1), {TilePixels(4)}));
+  CHECK(hb.wait(2, msg));
+  Fetch f;
+  CHECK(ParseEnvelope(msg, j, type, major, err) && type == "fetch" && Decode(j, f, err));
+  CHECK(f.hasTiles && !f.hasSoundings && f.tilesProduct == "P1" && f.tilesHasBbox && f.tilesBbox[2] == 5.31);
+  for (int64_t s = 1; s <= 4; ++s) {  // le service renvoie tout : doublons ignorés
+    Tiles t = MakeTiles(S, "P1", s, 1);
+    t.replay = true;
+    t.req = f.req;
+    t.isFinal = s == 4;
+    hb.sendAll(TilesMsgs(t, {TilePixels(int(s))}));
+  }
+  hb.send(Encode(FetchEnd{f.req}));
+  CHECK(WaitFor([&] { return cl.view().tileBatches == 4; }));
+  CHECK(cl.takeTiles(got) == 2 && got[0].seq == 4 && got[1].seq == 3 && got[1].replay && cl.view().tilesLost == 0);
+
+  // trou que le service ne rend pas : perdu après fetch_end
+  hb.sendAll(TilesMsgs(MakeTiles(S, "P1", 6, 1), {TilePixels(6)}));
+  CHECK(hb.wait(3, msg));
+  CHECK(ParseEnvelope(msg, j, type, major, err) && Decode(j, f, err) && f.hasTiles);
+  hb.send(Encode(FetchEnd{f.req}));
+  CHECK(WaitFor([&] { return cl.view().tilesLost == 1; }));
+
+  // binaire inattendu : connexion fermée, reconnexion avec resume.tiles
+  const uint64_t c0 = cl.view().connects;
+  hb.sendAll({net::WsMessage{true, EncodeBinary(1, "zz")}});
+  CHECK(WaitFor([&] { return cl.view().connects > c0; }));
+  CHECK(hb.wait(4, msg));
+  CHECK(ParseEnvelope(msg, j, type, major, err) && type == "hello" && Decode(j, h, err));
+  CHECK(h.hasResume && h.resumeSession == S && h.resumeTiles.at("P1") == 6);
+  hb.send(Encode(st));
+  CHECK(WaitFor([&] { return cl.view().state == LinkState::Connected; }));
+
+  // binaires annoncés manquants (message texte à la place) : connexion fermée
+  {
+    const uint64_t c1 = cl.view().connects;
+    std::vector<net::WsMessage> v = TilesMsgs(MakeTiles(S, "P1", 7, 2), two);
+    v.pop_back();
+    v.push_back({false, Encode(st)});
+    hb.sendAll(std::move(v));
+    CHECK(WaitFor([&] { return cl.view().connects > c1; }));
+    CHECK(hb.wait(5, msg));
+    hb.send(Encode(st));
+    CHECK(WaitFor([&] { return cl.view().state == LinkState::Connected; }));
+  }
+  // tuile illisible (zlib abîmé) : connexion fermée, lot non gardé
+  {
+    const uint64_t c2n = cl.view().connects;
+    std::vector<net::WsMessage> v = TilesMsgs(MakeTiles(S, "P1", 7, 1), {TilePixels(7)});
+    v[1].data[12] ^= 0x5A;
+    hb.sendAll(std::move(v));
+    CHECK(WaitFor([&] { return cl.view().connects > c2n; }));
+    CHECK(hb.wait(6, msg));
+    CHECK(ParseEnvelope(msg, j, type, major, err) && Decode(j, h, err) && h.resumeTiles.at("P1") == 6);
+    hb.send(Encode(st));
+    CHECK(WaitFor([&] { return cl.view().state == LinkState::Connected; }));
+  }
+  // produit recalculé (autre rev) : seq de nouveau attendus depuis 1
+  st.products[0].rev = "r2";
+  hb.send(Encode(st));
+  hb.sendAll(TilesMsgs(MakeTiles(S, "P1", 1, 1), {TilePixels(9)}));
+  CHECK(WaitFor([&] { return cl.view().tileBatches == 6; }));
+  CHECK(cl.takeTiles(got) == 2 && got.back().seq == 1);
+  cl.stop();
+  hb.srv.stop();
+  std::printf("client du direct : tuiles, trous, binaires inattendus, reprise : OK\n");
+  return 0;
+}
+
 }  // namespace
 
 int main() {
@@ -584,6 +864,8 @@ int main() {
   if (TestMessages()) return 1;
   if (TestWebSocket()) return 1;
   if (TestClient()) return 1;
+  if (TestTilesMessages()) return 1;
+  if (TestTilesClient()) return 1;
   std::printf("c2 : tous les essais réussis\n");
   return 0;
 }

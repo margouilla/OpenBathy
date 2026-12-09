@@ -203,6 +203,9 @@ struct App::Impl {
   std::thread ticker;
   std::map<std::string, io::SourceState> lastSource;
   std::string lastError;
+  // mosaïques du sonar latéral de la dernière session (T14e) : dossier <session>/sonar relu toutes les 5 s
+  service::MosaicCatalog mosaics;
+  int64_t nextMosaicScan = 0;
 
   // Demandes d'accès Signal K (A-VALIDER Q45 c) : état par connexion, un fil par demande en cours
   struct SkAccess {
@@ -1026,7 +1029,33 @@ struct App::Impl {
         publishState();
         next = now + o.stateEveryNs;
       }
+      if (now >= nextMosaicScan) {
+        scanMosaics();
+        nextMosaicScan = now + 5000000000LL;
+      }
     }
+  }
+
+  // Mosaïques calculées par `hydrobridge sonar --mosaique` pour la session du service : servies en tuiles
+  void scanMosaics() {
+    const std::string session = svc.session();
+    std::string dir;
+    {
+      std::lock_guard<std::mutex> lk(cfgM);
+      dir = sessionDir;
+    }
+    if (session.empty() || dir.empty()) return;
+    std::vector<std::string> notes;
+    const bool changed =
+        mosaics.scan((bathycore::util::U8Path(dir) / "sonar").u8string(), session, svc.simulated(), &notes);
+    for (const auto& n : notes) log("warning", [n] { return n; });
+    if (!changed) return;
+    if (svc.setProducts(session, mosaics.products()))
+      for (const auto& p : mosaics.products())
+        log("info", [p] {
+          return std::string(Format(Tr("mosaïque servie à BathyView : {0}, {1} tuiles au niveau {2}"),
+                                    {p->tifName, std::to_string(p->info.tiles), std::to_string(p->info.level)}));
+        });
   }
 
   // ---------------------------------------------------------------- page web (T05b)

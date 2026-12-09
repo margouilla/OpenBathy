@@ -16,8 +16,11 @@
 // Chaîne du direct (contrat C2 § 4) : connexions NMEA 0183 (T04) → brut MCAP, et en parallèle → recette « direct »
 // → lots de sondes (journal .hbj, mémoire) → WebSocket `ws://<hôte>:10120/v2` (CivetWeb, libs/net).
 // Protocole servi (2.0) : hello → status puis messages demandés (`subscribe`) ; `resume` de la même session :
-// lots manquants renvoyés d'abord (`replay`) ; fetch (soundings par seq ou par temps ; tiles / contacts : pas
-// encore, fetch_end seul) → messages `replay` + `req`, puis fetch_end ; status à chaque changement (au plus une fois
+// lots manquants renvoyés d'abord (`replay`) ; fetch (soundings par seq ou par temps ; tiles d'un produit, de toute son
+// emprise ou d'une partie ; contacts : pas encore, fetch_end seul) → messages `replay` + `req`, puis fetch_end ;
+// produits d'imagerie (T14e, setProducts) : listés dans `status.products`, tuiles poussées aux clients abonnés à
+// « tiles » (texte et binaires joints d'un seul envoi, aussi vite que la file du client le permet ; en rejeu servi,
+// une fois la session rejouée) ; status à chaque changement (au plus une fois
 // toutes les 5 s pour une hausse de order_refused) ; journal toutes les 5 s ; session_end à la fin d'un
 // enregistrement.
 // Le service vit plus longtemps qu'un enregistrement (T05, A-VALIDER Q23) : sans enregistrement, `status.state` =
@@ -37,6 +40,7 @@
 
 #include "io/Acquisition.h"
 #include "process/DirectRecipe.h"
+#include "service/Imagery.h"
 #include "service/SoundingStore.h"
 
 #include "bathycore/net/WebSocket.h"
@@ -99,6 +103,9 @@ struct ServiceStats {
   uint64_t replayed = 0;     // lots renvoyés (resume, fetch)
   uint64_t refusedMessages = 0;
   uint64_t closedSlow = 0;   // clients fermés pour file pleine
+  uint64_t tileMessages = 0;  // messages tiles envoyés (T14e)
+  uint64_t tilesSent = 0;     // tuiles envoyées
+  uint64_t tileBytes = 0;     // octets compressés des tuiles envoyées
 };
 
 class Service {
@@ -131,6 +138,12 @@ class Service {
 
   // Envoi à un client (commandes) ; false s'il n'existe plus
   bool sendTo(uint64_t client, const std::string& text);
+  // Produits d'imagerie de la session `session` (celle du service, sinon refusé) : remplacent les précédents ;
+  // nouveaux ou recalculés (`rev`) : tuiles poussées aux clients abonnés à « tiles » ; status envoyé
+  bool setProducts(const std::string& session, std::vector<std::shared_ptr<const ImageryProduct>> list);
+  std::vector<std::shared_ptr<const ImageryProduct>> products() const;
+  // Des tuiles restent à envoyer à un client
+  bool tilesPending() const;
   // Envoi aux clients qui ont fait hello en s'abonnant à `topic`
   void publish(const std::string& topic, const std::string& text);
   // Clients à qui publish(topic, …) enverrait (texte propre à chacun : langue de l'appareil, A-VALIDER Q45 b)

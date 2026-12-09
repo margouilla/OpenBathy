@@ -47,6 +47,7 @@ namespace {
 
 constexpr int64_t kTickMs = 50;
 constexpr int kReplayPerTick = 400;  // lots renvoyés au plus par passage du fil (tous clients)
+constexpr int kTileMessagesPerTick = 64;  // messages tiles envoyés au plus par passage du fil (tous clients)
 
 int64_t MonoNs() {
   return std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -193,7 +194,18 @@ struct Service::Impl {
     int64_t req = -1;  // -1 : resume (pas de fetch_end)
     bool resolved = false;
     int64_t next = 1, last = 0;
-    bool endOnly = false;  // fetch_end seul (fetch sans soundings)
+    bool endOnly = false;  // fetch_end seul (fetch sans soundings ni tiles)
+    bool noEnd = false;    // fetch avec soundings et tiles : fetch_end envoyé par la tâche des tuiles
+  };
+  // Tuiles d'un produit d'imagerie à envoyer à un client (T14e) : poussée (abonnement « tiles »), resume, fetch
+  struct TileJob {
+    std::string session, product;
+    int64_t next = 1;   // prochain seq
+    int64_t req = -1;   // fetch : numéro de la demande (fetch_end à la fin)
+    bool replay = false;
+    bool hasBox = false;
+    double box[4] = {0, 0, 0, 0};
+    std::string rev;    // version du produit au moment de la demande ; vide : celle du moment de l'envoi
   };
   struct Client {
     bool hello = false;
@@ -202,7 +214,9 @@ struct Service::Impl {
     bool hasResume = false;
     std::string resumeSession;
     std::map<int, int64_t> resume;
+    std::map<std::string, int64_t> resumeTiles;
     std::deque<Job> jobs;
+    std::deque<TileJob> tjobs;
     net::WsPeer peer;
   };
   // Un enregistrement (une session) ; gardé après sa fin pour servir ses sondes (fetch, resume) jusqu'au suivant
@@ -275,8 +289,10 @@ struct Service::Impl {
   ServiceOptions o;
   net::WsServer ws;
 
-  mutable std::mutex recM;  // rec ; pris avant m, jamais pendant que m est tenu
+  mutable std::mutex recM;  // rec, products ; pris avant m, jamais pendant que m est tenu
   std::unique_ptr<Rec> rec;
+  // produits d'imagerie de la session `rec` (T14e) ; remplacés par setProducts, oubliés à la session suivante
+  std::vector<std::shared_ptr<const ImageryProduct>> products;
 
   mutable std::mutex m;  // clients, stats, err
   std::condition_variable cv;
@@ -348,6 +364,7 @@ struct Service::Impl {
       cl.hasResume = h.hasResume;
       cl.resumeSession = h.resumeSession;
       cl.resume = h.resumeSoundings;
+      cl.resumeTiles = h.resumeTiles;
       ++st.hellos;
       cv.notify_all();
       return;
@@ -376,10 +393,21 @@ struct Service::Impl {
         job.stream = f.stream;
         job.fromSeq = f.fromSeq;
         job.fromT = f.fromSeq >= 0 ? -1 : f.fromT;
-      } else {
-        job.endOnly = true;  // tiles / contacts : pas encore servis
+        job.noEnd = f.hasTiles;
+      } else if (!f.hasTiles) {
+        job.endOnly = true;  // contacts : pas encore servis
       }
-      it->second.jobs.push_back(job);
+      if (f.hasSoundings || !f.hasTiles) it->second.jobs.push_back(job);
+      if (f.hasTiles) {  // toutes les tuiles du produit qui touchent l'emprise demandée, puis fetch_end
+        TileJob t;
+        t.session = f.session;
+        t.product = f.tilesProduct;
+        t.req = f.req;
+        t.replay = true;
+        t.hasBox = f.tilesHasBbox;
+        for (int k = 0; k < 4; ++k) t.box[k] = f.tilesBbox[k];
+        it->second.tjobs.push_back(t);
+      }
       ++st.fetches;
       cv.notify_all();
       return;
@@ -413,6 +441,7 @@ struct Service::Impl {
       s.journalName = jn;
       s.journalRecords = r.store.records();
     }
+    for (const auto& p : products) s.products.push_back(p->info);
     if (!r.active) return c2::Encode(s);
     s.simulated = r.recipe->simulated();
     s.state = r.o.replay ? "replay" : r.o.raw.simulated ? "simulation" : "live";
@@ -497,7 +526,7 @@ struct Service::Impl {
           }
         }
         if (job.next < 0) {
-          if (job.req >= 0) send(c, c2::Encode(c2::FetchEnd{job.req}));
+          if (job.req >= 0 && !job.noEnd) send(c, c2::Encode(c2::FetchEnd{job.req}));
           continue;
         }
         std::string e;
@@ -513,7 +542,144 @@ struct Service::Impl {
       auto it = clients.find(c);
       if (it != clients.end() && !it->second.jobs.empty()) more = true;
     }
+    return serveTiles() || more;
+  }
+
+  const ImageryProduct* findProduct(const std::string& id) const {
+    for (const auto& p : products)
+      if (p->info.id == id) return p.get();
+    return nullptr;
+  }
+
+  // Rejeu servi : tuiles envoyées une fois la session rejouée (sondes d'abord)
+  bool tilesHeld() const { return rec && rec->active && rec->o.replay && !rec->feedDone.load(); }
+
+  // Tâches de tuiles (recM tenu) : un message `tiles` et ses binaires d'un seul envoi, tant que la file du client
+  // est sous replayHighWater ; rend vrai s'il en reste
+  bool serveTiles() {
+    if (tilesHeld()) {
+      std::lock_guard<std::mutex> lk(m);
+      for (const auto& kv : clients)
+        if (!kv.second.tjobs.empty()) return true;
+      return false;
+    }
+    int budget = kTileMessagesPerTick;
+    bool more = false;
+    std::vector<net::WsServer::ClientId> ids;
+    {
+      std::lock_guard<std::mutex> lk(m);
+      for (const auto& kv : clients)
+        if (!kv.second.tjobs.empty() && !kv.second.needStatus) ids.push_back(kv.first);
+    }
+    const std::string session = rec ? rec->store.session() : std::string();
+    for (auto c : ids) {
+      while (budget > 0 && ws.queued(c) < o.replayHighWater) {
+        TileJob job;
+        const ImageryProduct* p = nullptr;
+        bool done = false;
+        {
+          std::lock_guard<std::mutex> lk(m);
+          auto it = clients.find(c);
+          if (it == clients.end() || it->second.tjobs.empty()) break;
+          TileJob& f = it->second.tjobs.front();
+          if (f.req >= 0) {  // fetch avec soundings : ses sondes d'abord
+            bool waiting = false;
+            for (const auto& j : it->second.jobs) waiting = waiting || j.req == f.req;
+            if (waiting) break;
+          }
+          p = f.session == session ? findProduct(f.product) : nullptr;
+          if (p && f.rev.empty()) f.rev = p->info.rev;
+          // produit inconnu, remplacé (autre version) ou entièrement envoyé : tâche finie
+          if (!p || p->info.rev != f.rev || f.next > static_cast<int64_t>(p->batches.size())) {
+            done = true;
+            job = f;
+            it->second.tjobs.pop_front();
+          } else {
+            job = f;
+            // lots sans tuile dans l'emprise demandée : sautés
+            while (f.hasBox && f.next <= static_cast<int64_t>(p->batches.size()) &&
+                   !BatchInBox(p->batches[static_cast<size_t>(f.next - 1)], p->info.level, f.box))
+              ++f.next;
+            job.next = f.next;
+            if (f.next > static_cast<int64_t>(p->batches.size())) continue;
+            ++f.next;
+          }
+        }
+        if (done) {
+          if (job.req >= 0) send(c, c2::Encode(c2::FetchEnd{job.req}));
+          continue;
+        }
+        sendTileBatch(c, *p, job);
+        --budget;
+      }
+      std::lock_guard<std::mutex> lk(m);
+      auto it = clients.find(c);
+      if (it != clients.end() && !it->second.tjobs.empty()) more = true;
+    }
     return more;
+  }
+
+  static bool BatchInBox(const ImageryProduct::Batch& b, int level, const double box[4]) {
+    for (const auto& r : b.refs)
+      if (c2::TileInBox(level, r.x, r.y, box)) return true;
+    return false;
+  }
+
+  void sendTileBatch(net::WsServer::ClientId c, const ImageryProduct& p, const TileJob& job) {
+    const ImageryProduct::Batch& b = p.batches[static_cast<size_t>(job.next - 1)];
+    c2::Tiles t;
+    t.session = job.session;
+    t.product = p.info.id;
+    t.seq = job.next;
+    t.kind = p.info.kind;
+    t.level = p.info.level;
+    t.hasBbox = true;
+    for (int k = 0; k < 4; ++k) t.bbox[k] = b.bbox[k];
+    t.isFinal = p.info.isFinal && job.next == static_cast<int64_t>(p.batches.size());
+    t.simulated = p.info.simulated;
+    t.replay = job.replay;
+    t.req = job.req;
+    std::vector<net::WsMessage> msgs;
+    std::vector<size_t> keep;  // tuiles envoyées (emprise demandée)
+    for (size_t k = 0; k < b.refs.size(); ++k)
+      if (!job.hasBox || c2::TileInBox(p.info.level, b.refs[k].x, b.refs[k].y, job.box)) keep.push_back(k);
+    msgs.reserve(keep.size() + 1);
+    msgs.push_back(net::WsMessage{false, std::string()});
+    uint64_t bytes = 0;
+    for (size_t k : keep) {
+      c2::TileRef r = b.refs[k];
+      r.bin = static_cast<int>(t.tiles.size()) + 1;
+      t.tiles.push_back(r);
+      msgs.push_back(net::WsMessage{true, c2::EncodeBinary(static_cast<uint32_t>(r.bin), b.z[k])});
+      bytes += b.z[k].size();
+    }
+    msgs.front().data = c2::Encode(t);
+    const bool ok = ws.sendAll(c, std::move(msgs));
+    std::lock_guard<std::mutex> lk(m);
+    if (!ok) {
+      ++st.closedSlow;
+      return;
+    }
+    ++st.tileMessages;
+    st.tilesSent += keep.size();
+    st.tileBytes += bytes;
+  }
+
+  // Tuiles poussées à un client abonné à « tiles » (m tenu) : produits absents de `from` en entier, les autres
+  // depuis le seq suivant (resume) ; `replay` : messages marqués rejeu
+  void queueProductPush(Client& cl, const std::string& session, const std::map<std::string, int64_t>& from,
+                        bool replay) {
+    if (!cl.subs.count("tiles")) return;
+    for (const auto& p : products) {
+      TileJob t;
+      t.session = session;
+      t.product = p->info.id;
+      t.rev = p->info.rev;
+      auto r = from.find(p->info.id);
+      t.next = r == from.end() ? 1 : r->second + 1;
+      t.replay = replay || r != from.end();
+      if (t.next <= p->info.seq) cl.tjobs.push_back(t);
+    }
   }
 
   std::vector<net::WsServer::ClientId> subscribed(const std::string& topic) {
@@ -560,7 +726,15 @@ struct Service::Impl {
         if (!cl.needStatus) continue;
         fresh.push_back(kv.first);
         cl.needStatus = false;
-        if (rec && cl.hasResume && cl.resumeSession == session) {
+        const bool resumed = rec && cl.hasResume && cl.resumeSession == session;
+        {  // tuiles : celles du resume d'abord, fetch déjà reçus ensuite
+          std::deque<TileJob> fetched;
+          fetched.swap(cl.tjobs);
+          queueProductPush(cl, session, resumed ? cl.resumeTiles : std::map<std::string, int64_t>(),
+                           rec && rec->o.replay);
+          for (auto& t : fetched) cl.tjobs.push_back(t);
+        }
+        if (resumed) {
           std::deque<Job> js;
           for (const auto& ls : rec->store.lastSeq()) {  // flux absents du resume : depuis le début
             Job j;
@@ -683,6 +857,7 @@ struct Service::Impl {
     r->active = true;
     r->startUs = ro.replay ? ro.replay->startUtcNs / 1000 : r->acq.recorder().utcNs(MonoNs()) / 1000;
     rec = std::move(r);
+    products.clear();  // produits d'imagerie de la session précédente
     lastJournalMsg = 0;
     lastStatus = 0;
     lastRefused = 0;
@@ -856,6 +1031,49 @@ std::string Service::error() const {
 }
 
 bool Service::sendTo(uint64_t client, const std::string& text) { return d_->ws.sendText(client, text); }
+
+bool Service::setProducts(const std::string& session, std::vector<std::shared_ptr<const ImageryProduct>> list) {
+  Impl& d = *d_;
+  std::lock_guard<std::mutex> lk(d.recM);
+  if (!d.rec || d.rec->store.session() != session) return false;
+  std::map<std::string, std::string> before;
+  for (const auto& p : d.products) before[p->info.id] = p->info.rev;
+  d.products = std::move(list);
+  std::vector<std::shared_ptr<const ImageryProduct>> fresh;  // nouveaux ou recalculés
+  for (const auto& p : d.products) {
+    auto it = before.find(p->info.id);
+    if (it == before.end() || it->second != p->info.rev) fresh.push_back(p);
+  }
+  std::lock_guard<std::mutex> lk2(d.m);
+  d.statusDirty = true;
+  const bool replay = d.rec->o.replay != nullptr;
+  for (auto& kv : d.clients) {
+    Impl::Client& cl = kv.second;
+    if (!cl.hello || cl.needStatus || !cl.subs.count("tiles")) continue;  // needStatus : poussée au status
+    for (const auto& p : fresh) {
+      Impl::TileJob t;
+      t.session = session;
+      t.product = p->info.id;
+      t.rev = p->info.rev;
+      t.replay = replay;
+      cl.tjobs.push_back(t);
+    }
+  }
+  d.cv.notify_all();
+  return true;
+}
+
+std::vector<std::shared_ptr<const ImageryProduct>> Service::products() const {
+  std::lock_guard<std::mutex> lk(d_->recM);
+  return d_->products;
+}
+
+bool Service::tilesPending() const {
+  std::lock_guard<std::mutex> lk(d_->m);
+  for (const auto& kv : d_->clients)
+    if (!kv.second.tjobs.empty()) return true;
+  return false;
+}
 
 void Service::publish(const std::string& topic, const std::string& text) { d_->broadcast(topic, text); }
 

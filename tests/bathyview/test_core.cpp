@@ -58,6 +58,7 @@
 #include "../src/core/Tracks.h"
 #include "../src/core/SideScan.h"
 #include "bathycore/geo/GeoTiffWriter.h"
+#include "bathycore/geo/RasterTiles.h"
 #include "bathycore/sonar/SideScan.h"
 #include "sonar_synth.h"
 #include "../src/core/Shoreline.h"
@@ -356,6 +357,83 @@ int main(int argc, char** argv) {
     CHECK(bad == 0 && same > 100000 && empty > 0);
     std::printf("Mosaïque en GeoTIFF (libs/geo) relue par BathyView : %d × %d, %lld pixels : OK\n", g.width, g.height,
                 same);
+
+    // T14e : tuiles de la même mosaïque (découpées par libs/geo, comme HydroBridge les envoie) rangées par lots dans
+    // le désordre = import du GeoTIFF (niveau, emprise, étirement, valeurs, pixels comblés, pyramide)
+    const std::string fa = Tmp("pd_test_live_img_a"), fb = Tmp("pd_test_live_img_b");
+    std::filesystem::remove_all(fa);
+    std::filesystem::remove_all(fb);
+    BathyDb A, B;
+    CHECK(A.open(fa, err, 0, DbKind::Imagery) && B.open(fb, err, 0, DbKind::Imagery));
+    DbSource ma;
+    ma.name = "GeoTIFF";
+    int64_t ida = 0;
+    ImageryInfo inf;
+    {  // import par défaut : une valeur extrême fréquente sur le bord de la mosaïque est prise pour un fond
+      ImageryInfo i0;
+      CHECK(AnalyzeImagery(tif, ImageryOptions{}, i0, err));
+      std::printf("  import par défaut de la mosaïque : fond %s%s\n", i0.hasBackground ? "détecté, " : "aucun",
+                  i0.hasBackground ? std::to_string((int)i0.background).c_str() : "");
+    }
+    ImageryOptions noBack;
+    noBack.noBackground = true;  // hors levé : NoData (0) ; les tuiles reçues gardent toutes les valeurs
+    CHECK(ImportImagery(A, tif, noBack, ma, DbPriority::ResolutionDate, err, nullptr, nullptr, &ida, &inf));
+    const DbSource sa = *A.source(ida);
+    const bathycore::geo::RasterGround gr = bathycore::geo::GroundOf(r);
+    std::vector<bathycore::geo::Tile8> tiles;
+    CHECK(bathycore::geo::TileRaster8(r, gr.level, tiles));
+    DbSource mb;
+    mb.name = "Direct";
+    mb.level = gr.level;
+    mb.res = gr.resM;
+    mb.gridStepX = gr.stepX;
+    mb.gridStepY = gr.stepY;
+    mb.vunit = pd::tr("niveau");
+    CHECK(bathycore::geo::RasterStretch(r, mb.vlo, mb.vhi));
+    double bw = 0, be = 0, bs = 0, bn = 0;
+    CHECK(bathycore::geo::RasterDataBounds(r, bw, be, bs, bn));
+    mb.lonMin = bw; mb.lonMax = be; mb.latMin = bs; mb.latMax = bn;
+    std::vector<size_t> order(tiles.size());
+    for (size_t k = 0; k < order.size(); ++k) order[k] = k;
+    std::mt19937 rng(14);
+    std::shuffle(order.begin(), order.end(), rng);
+    order.push_back(order[order.size() / 2]);  // une tuile reçue deux fois
+    size_t passes = 0;
+    for (size_t k = 0; k < order.size(); k += 7) {
+      std::vector<ImageryTile> batch;
+      for (size_t q = k; q < std::min(order.size(), k + 7); ++q) {
+        const auto& t = tiles[order[q]];
+        batch.push_back({t.x, t.y, t.px});
+      }
+      CHECK(B.updateLiveImagery(mb, gr.midLat, batch, DbPriority::ResolutionDate, err));
+      ++passes;
+    }
+    const DbSource sb = *B.source(mb.id);
+    CHECK(sa.level == sb.level && sa.count == sb.count && sa.zmin == sb.zmin && sa.zmax == sb.zmax);
+    CHECK(sa.lonMin == sb.lonMin && sa.lonMax == sb.lonMax && sa.latMin == sb.latMin && sa.latMax == sb.latMax);
+    CHECK(sa.vlo == sb.vlo && sa.vhi == sb.vhi && sa.vunit == sb.vunit && sb.datum == (int)Datum::Free);
+    CHECK(std::fabs(sa.res - sb.res) < 1e-12);
+    long long cmp = 0, filledPx = 0;
+    for (int z : {sa.level, sa.level - 1, sa.level - 3, kDbMinLevel + 1}) {
+      PointCloud va, vb;
+      double dl = 0, dt = 0;
+      int ua = 0, ub = 0;
+      std::vector<uint8_t> ia, ib;
+      const double mg = 0.001;
+      CHECK(A.buildView(sa.lonMin - mg, sa.lonMax + mg, sa.latMin - mg, sa.latMax + mg, z, 20000000, va, dl, dt, ua,
+                        err, nullptr, nullptr, &ia));
+      CHECK(B.buildView(sa.lonMin - mg, sa.lonMax + mg, sa.latMin - mg, sa.latMax + mg, z, 20000000, vb, dl, dt, ub,
+                        err, nullptr, nullptr, &ib));
+      CHECK(ua == z && ub == z && va.size() == vb.size() && va.size() > 0 && ia == ib);
+      CHECK(va.qlon == vb.qlon && va.qlat == vb.qlat && va.z == vb.z);
+      cmp += (long long)va.size();
+      if (z == sa.level)
+        for (uint8_t f : ia) filledPx += (f & 2) != 0;
+    }
+    CHECK(filledPx > 0);  // trous entre les nœuds comblés aussi par la réception
+    std::printf("Imagerie reçue en tuiles (T14e) = import du GeoTIFF : %zu tuiles en %zu lots, niveau %d, "
+                "%lld pixels comparés (%lld comblés au niveau natif) : OK\n",
+                tiles.size(), passes, sb.level, cmp, filledPx);
   }
   {  // Traces de sondeur : décalage sonde / antenne (patch test sur les profondeurs, valeurs saisies)
     // Allers-retours nord / sud tous les 15 m au-dessus d'une cuvette (pente
@@ -3024,6 +3102,37 @@ int main(int argc, char** argv) {
       CHECK(db.buildView(m1.lonMin, m1.lonMax, m1.latMin, m1.latMax + 300 * dla, lev, 20000000, b, dl, dt, used,
                          err));
       CHECK(b.size() >= 2 * all.size() - 4);
+    }
+    {  // T14e : deux passages dans deux tuiles sœurs (même parent) : la pyramide garde les cases des deux
+      const std::string folder = Tmp("pd_testlive_sib");
+      std::filesystem::remove_all(folder);
+      BathyDb db;
+      CHECK(db.open(folder, err));
+      DbSource m;
+      m.name = "sœurs";
+      m.path = std::string(kLivePathPrefix) + "sib-essai";
+      m.datum = (int)Datum::Free;
+      m.level = lev;
+      double gx = 0, gy = 0;
+      LonLatToPixel(lev, pts[0].lon, pts[0].lat, gx, gy);
+      const int64_t tx = ((int64_t)gx >> 9) << 1, ty = (int64_t)gy >> 8;  // tuile paire : sa voisine a le même parent
+      LivePixel a, b;
+      a.x = tx * 256 + 40; a.y = ty * 256 + 40; a.z = 7.5f; a.n = 1;
+      b.x = (tx + 1) * 256 + 40; b.y = a.y; b.z = 8.5f; b.n = 1;
+      CHECK(db.updateLiveSource(m, {a}, DbPriority::ResolutionDate, err));
+      CHECK(db.updateLiveSource(m, {b}, DbPriority::ResolutionDate, err));
+      double w = 0, n = 0, e = 0, so = 0;
+      PixelToLonLat(lev, (double)tx * 256, (double)ty * 256, w, n);
+      PixelToLonLat(lev, (double)(tx + 2) * 256, (double)(ty + 1) * 256, e, so);
+      PointCloud v;
+      double dl, dt;
+      int used;
+      CHECK(db.buildView(w, e, so, n, lev - 1, 20000000, v, dl, dt, used, err) && used == lev - 1);
+      CHECK(v.size() == 2);
+    }
+    {
+      std::error_code ec;  // base fermée avant d'effacer son dossier
+      std::filesystem::remove_all(Tmp("pd_testlive_sib"), ec);
     }
     std::filesystem::remove_all(Tmp("pd_testlive_1"));
     std::filesystem::remove_all(Tmp("pd_testlive_3"));
