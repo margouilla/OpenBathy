@@ -297,3 +297,5 @@ T14f peut passer avant T14d si l'auteur préfère les attributs à la mosaïque.
   médiane (premier retour du faisceau de 20° sur les pentes des hauts-fonds). `.hbj` relu par `tools/hbj.py` et
   son export CSV par `tools/check_csv.py`. Empreintes T14a inchangées. Questions visibles : A-VALIDER **Q51**.
   Étape suivante : **T14g** (échogramme en relecture, Q46 b).
+- **2026-12-09** : CI de T14f (commit `e5e6c60`) : **9 plateformes vertes, macOS compris** (run 48398572625). T14f
+  clos en attendant Q51.
