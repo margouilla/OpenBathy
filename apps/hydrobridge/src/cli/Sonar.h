@@ -24,7 +24,13 @@
 //    l'heure recalée du ping, cap compas, roulis, tangage, bras de levier du transducteur de l'écran), écrite en
 //    GeoTIFF (niveaux 8 bits, lon/lat WGS84, contrat C2 § 4 bis point 4) à côté de la recette ; le recalage d'une
 //    recette existante est repris tel quel (sinon fait au passage) ; repli : navigation du journal ;
-//  - ni le journal ni le brut ne sont modifiés. Sondes du journal : étape suivante (T14f).
+//  - --sondes (T14f) : sondes des voies primaire et DownScan du journal (profondeur de l'écran) placées avec la même
+//    navigation, attributs de fond bi, e1, e2 de libs/sonar (BottomAttributes, normalisés selon la profondeur),
+//    écrites dans un journal `.hbj` de post-traitement (`<journal>[_SIMULATION].sondes.hbj`, colonnes bi, e1, e2,
+//    chan, f_khz) à côté de la recette ; un flux par voie (capteur « <journal>/<voie> » ; identifiants 3000 à
+//    4095, choisis par l'empreinte du journal, différents de ceux des autres journaux du dossier et de la version
+//    remplacée) ; servies à BathyView par le service et par `rejeu --servir` (contrat C2 § 6) ;
+//  - ni le journal ni le brut ne sont modifiés.
 #pragma once
 
 #include "cli/Cli.h"
@@ -46,6 +52,7 @@ struct SonarCommand {
   std::string outDir;             // --sortie ; vide : <session>/sonar
   bool replace = false;           // --remplacer
   bool mosaic = false;            // --mosaique (T14d)
+  bool soundings = false;         // --sondes (T14f)
   double pixelM = 0;              // --pixel ; 0 : automatique (portée / 400, de 0,1 à 1 m, A-VALIDER Q46 i)
   bool leverGiven = false;        // --levier
   std::array<double, 3> lever{{0, 0, 0}};  // transducteur de l'écran / point de position GNSS : avant, tribord, bas
@@ -57,6 +64,9 @@ bool ParseLever(const std::string& text, std::array<double, 3>& out);
 
 void HelpSonar(const CliContext& c);
 int RunSonar(const SonarCommand& cmd, const CliContext& c);
+
+// Flux des sondes d'un journal d'écran (T14f) : premier identifiant possible ; voie C2 ajoutée (0 primaire, 2 DownScan)
+constexpr int kSonarStreamFirst = 3000;
 
 // Pas de la piste de navigation (0,1 s)
 constexpr int64_t kSonarNavStepNs = 100000000LL;

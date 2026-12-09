@@ -17,15 +17,18 @@
 
 #include "bathycore/geo/GeoTiffReader.h"
 #include "bathycore/geo/RasterTiles.h"
+#include "bathycore/model/Hbj.h"
 #include "bathycore/util/FileOpen.h"
 #include "bathycore/util/Json.h"
 #include "bathycore/util/Sha256.h"
 #include "bathycore/util/Text.h"
+#include "bathycore/util/Uuid.h"
 
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
+#include <map>
 #include <system_error>
 
 namespace hb::service {
@@ -124,8 +127,120 @@ bool BuildMosaicProduct(const geo::GeoRaster8& r, ImageryProduct& p, std::string
 void MosaicCatalog::clear() {
   files_.clear();
   list_.clear();
+  sets_.clear();
   dir_.clear();
   session_.clear();
+}
+
+bool LoadSoundingSet(const std::string& path, const std::string& sessionId, bool sessionSimulated, SoundingSet& set,
+                     std::string& err) {
+  namespace model = bathycore::model;
+  set = SoundingSet();
+  model::HbjReader rd;
+  if (!rd.open(path, err)) return false;
+  const model::HbjHeader& h = rd.header();
+  bathycore::util::Json j;
+  std::string perr;
+  if (!bathycore::util::Json::Parse(h.json, j, perr)) {
+    err = Format(Tr("entête JSON illisible : {0}"), {perr});
+    return false;
+  }
+  bathycore::util::Uuid u;
+  if (!bathycore::util::Uuid::Parse(sessionId, u) || u.bytes != h.session) {
+    err = Tr("journal d'une autre session");
+    return false;
+  }
+  const bool simulated = sessionSimulated || h.simulated;
+  std::map<int, size_t> index;
+  for (const auto& st : j["streams"].items()) {
+    SoundingSet::Stream x;
+    x.info.id = static_cast<int>(st["id"].integer());
+    x.info.sensor = st["sensor"].str();
+    x.info.zref = h.zrefDatum ? "datum" : "surface";
+    x.info.simulated = simulated;
+    if (st["chan"].type() == bathycore::util::Json::Number) x.info.chan = static_cast<int>(st["chan"].integer());
+    if (st["f_khz"].type() == bathycore::util::Json::Number) x.info.fkhz = static_cast<int>(st["f_khz"].integer());
+    if (x.info.id < 0 || x.info.id > model::kStreamMax || index.count(x.info.id)) {
+      err = Tr("flux mal décrits dans l'entête");
+      return false;
+    }
+    index[x.info.id] = set.streams.size();
+    set.streams.push_back(x);
+  }
+  // sondes lues par paquets, rangées par flux (ordre du fichier : t croissant dans chaque flux, G5)
+  std::map<int, std::vector<model::Sounding>> per;
+  for (uint64_t first = 0; first < rd.count();) {
+    std::vector<model::Sounding> s;
+    const size_t n = static_cast<size_t>(std::min<uint64_t>(rd.count() - first, 65536));
+    if (!rd.read(first, n, s, err)) return false;
+    for (const auto& x : s) {
+      if (!index.count(x.stream)) {
+        err = Format(Tr("sonde d'un flux absent de l'entête ({0})"), {std::to_string(x.stream)});
+        return false;
+      }
+      per[x.stream].push_back(x);
+    }
+    first += n;
+    set.soundings += n;
+  }
+  for (auto& kv : per) {
+    SoundingSet::Stream& st = set.streams[index[kv.first]];
+    const auto& v = kv.second;
+    double tSpan = 0;
+    for (size_t a = 0; a < v.size(); a += c2::kMaxBatch) {
+      const size_t n = std::min(c2::kMaxBatch, v.size() - a);
+      c2::Soundings m;
+      c2::FromSoundings(v.data() + a, n, h.fieldMask, m);
+      m.session = sessionId;
+      m.stream = kv.first;
+      m.seq = static_cast<int64_t>(st.batches.size()) + 1;
+      m.zref = st.info.zref;
+      m.simulated = simulated;
+      st.batches.push_back(std::move(m));
+      st.tLast.push_back(v[a + n - 1].t_us);
+    }
+    if (v.size() > 1) tSpan = double(v.back().t_us - v.front().t_us) * 1e-6;
+    st.info.rateHz = tSpan > 0 ? double(v.size() - 1) / tSpan : 0.0;
+  }
+  set.file = bathycore::util::U8Path(path).filename().u8string();
+  return true;
+}
+
+bool MosaicCatalog::scanSoundings(const std::string& sonarDir, const bathycore::util::Json& j, bool sessionSimulated,
+                                  Entry& e, std::vector<std::string>* notes) {
+  const bathycore::util::Json& sj = j["soundings"];
+  if (!sj.isObject() || sj["file"].str().empty()) {
+    const bool had = e.set != nullptr;
+    e.set.reset();
+    e.hbjTime = 0;
+    e.hbjSize = -1;
+    return had;
+  }
+  const std::string hbj = (bathycore::util::U8Path(sonarDir) / bathycore::util::U8Path(sj["file"].str())).u8string();
+  const int64_t ht = bathycore::util::FileMTime(hbj), hs = bathycore::util::FileSize(hbj);
+  const std::string rev = sj["sha256"].str().substr(0, 16);
+  if (!e.hbjRetry && ht == e.hbjTime && hs == e.hbjSize && (!e.set || e.set->rev == rev)) return false;
+  e.hbjRetry = false;
+  e.hbjTime = ht;
+  e.hbjSize = hs;
+  const auto drop = [&](const std::string& why) {
+    if (notes) notes->push_back(Format(Tr("sondes {0} écartées : {1}"), {sj["file"].str(), why}));
+    const bool had = e.set != nullptr;
+    e.set.reset();
+    return had;
+  };
+  if (hs < 0) return drop(Tr("fichier introuvable"));
+  const std::string sha = bathycore::util::Sha256::OfFile(hbj);
+  if (sha != sj["sha256"].str()) {
+    e.hbjRetry = true;  // en cours d'écriture ou modifié : relu au prochain passage
+    return drop(Tr("empreinte différente de celle de la recette"));
+  }
+  auto set = std::make_shared<SoundingSet>();
+  std::string err;
+  if (!LoadSoundingSet(hbj, session_, sessionSimulated, *set, err)) return drop(err);
+  set->rev = sha.substr(0, 16);
+  e.set = set;
+  return true;
 }
 
 bool MosaicCatalog::scan(const std::string& sonarDir, const std::string& sessionId, bool sessionSimulated,
@@ -152,7 +267,7 @@ bool MosaicCatalog::scan(const std::string& sonarDir, const std::string& session
   // recettes disparues
   for (auto it = files_.begin(); it != files_.end();) {
     if (!std::binary_search(recipes.begin(), recipes.end(), it->first)) {
-      changed = changed || it->second.product != nullptr;
+      changed = changed || it->second.product != nullptr || it->second.set != nullptr;
       it = files_.erase(it);
     } else {
       ++it;
@@ -172,11 +287,20 @@ bool MosaicCatalog::scan(const std::string& sonarDir, const std::string& session
       continue;
     }
     const bathycore::util::Json& m = j["mosaic"];
-    if (j["session"].str() != sessionId || !m.isObject() || m["file"].str().empty()) {
+    if (j["session"].str() != sessionId) {
       e.recipeTime = rt;
       e.recipeSize = rs;
+      changed = changed || e.product != nullptr || e.set != nullptr;
+      e.product.reset();  // autre session
+      e.set.reset();
+      continue;
+    }
+    changed = scanSoundings(sonarDir, j, sessionSimulated, e, notes) || changed;  // T14f
+    if (!m.isObject() || m["file"].str().empty()) {
+      e.recipeTime = e.hbjRetry ? 0 : rt;
+      e.recipeSize = e.hbjRetry ? -1 : rs;
       changed = changed || e.product != nullptr;
-      e.product.reset();  // autre session, ou recette sans mosaïque
+      e.product.reset();  // recette sans mosaïque
       continue;
     }
     const std::string tif = (bathycore::util::U8Path(sonarDir) / bathycore::util::U8Path(m["file"].str())).u8string();
@@ -229,8 +353,11 @@ bool MosaicCatalog::scan(const std::string& sonarDir, const std::string& session
   }
   if (changed) {
     list_.clear();
-    for (const auto& kv : files_)
+    sets_.clear();
+    for (const auto& kv : files_) {
       if (kv.second.product) list_.push_back(kv.second.product);
+      if (kv.second.set) sets_.push_back(kv.second.set);
+    }
   }
   return changed;
 }

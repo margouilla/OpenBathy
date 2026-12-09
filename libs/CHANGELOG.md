@@ -2,6 +2,19 @@
 
 ## Non publié
 
+### 2026-12-09 — `sonar` : attributs de fond (T14f)
+
+- **`BottomAttributes`** : `ReadBottomAttributes` (voies primaire et DownScan d'un journal), `PingBottom` (un ping),
+  `NormalizeByDepth` : fond lu sur l'image (saut de PersonalDepth puis front à mi-hauteur) contrôlé par la
+  profondeur de l'écran ; `bi` (dB), `e1` (énergie du 1er écho moins le plancher de la colonne d'eau), `e2`
+  (2e écho vers deux fois le fond, au-dessus de sa base) ; DownScan : `bi` seul ; normalisation selon la profondeur
+  (`depth_slope` : pente par blocs de pings, appliquée si significative), valeurs brutes gardées.
+  **`PickStepIndex`** : saut de la colonne d'eau au fond, partagé avec la hauteur de la mosaïque (`SideScan`,
+  résultat inchangé, empreintes T14a identiques).
+- **`Navigation`** : `LeverArmDown` (composante verticale du bras de levier tourné par l'assiette).
+- Essai `sonar` complété (fonds dur et meuble synthétiques, pente injectée, refus) ; `test_sonar --bottom <journal>`
+  (attributs ping par ping).
+
 ### 2026-12-09 — `c2`, `geo`, `net` : tuiles d'imagerie (T14e)
 
 - **`c2`** : messages **`tiles`** (`Tiles`, `TileRef`) et **binaires joints** (`EncodeBinary`, `DecodeBinary` :

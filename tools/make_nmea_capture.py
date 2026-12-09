@@ -182,7 +182,7 @@ def reduce_truth(run_dir: str, set_rel: str, session: str, version: str) -> str:
 LAST_FAULTS = [""]  # défauts injectés de la dernière capture (texte, --defauts)
 LAST_NAV = [""]     # vérité de navigation réduite de la dernière capture (texte, --verite-nav, T14c)
 LAST_LOGS = {}      # journaux sonar de la dernière capture : nom → octets (--journaux, T14c)
-LAST_TARGETS = {}   # vérité des cibles de la dernière capture : truth_targets.csv, truth_sidescan.csv → texte (T14d)
+LAST_TARGETS = {}   # vérité de la dernière capture : truth_targets.csv, truth_sidescan.csv (T14d), truth_seabed.csv (T14f) → texte
 
 
 def reduce_nav(run_dir: str, set_rel: str, session: str, version: str, first_ping=None) -> str:
@@ -262,7 +262,8 @@ def capture(hydrosim: str, set_path: str = SET, session: str = SESSION, duration
                 with open(os.path.join(eng.run_dir, name), "rb") as fh:
                     LAST_LOGS[name] = fh.read()
         LAST_TARGETS.clear()
-        for name in ("truth_targets.csv", "truth_sidescan.csv"):  # cibles du sonar latéral (HydroSim 0.9.3, T14d)
+        # cibles du sonar latéral (HydroSim 0.9.3, T14d) ; nature du fond sous chaque ping (HydroSim 0.9.4, T14f)
+        for name in ("truth_targets.csv", "truth_sidescan.csv", "truth_seabed.csv"):
             path = os.path.join(eng.run_dir, name)
             if os.path.exists(path):
                 with open(path, encoding="utf-8", newline="") as fh:

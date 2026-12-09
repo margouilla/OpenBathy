@@ -270,3 +270,30 @@ T14f peut passer avant T14d si l'auteur préfère les attributs à la mosaïque.
   une session à part.
 - **2026-12-09** : CI de T14e (commits `fc7ea74`, `c314128` : essai `geo` corrigé pour i686, comparaison en quanta
   entiers sous x87) : **9 plateformes vertes, macOS compris** (run 48364345197). T14e clos en attendant Q50.
+- **2026-12-09** : Q50 : recommandations acceptées par l'auteur (commit `df7777c`) ; f 2 appliqué avec T14f : l'import
+  d'imagerie de BathyView ne cherche plus de fond quand le GeoTIFF déclare `GDAL_NODATA` ; l'essai T14e compare les
+  tuiles reçues à l'import par défaut (sans `noBackground`).
+- **2026-12-09** : **T14f fait** (sans rien changer à HydroSim, à ses sets ni à PersonalDepth). Prérequis vérifié :
+  HydroSim 0.9.4, `truth_seabed.csv`, set `essai_fond_sl.json` (vase / roche). `libs/sonar/BottomAttributes` :
+  fond lu sur l'image du ping (saut de PersonalDepth, `PickStepIndex`, partagé avec la mosaïque, puis front à
+  mi-hauteur), écarté s'il s'éloigne de la profondeur de l'écran de plus de max(0,3 m ; 10 %) ; `bi` (moyenne de
+  l'amplitude sur 0,10 m, dB), `e1` (énergie sur 0,20 m moins le plancher de la colonne d'eau), `e2` (amplitude
+  du 2e écho vers deux fois le fond moins celle juste avant, au carré ; absent hors de l'image), DownScan : `bi`
+  seul ; normalisation `depth_slope` (pente en dB par décade de profondeur, mesurée par blocs de 30 pings,
+  appliquée si plus de 3 σ ; valeurs brutes recalculables). `hydrobridge sonar --sondes` : sondes des voies 0 et 2
+  (profondeur de l'écran + immersion et bras de levier du sondeur du registre qui a servi au recalage − pilonnement,
+  composante verticale de l'assiette comme la recette « direct »), `.sondes.hbj` (masque bits 2 à 6, flux 3000 à
+  4095), recette 0.3 (objet `soundings`) ; servies comme flux de la session (`status.streams`, `fetch`, `resume`,
+  poussées aux abonnés de « soundings » ; en rejeu servi, après la session). BathyView : couches d'imagerie
+  « Intensité du fond » (`bi`) et « Dureté du fond » (10·log10 `e1`), une par flux, moyenne par maille de 2 m,
+  étirement 2 – 98 %, en direct et à l'import d'un `.hbj`, converties avec la session. Données d'essai :
+  `tools/make_t14f_data.py` (copie réduite du set, journal .sl2 primaire 1024 et DownScan 512 échantillons,
+  1,1 Mo). **Mesures** (essai `hydrobridge_sonar_soundings`, 615 pings par voie, 332 sur vase, 283 sur roche) :
+  corrélation avec la dureté vraie **0,939 (`bi`) et 0,949 (`e1`) sur la voie primaire**, **0,781 (`bi`) sur la
+  DownScan** ; séparation des classes 5,4 σ, 6,0 σ et 2,5 σ ; pings mal classés au seuil médian 4, 0 et 60 sur 615 ;
+  `e2` mesuré sur 32 des 39 pings où le double écho est dans l'échelle (vase peu profonde), jamais ailleurs ;
+  journal complet (1 920 échantillons, `.sl2` et `.sl3`) : 0,96 et 0,97 (primaire), 0,84 et 0,85 (DownScan).
+  Position des sondes à l'empreinte vraie : 0,95 m en médiane (bruit GNSS du set 0,6 m) ; profondeur −0,17 m en
+  médiane (premier retour du faisceau de 20° sur les pentes des hauts-fonds). `.hbj` relu par `tools/hbj.py` et
+  son export CSV par `tools/check_csv.py`. Empreintes T14a inchangées. Questions visibles : A-VALIDER **Q51**.
+  Étape suivante : **T14g** (échogramme en relecture, Q46 b).

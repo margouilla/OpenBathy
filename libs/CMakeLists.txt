@@ -146,11 +146,13 @@ add_library(bathycore_sonar STATIC
   sonar/include/bathycore/sonar/SideScan.h
   sonar/include/bathycore/sonar/TimeAlign.h
   sonar/include/bathycore/sonar/Navigation.h
+  sonar/include/bathycore/sonar/BottomAttributes.h
   sonar/src/SonarLog.cpp
   sonar/src/LogDepths.cpp
   sonar/src/SideScan.cpp
   sonar/src/TimeAlign.cpp
-  sonar/src/Navigation.cpp)
+  sonar/src/Navigation.cpp
+  sonar/src/BottomAttributes.cpp)
 target_include_directories(bathycore_sonar PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/sonar/include)
 target_link_libraries(bathycore_sonar PUBLIC bathycore::util bathycore::geo)
 set_target_properties(bathycore_sonar PROPERTIES POSITION_INDEPENDENT_CODE ON

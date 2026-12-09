@@ -20,7 +20,8 @@
 // emprise ou d'une partie ; contacts : pas encore, fetch_end seul) → messages `replay` + `req`, puis fetch_end ;
 // produits d'imagerie (T14e, setProducts) : listés dans `status.products`, tuiles poussées aux clients abonnés à
 // « tiles » (texte et binaires joints d'un seul envoi, aussi vite que la file du client le permet ; en rejeu servi,
-// une fois la session rejouée) ; status à chaque changement (au plus une fois
+// une fois la session rejouée) ; sondes des journaux d'écran (T14f, setSoundingSets) : flux en plus de la session,
+// servis de même ; status à chaque changement (au plus une fois
 // toutes les 5 s pour une hausse de order_refused) ; journal toutes les 5 s ; session_end à la fin d'un
 // enregistrement.
 // Le service vit plus longtemps qu'un enregistrement (T05, A-VALIDER Q23) : sans enregistrement, `status.state` =
@@ -142,7 +143,12 @@ class Service {
   // nouveaux ou recalculés (`rev`) : tuiles poussées aux clients abonnés à « tiles » ; status envoyé
   bool setProducts(const std::string& session, std::vector<std::shared_ptr<const ImageryProduct>> list);
   std::vector<std::shared_ptr<const ImageryProduct>> products() const;
-  // Des tuiles restent à envoyer à un client
+  // Sondes des journaux d'écran de la session `session` (T14f, setSoundingSets ; celle du service, sinon refusé) :
+  // remplacent les précédentes ; listées dans `status.streams`, servies par fetch / resume ; flux nouveaux poussés
+  // aux clients abonnés à « soundings » (en rejeu servi : une fois la session rejouée) ; status envoyé
+  bool setSoundingSets(const std::string& session, std::vector<std::shared_ptr<const SoundingSet>> list);
+  std::vector<std::shared_ptr<const SoundingSet>> soundingSets() const;
+  // Des tuiles ou des sondes de journaux d'écran restent à envoyer à un client
   bool tilesPending() const;
   // Envoi aux clients qui ont fait hello en s'abonnant à `topic`
   void publish(const std::string& topic, const std::string& text);

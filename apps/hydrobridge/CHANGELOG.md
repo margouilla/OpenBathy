@@ -2,6 +2,26 @@
 
 ## Non publié
 
+### 2026-12-09 — sondes des journaux d'écran avec les attributs de fond (T14f)
+
+- **`sonar --sondes`** (`--soundings`) : sondes des voies primaire et DownScan du journal (profondeur de l'écran),
+  placées avec la navigation de HydroBridge à l'heure recalée (bras de levier et immersion du sondeur du registre
+  qui a servi au recalage, ou `--levier` ; pilonnement et assiette comme la recette « direct » ; repli : position
+  du journal, avec avertissement ; immersion inconnue : sondes douteuses), avec les **attributs de fond** `bi`,
+  `e1`, `e2` de `libs/sonar` (normalisés selon la profondeur quand la pente est significative), écrites dans
+  `<journal>[_SIMULATION].sondes.hbj` (colonnes `bi`, `e1`, `e2`, `chan`, `f_khz`) ; recette « sonar » 0.3 (objet
+  `soundings` : fichier, empreinte, navigation, bras de levier, immersion, méthode, fenêtres, pente par voie) ; une
+  recette reprise garde la mosaïque ou les sondes déjà calculées. Refus sans `--remplacer` si le journal de sondes
+  existe ; un journal remplacé prend de nouveaux identifiants de flux.
+- **Servies à BathyView** (contrat C2 v0.19) : flux en plus de ceux de la session (`status.streams` avec voie et
+  fréquence, `fetch`, `resume`, poussés aux abonnés de « soundings ») par le service (dossier `sonar` relu toutes
+  les 5 s) et par `rejeu --servir` (une fois la session rejouée).
+- Messages en anglais et en russe ; aide ; `ligne-de-commande.md` et `command-line.md`. Forme de la commande, noms
+  et textes : A-VALIDER **Q51** (recommandations appliquées en attendant).
+- Mesure sur le set de nature du fond de HydroSim (essai `hydrobridge_sonar_soundings`) : corrélation avec la
+  dureté vraie 0,94 (`bi`) et 0,95 (`e1`) sur la voie primaire, 0,78 (`bi`) sur la DownScan ; sondes à 0,95 m de
+  l'empreinte vraie en médiane. Nouvel outil `tools/make_t14f_data.py`.
+
 ### 2026-12-09 — mosaïque du sonar latéral envoyée à BathyView en tuiles (T14e)
 
 - **Messages `tiles`** (contrat C2 v0.18) : les mosaïques calculées par `sonar --mosaique` pour la session sont

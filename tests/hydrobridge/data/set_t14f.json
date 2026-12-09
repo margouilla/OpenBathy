@@ -1,0 +1,282 @@
+{
+  "schema": "hydrosim-set/1",
+  "name": "Essai T14f",
+  "description": "OpenBathy T14f (sondes d'un journal d'écran avec les attributs de fond) : copie réduite du set essai_fond_sl.json de HydroSim 0.9.4 (tools/make_t14f_data.py) ; dorsale NMEA 2000 lue en YD RAW (HS75, profondeur du HDS) ; journal .sl2 du HDS PRO réduit aux voies primaire (1024 échantillons) et DownScan (512), table PACKET changée en mémoire par l'outil. Données SIMULÉES.",
+  "catalog": "data/marine_equipments.db",
+  "seed": 2026,
+  "simulation": {
+    "start_utc": "2026-11-26T10:00:00Z",
+    "time_scale": 1.0,
+    "truth_nav_rate_hz": 10.0,
+    "announce_simulation": true,
+    "truth_seabed": true
+  },
+  "vessel": {
+    "name": "Vedette virtuelle 9 m",
+    "waterline_z_m": 0.4,
+    "motion": {
+      "roll_amp_deg": 3.0,
+      "roll_period_s": 6.5,
+      "pitch_amp_deg": 1.5,
+      "pitch_period_s": 5.2,
+      "heave_amp_m": 0.25,
+      "heave_period_s": 5.8,
+      "yaw_amp_deg": 1.0,
+      "yaw_period_s": 12.0
+    }
+  },
+  "trajectory": {
+    "type": "lawnmower",
+    "origin": {
+      "lat": 48.38012,
+      "lon": -4.49231
+    },
+    "line_heading_deg": 90.0,
+    "line_length_m": 280.0,
+    "line_spacing_m": 20.0,
+    "lines": 2,
+    "turn_radius_m": 10.0,
+    "speed_kn": 6.0,
+    "crab_deg": 0.0
+  },
+  "environment": {
+    "bathymetry": {
+      "type": "analytic",
+      "base_depth_m": 16.0,
+      "slope_north": 0.0,
+      "slope_east": 0.0,
+      "dunes": {
+        "amplitude_m": 0.4,
+        "wavelength_m": 40.0,
+        "crest_direction_deg": 20.0,
+        "modulation_wavelength_m": 250.0
+      },
+      "shoals": [
+        {
+          "north_m": -10.0,
+          "east_m": 70.0,
+          "height_m": 15.5,
+          "radius_m": 30.0
+        },
+        {
+          "north_m": -10.0,
+          "east_m": 210.0,
+          "height_m": 9.0,
+          "radius_m": 30.0
+        }
+      ]
+    },
+    "tide": {
+      "z0_m": 1.5,
+      "constituents": [
+        {
+          "name": "M2",
+          "amplitude_m": 0.5,
+          "period_h": 12.4206,
+          "phase_deg": 90.0
+        }
+      ]
+    },
+    "water_temperature_c": 14.0,
+    "sound_speed_mps": 1500.0,
+    "geoid_separation_m": 51.0,
+    "magnetic_variation_deg": -1.2,
+    "seabed": {
+      "type": "zones",
+      "default_class": "mud",
+      "zones": [
+        {
+          "class": "rock",
+          "polygon": [
+            [
+              48.3806596,
+              -4.49042
+            ],
+            [
+              48.3806596,
+              -4.4869101
+            ],
+            [
+              48.3792207,
+              -4.4869101
+            ],
+            [
+              48.3792207,
+              -4.49042
+            ]
+          ]
+        }
+      ]
+    }
+  },
+  "networks": [
+    {
+      "id": "n2k",
+      "type": "nmea2000",
+      "name": "Dorsale NMEA 2000"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "ydwg_udp",
+      "format": "yd_raw",
+      "network": "n2k",
+      "name": "Passerelle Yacht Devices (RAW)",
+      "transport": {
+        "type": "udp",
+        "host": "127.0.0.1",
+        "port": 1457
+      }
+    },
+    {
+      "id": "hds_sl2",
+      "format": "sl2",
+      "name": "Journal HDS PRO (.sl2 : primaire, DownScan, latéral)",
+      "transport": {
+        "type": "file",
+        "path": "hds_t14f.sl2"
+      }
+    }
+  ],
+  "devices": [
+    {
+      "id": "hs75",
+      "equipment_id": "simrad_hs75_unit",
+      "name": "Compas satellitaire HS75",
+      "mount": {
+        "lever_arm_m": [
+          0.5,
+          0.0,
+          -2.8
+        ],
+        "angles_deg": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "accuracy": {
+        "position_sigma_m": 0.6,
+        "hdop": 0.7,
+        "pdop": 1.2,
+        "satellites": 18,
+        "fix_quality": 2,
+        "heading_sigma_deg": 0.05,
+        "attitude_sigma_deg": 0.05,
+        "heave_sigma_m": 0.03,
+        "sog_sigma_mps": 0.02,
+        "cog_sigma_deg": 0.2
+      },
+      "faults": {
+        "gnss_outages": []
+      },
+      "connections": [
+        {
+          "protocol": "nmea2000",
+          "network": "n2k",
+          "address": 10,
+          "instance": 0,
+          "messages": [
+            {
+              "code": "127250",
+              "rate_hz": 5.0
+            },
+            {
+              "code": "127257",
+              "rate_hz": 5.0
+            },
+            {
+              "code": "127252",
+              "rate_hz": 5.0
+            },
+            {
+              "code": "129025",
+              "rate_hz": 5.0
+            },
+            {
+              "code": "129026",
+              "rate_hz": 2.0
+            },
+            {
+              "code": "129029",
+              "rate_hz": 1.0
+            }
+          ],
+          "lag_s": 0.02
+        }
+      ]
+    },
+    {
+      "id": "hds",
+      "equipment_id": "lowrance_hds_pro",
+      "name": "Combiné Lowrance HDS PRO",
+      "position_source": "hs75",
+      "mount": {
+        "lever_arm_m": [
+          -1.0,
+          0.0,
+          -1.0
+        ],
+        "angles_deg": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "transducer": {
+        "lever_arm_m": [
+          -3.0,
+          -0.4,
+          0.9
+        ],
+        "angles_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "beam_angle_deg": 20.0,
+        "dpt_offset_m": 0.5,
+        "max_range_m": 300.0
+      },
+      "accuracy": {
+        "depth_sigma_m": 0.05,
+        "depth_sigma_rel": 0.003
+      },
+      "connections": [
+        {
+          "protocol": "file_recording",
+          "output": "hds_sl2",
+          "ping_rate_hz": 3.0,
+          "samples": 1920,
+          "channels": [
+            {
+              "channel": "primary",
+              "frequency_khz": 200,
+              "beam_angle_deg": 20
+            },
+            {
+              "channel": "downscan",
+              "frequency_khz": 455,
+              "beam_angle_deg": 2
+            }
+          ],
+          "bytes_per_sounding": 3200
+        },
+        {
+          "protocol": "nmea2000",
+          "network": "n2k",
+          "address": 2,
+          "messages": [
+            {
+              "code": "128267",
+              "rate_hz": 5.0
+            }
+          ],
+          "instance": 0,
+          "lag_s": 0.05
+        }
+      ]
+    }
+  ],
+  "layout": {}
+}

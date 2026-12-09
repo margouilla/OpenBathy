@@ -260,6 +260,11 @@ struct Client::Impl {
       l.stream = x.stream;
       l.thu = x.thu;
       l.tvu = x.tvu;
+      l.bi = x.bi;
+      l.e1 = x.e1;
+      l.e2 = x.e2;
+      l.fkhz = x.f_khz;
+      l.chan = x.chan;
       data.push_back(l);
     }
     v.received += s.size();

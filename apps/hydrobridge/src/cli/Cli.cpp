@@ -77,6 +77,7 @@ const std::vector<OptSpec>& Options() {
       {"mosaique", false, {"--mosaique", "--mosaïque", "--mosaic"}},  // sonar (T14d, A-VALIDER Q48)
       {"levier", true, {"--levier", "--lever-arm"}},
       {"pixel", true, {"--pixel"}},
+      {"sondes", false, {"--sondes", "--soundings"}},  // sonar (T14f, A-VALIDER Q51)
   };
   return v;
 }
@@ -150,6 +151,7 @@ void HelpGeneral(const CliContext& c) {
   c.out(Tr("  export   écrit les sondes d'un journal en CSV (lisible par BathyView)"));
   c.out(Tr("  sonar    recale l'heure des journaux sonar d'écran (.sl2, .sl3) sur la navigation d'une session"));
   c.out(Tr("           ; --mosaique : mosaïque du sonar latéral en GeoTIFF"));
+  c.out(Tr("           ; --sondes : sondes du journal avec les attributs de fond (.hbj)"));
   c.out(Tr("option de toutes les commandes : --langue fr|en|ru"));
 }
 
@@ -170,6 +172,7 @@ void HelpReplay(const CliContext& c) {
   c.out(Tr("                       vers OpenCPN (réseau et renvoi de la configuration) ; Ctrl+C pour arrêter"));
   c.out(Tr("                       mosaïques du sonar latéral de la session (sonar --mosaique) envoyées en tuiles"));
   c.out(Tr("                       à BathyView une fois la session rejouée"));
+  c.out(Tr("                       sondes des journaux d'écran (sonar --sondes) envoyées de même"));
   c.out(Tr("  --vitesse <x>        rythme du rejeu servi : 1 = celui d'origine (0,1 à 100)"));
   c.out(Tr("  --pashr <connexion>=<variante>"));
   c.out(Tr("                       variante de $PASHR essayée pour ce rejeu (novatel, sbg, sbg_wassp) au lieu de"));
@@ -936,7 +939,7 @@ int CmdReplayServe(const Parsed& p, const CliContext& c, const RawSessionInfo& s
   if (fwd.enabled) c.out(Format(Tr("navigation renvoyée vers OpenCPN : UDP {0}"), {fs0.destination}));
   else c.out(Tr("navigation non renvoyée vers OpenCPN (renvoi désactivé dans la configuration)"));
   // mosaïques du sonar latéral de la session (T14e : `sonar --mosaique`, dossier <session>/sonar) : tuiles servies
-  // une fois la session rejouée
+  // une fois la session rejouée ; sondes des journaux d'écran (T14f : `sonar --sondes`) de même
   {
     service::MosaicCatalog cat;
     std::vector<std::string> notes;
@@ -952,6 +955,11 @@ int CmdReplayServe(const Parsed& p, const CliContext& c, const RawSessionInfo& s
                    {pr->tifName, std::to_string(pr->info.tiles), std::to_string(pr->info.level), std::string(mb)}));
     }
     if (!cat.products().empty()) svc.setProducts(svc.session(), cat.products());
+    // sondes des journaux d'écran (T14f : `sonar --sondes`) : servies de même, une fois la session rejouée
+    for (const auto& set : cat.soundingSets())
+      c.out(Format(Tr("sondes d'un journal d'écran servies après le rejeu : {0}, {1} sondes"),
+                   {set->file, std::to_string(set->soundings)}));
+    if (!cat.soundingSets().empty()) svc.setSoundingSets(svc.session(), cat.soundingSets());
   }
   if (s.simulated) c.out(Tr("SIMULATION : données simulées (HydroSim)"));
   c.out(Tr("Ctrl+C pour arrêter"));
@@ -972,7 +980,7 @@ int CmdReplayServe(const Parsed& p, const CliContext& c, const RawSessionInfo& s
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   // tuiles des mosaïques : envoyées aux clients connectés avant la fin de session (un client trop lent est fermé
   // par la file du WebSocket : l'attente finit)
-  if (!interrupted && !svc.products().empty()) {
+  if (!interrupted && (!svc.products().empty() || !svc.soundingSets().empty())) {
     std::this_thread::sleep_for(std::chrono::milliseconds(200));  // tuiles mises en file au passage suivant
     while (svc.tilesPending() && !(c.stop && c.stop->load()))
       std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -1050,11 +1058,15 @@ int CmdSonar(const Parsed& p, const CliContext& c) {
   cmd.outDir = p.get("sortie");
   cmd.replace = p.has("remplacer");
   cmd.mosaic = p.has("mosaique");
-  for (const char* k : {"levier", "pixel"})
-    if (p.has(k) && !cmd.mosaic) {
-      c.err(Format(Tr("--{0} s'emploie seulement avec --mosaique"), {k}));
-      return kUsage;
-    }
+  cmd.soundings = p.has("sondes");
+  if (p.has("pixel") && !cmd.mosaic) {
+    c.err(Format(Tr("--{0} s'emploie seulement avec --mosaique"), {"pixel"}));
+    return kUsage;
+  }
+  if (p.has("levier") && !cmd.mosaic && !cmd.soundings) {
+    c.err(Tr("--levier s'emploie seulement avec --mosaique ou --sondes"));
+    return kUsage;
+  }
   if (p.has("levier")) {
     if (!ParseLever(p.get("levier"), cmd.lever)) {
       c.err(Format(Tr("--levier : trois distances en mètres attendues, « avant;tribord;bas » : {0}"), {p.get("levier")}));

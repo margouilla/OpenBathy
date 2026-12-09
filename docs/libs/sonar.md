@@ -6,7 +6,7 @@ tâche T14a ([`../hydrobridge/taches/T14-v2-sonar.md`](../hydrobridge/taches/T14
 BathyView (venu de PersonalDepth) repris **à l'identique**, pour servir aussi à HydroBridge en V2 (conception de
 HydroBridge v0.3, § 7.2 à § 7.4).
 
-## Contenu (T14a, T14b, T14c, T14d)
+## Contenu (T14a à T14d, T14f)
 
 | En-tête | Fonctions | Ce qu'elles font |
 |---|---|---|
@@ -16,6 +16,8 @@ HydroBridge v0.3, § 7.2 à § 7.4).
 | | `EstimateSideScanOffset` | décalage sonde / antenne (avant, tribord) par corrélation de l'imagerie de lignes de sens opposés |
 | `bathycore/sonar/TimeAlign.h` | `ReadLogPings`, `AlignLogTime`, `TimeAlignResult`, `TimeAlignOptions` | **recalage de l'heure d'un journal** sur l'heure GNSS d'une navigation de référence (T14c) : décalage, dérive, qualité, essais et avertissements ; voir ci-dessous |
 | `bathycore/sonar/Navigation.h` | `PingNavigation`, `NavState`, `LogNavigation`, `TrackNavigation`, `TrackPoint`, `LeverArmNE` | **navigation des pings** (T14d) : position, cap, roulis, tangage à l'heure d'un ping ; navigation du journal ou piste donnée (HydroBridge) ; bras de levier tourné ; voir ci-dessous |
+| `bathycore/sonar/Navigation.h` | `LeverArmDown` | composante verticale du bras de levier tourné par l'assiette (T14f, sondes du journal) |
+| `bathycore/sonar/BottomAttributes.h` | `ReadBottomAttributes`, `PingBottom`, `PickStepIndex`, `NormalizeByDepth`, `BottomOptions`, `BottomPing`, `BottomChannel`, `BottomResult` | **attributs de fond** (T14f) des voies primaire et DownScan : fond lu sur l'image et contrôlé par la profondeur de l'écran, `bi`, `e1`, `e2`, normalisation selon la profondeur ; voir ci-dessous |
 | `bathycore/sonar/SideScan.h` | `MosaicToRaster`, `SideScanPingTrack` | image 8 bits de la mosaïque pour un GeoTIFF (`libs/geo`) ; position du transducteur de chaque ping (`keepTrack`) |
 
 Formats lus : `.sl2` et `.sl3`, par `SonarLog` seulement (`LogDepths` et `SideScan` s'appuient dessus depuis T14b).
@@ -113,6 +115,33 @@ deux navigations. `placePing` limite les pings placés (heure du journal) sans c
 `pixel / kDegM` en latitude, `pixel / (kDegM · cos lat0)` en longitude) ; l'image en reprend les pixels un pour un,
 sur l'emprise des pixels remplis, niveaux 1 à 255 par l'étirement de la mosaïque (`lo`, `hi`), 0 = sans donnée.
 
+## `BottomAttributes` : intensité et dureté du fond (T14f)
+
+Une seule implémentation pour HydroBridge (`sonar --sondes`) et tout autre appelant (A-VALIDER Q46 c, d). Amplitude
+`a` = octet / 255 ; fenêtres en mètres (`BottomOptions`) :
+
+- **fond lu sur l'image** : saut de la colonne d'eau au fond par l'algorithme de PersonalDepth (`PickStepIndex`,
+  partagé avec la hauteur de la mosaïque, résultat inchangé), puis front montant à mi-hauteur du saut ; **contrôle
+  par la profondeur de l'écran** : écarté (`kDisagree`) s'il s'en éloigne de plus de max(0,3 m ; 10 %) ; sans
+  profondeur de l'écran : `kNoDepth` ; sans saut net : `kNoPick` ;
+- **`bi`** (dB) = 20·log10 de la moyenne de `a` sur [fond, fond + 0,10 m] ;
+- **`e1`** = moyenne de `a²` sur [fond, fond + 0,20 m] moins le plancher de la colonne d'eau (médiane de `a²` entre
+  0,5 et 0,9 fois le fond) ;
+- **`e2`** = (moyenne de `a` sur [2·fond − 0,05 ; 2·fond + 0,30 m] moins celle des 0,25 m juste avant)², la
+  soustraction faite sur l'amplitude (la queue du premier écho, longue sur fond meuble, ne compte pas) ; absent si
+  la fenêtre sort de l'image (échelle trop courte : profondeur au-delà d'environ 3 m sur HydroSim) ;
+- **DownScan** : `bi` seul (faisceau étroit, pas de second écho exploitable) ;
+- **normalisation** (Q46 d 1, étape nommée `depth_slope`) : par voie, pente (dB par décade de profondeur) de
+  chaque attribut mesurée dans des blocs de 30 pings consécutifs (coupés aux trous de plus de 10 s : un bloc ne
+  mélange pas deux natures de fond éloignées), trois passes avec rejet à 4 σ (écart médian absolu) ; appliquée
+  seulement si elle dépasse 3 σ ; chaque ping est ramené à la profondeur médiane de la voie. Les valeurs brutes
+  restent dans `BottomPing` et se recalculent depuis le journal. Le gain de l'écran n'est pas dans le journal :
+  il n'est pas corrigé (à comparer pour un même sondeur, une même voie et les mêmes réglages).
+
+`test_sonar --bottom <journal>` écrit les attributs ping par ping (outil de mesure). Sur le set de nature du fond de
+HydroSim 0.9.4 (journal complet), corrélation avec la dureté vraie : voie primaire 0,96 (`bi`) et 0,97 (`e1`),
+DownScan 0,84 (`bi`) ; pente selon la profondeur non significative (HydroSim n'applique pas de gain).
+
 ## Ce qui reste dans BathyView (et pourquoi)
 
 | Fonction | Raison |
@@ -150,7 +179,13 @@ BathyView garde ses noms (`pd::BuildSideScanMosaic`, `pd::TrackSample`…) par d
   exacte de l'antenne et le bras de levier : transducteur de chaque ping à moins de 1 cm, écart au fond vrai 4,9
   contre 15,3 avec la navigation du journal ; navigation du journal donnée explicitement = chemin d'avant T14d ;
   piste partielle (pings écartés) et vide (refus) ; `MosaicToRaster` (pas, emprise, niveaux, chaque pixel à sa
-  place). Essai de la commande avec HydroSim : `tests/hydrobridge/test_sonar_mosaic.cpp`.
+  place). Essai de la commande avec HydroSim : `tests/hydrobridge/test_sonar_mosaic.cpp` ;
+- attributs de fond (T14f), journaux synthétiques (`WriteSl2Bottom` : échos d'un fond dur ou meuble, second écho,
+  pente en dB par décade injectée) : fond lu à 2 échantillons près, fond dur au-dessus du meuble pour `bi`, `e1`
+  et `e2`, DownScan sans `e1` ni `e2`, `e2` hors échelle, refus (désaccord avec l'écran, sans profondeur, image
+  plate ou nulle) ; 640 pings de 5 à 15 m : pente retrouvée à 3 dB par décade près quand elle est injectée, non
+  significative sinon, classes séparées de plus de 3 σ ; valeurs brutes sans normalisation. Essai de la commande avec
+  HydroSim : `tests/hydrobridge/test_sonar_soundings.cpp`.
 
 `tools/sonarlog_check.py` (essai CTest `sonar_sllib`) : `test_sonar --dump` écrit chaque trame lue par `SonarLog` ;
 l'outil compare chaque champ à **sllib** (lecteur Python de `hydrosim sonarlog`) sur les journaux de
@@ -162,4 +197,4 @@ trouvé : variable CMake `OPENBATHY_HYDROSIM`, sinon dossier `HydroSim` voisin d
 
 Plan et découpage : tâche T14, section « Plan ». En bref : lecteur unique `SonarLog` ping par ping (T14b, fait),
 recalage journal ↔ navigation (T14c, fait), mosaïque avec la navigation de HydroBridge (T14d, fait), tuiles `tiles` vers
-BathyView (T14e), attributs de fond `bi`, `e1`, `e2` (T14f), échogramme (T14g).
+BathyView (T14e, fait), attributs de fond `bi`, `e1`, `e2` (T14f, fait), échogramme (T14g).

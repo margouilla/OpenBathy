@@ -95,6 +95,10 @@ bool AnalyzeImagery(const std::string& path, const ImageryOptions& o, ImageryInf
   } else if (!std::isnan(o.background)) {
     info.hasBackground = true;
     info.background = o.background;
+  } else if (G.hasNoData) {
+    // valeur sans donnée déclarée (GDAL_NODATA, mosaïques de HydroBridge) : le hors levé est déjà marqué, pas de
+    // fond cherché (A-VALIDER Q50 f 2) ; l'import garde alors toutes les autres valeurs, comme les tuiles reçues
+    info.hasBackground = false;
   } else {
     size_t nb = 0, nLo = 0, nHi = 0;
     for (float b : border) {

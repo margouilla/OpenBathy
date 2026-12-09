@@ -35,6 +35,7 @@
 #include "core/BathyDb.h"
 #include "core/BathyLayer.h"
 #include "core/ColorRamp.h"
+#include "core/BottomLayers.h"
 #include "core/HbjCloud.h"
 #include "core/LiveGrid.h"
 #include "core/TideFES.h"
@@ -541,6 +542,30 @@ class BathyView_pi : public opencpn_plugin_118 {
   std::shared_ptr<LiveImgJobResult> m_liveImgJob;
   void LiveImageryIntake(const bathycore::c2::ClientView& v);
   void LiveImageryTick();
+  // Couches d'attributs de fond du direct (T14f, A-VALIDER Q46 c) : sondes reçues aux colonnes bi / e1 (journaux
+  // d'écran servis par HydroBridge), une couche d'imagerie par flux et par attribut, recalculée en entier
+  struct LiveBottomState {
+    pd::BottomLayer layer;
+    size_t stored = 0;         // sondes de la couche déjà rangées
+    int64_t sourceId = 0;      // source rangée (0 : pas encore)
+    bool removed = false;      // source supprimée par l'utilisateur : plus mise à jour
+    bool converted = false;    // session convertie : source normale « HydroBridge »
+    std::string error;
+    wxLongLong lastAddMs = 0, lastTryMs = 0;
+  };
+  std::vector<LiveBottomState> m_liveBottom;
+  struct LiveBottomJob {
+    std::string session;
+    int stream = 0, attr = 0;
+    size_t samples = 0;
+    bool done = false, ok = false, convert = false;
+    int64_t id = 0;
+    std::string err;
+  };
+  std::shared_ptr<LiveBottomJob> m_liveBottomJob;
+  void LiveBottomIntake(const bathycore::c2::ClientView& v, const std::vector<bathycore::c2::LiveSounding>& add,
+                        const std::string& session, bool simulated);
+  void LiveBottomTick();
   // Journaux de HydroBridge (T07b) : une tâche à la fois — lecture (et réception de la session) dans le fil de la
   // base, marée sur le fil principal, puis import
   struct HbjRead {
@@ -558,7 +583,8 @@ class BathyView_pi : public opencpn_plugin_118 {
     std::string session;          // session attendue (conversion)
     bool confirmed = false;       // session simulée : conversion confirmée
     bool noFetch = false;         // HydroBridge déjà essayé
-    int stage = 0;                // 0 lecture à lancer, 1 lecture, 2 marée, 3 import à lancer, 4 import
+    int stage = 0;                // 0 lecture à lancer, 1 lecture, 2 marée, 3 import à lancer, 4 import,
+                                  // 5 couches d'attributs de fond (T14f)
     std::shared_ptr<HbjRead> rd;
     int tide = -1;                // 0 sans marée, 1 zéro des cartes
     std::string tideLabel;

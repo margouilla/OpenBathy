@@ -395,6 +395,15 @@ if(HB_BUILD_TESTS)
   add_test(NAME hydrobridge_sonar_tiles COMMAND test_sonar_tiles --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_sonar_tiles
     --capture ${_hb_d}/hydrosim_n2k_t14d.tsv --log ${_hb_d}/simule_hds_t14d.sl2)
   set_tests_properties(hydrobridge_sonar_tiles PROPERTIES TIMEOUT 600)
+  # sondes d'un journal d'écran avec les attributs de fond (T14f) : set de nature du fond de HydroSim, réduit ;
+  # attributs comparés à la dureté vraie ; journal et export CSV copiés pour tools/check_csv.py et tools/hbj.py
+  add_executable(test_sonar_soundings ${OPENBATHY_ROOT}/tests/hydrobridge/test_sonar_soundings.cpp)
+  target_link_libraries(test_sonar_soundings PRIVATE hb_cli)
+  set(_hb_sondes_fixture ${CMAKE_CURRENT_BINARY_DIR}/sondes_csv)
+  add_test(NAME hydrobridge_sonar_soundings COMMAND test_sonar_soundings
+    --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_sonar_soundings --capture ${_hb_d}/hydrosim_n2k_t14f.tsv
+    --fond ${_hb_d}/hydrosim_fond_t14f.tsv --log ${_hb_d}/simule_hds_t14f.sl2 --fixture ${_hb_sondes_fixture})
+  set_tests_properties(hydrobridge_sonar_soundings PROPERTIES TIMEOUT 600 FIXTURES_SETUP hb_sondes_csv)
 
   # page web : syntaxe du JavaScript (Node.js, s'il est là ; présent sur les machines de la CI)
   find_program(HB_NODE NAMES node nodejs DOC "Node.js, facultatif (essai hydrobridge_page_js)")
@@ -500,5 +509,13 @@ if(HB_BUILD_TESTS)
       COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/check_csv.py
               --hbj ${_hb_cli_fixture}/fixe.hbj --csv ${OPENBATHY_ROOT}/tests/hydrobridge/data/export_attendu.csv)
     set_tests_properties(hydrobridge_cli_csv_fixe PROPERTIES FIXTURES_REQUIRED hb_cli_csv)
+    # essais croisés des sondes d'un journal d'écran (T14f) : export CSV comparé au .hbj lu par tools/hbj.py ;
+    # ordre des sondes dans chaque flux (G5)
+    add_test(NAME hydrobridge_sondes_csv
+      COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/check_csv.py
+              --hbj ${_hb_sondes_fixture}/sondes.hbj --csv ${_hb_sondes_fixture}/sondes_SIMULATION.csv)
+    add_test(NAME hydrobridge_sondes_hbj
+      COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/hbj.py check ${_hb_sondes_fixture}/sondes.hbj)
+    set_tests_properties(hydrobridge_sondes_csv hydrobridge_sondes_hbj PROPERTIES FIXTURES_REQUIRED hb_sondes_csv)
   endif()
 endif()

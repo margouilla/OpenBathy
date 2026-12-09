@@ -196,6 +196,87 @@ inline bool WriteSl2Depths(const std::string& path) {
   return WriteAll(path, F);
 }
 
+// ---- attributs de fond (T14f) : écho de fond synthétique (modèle propre aux essais, pas celui de HydroSim)
+// a(r) = bruit + niveau × exp(−(r − d) / τ) après le fond d, + 0,22 × niveau × exp(−(r − 2d) / 1,5 τ) après 2d, le tout
+// × gain(d) = (d / 10)^(pente / 20) (pente en dB par décade de profondeur, comme un écran sans correction exacte de la
+// perte par divergence) × chatoiement uniforme (0,9 à 1,1), écrêté à 255.
+struct EchoPing {
+  double depthM = 10;     // portée du fond (début de l'écho, m)
+  double level = 0.6;     // niveau du 1er écho (fraction de la pleine échelle)
+  double tauM = 1.0;      // décroissance du 1er écho (m)
+  double slopeDb = 0;     // gain selon la profondeur (dB par décade)
+  double rangeM = 0;      // échelle de l'image (0 : comme HydroSim, profondeur × 1,4 arrondie aux 10 pieds, ≥ 6 m)
+  int n = 1024;           // échantillons
+};
+
+inline double AutoRangeM(double d) {
+  const double ft = std::max(6.0 / 0.3048, d * 1.4 / 0.3048);
+  return std::ceil(ft / 10.0) * 10.0 * 0.3048;
+}
+
+// Générateur fixe (essais reproductibles sur toutes les plateformes)
+struct Lcg {
+  uint64_t s = 12345;
+  double next() {
+    s = s * 6364136223846793005ULL + 1442695040888963407ULL;
+    return double((s >> 11) & ((1ULL << 53) - 1)) / double(1ULL << 53);
+  }
+};
+
+inline std::vector<uint8_t> EchoSamples(const EchoPing& p, Lcg& g) {
+  const double range = p.rangeM > 0 ? p.rangeM : AutoRangeM(p.depthM);
+  const double dr = range / p.n, gain = std::pow(p.depthM / 10.0, p.slopeDb / 20.0);
+  std::vector<uint8_t> v(static_cast<size_t>(p.n));
+  for (int i = 0; i < p.n; ++i) {
+    const double r = (i + 0.5) * dr;
+    double a = 0.04;
+    if (r >= p.depthM) a += gain * p.level * std::exp(-(r - p.depthM) / p.tauM);
+    if (r >= 2 * p.depthM) a += gain * 0.22 * p.level * std::exp(-(r - 2 * p.depthM) / (1.5 * p.tauM));
+    a *= 0.9 + 0.2 * g.next();
+    v[static_cast<size_t>(i)] = static_cast<uint8_t>(std::min(255.0, std::floor(255.0 * a)));
+  }
+  return v;
+}
+
+// SL2 de pings primaires (voie 0, 200 kHz) et DownScan (voie 2, 455 kHz) : un ping de chaque voie toutes les
+// 0,3 s, bateau vers l'est à 2 m/s ; profondeur de l'appareil = depthM (+ `depthBiasM` : appareil en désaccord)
+inline bool WriteSl2Bottom(const std::string& path, const std::vector<EchoPing>& pings, double depthBiasM = 0) {
+  std::vector<uint8_t> F(8, 0);
+  const uint16_t hdr[4] = {2, 0, 3200, 0};
+  std::memcpy(F.data(), hdr, 8);
+  Lcg g;
+  const double lat = 48.38, lon0 = -4.49;
+  uint32_t idx[3] = {0, 0, 0};
+  for (size_t k = 0; k < pings.size(); ++k) {
+    for (int ch : {0, 2}) {
+      EchoPing p = pings[k];
+      if (ch == 2) p.n = 700;
+      const std::vector<uint8_t> smp = EchoSamples(p, g);
+      std::vector<uint8_t> h(144, 0);
+      const uint32_t pos = (uint32_t)F.size();
+      const uint16_t size = (uint16_t)(h.size() + smp.size()), c = (uint16_t)ch, ns = (uint16_t)smp.size();
+      const float up = 0.f, lo = (float)((p.rangeM > 0 ? p.rangeM : AutoRangeM(p.depthM)) / 0.3048);
+      const float ft = (float)((p.depthM + depthBiasM) / 0.3048);
+      const uint8_t fc = ch == 0 ? 0 : 3;  // 200 kHz, 455 kHz
+      const uint32_t date = 1795687200u;
+      const int32_t ms = (int32_t)(k * 300);
+      const double lon = lon0 + 2.0 * 0.3 * double(k) / (kDegM * std::cos(lat * M_PI / 180));
+      const int32_t e = (int32_t)std::lround(lon * M_PI / 180 * kLowranceR);
+      const int32_t n = (int32_t)std::lround(kLowranceR * std::log(std::tan(M_PI / 4 + lat * M_PI / 360)));
+      const uint16_t flags = 0x0010;
+      std::memcpy(&h[0], &pos, 4); std::memcpy(&h[28], &size, 2); std::memcpy(&h[32], &c, 2);
+      std::memcpy(&h[34], &ns, 2); std::memcpy(&h[36], &idx[ch], 4); std::memcpy(&h[40], &up, 4);
+      std::memcpy(&h[44], &lo, 4); h[53] = fc; std::memcpy(&h[60], &date, 4); std::memcpy(&h[64], &ft, 4);
+      std::memcpy(&h[108], &e, 4); std::memcpy(&h[112], &n, 4); std::memcpy(&h[132], &flags, 2);
+      std::memcpy(&h[140], &ms, 4);
+      ++idx[ch];
+      Append(F, h);
+      Append(F, smp);
+    }
+  }
+  return WriteAll(path, F);
+}
+
 // ---- empreintes (octets petit-boutiens, ordre fixé)
 class Print {
  public:

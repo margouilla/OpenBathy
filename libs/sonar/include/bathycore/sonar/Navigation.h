@@ -100,4 +100,8 @@ class TrackNavigation final : public PingNavigation {
 void LeverArmNE(const double lever[3], double headingRad, double rollRad, double pitchRad, double& north,
                 double& east);
 
+// Composante verticale (m, vers le bas) du même bras de levier tourné par le roulis et le tangage (rad ; inconnus : 0) ;
+// moins lever[2], c'est ce que l'assiette ajoute à la profondeur du point (T14f, comme la recette « direct »)
+double LeverArmDown(const double lever[3], double rollRad, double pitchRad);
+
 }  // namespace bathycore::sonar

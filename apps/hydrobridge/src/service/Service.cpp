@@ -216,6 +216,7 @@ struct Service::Impl {
     std::map<int, int64_t> resume;
     std::map<std::string, int64_t> resumeTiles;
     std::deque<Job> jobs;
+    std::deque<Job> sjobs;  // sondes des journaux d'écran poussées (T14f) : après le rejeu servi, comme les tuiles
     std::deque<TileJob> tjobs;
     net::WsPeer peer;
   };
@@ -293,6 +294,8 @@ struct Service::Impl {
   std::unique_ptr<Rec> rec;
   // produits d'imagerie de la session `rec` (T14e) ; remplacés par setProducts, oubliés à la session suivante
   std::vector<std::shared_ptr<const ImageryProduct>> products;
+  // sondes des journaux d'écran de la session `rec` (T14f) ; remplacées par setSoundingSets, oubliées de même
+  std::vector<std::shared_ptr<const SoundingSet>> sets;
 
   mutable std::mutex m;  // clients, stats, err
   std::condition_variable cv;
@@ -442,6 +445,8 @@ struct Service::Impl {
       s.journalRecords = r.store.records();
     }
     for (const auto& p : products) s.products.push_back(p->info);
+    for (const auto& set : sets)
+      for (const auto& st : set->streams) s.streams.push_back(st.info);
     if (!r.active) return c2::Encode(s);
     s.simulated = r.recipe->simulated();
     s.state = r.o.replay ? "replay" : r.o.raw.simulated ? "simulation" : "live";
@@ -494,18 +499,61 @@ struct Service::Impl {
       j.last = 0;
       return;
     }
+    if (const SoundingSet::Stream* st = findSetStream(j.stream)) {  // sondes d'un journal d'écran (T14f)
+      j.last = static_cast<int64_t>(st->batches.size());
+      if (j.fromSeq >= 0) {
+        j.next = std::max<int64_t>(1, j.fromSeq);
+      } else {
+        j.next = static_cast<int64_t>(std::lower_bound(st->tLast.begin(), st->tLast.end(), j.fromT) -
+                                      st->tLast.begin()) + 1;
+      }
+      return;
+    }
     rec->store.range(j.stream, j.fromSeq, j.fromT, j.next, j.last);
+  }
+
+  const SoundingSet::Stream* findSetStream(int id) const {
+    for (const auto& set : sets)
+      for (const auto& st : set->streams)
+        if (st.info.id == id) return &st;
+    return nullptr;
+  }
+
+  // Lot `seq` d'un flux (session ou journal d'écran), marqué rejeu ; vide s'il n'existe pas
+  std::string batchText(int stream, int64_t seq, int64_t req, std::string& e) {
+    if (const SoundingSet::Stream* st = findSetStream(stream)) {
+      if (seq < 1 || seq > static_cast<int64_t>(st->batches.size())) return std::string();
+      c2::Soundings m = st->batches[static_cast<size_t>(seq - 1)];
+      m.session = rec->store.session();  // session servie (rejeu servi : une nouvelle session)
+      m.replay = true;
+      m.req = req;
+      return c2::Encode(m);
+    }
+    return rec->store.replayText(stream, seq, req, e);
   }
 
   // Une passe (recM tenu, rec non nul) : rend vrai s'il reste du rejeu à servir
   bool serveJobs() {
     int budget = kReplayPerTick;
+    bool more = serveQueue(&Client::jobs, budget);
+    // sondes des journaux d'écran poussées : après le rejeu servi (comme les tuiles)
+    if (tilesHeld()) {
+      std::lock_guard<std::mutex> lk(m);
+      for (const auto& kv : clients) more = more || !kv.second.sjobs.empty();
+    } else {
+      more = serveQueue(&Client::sjobs, budget) || more;
+    }
+    return serveTiles() || more;
+  }
+
+  // Une file de tâches de sondes de chaque client (recM tenu) ; rend vrai s'il en reste
+  bool serveQueue(std::deque<Job> Client::*queue, int& budget) {
     bool more = false;
     std::vector<net::WsServer::ClientId> ids;
     {
       std::lock_guard<std::mutex> lk(m);
       for (const auto& kv : clients)
-        if (!kv.second.jobs.empty() && !kv.second.needStatus) ids.push_back(kv.first);
+        if (!(kv.second.*queue).empty() && !kv.second.needStatus) ids.push_back(kv.first);
     }
     for (auto c : ids) {
       while (budget > 0 && ws.queued(c) < o.replayHighWater) {
@@ -513,12 +561,12 @@ struct Service::Impl {
         {
           std::lock_guard<std::mutex> lk(m);
           auto it = clients.find(c);
-          if (it == clients.end() || it->second.jobs.empty()) break;
-          Job& f = it->second.jobs.front();
+          if (it == clients.end() || (it->second.*queue).empty()) break;
+          Job& f = (it->second.*queue).front();
           resolve(f);
           if (f.next > f.last) {
             job = f;
-            it->second.jobs.pop_front();
+            (it->second.*queue).pop_front();
             job.next = -1;  // fini
           } else {
             job = f;
@@ -530,7 +578,7 @@ struct Service::Impl {
           continue;
         }
         std::string e;
-        const std::string t = rec->store.replayText(job.stream, job.next, job.req, e);
+        const std::string t = batchText(job.stream, job.next, job.req, e);
         if (!t.empty()) {
           send(c, t);
           --budget;
@@ -540,9 +588,26 @@ struct Service::Impl {
       }
       std::lock_guard<std::mutex> lk(m);
       auto it = clients.find(c);
-      if (it != clients.end() && !it->second.jobs.empty()) more = true;
+      if (it != clients.end() && !(it->second.*queue).empty()) more = true;
     }
-    return serveTiles() || more;
+    return more;
+  }
+
+  // Sondes des journaux d'écran poussées à un client abonné à « soundings » (m tenu) : flux de `only` (tous s'il
+  // est nul), depuis le seq suivant celui du resume
+  void queueSetPush(Client& cl, const std::string& session, const std::map<int, int64_t>& from,
+                    const std::set<int>* only) {
+    if (!cl.subs.count("soundings")) return;
+    for (const auto& set : sets)
+      for (const auto& st : set->streams) {
+        if (only && !only->count(st.info.id)) continue;
+        Job j;
+        j.session = session;
+        j.stream = st.info.id;
+        auto r = from.find(st.info.id);
+        j.fromSeq = r == from.end() ? 1 : r->second + 1;
+        if (j.fromSeq <= static_cast<int64_t>(st.batches.size())) cl.sjobs.push_back(j);
+      }
   }
 
   const ImageryProduct* findProduct(const std::string& id) const {
@@ -734,6 +799,8 @@ struct Service::Impl {
                            rec && rec->o.replay);
           for (auto& t : fetched) cl.tjobs.push_back(t);
         }
+        // sondes des journaux d'écran (T14f) : depuis le resume, sinon en entier
+        queueSetPush(cl, session, resumed ? cl.resume : std::map<int, int64_t>(), nullptr);
         if (resumed) {
           std::deque<Job> js;
           for (const auto& ls : rec->store.lastSeq()) {  // flux absents du resume : depuis le début
@@ -858,6 +925,7 @@ struct Service::Impl {
     r->startUs = ro.replay ? ro.replay->startUtcNs / 1000 : r->acq.recorder().utcNs(MonoNs()) / 1000;
     rec = std::move(r);
     products.clear();  // produits d'imagerie de la session précédente
+    sets.clear();
     lastJournalMsg = 0;
     lastStatus = 0;
     lastRefused = 0;
@@ -1071,8 +1139,36 @@ std::vector<std::shared_ptr<const ImageryProduct>> Service::products() const {
 bool Service::tilesPending() const {
   std::lock_guard<std::mutex> lk(d_->m);
   for (const auto& kv : d_->clients)
-    if (!kv.second.tjobs.empty()) return true;
+    if (!kv.second.tjobs.empty() || !kv.second.sjobs.empty()) return true;
   return false;
+}
+
+bool Service::setSoundingSets(const std::string& session, std::vector<std::shared_ptr<const SoundingSet>> list) {
+  Impl& d = *d_;
+  std::lock_guard<std::mutex> lk(d.recM);
+  if (!d.rec || d.rec->store.session() != session) return false;
+  std::set<int> before;
+  for (const auto& set : d.sets)
+    for (const auto& st : set->streams) before.insert(st.info.id);
+  d.sets = std::move(list);
+  std::set<int> fresh;  // nouveaux flux (un journal recalculé a de nouveaux identifiants)
+  for (const auto& set : d.sets)
+    for (const auto& st : set->streams)
+      if (!before.count(st.info.id)) fresh.insert(st.info.id);
+  std::lock_guard<std::mutex> lk2(d.m);
+  d.statusDirty = true;
+  for (auto& kv : d.clients) {
+    Impl::Client& cl = kv.second;
+    if (!cl.hello || cl.needStatus) continue;  // needStatus : poussée au status
+    d.queueSetPush(cl, session, std::map<int, int64_t>(), &fresh);
+  }
+  d.cv.notify_all();
+  return true;
+}
+
+std::vector<std::shared_ptr<const SoundingSet>> Service::soundingSets() const {
+  std::lock_guard<std::mutex> lk(d_->recM);
+  return d_->sets;
 }
 
 void Service::publish(const std::string& topic, const std::string& text) { d_->broadcast(topic, text); }

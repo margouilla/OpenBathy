@@ -1036,7 +1036,8 @@ struct App::Impl {
     }
   }
 
-  // Mosaïques calculées par `hydrobridge sonar --mosaique` pour la session du service : servies en tuiles
+  // Mosaïques calculées par `hydrobridge sonar --mosaique` pour la session du service : servies en tuiles ; sondes
+  // des journaux d'écran (`sonar --sondes`) : servies comme flux de la session
   void scanMosaics() {
     const std::string session = svc.session();
     std::string dir;
@@ -1055,6 +1056,13 @@ struct App::Impl {
         log("info", [p] {
           return std::string(Format(Tr("mosaïque servie à BathyView : {0}, {1} tuiles au niveau {2}"),
                                     {p->tifName, std::to_string(p->info.tiles), std::to_string(p->info.level)}));
+        });
+    // sondes des journaux d'écran (T14f : `sonar --sondes`)
+    if (svc.setSoundingSets(session, mosaics.soundingSets()))
+      for (const auto& set : mosaics.soundingSets())
+        log("info", [set] {
+          return std::string(Format(Tr("sondes d'un journal d'écran servies à BathyView : {0}, {1} sondes"),
+                                    {set->file, std::to_string(set->soundings)}));
         });
   }
 

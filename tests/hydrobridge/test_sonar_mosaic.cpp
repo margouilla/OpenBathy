@@ -563,7 +563,7 @@ int Test(const fs::path& base, const std::string& capturePath, const std::string
                      "(option --levier)") != std::string::npos);
     CHECK(m.out.find("AVERTISSEMENT") == std::string::npos);
     CHECK(LoadJson(recipeOf(log), j) && j.has("mosaic"));
-    CHECK(j["version"].str() == "0.2");
+    CHECK(j["version"].str() == "0.3");
     // recalage repris tel quel
     for (const char* k : {"method", "offset_s", "drift_ppm", "origin_log_us", "u95_s", "scatter_s"})
       CHECK(j["alignment"][k].str() == j0["alignment"][k].str() && j["alignment"][k].num() == j0["alignment"][k].num());

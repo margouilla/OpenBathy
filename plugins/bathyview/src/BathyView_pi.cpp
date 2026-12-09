@@ -395,6 +395,7 @@ void BathyView_pi::OnTick() {
   UpdateLive();
   LiveStoreTick();
   LiveImageryTick();
+  LiveBottomTick();
   // sondes et valeurs décalées pendant le déplacement : nouvelle sélection à l'arrêt
   if (m_renderer && m_renderer->LabelsShifted() && (wxGetLocalTimeMillis() - m_vpMoveTime).ToDouble() > 300) {
     m_renderer->RefreshLabels();
@@ -493,6 +494,23 @@ void BathyView_pi::FinishDbJob() {
           for (auto& kv : r->tiles) S.pending.emplace(kv.first, std::move(kv.second));  // reçues depuis : gardées
           S.error = r->err;
           wxLogMessage("BathyView : direct, imagerie : %s", wxString::FromUTF8(r->err.c_str()));
+        }
+      }
+    }
+    if (m_liveBottomJob && m_liveBottomJob->done) {  // couche d'attributs de fond du direct rangée (T14f)
+      const std::shared_ptr<LiveBottomJob> r = m_liveBottomJob;
+      m_liveBottomJob.reset();
+      for (auto& B : m_liveBottom) {
+        if (B.layer.session != r->session || B.layer.stream != r->stream || (int)B.layer.attr != r->attr) continue;
+        if (r->ok && r->convert) {
+          B.converted = true;
+        } else if (r->ok) {
+          B.sourceId = r->id;
+          B.stored = r->samples;
+          B.error.clear();
+        } else {
+          B.error = r->err;
+          wxLogMessage("BathyView : direct, attributs de fond : %s", wxString::FromUTF8(r->err.c_str()));
         }
       }
     }
@@ -3759,6 +3777,7 @@ void BathyView_pi::LiveIntake(const bathycore::c2::ClientView& v) {
   L->taken = total;
   L->missed += missed;
   if (v.hasStatus && v.status.session == L->session && v.status.simulated) L->simulated = true;
+  LiveBottomIntake(v, add, L->session, L->simulated);  // attributs de fond (T14f)
   for (const auto& p : add) {
     if (p.simulated()) L->simulated = true;
     const int st = p.state();
@@ -4181,6 +4200,117 @@ void BathyView_pi::LiveImageryTick() {
   }
 }
 
+// Sondes reçues aux attributs de fond : rangées par flux et par attribut (valides et douteuses : les attributs ne
+// dépendent pas de la profondeur ; rejetées jamais)
+void BathyView_pi::LiveBottomIntake(const bathycore::c2::ClientView& v,
+                                    const std::vector<bathycore::c2::LiveSounding>& add, const std::string& session,
+                                    bool simulated) {
+  const wxLongLong now = wxGetLocalTimeMillis();
+  for (const auto& p : add) {
+    if (p.state() > 1 || !std::isfinite(p.lat) || !std::isfinite(p.lon)) continue;
+    for (BottomAttr a : {BottomAttr::kIntensity, BottomAttr::kHardness}) {
+      const float val = BottomAttrValue(a, p.bi, p.e1);
+      if (!std::isfinite(val)) continue;
+      LiveBottomState* B = nullptr;
+      for (auto& x : m_liveBottom)
+        if (x.layer.session == session && x.layer.stream == p.stream && x.layer.attr == a) B = &x;
+      if (!B) {
+        m_liveBottom.emplace_back();
+        B = &m_liveBottom.back();
+        B->layer.session = session;
+        B->layer.stream = p.stream;
+        B->layer.attr = a;
+        B->layer.t0 = p.t_us;
+        B->layer.chan = p.chan != 255 ? p.chan : -1;
+        B->layer.fkhz = p.fkhz ? p.fkhz : -1;
+        if (v.hasStatus && v.status.session == session)
+          for (const auto& st : v.status.streams)
+            if (st.id == p.stream) B->layer.sensor = st.sensor;
+        // source déjà rangée (OpenCPN relancé) : remplacée par la couche recalculée (HydroBridge renvoie tout)
+        for (const auto& d : m_imgSources) {
+          std::string at;
+          int st = 0;
+          if (IsBottomLayerSource(d, &st, &at) && st == p.stream && at == BottomAttrKey(a) &&
+              ParamValue(d.params, "session") == session)
+            B->sourceId = d.id;
+        }
+      }
+      B->layer.simulated = B->layer.simulated || simulated || p.simulated();
+      B->layer.t0 = std::min(B->layer.t0, p.t_us);
+      B->layer.samples.push_back({p.lon, p.lat, val});
+      B->lastAddMs = now;
+    }
+  }
+}
+
+// Un passage à la fois, dans le fil de la base d'imagerie : couche recalculée (2 s sans nouvelle sonde, au plus une
+// fois par kLiveImgPassMs), ou convertie avec sa session
+void BathyView_pi::LiveBottomTick() {
+  if (m_liveBottomJob || m_liveImgJob || m_liveJob || m_dbBusy || m_dbThread.joinable() || m_set.dbFolder.empty())
+    return;
+  const wxLongLong now = wxGetLocalTimeMillis();
+  for (auto& B : m_liveBottom) {
+    if (B.removed || B.converted) continue;
+    if (B.sourceId) {  // source supprimée par l'utilisateur : plus rien n'y est rangé
+      bool found = false;
+      for (const auto& d : m_imgSources) found = found || d.id == B.sourceId;
+      if (!found && B.stored) {
+        B.removed = true;
+        continue;
+      }
+    }
+    const bool convert = B.sourceId && B.stored == B.layer.samples.size() && SessionConverted(B.layer.session);
+    if (!convert && B.layer.samples.size() <= B.stored) continue;
+    if (!convert && (now - B.lastAddMs).ToLong() < 2000) continue;  // sondes encore en cours d'arrivée
+    if ((now - B.lastTryMs).ToLong() < kLiveImgPassMs) continue;
+    B.lastTryMs = now;
+    auto res = std::make_shared<LiveBottomJob>();
+    res->session = B.layer.session;
+    res->stream = B.layer.stream;
+    res->attr = (int)B.layer.attr;
+    res->samples = B.layer.samples.size();
+    res->convert = convert;
+    const DbPriority prio = (DbPriority)m_set.dbPriority;
+    m_liveBottomJob = res;
+    m_dbJobQuiet = true;
+    if (convert) {  // session convertie en source normale : la couche aussi (classe et nom « HydroBridge »)
+      const int64_t id = B.sourceId;
+      std::string info;
+      for (const auto& d : m_imgSources)
+        if (d.id == id) info = d.info;
+      const std::string name = BottomLayerName(kHbjGroup, B.layer), params = BottomLayerParams(false, B.layer);
+      StartDbJob(pd::tr("Direct : conversion des attributs de fond"),
+                 [res, id, name, params, info](BathyDb& db, std::string& err, const DbProgress&) {
+                   res->ok = db.setDescription(id, name, std::string(), kHbjGroup, params, info, err);
+                   res->err = err;
+                   res->done = true;
+                   return res->ok;
+                 },
+                 DbKind::Imagery);
+    } else {
+      DbSource m;
+      m.name = BottomLayerName(pd::tr(kLiveGroup), B.layer);
+      m.path = std::string(kLivePathPrefix) + B.layer.session;
+      m.group = pd::tr(kLiveGroup);
+      m.params = BottomLayerParams(true, B.layer);
+      const pd::BottomLayer layer = B.layer;  // copie : les sondes continuent d'arriver
+      const int64_t replaceId = B.sourceId;
+      StartDbJob(pd::tr("Direct : attributs de fond"),
+                 [res, layer, m, replaceId, prio](BathyDb& db, std::string& err, const DbProgress&) {
+                   int64_t id = 0;
+                   res->ok = StoreBottomLayer(db, layer, m, replaceId, prio, err, &id);
+                   res->id = id;
+                   res->err = err;
+                   res->done = true;
+                   return res->ok;
+                 },
+                 DbKind::Imagery);
+    }
+    if (!m_dbThread.joinable()) m_liveBottomJob.reset();  // refusée : nouvel essai plus tard
+    return;
+  }
+}
+
 bool BathyView_pi::SimSourceShown() const {
   if (m_set.shown && m_set.imgShow)  // imagerie simulée affichée (mosaïque reçue d'une session simulée, T14e)
     for (const auto& d : m_imgSources) {
@@ -4550,6 +4680,8 @@ void BathyView_pi::HbjTick() {
     // la session n'est plus mise en grille dans une source « Direct »
     for (auto it = m_liveSessions.begin(); it != m_liveSessions.end();)
       it = it->session == info.session ? m_liveSessions.erase(it) : it + 1;
+    for (auto it = m_liveBottom.begin(); it != m_liveBottom.end();)  // attributs de fond : couches du journal
+      it = it->layer.session == info.session ? m_liveBottom.erase(it) : it + 1;
     LayerParams p = T->p;
     const bool noTide = T->tide == 0;
     p.load.hbjTide = (!noTide && !info.zrefDatum) ? T->steps : nullptr;
@@ -4582,6 +4714,39 @@ void BathyView_pi::HbjTick() {
       m_dbLast += " — " + wxString::Format(U8("%s sondes sans marée écartées"), Thousands((unsigned long long)*T->miss))
                               .ToStdString(wxConvUTF8);
     }
+    // couches d'attributs de fond du journal (T14f : sondes d'un journal d'écran) : base d'imagerie ; couches de la
+    // même session (direct ou import précédent) remplacées
+    const std::string path = T->p.path, session = T->rd ? T->rd->info.session : std::string();
+    const DbPriority prio = (DbPriority)m_set.dbPriority;
+    T->stage = 5;
+    StartDbJob(pd::tr("Journal HydroBridge : attributs de fond"),
+               [path, session, prio](BathyDb& db, std::string& err, const DbProgress&) {
+                 std::vector<BottomLayer> layers;
+                 if (!LoadHbjBottomLayers(path, true, layers, err)) return false;
+                 for (const auto& L : layers) {
+                   int64_t replaceId = 0;
+                   for (const auto& d : db.sources()) {
+                     int st = 0;
+                     std::string at;
+                     if (IsBottomLayerSource(d, &st, &at) && st == L.stream && at == BottomAttrKey(L.attr) &&
+                         ParamValue(d.params, "session") == L.session)
+                       replaceId = d.id;
+                   }
+                   DbSource m;
+                   m.name = BottomLayerName(kHbjGroup, L);
+                   m.group = kHbjGroup;
+                   m.params = BottomLayerParams(false, L);
+                   if (!StoreBottomLayer(db, L, m, replaceId, prio, err)) return false;
+                 }
+                 return true;
+               },
+               DbKind::Imagery);
+    if (!m_dbThread.joinable()) drop();  // refusée : sans couches (journal importé)
+    return;
+  }
+
+  if (T->stage == 5) {  // fin des couches d'attributs de fond
+    if (m_dbBusy || m_dbThread.joinable()) return;
     drop();
   }
 }

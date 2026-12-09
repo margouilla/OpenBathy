@@ -135,8 +135,11 @@ rejeu servi terminé : … sondes, … phrases renvoyées vers OpenCPN
 tuiles envoyées : 2 messages, 126 tuiles, 3729379 octets compressés
 ```
 
-Le service (`hydrobridge` sans commande) fait de même pour la dernière session : une mosaïque calculée pendant ou
-après l'enregistrement est envoyée dès qu'elle est écrite (dossier relu toutes les 5 s). Moment de l'envoi, forme
+**Sondes des journaux d'écran** (T14f) : les journaux `.sondes.hbj` écrits par `sonar --sondes` sont servis de même,
+une fois la session rejouée, comme des flux de plus (attributs de fond compris).
+
+Le service (`hydrobridge` sans commande) fait de même pour la dernière session : une mosaïque ou des sondes
+calculées pendant ou après l'enregistrement sont envoyées dès qu'elles sont écrites (dossier relu toutes les 5 s). Moment de l'envoi, forme
 et nom de la source dans BathyView : A-VALIDER **Q50** (recommandations appliquées en attendant la réponse).
 
 ## `export` — sondes en CSV
@@ -172,7 +175,7 @@ séparateur virgule, point décimal, **X = colonne 3**, **Y = colonne 2**, **Z =
 *Valeurs Z* : profondeurs positives vers le bas ; *Référence verticale* : surface (sans marée) tant que les sondes ne
 sont pas réduites.
 
-## `sonar` — recaler l'heure d'un journal d'écran (T14c), mosaïque du sonar latéral (T14d)
+## `sonar` — recaler l'heure d'un journal d'écran (T14c), mosaïque du sonar latéral (T14d), sondes (T14f)
 
 ```powershell
 hydrobridge sonar <dossier de session> D:\levés\Sonar0001.sl2               # recette dans <session>\sonar
@@ -266,3 +269,45 @@ pas, pings placés, emprise).
 Une mosaïque existante n'est remplacée qu'avec `--remplacer` ; `--levier` et `--pixel` ne s'emploient qu'avec
 `--mosaique`. Forme de la commande, réglage du bras de levier, pas et noms de fichiers : A-VALIDER **Q48**
 (recommandations appliquées en attendant la réponse).
+
+### Sondes et attributs de fond : `--sondes` (T14f)
+
+```powershell
+hydrobridge sonar <dossier de session> Sonar0001.sl2 --sondes                         # bras de levier du registre
+hydrobridge sonar <dossier de session> Sonar0001.sl2 --mosaique --sondes --levier "-3,5;-0,4;3,7"
+hydrobridge sonar <dossier de session> Sonar0001.sl2 --sondes --remplacer
+```
+
+Fait une sonde de chaque ping des voies **primaire** et **DownScan** du journal : profondeur de l'écran, plus
+l'immersion du transducteur du sondeur du registre qui a servi au recalage, corrigée du bras de levier tourné par
+l'assiette et du pilonnement (même règle que la recette « direct ») ; position de l'empreinte par la **navigation de
+HydroBridge** à l'heure recalée et le bras de levier (même réglage que `--mosaique`). Chaque sonde porte les
+**attributs de fond** lus sur l'image du ping (`libs/sonar`) : `bi` (intensité, dB), `e1` (1er écho), `e2`
+(2e écho, seulement quand il est dans l'échelle) ; DownScan : `bi` seul. Une pente des attributs selon la profondeur
+n'est corrigée que si elle est significative (étape `depth_slope` de la recette). Valeurs **relatives**, à comparer
+pour un même sondeur et une même voie.
+
+Le résultat est un journal `<session>\sonar\<journal>[_SIMULATION].sondes.hbj` (contrat C2 § 6 ; un flux par voie,
+capteur `<journal>/<voie>`), relu par `tools/hbj.py` et importé par BathyView, qui en fait les couches
+« Intensité du fond » et « Dureté du fond ». La recette reçoit un objet `soundings` (fichier, empreinte,
+navigation, bras de levier, immersion, méthode, fenêtres, pente par voie). Le service et `rejeu --servir` envoient
+ces sondes à BathyView comme des flux de la session, sans option.
+
+- **Immersion inconnue** (pas de sondeur du registre avec `transducer_depth`) : profondeurs sous le transducteur,
+  sondes marquées douteuses, avec un avertissement.
+- **Repli** (recalage impossible) : position du journal, avec un avertissement.
+- Un journal de sondes existant n'est remplacé qu'avec `--remplacer` (nouveaux identifiants de flux : BathyView
+  remplace ses couches). `--mosaique` et `--sondes` peuvent aller ensemble ; une recette reprise garde ce qui a déjà
+  été calculé.
+
+```
+  sondes et attributs de fond…
+  sondes : navigation de HydroBridge, bras de levier avant -3.50 m, tribord -0.40 m, bas +3.70 m (sondeur n2k/2 du registre)
+  sondes : immersion du transducteur 0.50 m (sondeur n2k/2 du registre), sous la surface
+  sondes voie 0 (200 kHz) : 615 sondes, … avec attributs de fond ; fond lu sur l'image : … en désaccord avec l'écran, … sans saut net
+  normalisation selon la profondeur, voie 0 (référence … m) : bi non significative (…), rien de corrigé ; …
+  sondes : …\sonar\Sonar0001_SIMULATION.sondes.hbj
+```
+
+Forme de la commande, noms, textes et couches de BathyView : A-VALIDER **Q51** (recommandations appliquées en
+attendant la réponse).

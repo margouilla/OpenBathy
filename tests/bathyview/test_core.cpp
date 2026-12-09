@@ -52,6 +52,7 @@
 #include "../src/core/GeoGrid.h"
 #include "../src/core/LandMask.h"
 #include "../src/core/HbjCloud.h"
+#include "../src/core/BottomLayers.h"
 #include "../src/core/LiveGrid.h"
 #include "bathycore/model/Hbj.h"
 #include "bathycore/util/Uuid.h"
@@ -369,15 +370,22 @@ int main(int argc, char** argv) {
     ma.name = "GeoTIFF";
     int64_t ida = 0;
     ImageryInfo inf;
-    {  // import par défaut : une valeur extrême fréquente sur le bord de la mosaïque est prise pour un fond
-      ImageryInfo i0;
-      CHECK(AnalyzeImagery(tif, ImageryOptions{}, i0, err));
-      std::printf("  import par défaut de la mosaïque : fond %s%s\n", i0.hasBackground ? "détecté, " : "aucun",
-                  i0.hasBackground ? std::to_string((int)i0.background).c_str() : "");
+    // import par défaut (A-VALIDER Q50 f 2) : le GeoTIFF déclare GDAL_NODATA, aucun fond n'est cherché, toutes les
+    // autres valeurs sont gardées comme dans les tuiles reçues
+    CHECK(ImportImagery(A, tif, ImageryOptions{}, ma, DbPriority::ResolutionDate, err, nullptr, nullptr, &ida, &inf));
+    CHECK(!inf.hasBackground);
+    {  // même image sans GDAL_NODATA : la recherche du fond reste active (GeoTIFF extérieurs à fond noir ou blanc ;
+       // valeur extrême présente sur au moins 25 % du bord)
+      bathycore::geo::GeoRaster8 r2 = r;
+      r2.hasNoData = false;
+      for (auto& p : r2.data) p = p ? p : 255;  // hors levé blanc
+      const std::string tif2 = Tmp("pd_mosaique_fond_blanc.tif");
+      CHECK(bathycore::geo::WriteGeoTiff8(tif2, r2, err));
+      ImageryInfo i2;
+      CHECK(AnalyzeImagery(tif2, ImageryOptions{}, i2, err));
+      CHECK(i2.hasBackground && i2.backgroundAuto);
+      std::filesystem::remove(tif2);
     }
-    ImageryOptions noBack;
-    noBack.noBackground = true;  // hors levé : NoData (0) ; les tuiles reçues gardent toutes les valeurs
-    CHECK(ImportImagery(A, tif, noBack, ma, DbPriority::ResolutionDate, err, nullptr, nullptr, &ida, &inf));
     const DbSource sa = *A.source(ida);
     const bathycore::geo::RasterGround gr = bathycore::geo::GroundOf(r);
     std::vector<bathycore::geo::Tile8> tiles;
@@ -434,6 +442,141 @@ int main(int argc, char** argv) {
     std::printf("Imagerie reçue en tuiles (T14e) = import du GeoTIFF : %zu tuiles en %zu lots, niveau %d, "
                 "%lld pixels comparés (%lld comblés au niveau natif) : OK\n",
                 tiles.size(), passes, sb.level, cmp, filledPx);
+  }
+  {  // couches d'attributs de fond (T14f) : journal .hbj aux colonnes bi, e1 (sondes d'un journal d'écran), deux
+     // voies, vase à l'ouest et roche à l'est ; une couche par flux et par attribut, moyenne par maille, rangée dans
+     // la base d'imagerie, recalculée en entier
+    using bathycore::model::HbjHeader;
+    using bathycore::model::HbjWriter;
+    using bathycore::model::Sounding;
+    namespace mk = bathycore::model::mask;
+    std::string err;
+    const int64_t t0 = 1795687200LL * 1000000;
+    const std::string ses = "a9c8feba-45d4-466c-8580-a08750a287b7";
+    HbjHeader h;
+    h.fieldMask = mk::kBi | mk::kE1 | mk::kE2 | mk::kFkhz | mk::kChan;
+    h.simulated = true;
+    bathycore::util::Uuid u;
+    bathycore::util::Uuid::Parse(ses, u);
+    h.session = u.bytes;
+    h.json = R"({"recipe":"sonar/0.3","streams":[{"id":3680,"sensor":"hds.sl2/0","chan":0,"f_khz":200,"zref":"surface"},)"
+             R"({"id":3682,"sensor":"hds.sl2/2","chan":2,"f_khz":455,"zref":"surface"}]})";
+    const double lonB = -4.49042, kxm = 111194.92664 * std::cos(48.3802 * M_PI / 180.0);
+    std::vector<Sounding> v;
+    std::mt19937 rng(2026);
+    std::normal_distribution<float> nz(0.f, 0.3f);
+    size_t kept0 = 0, kept2 = 0;
+    for (int line = 0; line < 2; ++line)
+      for (int k = 0; k < 400; ++k) {  // 280 m vers l'est puis vers l'ouest, une sonde par voie tous les 0,7 m
+        const double xm = line == 0 ? k * 0.7 : 280 - k * 0.7;
+        const double lon = -4.49231 + xm / kxm, lat = 48.38012 + line * 20.0 / 111194.92664;
+        const bool rock = lon > lonB;
+        for (int chan : {0, 2}) {
+          Sounding x;
+          x.t_us = t0 + (int64_t)(line * 400 + k) * 333333;
+          x.lat = lat;
+          x.lon = lon;
+          x.z = 12.0f;
+          x.simulated = true;
+          x.stream = (uint16_t)(chan == 0 ? 3680 : 3682);
+          x.chan = (uint8_t)chan;
+          x.f_khz = (uint16_t)(chan == 0 ? 200 : 455);
+          x.bi = (chan == 0 ? (rock ? -2.1f : -4.6f) : (rock ? -1.3f : -2.9f)) + nz(rng);
+          if (chan == 0) x.e1 = std::pow(10.f, ((rock ? -2.85f : -4.7f) + nz(rng)) / 10.f);
+          if (k % 17 == 3) x.state = bathycore::model::SoundingState::Rejected;  // jamais gardées
+          else (chan == 0 ? kept0 : kept2) += 1;
+          v.push_back(x);
+        }
+      }
+    std::stable_sort(v.begin(), v.end(), [](const Sounding& a, const Sounding& b) { return a.t_us < b.t_us; });
+    const std::string dir = Tmp("pd_testfond");
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    const std::string hbj = dir + "/hds_SIMULATION.sondes.hbj";
+    {
+      HbjWriter w;
+      CHECK(w.create(hbj, h, err) && w.append(v, err) && w.close(err));
+    }
+    std::vector<BottomLayer> layers;
+    CHECK(LoadHbjBottomLayers(hbj, false, layers, err));
+    CHECK(layers.size() == 3);  // bi et e1 de la voie 0, bi de la voie 2 (DownScan : pas de e1)
+    std::map<std::pair<int, int>, const BottomLayer*> L;
+    for (const auto& x : layers) {
+      L[{x.stream, (int)x.attr}] = &x;
+      CHECK(x.session == ses && x.simulated && x.t0 == t0);
+    }
+    const BottomLayer& b0 = *L.at({3680, (int)BottomAttr::kIntensity});
+    const BottomLayer& e0 = *L.at({3680, (int)BottomAttr::kHardness});
+    const BottomLayer& b2 = *L.at({3682, (int)BottomAttr::kIntensity});
+    CHECK(b0.samples.size() == kept0 && e0.samples.size() == kept0 && b2.samples.size() == kept2);
+    CHECK(b0.sensor == "hds.sl2/0" && b0.chan == 0 && b0.fkhz == 200 && b2.chan == 2 && b2.fkhz == 455);
+    const std::string nm = BottomLayerName("Direct", b0);
+    CHECK(nm.find("hds.sl2/0 200 kHz SIMULATION") != std::string::npos);
+    // mailles : moyenne, étirement 2 – 98 %
+    BottomGrid g;
+    CHECK(GridBottomLayer(b0.samples, kBottomCellM, g, err));
+    CHECK(g.cells > 250 && g.cells < 300 && g.lo < -3.5 && g.hi > -3.2 && g.hi - g.lo < 4);
+    // rangement dans la base d'imagerie
+    const std::string fdb = Tmp("pd_testfond_db");
+    std::filesystem::remove_all(fdb);
+    BathyDb D;
+    CHECK(D.open(fdb, err, 0, DbKind::Imagery));
+    std::map<std::string, int64_t> ids;
+    for (const auto& x : layers) {
+      DbSource m;
+      m.name = BottomLayerName("HydroBridge", x);
+      m.group = "HydroBridge";
+      m.params = BottomLayerParams(false, x);
+      int64_t id = 0;
+      CHECK(StoreBottomLayer(D, x, m, 0, DbPriority::ResolutionDate, err, &id));
+      ids[std::to_string(x.stream) + BottomAttrKey(x.attr)] = id;
+    }
+    CHECK(D.sources().size() == 3);
+    for (const auto& d : D.sources()) {
+      int st = 0;
+      std::string at;
+      CHECK(IsBottomLayerSource(d, &st, &at) && d.vunit == "dB" && d.vlo < d.vhi && IsSimulatedSource(d));
+      CHECK(d.info.find("valeurs relatives") != std::string::npos);
+    }
+    {  // valeurs des mailles : vase à l'ouest, roche à l'est (bi de la voie primaire)
+      const DbSource sb = *D.source(ids["3680bi"]);
+      PointCloud pv;
+      double dl = 0, dt = 0;
+      int used = 0;
+      CHECK(D.buildView(sb.lonMin, sb.lonMax, sb.latMin, sb.latMax, sb.level, 20000000, pv, dl, dt, used, err));
+      double sw = 0, se = 0;
+      int nw = 0, ne = 0;
+      for (size_t i = 0; i < pv.size(); ++i) {
+        if (std::fabs(pv.lon(i) - lonB) * kxm < 5) continue;  // frontière
+        const double val = sb.vlo + pv.z[i] * (sb.vhi - sb.vlo);  // vue : valeurs ramenées à 0 – 1
+        if (pv.lon(i) < lonB) sw += val, ++nw;
+        else se += val, ++ne;
+      }
+      CHECK(nw > 100 && ne > 100);
+      std::printf("Couche « intensité du fond » : niveau %d, %zu points, vase %.2f dB, roche %.2f dB\n", sb.level,
+                  pv.size(), sw / nw, se / ne);
+      CHECK(std::fabs(sw / nw + 4.6) < 0.15 && std::fabs(se / ne + 2.1) < 0.15);
+    }
+    // recalculée : la précédente retirée, une source par couche
+    DbSource m;
+    m.name = BottomLayerName("HydroBridge", b0);
+    m.params = BottomLayerParams(false, b0);
+    int64_t id2 = 0;
+    CHECK(StoreBottomLayer(D, b0, m, ids["3680bi"], DbPriority::ResolutionDate, err, &id2));
+    CHECK(D.sources().size() == 3 && id2 != ids["3680bi"] && !D.source(ids["3680bi"]));
+    // journal sans attributs : aucune couche
+    {
+      HbjHeader h0 = h;
+      h0.fieldMask = 0;
+      const std::string plain = dir + "/sans_attributs.hbj";
+      HbjWriter w;
+      CHECK(w.create(plain, h0, err) && w.append(v, err) && w.close(err));
+      std::vector<BottomLayer> none;
+      CHECK(LoadHbjBottomLayers(plain, true, none, err) && none.empty());
+    }
+    std::error_code ec;  // base encore ouverte (Windows) : dossier laissé dans le dossier temporaire
+    std::filesystem::remove_all(dir, ec);
+    std::printf("Couches d'attributs de fond (T14f) : 3 couches, une par flux et par attribut, recalcul : OK\n");
   }
   {  // Traces de sondeur : décalage sonde / antenne (patch test sur les profondeurs, valeurs saisies)
     // Allers-retours nord / sud tous les 15 m au-dessus d'une cuvette (pente

@@ -117,8 +117,11 @@ session, GeoTIFF fingerprint checked) are announced at start, then sent as tiles
 have been replayed**, before the end of the session; BathyView stores them in its imagery database (the session's
 "Live" source, marked SIMULATION if needed). No option needed.
 
-The service (`hydrobridge` with no command) does the same for the last session: a mosaic computed during or after
-the recording is sent as soon as it is written (folder read every 5 s). When it is sent, form and name of the
+**Display-log soundings** (T14f): the `.sondes.hbj` logs written by `sonar --soundings` are served the same way, once
+the session has been replayed, as extra streams (bottom attributes included).
+
+The service (`hydrobridge` with no command) does the same for the last session: a mosaic or soundings computed
+during or after the recording are sent as soon as they are written (folder read every 5 s). When it is sent, form and name of the
 source in BathyView: A-VALIDER **Q50** (recommendations applied pending the answer).
 
 ## `export` — soundings as CSV
@@ -142,7 +145,7 @@ uncertainty, m, 95 %; A-VALIDER Q40 b).
 point, **X = column 3**, **Y = column 2**, **Z = column 4**, **date = column 1**; *Z values*: depths positive down;
 *Vertical reference*: surface (no tide) until soundings are reduced.
 
-## `sonar` — align the time of a display log (T14c), side-scan mosaic (T14d)
+## `sonar` — align the time of a display log (T14c), side-scan mosaic (T14d), soundings (T14f)
 
 ```powershell
 hydrobridge sonar <session folder> D:\surveys\Sonar0001.sl2                 # recipe in <session>\sonar
@@ -198,3 +201,33 @@ and its source, cell size, placed pings, extent).
 
 An existing mosaic is only replaced with `--replace`; `--lever-arm` and `--pixel` only go with `--mosaic`. Command
 form, lever-arm setting, cell size and file names: A-VALIDER **Q48** (recommendations applied pending the answer).
+
+### Soundings and bottom attributes: `--soundings` (T14f)
+
+```powershell
+hydrobridge sonar <session folder> Sonar0001.sl2 --soundings                       # lever arm from the registry
+hydrobridge sonar <session folder> Sonar0001.sl2 --mosaic --soundings --lever-arm "-3.5,-0.4,3.7"
+hydrobridge sonar <session folder> Sonar0001.sl2 --soundings --replace
+```
+
+Makes one sounding from each ping of the log's **primary** and **DownScan** channels: the display's depth, plus the
+transducer immersion of the registry sounder that aligned the log, corrected for the lever arm rotated by the
+attitude and for heave (same rule as the "direct" recipe); footprint position from **HydroBridge's navigation** at
+the aligned time and the lever arm (same setting as `--mosaic`). Each sounding carries the **bottom attributes**
+read from the ping's image (`libs/sonar`): `bi` (intensity, dB), `e1` (1st echo), `e2` (2nd echo, only when within
+range); DownScan: `bi` only. A slope of the attributes with depth is corrected only when significant (`depth_slope`
+step of the recipe). **Relative** values, to be compared for the same sounder and the same channel.
+
+The result is a log `<session>\sonar\<log>[_SIMULATION].sondes.hbj` (contract C2 § 6; one stream per channel,
+sensor `<log>/<channel>`), read by `tools/hbj.py` and imported by BathyView, which makes the "Bottom intensity" and
+"Bottom hardness" layers from it. The recipe gets a `soundings` object (file, fingerprint, navigation, lever arm,
+immersion, method, windows, slope per channel). The service and `replay --serve` send these soundings to BathyView
+as streams of the session, with no option.
+
+- **Unknown immersion** (no registry sounder with `transducer_depth`): depths below the transducer, soundings
+  marked doubtful, with a warning.
+- **Fallback** (alignment impossible): the log's position, with a warning.
+- An existing soundings log is only replaced with `--replace` (new stream ids: BathyView replaces its layers).
+  `--mosaic` and `--soundings` can go together; a reused recipe keeps what was already computed.
+
+Command form, names, texts and BathyView layers: A-VALIDER **Q51** (recommendations applied pending the answer).

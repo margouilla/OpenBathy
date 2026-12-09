@@ -77,4 +77,9 @@ void LeverArmNE(const double lever[3], double headingRad, double rollRad, double
   east = std::sin(headingRad) * xl + std::cos(headingRad) * yl;
 }
 
+double LeverArmDown(const double lever[3], double rollRad, double pitchRad) {
+  const double r = std::isfinite(rollRad) ? rollRad : 0.0, p = std::isfinite(pitchRad) ? pitchRad : 0.0;
+  return -std::sin(p) * lever[0] + std::cos(p) * std::sin(r) * lever[1] + std::cos(p) * std::cos(r) * lever[2];
+}
+
 }  // namespace bathycore::sonar

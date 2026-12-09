@@ -27,6 +27,7 @@
 // Usage : test_sonar [--dir <dossier temporaire>]
 //         test_sonar --dump <journal>   (trames en texte, pour tools/sonarlog_check.py)
 
+#include "bathycore/sonar/BottomAttributes.h"
 #include "bathycore/sonar/LogDepths.h"
 #include "bathycore/sonar/Navigation.h"
 #include "bathycore/sonar/SideScan.h"
@@ -208,6 +209,29 @@ int Dump(const std::string& path) {
   return 0;
 }
 
+// Attributs de fond ping par ping (outils de mesure, T14f) : une ligne par ping des voies 0 et 2, puis une par voie
+int DumpBottom(const std::string& path) {
+  SonarLog log;
+  std::string err;
+  if (!log.Open(path, err) || !log.BuildIndex(err)) { std::printf("erreur\t%s\n", err.c_str()); return 1; }
+  BottomResult r;
+  if (!ReadBottomAttributes(log, BottomOptions{}, r)) { std::printf("erreur\tvoies 0 et 2 absentes\n"); return 1; }
+  std::printf("# ping\tvoie\tindex\tms\tetat\tappareil_m\tfond_lu_m\tbi_brut\te1_brut\te2_brut\tbi\te1\te2\n");
+  for (const auto& p : r.pings) {
+    const SonarFrame& f = log.Frames()[p.frame];
+    std::printf("ping\t%u\t%u\t%d\t%s\t%.4f\t%.4f\t%.4f\t%.6f\t%.6f\t%.4f\t%.6f\t%.6f\n", (unsigned)p.channel,
+                f.index, f.timeMs, BottomStatusKey(p.status), p.deviceM, p.pickM, p.biRaw, p.e1Raw, p.e2Raw, p.bi, p.e1,
+                p.e2);
+  }
+  for (const auto& c : r.channels)
+    std::printf("voie\t%u\t%.0f\t%llu\t%llu\t%llu\t%llu\t%.3f\tbi %+.3f ± %.3f %d\te1 %+.3f ± %.3f %d\te2 %+.3f ± %.3f %d\n",
+                (unsigned)c.channel, c.fKHz, (unsigned long long)c.pings, (unsigned long long)c.ok,
+                (unsigned long long)c.noPick, (unsigned long long)c.disagree, c.refDepthM, c.bi.slopeDb, c.bi.sigmaDb,
+                c.bi.known ? 1 : 0, c.e1.slopeDb, c.e1.sigmaDb, c.e1.known ? 1 : 0, c.e2.slopeDb, c.e2.sigmaDb,
+                c.e2.known ? 1 : 0);
+  return 0;
+}
+
 // ---- recalage de l'heure d'un journal (TimeAlign, T14c) sur une scène synthétique : navire en allers-retours à
 // 3 m/s sur un fond en pente avec des ondulations, navigation de référence à 10 Hz, journal à 5 Hz dont l'heure est
 // heure GNSS = heure du journal + d + dérive × (heure du journal − début) ; bruit tiré d'un générateur fixe
@@ -324,6 +348,138 @@ bool HasNote(const TimeAlignResult& r, AlignNoteCode c) {
   for (const auto& n : r.notes)
     if (n.code == c) return true;
   return false;
+}
+
+// Attributs de fond (T14f) : un ping, puis un journal synthétique (zones dure / meuble, profondeur variable, pente
+// selon la profondeur) ; `dir` : dossier temporaire
+int TestBottom(const fs::path& dir) {
+  using sonar_synth::EchoPing;
+  sonar_synth::Lcg g;
+  const BottomOptions o;
+  {  // un ping primaire : fond lu au début de l'écho, attributs plus forts sur fond dur, double écho dans l'échelle
+    EchoPing hard, soft;
+    hard.depthM = soft.depthM = 2.5;
+    hard.level = 0.9; hard.tauM = 0.3;
+    soft.level = 0.6; soft.tauM = 1.2;
+    hard.n = soft.n = 2048;
+    BottomPing ph, ps;
+    const auto vh = sonar_synth::EchoSamples(hard, g), vs = sonar_synth::EchoSamples(soft, g);
+    const double range = sonar_synth::AutoRangeM(2.5);
+    PingBottom(vh.data(), hard.n, 0, range, 2.5, false, o, ph);
+    PingBottom(vs.data(), soft.n, 0, range, 2.5, false, o, ps);
+    std::printf("attributs d'un ping (2,5 m, échelle %.2f m) : dur bi %.2f dB e1 %.4f e2 %.4f, meuble bi %.2f dB "
+                "e1 %.4f e2 %.4f ; fond lu %.3f / %.3f m\n", range, ph.bi, ph.e1, ph.e2, ps.bi, ps.e1, ps.e2,
+                ph.pickM, ps.pickM);
+    const double dr = range / hard.n;
+    CHECK(ph.status == BottomStatus::kOk && ps.status == BottomStatus::kOk);
+    CHECK(std::fabs(ph.pickM - 2.5) <= 2 * dr && std::fabs(ps.pickM - 2.5) <= 2 * dr);
+    CHECK(ph.bi > ps.bi + 1.5f && ph.e1 > ps.e1 * 1.25f && ph.e2 > ps.e2 * 1.25f);
+    CHECK(std::isfinite(ph.e2) && ph.e2 > 0.f && ph.bi == ph.biRaw && ph.e1 == ph.e1Raw);
+    // DownScan : bi seulement
+    BottomPing pd;
+    PingBottom(vh.data(), hard.n, 0, range, 2.5, true, o, pd);
+    CHECK(pd.status == BottomStatus::kOk && std::isfinite(pd.bi) && !std::isfinite(pd.e1) && !std::isfinite(pd.e2));
+    // double écho hors de l'échelle (10 m d'eau)
+    EchoPing deep = hard;
+    deep.depthM = 10;
+    const auto vd = sonar_synth::EchoSamples(deep, g);
+    BottomPing pdeep;
+    PingBottom(vd.data(), deep.n, 0, sonar_synth::AutoRangeM(10), 10, false, o, pdeep);
+    CHECK(pdeep.status == BottomStatus::kOk && std::isfinite(pdeep.e1) && !std::isfinite(pdeep.e2));
+    // profondeur de l'appareil en désaccord, absente ; image sans fond
+    BottomPing px;
+    PingBottom(vh.data(), hard.n, 0, range, 3.4, false, o, px);
+    CHECK(px.status == BottomStatus::kDisagree && !std::isfinite(px.bi) && std::isfinite(px.pickM));
+    PingBottom(vh.data(), hard.n, 0, range, std::nan(""), false, o, px);
+    CHECK(px.status == BottomStatus::kNoDepth);
+    std::vector<uint8_t> flat(2048, 20);
+    PingBottom(flat.data(), 2048, 0, range, 2.5, false, o, px);
+    CHECK(px.status == BottomStatus::kNoPick);
+    PingBottom(nullptr, 2048, 0, range, 2.5, false, o, px);
+    CHECK(px.status == BottomStatus::kNoSamples);
+    std::printf("Attributs d'un ping (fond lu, dur / meuble, DownScan, double écho, désaccord) : OK\n");
+  }
+  // journal : 640 pings, zones de 160 pings alternées dure / meuble, profondeur de 5 à 15 m (ondulée) ; un écran
+  // dont l'image gagne `slope` dB par décade de profondeur
+  for (double slope : {0.0, 20.0}) {
+    std::vector<EchoPing> pings;
+    std::vector<int> hardOf;
+    for (int i = 0; i < 640; ++i) {
+      EchoPing p;
+      p.depthM = 10 + 5 * std::sin(i / 23.0);
+      const bool h = (i / 160) % 2 == 0;
+      p.level = h ? 0.85 : 0.55;
+      p.tauM = h ? 0.35 : 1.3;
+      p.slopeDb = slope;
+      pings.push_back(p);
+      hardOf.push_back(h);
+    }
+    const std::string f = (dir / fs::u8path(slope > 0 ? "fond_pente.sl2" : "fond.sl2")).u8string();
+    CHECK(sonar_synth::WriteSl2Bottom(f, pings));
+    SonarLog log;
+    std::string err;
+    CHECK(log.Open(f, err) && log.BuildIndex(err));
+    BottomResult r;
+    CHECK(ReadBottomAttributes(log, o, r));
+    CHECK(r.pings.size() == 1280 && r.channels.size() == 2);
+    const BottomChannel& c0 = r.channels[0];
+    const BottomChannel& c2 = r.channels[1];
+    CHECK(c0.channel == 0 && c0.chan == 0 && std::fabs(c0.fKHz - 200) < 1e-9 && c0.pings == 640);
+    CHECK(c2.channel == 2 && c2.chan == 2 && std::fabs(c2.fKHz - 455) < 1e-9 && c2.pings == 640);
+    CHECK(c0.ok >= 630 && c2.ok >= 630 && c0.e2InRange == 0);
+    // séparation des zones (bi et e1 normalisés) : écart des moyennes / écart-type dans les zones
+    double sep[2] = {0, 0};
+    for (int k = 0; k < 2; ++k) {
+      double m[2] = {0, 0}, q[2] = {0, 0};
+      int n[2] = {0, 0};
+      for (const auto& p : r.pings) {
+        if (p.channel != 0 || p.status != BottomStatus::kOk) continue;
+        const double v = k == 0 ? p.bi : 10 * std::log10(p.e1);
+        const int h = hardOf[log.Frames()[p.frame].index];
+        m[h] += v; q[h] += v * v; ++n[h];
+      }
+      for (int h = 0; h < 2; ++h) {
+        m[h] /= n[h];
+        q[h] = std::sqrt(std::max(0.0, q[h] / n[h] - m[h] * m[h]));
+      }
+      sep[k] = (m[1] - m[0]) / std::max(q[0], q[1]);
+    }
+    std::printf("journal synthétique, écran à %+.0f dB par décade : pente bi %+.2f ± %.2f (%s), e1 %+.2f ± %.2f (%s), "
+                "référence %.2f m ; séparation dur / meuble bi %.1f, e1 %.1f écarts-types\n", slope,
+                c0.bi.slopeDb, c0.bi.sigmaDb, c0.bi.known ? "gardée" : "non mesurée", c0.e1.slopeDb, c0.e1.sigmaDb,
+                c0.e1.known ? "gardée" : "non mesurée", c0.refDepthM, sep[0], sep[1]);
+    CHECK(c0.bi.sigmaDb > 0 && c0.e1.sigmaDb > 0);
+    if (slope > 0) {
+      CHECK(c0.bi.known && std::fabs(c0.bi.slopeDb - slope) < 3 && c0.e1.known);
+      CHECK(c2.bi.known && std::fabs(c2.bi.slopeDb - slope) < 3);
+    } else {
+      CHECK(std::fabs(c0.bi.slopeDb) < 3 * c0.bi.sigmaDb + 1.5);
+    }
+    CHECK(sep[0] > 3 && sep[1] > 3);
+    // sans normalisation : valeurs brutes rendues telles quelles, pentes toujours mesurées
+    BottomOptions raw = o;
+    raw.normalize = false;
+    BottomResult rr;
+    CHECK(ReadBottomAttributes(log, raw, rr));
+    for (size_t i = 0; i < rr.pings.size(); ++i) {
+      const auto& p = rr.pings[i];
+      CHECK((std::isnan(p.bi) && std::isnan(p.biRaw)) || p.bi == p.biRaw);
+      CHECK(p.biRaw == r.pings[i].biRaw || (std::isnan(p.biRaw) && std::isnan(r.pings[i].biRaw)));
+    }
+    CHECK(rr.channels[0].bi.slopeDb == c0.bi.slopeDb);
+  }
+  {  // appareil en désaccord avec l'image (profondeur + 2 m) : aucun attribut
+    std::vector<EchoPing> pings(60);
+    const std::string f = (dir / fs::u8path("fond_desaccord.sl2")).u8string();
+    CHECK(sonar_synth::WriteSl2Bottom(f, pings, 2.0));
+    SonarLog log;
+    std::string err;
+    BottomResult r;
+    CHECK(log.Open(f, err) && log.BuildIndex(err) && ReadBottomAttributes(log, o, r));
+    CHECK(r.channels[0].disagree == 60 && r.channels[0].ok == 0 && !r.channels[0].bi.known);
+  }
+  std::printf("Attributs de fond d'un journal (zones, pente selon la profondeur, brutes, désaccord) : OK\n");
+  return 0;
 }
 
 int TestTimeAlign() {
@@ -879,6 +1035,7 @@ int Run(const fs::path& dir) {
     std::printf("Messages traduits : OK\n");
   }
   if (TestTimeAlign()) return 1;
+  if (TestBottom(dir)) return 1;
   std::printf("Empreintes comparées à celles d'avant le déplacement : %d (famille %d)\n", g_compared, kFamily);
   CHECK(kFamily < 0 || g_compared == (int)(sizeof kRef / sizeof kRef[0]));
   fs::remove_all(dir, ec);
@@ -893,10 +1050,12 @@ int main(int argc, char** argv) {
   for (int i = 1; i < argc; ++i) {
     if (std::strcmp(argv[i], "--dump") == 0 && i + 1 < argc) {
       return Dump(argv[i + 1]);
+    } else if (std::strcmp(argv[i], "--bottom") == 0 && i + 1 < argc) {
+      return DumpBottom(argv[i + 1]);
     } else if (std::strcmp(argv[i], "--dir") == 0 && i + 1 < argc) {
       dir = fs::u8path(argv[++i]);
     } else {
-      std::printf("usage : test_sonar [--dir <dossier temporaire>] | --dump <journal>\n");
+      std::printf("usage : test_sonar [--dir <dossier temporaire>] | --dump <journal> | --bottom <journal>\n");
       return 2;
     }
   }

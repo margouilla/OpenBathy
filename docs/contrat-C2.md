@@ -1,6 +1,6 @@
-# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.18)
+# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.19)
 
-Statut : **v0.18 du 2026-12-09** (messages `tiles` : mosaïque du sonar latéral, T14e). Protocole **2.0** inchangé pour BathyView ; les commandes
+Statut : **v0.19 du 2026-12-09** (attributs de fond des sondes d'un journal d'écran, T14f). Protocole **2.0** inchangé pour BathyView ; les commandes
 de la page web (types ajoutés, `proto` 2.1) sont décrites à part : [`hydrobridge/interface-commande.md`](hydrobridge/interface-commande.md).
 Implémenté :
 `hello`, `status` (avec `products`), `soundings`, `journal`, `session_end`, `tiles` et ses binaires joints,
@@ -8,6 +8,17 @@ Implémenté :
 produits), découpage en tuiles dans `libs/geo`, transport WebSocket dans `libs/net` (CivetWeb 1.16), service dans
 `apps/hydrobridge/src/service/`, client du direct dans BathyView. `contacts` : pas encore (un `fetch` de contacts
 reçoit seulement `fetch_end`).
+
+Changements de la v0.19 depuis la v0.18 (T14f ; ajouts compatibles, formats inchangés) :
+- **Colonnes `bi`, `e1`, `e2`, `chan`, `f_khz` remplies** (§ 2, § 4.3, § 6) pour les **sondes d'un journal d'écran**
+  (`hydrobridge sonar --sondes`) : méthode et normalisation décrites au § 2 (« Attributs de fond : méthode ») ;
+  journal `.hbj` de post-traitement `<journal>[_SIMULATION].sondes.hbj` (masque bits 2 à 6, enregistrements de 52
+  octets), recette `sonar/0.3`.
+- **Flux des journaux d'écran** (§ 4.3) : identifiants 3000 à 4095 choisis par la commande (8 par journal, voie
+  ajoutée), capteur `<journal>/<voie>` ; ajoutés à `status.streams` de la session (avec `chan`, `f_khz`), servis par
+  `fetch` et `resume` comme les autres flux, poussés aux abonnés de « soundings » (`replay`) ; en rejeu servi, une
+  fois la session rejouée. Un journal recalculé prend de nouveaux identifiants.
+- § 4 bis point 5 précisé : couches d'attributs mises en grille par BathyView (jamais dans la base de bathymétrie).
 
 Changements de la v0.18 depuis la v0.17 (T14e ; ajouts compatibles, aucun changement de format des sondes ni du
 `.hbj`) :
@@ -206,6 +217,20 @@ les autres numéros (ex. 9, 3D des `.sl3`) → 255 ; les autres formats ont leur
 **Attributs de fond : valeurs relatives, non étalonnées.** Elles ne se comparent qu'à appareil, voie, fréquence et
 réglages égaux. La normalisation appliquée (profondeur, gain, réglages de l'appareil) est une étape de la recette,
 nommée dans la recette. Les attributs ne changent pas la qualité de la sonde.
+
+**Attributs de fond : méthode** (v0.19, `libs/sonar` `BottomAttributes`, une seule implémentation) — image du ping,
+amplitude `a` = octet / 255 ; fond lu sur l'image (saut de PersonalDepth puis front à mi-hauteur), écarté s'il
+s'éloigne de la profondeur de l'appareil de plus de max(0,3 m ; 10 %) (la sonde garde alors sa profondeur, sans
+attributs) :
+- `bi` = 20·log10 de la moyenne de `a` sur les 0,10 m sous le fond (dB) ;
+- `e1` = moyenne de `a²` sur les 0,20 m sous le fond, moins le plancher de la colonne d'eau ;
+- `e2` = (moyenne de `a` sur [2 fois le fond − 0,05 m ; + 0,30 m] moins celle des 0,25 m juste avant)² ; absent si
+  cette fenêtre sort de l'image ;
+- voie DownScan : `bi` seul ;
+- normalisation (étape `depth_slope`, A-VALIDER Q46 d 1) : par voie, pente en dB par décade de profondeur mesurée
+  sur des blocs de pings consécutifs, appliquée si significative (3 σ), ping ramené à la profondeur médiane de la
+  voie ; pente, écart-type et décision écrits dans la recette ; valeurs brutes recalculables depuis le journal ;
+  gain de l'écran inconnu (absent des journaux) : non corrigé.
 
 Remarque : un sondeur à faisceau large mesure la **portée minimale** dans son cône, pas la portée sur l'axe. Sur fond en pente, l'empreinte réelle n'est donc pas sous l'axe ; la recette doit dire quelle hypothèse est appliquée (HydroSim écrit les deux dans sa vérité terrain pour mesurer l'écart).
 
@@ -642,6 +667,12 @@ hausse de `order_refused`, au plus une fois toutes les 5 s).
  "chan":[0,0,0],"f_khz":[200,200,200]}          // facultatifs si donnés par flux dans status
 ```
 - Lots toutes les 1 s par défaut (0,2 à 5 s réglable), au plus 2 000 sondes par message.
+- Sondes d'un journal d'écran (v0.19, `hydrobridge sonar --sondes`) : flux en plus de ceux de la session
+  (identifiants 3000 à 4095, capteur `<journal>/<voie>`, `chan` et `f_khz` dans `status.streams`), lots de 2 000
+  sondes préparés une fois pour toutes, `replay:true` ; colonnes `bi`, `e1`, `e2` (arrondies à 0,01 dB et 1e-4),
+  `chan`, `f_khz` ; envoyés aux abonnés de « soundings » quand le journal apparaît dans le dossier `sonar` de la
+  session (service : relu toutes les 5 s ; `rejeu --servir` : une fois la session rejouée), puis par `fetch` et
+  `resume` comme tout flux.
 - `seq` croît de 1 par message, par flux et par session : un trou signale une perte (BathyView envoie `fetch`).
 - **Ordre** (G5, même règle que le `.hbj`, § 6.5) : dans un lot, `dt` croissant ou égal ; d'un lot au suivant du
   même flux, le premier `t` n'est jamais antérieur au dernier `t` du lot précédent. Les flux sont indépendants.
@@ -746,7 +777,9 @@ petit-boutien `uint32 bin`, `uint32 taille`, puis les octets. Tuile : 65 536 oct
 4. Post-traitement (ligne de commande de HydroBridge) : le résultat est un `.hbj` réduit et qualifié (L3), des
    GeoTIFF et des GPX ; BathyView les importe comme toute donnée extérieure. Plus tard, le même résultat pourra
    être envoyé par la WebSocket (mêmes messages, `"replay":true`).
-5. Couches d'attributs de fond : mises en grille par BathyView à partir des sondes (inchangé).
+5. Couches d'attributs de fond : mises en grille par BathyView à partir des sondes (inchangé) ; jamais dans les
+   tuiles de profondeur (`.pdb`) : couches d'imagerie (`.pdi`), une par flux et par attribut (v0.19, A-VALIDER
+   Q46 c 1).
 6. Tout est marqué **simulé** si une source simulée y a contribué.
 7. Le schéma de la base (`.pdb`, `.pdi`, table `contacts`, surcouches, versions D7) est celui de BathyView ;
    ce contrat n'en dépend pas : les tuiles et contacts sont décrits par les messages.

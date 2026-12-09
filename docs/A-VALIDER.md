@@ -2144,3 +2144,62 @@ convient pas.
 **Réponse de l'auteur (2026-12-09) à Q50** : oui aux recommandations — a 1, b 1, c 1, d 1, e 1 (mesure sur
 Raspberry Pi 4 en Wi-Fi à faire par l'auteur), **f 2** (l'import ne cherche pas de fond quand le GeoTIFF déclare
 une valeur sans donnée : à faire au début de T14f), g gardé, h noté. Rien d'autre à changer.
+
+## Q51 — 2026-12-09 — T14f : sondes des journaux d'écran et couches « Intensité du fond » / « Dureté du fond » (§ 6.2, points 1 et 4)
+
+`hydrobridge sonar --sondes` fait maintenant des sondes avec les attributs de fond (`bi`, `e1`, `e2`) à partir d'un
+journal `.sl2` / `.sl3`, les écrit dans un `.hbj` et les sert à BathyView, qui en tire deux couches d'imagerie
+(Q46 c 1, normalisation Q46 d 1). Sur le set de nature du fond de HydroSim (vase / roche), corrélation avec la dureté
+vraie : **0,94 (`bi`) et 0,95 (`e1`) sur la voie primaire**, 0,78 (`bi`) sur la DownScan ; vase et roche séparées
+de 5 à 6 écarts-types sur la voie primaire. Ce qui suit est visible ; j'ai appliqué mes recommandations pour avancer,
+tout se change sans toucher au calcul.
+
+**a) Forme de la commande.**
+  1. **Option `--sondes` (`--soundings`) de `hydrobridge sonar`** (appliqué), combinable avec `--mosaique` et
+     `--levier` ; résultat `<session>\sonar\<journal>[_SIMULATION].sondes.hbj` ; remplacé seulement avec
+     `--remplacer`.
+  2. Commande à part `hydrobridge attributs`.
+  Recommandation : 1 (même recalage, même navigation, même recette que la mosaïque).
+
+**b) Noms des couches dans BathyView.** Deux couches d'imagerie **par flux** (un journal, une voie) :
+  « Direct 2026-11-26 10:00 intensité du fond hds.sl2/0 200 kHz SIMULATION » et « … dureté du fond … » ; à l'import
+  du `.hbj` ou à la conversion de la session : classe « HydroBridge », même nom sans « Direct ». Le capteur
+  `<journal>/<voie>` n'est pas traduit (c'est un nom de fichier et un numéro).
+  1. **Ainsi** (appliqué).
+  2. Nom de voie en clair (« primaire », « DownScan ») au lieu du numéro.
+  Recommandation : 1 pour l'instant ; 2 si les numéros gênent (petit changement).
+
+**c) Texte d'information de la couche** (description de la source) : « Intensité du fond (bi) de la session
+HydroBridge …, flux … ; moyenne de … sondes par mailles de 2,0 m (… mailles), affichage … – … dB ; valeurs
+relatives, à comparer pour un même sondeur et une même voie ».
+  Recommandation : garder ainsi.
+
+**d) Palette.**
+  1. **Palette de l'imagerie de BathyView** (appliqué), étirement 2 – 98 % propre à chaque couche.
+  2. Palette à part pour la dureté (du bleu, meuble, au rouge, dur), avec sa légende.
+  Recommandation : 1 maintenant ; 2 avec la légende de l'imagerie si vous la voulez (à décider avec l'interface).
+
+**e) Maille de la grille : 2 m** (appliqué). Une sonde par ping sur une empreinte de quelques mètres : plus fin
+laisse des trous entre les passages, plus gros efface les petites zones. Recommandation : 2 m, réglage plus tard si
+besoin.
+
+**f) Dureté affichée en dB** (10·log10 `e1`, appliqué) : `e1` va de 1e-4 à 0,5 ; en dB l'étirement reste lisible.
+Recommandation : garder ainsi.
+
+**g) Pas de couche `e2`** (appliqué) : le second écho n'est dans l'échelle de l'écran qu'en eau peu profonde (sur
+HydroSim, 39 pings sur 615) ; `e2` reste dans le `.hbj` et les messages. Recommandation : pas de couche tant que
+l'échelle ne le permet pas.
+
+**h) Sondes des journaux aussi dans la bathymétrie.** BathyView range ces sondes comme toutes les sondes de la
+session (source « Direct » de profondeurs) : si le même sondeur envoyait déjà sa profondeur en NMEA, les profondeurs
+sont **en double** (même fond, deux flux).
+  1. **Ainsi** (appliqué) : le flux du journal est un capteur à part, qu'on peut retirer ou ne pas convertir.
+  2. BathyView ne range des flux 3000 à 4095 que les attributs (pas de profondeurs).
+  Recommandation : 1 (la position du journal recalée est meilleure que celle du NMEA de l'écran) ; 2 si le
+  doublon gêne.
+
+**i) Immersion du transducteur.** Prise du sondeur du registre qui a servi au recalage ; inconnue : profondeurs sous
+le transducteur, sondes douteuses, avertissement.
+  1. **Ainsi** (appliqué).
+  2. Ajouter plus tard `--immersion <m>`, comme `--levier`.
+  Recommandation : 1, puis 2 avec l'entrée « écran » du registre (T14g, Q48).

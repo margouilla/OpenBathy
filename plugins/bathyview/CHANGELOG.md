@@ -81,6 +81,16 @@
   replaced by a single one in `libs/sonar`. Same soundings and same mosaic as before (fingerprints unchanged). One
   fix: in a `.sl3` log, a frame with a short header (128 bytes, some channels of version 2 logs, e.g. channel 9)
   no longer stops the side-scan import; the depths import already read past it.
+- **Bottom intensity and hardness layers** (task T14f, contract C2 v0.19, A-VALIDER Q46 c option 1): soundings
+  carrying bottom attributes (display logs processed by `hydrobridge sonar --soundings`: `bi`, `e1`) give two
+  **imagery** layers, "Bottom intensity" (`bi`, dB) and "Bottom hardness" (10·log10 `e1`, dB), one per stream
+  (one sounder, one channel, one setting: never mixed), mean per 2 m cell, stretched 2–98 % per layer, imagery
+  palette; information text: "relative values, to be compared for the same sounder and the same channel". Built
+  from live soundings (valid and doubtful ones; recomputed as a whole when soundings arrive, a "Live" source of
+  the session converted with it) and when a `.hbj` log is imported ("HydroBridge" class, replacing the layers of
+  the same session). Never in the depth database. Names, texts and cell size: A-VALIDER **Q51**.
+- Imagery import (A-VALIDER Q50 f 2): a GeoTIFF that declares `GDAL_NODATA` (HydroBridge mosaics) no longer has a
+  uniform background searched for: every other value is kept, as in the tiles received live.
 - **Side-scan mosaic received from HydroBridge** (task T14e, contract C2 v0.18): the live client subscribes to
   `tiles`; the tiles of each product (side-scan mosaic computed by HydroBridge) are stored in the **imagery**
   database (`.pdi`) as a "Live" source of the session (marked SIMULATION when needed), gaps between grid nodes
@@ -708,6 +718,17 @@ crash of OpenCPN when opening the plugin panel.
   inchangées). Une correction : dans un journal `.sl3`, une trame à entête court (128 octets, certaines voies des
   journaux de version 2, par exemple la voie 9) n'arrête plus l'import du sonar latéral ; l'import des profondeurs
   la passait déjà.
+- **Couches « Intensité du fond » et « Dureté du fond »** (tâche T14f, contrat C2 v0.19, A-VALIDER Q46 c option
+  1) : les sondes portant des attributs de fond (journaux d'écran traités par `hydrobridge sonar --sondes` : `bi`,
+  `e1`) donnent deux couches d'**imagerie**, « Intensité du fond » (`bi`, dB) et « Dureté du fond » (10·log10
+  `e1`, dB), une par flux (un sondeur, une voie, des réglages : jamais mélangés), moyenne par maille de 2 m,
+  étirement 2–98 % par couche, palette de l'imagerie ; texte d'information : « valeurs relatives, à comparer pour
+  un même sondeur et une même voie ». Faites à partir des sondes du direct (valides et douteuses ; recalculées en
+  entier quand des sondes arrivent, source « Direct » de la session convertie avec elle) et à l'import d'un
+  journal `.hbj` (classe « HydroBridge », à la place des couches de la même session). Jamais dans la base de
+  bathymétrie. Noms, textes et maille : A-VALIDER **Q51**.
+- Import d'imagerie (A-VALIDER Q50 f 2) : un GeoTIFF qui déclare `GDAL_NODATA` (mosaïques de HydroBridge) n'a plus
+  de fond uniforme cherché : toutes les autres valeurs sont gardées, comme dans les tuiles reçues en direct.
 - **Mosaïque du sonar latéral reçue de HydroBridge** (tâche T14e, contrat C2 v0.18) : le client du direct s'abonne
   à `tiles` ; les tuiles de chaque produit (mosaïque calculée par HydroBridge) sont rangées dans la base
   d'**imagerie** (`.pdi`) comme source « Direct » de la session (marquée SIMULATION si besoin), trous entre les

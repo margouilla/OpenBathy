@@ -27,6 +27,7 @@
 #include <filesystem>
 #include <map>
 
+#include "bathycore/sonar/BottomAttributes.h"
 #include "bathycore/sonar/Navigation.h"
 #include "bathycore/sonar/SonarLog.h"
 #include "bathycore/util/Text.h"
@@ -250,22 +251,9 @@ float PickBottom(const uint8_t* dd, int n, double range, float depthM) {
   const double dr = range / n;
   std::vector<float> pr(n);
   for (int j = 0; j < n; ++j) pr[j] = 0.5f * (dd[n - 1 - j] + dd[n + j]);  // depuis la verticale
-  std::vector<double> cs(n + 1, 0.0);
-  for (int j = 0; j < n; ++j) cs[j + 1] = cs[j] + pr[j];
-  const int k = std::max(3, n / 150);
-  int j0 = 3 + k, j1 = n / 2;
-  if (depthM > 0) {
-    j0 = std::max(j0, (int)(0.5 * depthM / dr));
-    j1 = std::min(n - k - 1, (int)(1.5 * depthM / dr) + 1);
-  }
-  double best = 0;
-  int bj = -1;
-  for (int j = j0; j <= j1 && j + k <= n; ++j) {
-    const double after = (cs[j + k] - cs[j]) / k, before = (cs[j] - cs[j - k]) / k;
-    const double sc = after - before;
-    if (sc > best && after > 1.4 * before + 4) { best = sc; bj = j; }
-  }
-  if (bj < 0 || best < 8) return 0.f;
+  // détection partagée avec les attributs de fond (T14f) : même calcul qu'avant
+  const int bj = PickStepIndex(pr.data(), n, dr, depthM);
+  if (bj < 0) return 0.f;
   return (float)(bj * dr);
 }
 

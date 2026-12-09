@@ -87,6 +87,12 @@ struct LiveSounding {
   uint16_t stream = 0;
   float thu = std::numeric_limits<float>::quiet_NaN();  // incertitude horizontale (m, 95 %), NaN inconnue (C2 v0.13)
   float tvu = std::numeric_limits<float>::quiet_NaN();  // incertitude verticale (m, 95 %), NaN inconnue (C2 v0.15)
+  // attributs de fond (C2 § 2, sondes d'un journal d'écran, T14f) : NaN inconnus ; voie 255 et fréquence 0 inconnues
+  float bi = std::numeric_limits<float>::quiet_NaN();  // intensité du fond (dB, relative)
+  float e1 = std::numeric_limits<float>::quiet_NaN();  // énergie du 1er écho (indice)
+  float e2 = std::numeric_limits<float>::quiet_NaN();  // énergie du 2e écho (indice)
+  uint16_t fkhz = 0;
+  uint8_t chan = 255;
   int state() const { return flags & 3; }
   bool simulated() const { return (flags & 4) != 0; }
   bool deadReckoning() const { return (flags & 8) != 0; }
