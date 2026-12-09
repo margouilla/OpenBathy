@@ -324,8 +324,10 @@ int TestRasterTiles(const fs::path& dir) {
   // emprise des points
   double w = 0, e = 0, s = 0, n = 0;
   CHECK(geo::RasterDataBounds(r, w, e, s, n));
-  CHECK(w == q(r.lonOf(3 + 20 / 9)) && e == q(r.lonOf(r.width - 12)) && n == q(r.latOf(20)) &&
-        s == q(r.latOf(r.height - 8)));
+  // comparées en quanta entiers : sous x87 (i686), q() garde 80 bits avant la comparaison
+  const auto iq = [](double d) { return std::llround(d / geo::kPointQuantumDeg); };
+  CHECK(iq(w) == iq(r.lonOf(3 + 20 / 9)) && iq(e) == iq(r.lonOf(r.width - 12)) && iq(n) == iq(r.latOf(20)) &&
+        iq(s) == iq(r.latOf(r.height - 8)));
   // étirement 2–98 %
   std::vector<float> vals;
   for (int k = 1; k <= 100; ++k) vals.push_back(float(k));
