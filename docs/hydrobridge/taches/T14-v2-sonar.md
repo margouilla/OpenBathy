@@ -250,3 +250,5 @@ T14f peut passer avant T14d si l'auteur préfère les attributs à la mosaïque.
   HydroSim (Q46 j 1), dans une session à part.
 - **2026-12-09** : CI de T14d (commit `eab6366`) : **9 plateformes vertes, macOS compris** (Debian 12 et 13
   x86_64 et arm64, armhf, Debian 12 i686, Windows 32 et 64 bits, macOS universel).
+- **2026-12-09** : Q48 : **recommandations acceptées** par l'auteur ; rien à changer. Entrée « écran » du registre
+  (bras de levier du transducteur de chaque écran, réglée dans la page web) à faire avec **T14g**. T14d clos.

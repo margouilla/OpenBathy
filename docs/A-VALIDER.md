@@ -1949,3 +1949,8 @@ HydroBridge, bras de levier avant … m, tribord … m, bas … m (option --levi
 inconnu) », « mosaïque : N pings placés sur M, pixel … m, L × H pixels, route … km », « mosaïque : <fichier> » ;
 repli : « recalage impossible : mosaïque placée avec la navigation du journal ». À changer si un mot ne vous convient
 pas.
+
+**Réponse de l'auteur (2026-12-09) à Q48** : oui aux recommandations — a 1 (option `--mosaique` de la commande
+`sonar`), b 1 maintenant et b 2 (entrée « écran » du registre, réglée dans la page web) avec T14g, c 1 (pas
+automatique, `--pixel`), d 1 (bras de levier inconnu : nul avec avertissement), e 1 (un GeoTIFF par journal) ;
+f et g notés. Rien à changer dans le code (déjà appliqué).
