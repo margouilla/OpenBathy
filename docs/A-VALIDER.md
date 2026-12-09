@@ -2064,3 +2064,8 @@ repris dans [`bathyview/idees.md`](bathyview/idees.md) avec les demandes du test
   1. **Le supprimer.**
   2. Le garder.
   Recommandation : 1 (suppression d'un fichier local non suivi : à votre accord, § 6.2 point 6).
+
+**Réponse de l'auteur (2026-12-09) à Q49** : oui aux recommandations — a guide validé tel quel ; b 1 (commande
+`xattr` dans Terminal, « Ouvrir quand même » en recours ; signature Developer ID à reconsidérer à la première
+publication) ; c noté ; d 1 et d 2 (modification de `.github/` appliquée par l'auteur) ; e envoi des deux fichiers et
+du guide par l'auteur ; f `Alire.txt` déjà supprimé par l'auteur.
