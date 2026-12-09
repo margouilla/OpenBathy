@@ -299,3 +299,6 @@ T14f peut passer avant T14d si l'auteur préfère les attributs à la mosaïque.
   Étape suivante : **T14g** (échogramme en relecture, Q46 b).
 - **2026-12-09** : CI de T14f (commit `e5e6c60`) : **9 plateformes vertes, macOS compris** (run 48398572625). T14f
   clos en attendant Q51.
+- **2026-12-09** : Q51 : **recommandations acceptées** par l'auteur ; rien à changer. T14f clos. Étape suivante :
+  **T14g** (échogramme en relecture, page web, Q46 b 1), avec l'entrée « écran » du registre (Q48) et l'immersion
+  du transducteur (Q51 i) ; aucun prérequis HydroSim.

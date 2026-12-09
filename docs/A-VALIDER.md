@@ -2203,3 +2203,6 @@ le transducteur, sondes douteuses, avertissement.
   1. **Ainsi** (appliqué).
   2. Ajouter plus tard `--immersion <m>`, comme `--levier`.
   Recommandation : 1, puis 2 avec l'entrée « écran » du registre (T14g, Q48).
+
+**Réponse de l'auteur (2026-12-09) à Q51** : oui aux recommandations — a 1, b 1, c gardé, d 1, e 2 m, f gardé, g pas
+de couche `e2`, h 1, i 1 (`--immersion` plus tard avec l'entrée « écran » du registre, T14g). Rien à changer.
