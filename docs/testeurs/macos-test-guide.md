@@ -1,16 +1,16 @@
 # BathyView and HydroBridge on macOS — test guide
 
-*Draft for the macOS tester (T15). To be checked by the author before sending (A-VALIDER Q49). Text in English.*
+*For the macOS tester (T15), validated by the author (A-VALIDER Q49). Build dev.104.*
 
 Thank you for your logs: they showed why PersonalDepth never loaded on your Mac. These two test builds fix it.
 They are test builds only, not releases: please do not share them.
 
-You receive two files (the number `<n>` is the build number):
+You receive two files:
 
 | File | What it is |
 |---|---|
-| `BathyView-0.1.0-dev.<n>_darwin-wx32-10-universal.tar.gz` | **BathyView**, the plugin that replaces PersonalDepth (same functions, new name) |
-| `HydroBridge-0.1.0-dev.<n>_macos-universal.tar.gz` | **HydroBridge**, a separate application: it reads the boat's instruments and sends live soundings to BathyView |
+| `BathyView-0.1.0-dev.104_darwin-wx32-10-universal.tar.gz` | **BathyView**, the plugin that replaces PersonalDepth (same functions, new name) |
+| `HydroBridge-0.1.0-dev.104_macos-universal.tar.gz` | **HydroBridge**, a separate application: it reads the boat's instruments and sends live soundings to BathyView |
 
 Both run on Apple Silicon and Intel Macs, macOS 11 or newer. BathyView needs **OpenCPN 5.14** (you have 5.14.2,
 which is fine); OpenCPN 5.12 refuses it.
@@ -19,7 +19,7 @@ which is fine); OpenCPN 5.12 refuses it.
 
 1. **Do not unpack** the BathyView `.tar.gz`: OpenCPN reads it as it is.
 2. In OpenCPN: *Options › Plugins › Import plugin…*, select
-   `BathyView-0.1.0-dev.<n>_darwin-wx32-10-universal.tar.gz`.
+   `BathyView-0.1.0-dev.104_darwin-wx32-10-universal.tar.gz`.
 3. **Do not use the download arrow** next to BathyView in the plugin list: there is nothing to download yet, it
    gives "URL rejected: Malformed input". The import above is the only way for now.
 4. Tick **Enable** next to BathyView, then *OK*.
@@ -39,13 +39,13 @@ HydroBridge is a command-line program with a web page. It is not signed by Apple
 macOS blocks a copy received by e-mail or downloaded with a browser. One command removes that block.
 
 1. Double-click the HydroBridge `.tar.gz` (or run `tar -xzf` on it): you get a folder
-   `HydroBridge-0.1.0-dev.<n>_macos-universal`. Move it where you like, for example to your home folder.
+   `HydroBridge-0.1.0-dev.104_macos-universal`. Move it where you like, for example to your home folder.
 2. Open *Terminal* (*Applications › Utilities*), then type (drag the folder onto the Terminal window to paste its
    path):
 
    ```
-   xattr -dr com.apple.quarantine ~/HydroBridge-0.1.0-dev.<n>_macos-universal
-   cd ~/HydroBridge-0.1.0-dev.<n>_macos-universal
+   xattr -dr com.apple.quarantine ~/HydroBridge-0.1.0-dev.104_macos-universal
+   cd ~/HydroBridge-0.1.0-dev.104_macos-universal
    ./hydrobridge --version
    ```
 

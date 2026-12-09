@@ -2069,3 +2069,7 @@ repris dans [`bathyview/idees.md`](bathyview/idees.md) avec les demandes du test
 `xattr` dans Terminal, « Ouvrir quand même » en recours ; signature Developer ID à reconsidérer à la première
 publication) ; c noté ; d 1 et d 2 (modification de `.github/` appliquée par l'auteur) ; e envoi des deux fichiers et
 du guide par l'auteur ; f `Alire.txt` déjà supprimé par l'auteur.
+  État final (2026-12-09) : CI verte partout avec la modification d (run 48296427933, commit `cd8ce44`, wxWidgets
+  3.2.9 sans débogage ; 73 essais macOS réussis). Paquets prêts dans `dist/t15/` (hors dépôt) :
+  `BathyView-0.1.0-dev.104_darwin-wx32-10-universal.tar.gz` et `HydroBridge-0.1.0-dev.104_macos-universal.tar.gz` ;
+  numéros remplis dans le guide.
