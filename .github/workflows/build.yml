@@ -131,7 +131,7 @@ jobs:
     name: macOS 11+ universel (libs, HydroBridge, BathyView)
     runs-on: macos-15
     env:
-      WX_VERSION: 3.2.8   # 3.2.6 ne compile plus avec le SDK de Xcode 16.4 ; ABI 3.2 : le plugin utilise le wx d'OpenCPN
+      WX_VERSION: 3.2.9   # celui d'OpenCPN 5.14.2 (ci/macos-universal-deps.sh), compilé comme lui sans assertions (T15)
       MACOSX_DEPLOYMENT_TARGET: '11.0'
     steps:
       - uses: actions/checkout@v5
@@ -143,7 +143,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/wx-universal
-          key: wx-${{ env.WX_VERSION }}-universal-macos11-v1
+          key: wx-${{ env.WX_VERSION }}-universal-macos11-nodebug-v1
       - name: wxWidgets universel (arm64 + x86_64, macOS 11)
         if: steps.wxcache.outputs.cache-hit != 'true'
         run: |
@@ -156,7 +156,8 @@ jobs:
             --with-macosx-version-min=11.0 --with-opengl \
             --with-libpng=builtin --with-libjpeg=builtin --with-libtiff=builtin \
             --with-zlib=builtin --with-expat=builtin --with-regex=builtin \
-            --without-liblzma --disable-webview --disable-mediactrl
+            --without-liblzma --disable-webview --disable-mediactrl \
+            --disable-debug --disable-debug_flag
           make -j"$(sysctl -n hw.ncpu)"
           make install
       - name: Outil mcap (essai hydrobridge_raw)
@@ -176,10 +177,17 @@ jobs:
           lipo -info build/plugins/bathyview/libBathyView_pi.dylib
           otool -L build/plugins/bathyview/libBathyView_pi.dylib
           cmake --build build --target pd-package
+          cmake --build build --target hb-package
       - uses: actions/upload-artifact@v6
         with:
           name: bathyview-darwin-wx32
-          path: dist/*.tar.gz
+          path: dist/BathyView-*.tar.gz
+          if-no-files-found: error
+      # HydroBridge pour un essai à la main sur un Mac (T15) : pas de publication
+      - uses: actions/upload-artifact@v6
+        with:
+          name: hydrobridge-macos-universal
+          path: dist/HydroBridge-*.tar.gz
           if-no-files-found: error
 
   # BathyView : VS 2022 x86, wxWidgets 32 bits et msvcp140.dll d'OpenCPN 5.14 (empreinte contrôlée, D10)
