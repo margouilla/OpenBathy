@@ -2053,6 +2053,11 @@ sources et commit, code tiers) et `third-party/` (licences de MCAP C++, CivetWeb
 CI verte avec d 2, rangés dans `dist/` (hors du dépôt) : `BathyView-0.1.0-dev.<n>_darwin-wx32-10-universal.tar.gz`
 et `HydroBridge-0.1.0-dev.<n>_macos-universal.tar.gz`. L'envoi au testeur est fait par l'auteur.
   Recommandation : envoyer les deux fichiers et le guide au testeur, avec la consigne de ne pas les diffuser.
+  État (2026-12-09) : CI verte sur toutes les plateformes, macOS compris (run 48289774246, commit `62bd6cb` ;
+  73 essais macOS dont `bathyview_symbols`, `bathyview_symbols_defaut`, `bathyview_macos`, `hydrobridge_macos`).
+  La première CI avait trouvé `hydrobridge` signé en partie seulement (corrigé). Paquet BathyView prêt :
+  `dist/t15/BathyView-0.1.0-dev.101_darwin-wx32-10-universal.tar.gz` (`<api-version>1.21</api-version>`).
+  L'archive HydroBridge macOS attend d 2.
 
 **f) `Alire.txt`** (racine, hors suivi git : une seule ligne, l'adresse d'AnchorHold Web Viewer) : son contenu est
 repris dans [`bathyview/idees.md`](bathyview/idees.md) avec les demandes du testeur.
