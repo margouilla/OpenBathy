@@ -126,3 +126,6 @@ l'affichage sur PC, estimé sur Raspberry Pi).
     recherche 1,1 ms), **0,9 ms** en moyenne ensuite (1,0 ms au pire sur 20) ; curseur reçu par la page 1,3 ms après
     la demande. Raspberry Pi 4 : estimé en A-VALIDER Q53 k.
   - Questions : A-VALIDER **Q53** (recommandations appliquées en attendant).
+- **2026-12-10** : compilation sans avertissement (MSVC x86 et x64 ; GCC 14.2 et Clang 19.1 sous WSL Debian) ;
+  essais verts (WSL : 74 sur 75, `bathyview_symbols` en échec local connu, GDAL de Debian) ; empreintes T14a et
+  T14g inchangées ; commit `1c26d9f`, **CI verte sur les 9 plateformes** (run 48578264699). T16 clos, Q53 en attente.
