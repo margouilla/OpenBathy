@@ -23,17 +23,23 @@
 //   - lecteur unique SonarLog (T14b) : champs de chaque trame, ping par ping et par heure, journaux tronqués,
 //     trames de taille ou de position fausse, voie inconnue (-> 255), entête SL3 court (128 octets) ;
 //   - recalage de l'heure d'un journal (TimeAlign, T14c), scène synthétique : profondeurs (décalage et dérive sur
-//     une heure), route, date inconnue, navire immobile (heure du journal gardée), repli, décalage imposé.
+//     une heure), route, date inconnue, navire immobile (heure du journal gardée), repli, décalage imposé ;
+//   - échogramme (T14g) : journal synthétique (colonnes, pings lus, fonds à leur place, zoom, au-delà du journal,
+//     ordonnée hors de l'image, refus, palettes, PNG relu par un décodage indépendant) et journal HydroSim (chaque
+//     voie) ; empreintes des images comparées sur les deux familles d'arrondis de kRef.
 // Usage : test_sonar [--dir <dossier temporaire>]
 //         test_sonar --dump <journal>   (trames en texte, pour tools/sonarlog_check.py)
 
 #include "bathycore/sonar/BottomAttributes.h"
+#include "bathycore/sonar/Echogram.h"
 #include "bathycore/sonar/LogDepths.h"
 #include "bathycore/sonar/Navigation.h"
 #include "bathycore/sonar/SideScan.h"
 #include "bathycore/sonar/SonarLog.h"
 #include "bathycore/sonar/TimeAlign.h"
 #include "bathycore/util/FileOpen.h"
+#include "bathycore/util/Png.h"
+#include "bathycore/util/Zlib.h"
 #include "bathycore/util/Sha256.h"
 #include "bathycore/util/Text.h"
 #include "sonar_synth.h"
@@ -551,6 +557,264 @@ int TestTimeAlign() {
   return 0;
 }
 
+// ---- échogramme (T14g) : empreintes des images (indices), relevées le 2026-12-10 avec le code de T14g ; mêmes
+// familles d'arrondis que kRef (identiques sur les deux ; les autres plateformes affichent leurs empreintes sans
+// les comparer)
+const Ref kEchoRef[] = {
+    {"echo.synth",
+     {"cfb797b2e8c6b4dcb1c9d0c02d00762dcb8fb5fe7218654d36b8d3e1602ae924",
+      "cfb797b2e8c6b4dcb1c9d0c02d00762dcb8fb5fe7218654d36b8d3e1602ae924"}},
+    {"echo.synth.zoom",
+     {"a8bda06975dc9610df6db2a71c33940d44ce89d733463c777b476893fe8e2f31",
+      "a8bda06975dc9610df6db2a71c33940d44ce89d733463c777b476893fe8e2f31"}},
+    {"echo.hds.0",
+     {"616fa2c89f5738086ca3d04d986371f0dd82109397d8db8a4b524c1a2f6b1b5e",
+      "616fa2c89f5738086ca3d04d986371f0dd82109397d8db8a4b524c1a2f6b1b5e"}},
+    {"echo.hds.1",
+     {"fe739113486460a4df591e7ac9ae1205672d6aa565f187c11418073f8e56ba25",
+      "fe739113486460a4df591e7ac9ae1205672d6aa565f187c11418073f8e56ba25"}},
+    {"echo.hds.2",
+     {"04e27634480ea40c7af3be4237c5489d72320bf7eefee876a6c88c96af037f39",
+      "04e27634480ea40c7af3be4237c5489d72320bf7eefee876a6c88c96af037f39"}},
+    {"echo.hds.5",
+     {"e1a65dc5c63ce712ae7ab950d765b52e8803d55a84242b7672e724e258ca9f36",
+      "e1a65dc5c63ce712ae7ab950d765b52e8803d55a84242b7672e724e258ca9f36"}},
+};
+int g_echoCompared = 0;
+
+bool SameEchoPrint(const char* what, const std::string& print) {
+  for (const Ref& r : kEchoRef) {
+    if (std::strcmp(r.what, what) != 0) continue;
+    if (kFamily < 0 || !*r.print[kFamily]) {
+      std::printf("  empreinte %s : %s (non comparée)\n", what, print.c_str());
+      return true;
+    }
+    ++g_echoCompared;
+    if (print == r.print[kFamily]) return true;
+    std::printf("  empreinte %s : %s, attendue %s\n", what, print.c_str(), r.print[kFamily]);
+    return false;
+  }
+  std::printf("  empreinte %s : pas de référence\n", what);
+  return false;
+}
+
+std::string EchoPrint(const EchogramImage& im) {
+  sonar_synth::Print p;
+  p.u32((uint32_t)im.width);
+  p.u32((uint32_t)im.height);
+  p.str(std::string(im.px.begin(), im.px.end()));
+  return p.hex();
+}
+
+uint32_t Be32(const std::string& s, size_t o) {
+  return (uint32_t)(uint8_t)s[o] << 24 | (uint32_t)(uint8_t)s[o + 1] << 16 | (uint32_t)(uint8_t)s[o + 2] << 8 |
+         (uint32_t)(uint8_t)s[o + 3];
+}
+
+// PNG relu par un décodage indépendant du codeur : blocs et CRC, IHDR, PLTE, IDAT inflaté et lignes « Sub » défaites
+bool DecodePng(const std::string& png, int& w, int& h, std::vector<uint8_t>& rgb, std::vector<uint8_t>& px) {
+  static const char kSig[8] = {'\x89', 'P', 'N', 'G', '\r', '\n', '\x1a', '\n'};
+  if (png.size() < 8 || std::memcmp(png.data(), kSig, 8) != 0) return false;
+  size_t o = 8;
+  std::string idat;
+  bool end = false;
+  while (o + 12 <= png.size() && !end) {
+    const uint32_t n = Be32(png, o);
+    const std::string type = png.substr(o + 4, 4);
+    if (o + 12 + n > png.size()) return false;
+    const uint32_t crc = bathycore::util::Crc32(0, png.data() + o + 4, n + 4);
+    if (crc != Be32(png, o + 8 + n)) return false;
+    const std::string d = png.substr(o + 8, n);
+    if (type == "IHDR") {
+      if (n != 13 || d[8] != 8 || d[9] != 3 || d[10] || d[11] || d[12]) return false;
+      w = (int)Be32(d, 0);
+      h = (int)Be32(d, 4);
+    } else if (type == "PLTE") {
+      rgb.assign(d.begin(), d.end());
+    } else if (type == "IDAT") {
+      idat += d;
+    } else if (type == "IEND") {
+      end = true;
+    }
+    o += 12 + n;
+  }
+  std::vector<uint8_t> raw;
+  if (!end || o != png.size() || w < 1 || h < 1 ||
+      !bathycore::util::ZlibInflate((const uint8_t*)idat.data(), idat.size(), raw) ||
+      raw.size() != (size_t)(w + 1) * h)
+    return false;
+  px.assign((size_t)w * h, 0);
+  for (int y = 0; y < h; ++y) {
+    const uint8_t* r = raw.data() + (size_t)y * (w + 1);
+    if (r[0] != 1) return false;
+    for (int x = 0; x < w; ++x)
+      px[(size_t)y * w + x] = (uint8_t)(r[1 + x] + (x ? px[(size_t)y * w + x - 1] : 0));
+  }
+  return true;
+}
+
+int TestEchogram(const fs::path& dir) {
+  // ---- journal synthétique : 200 pings primaires (1024 échantillons) et DownScan (700), fond de 8 à 12 m (pente),
+  // fond dur ; un ping de chaque voie toutes les 0,3 s
+  std::vector<sonar_synth::EchoPing> pings;
+  for (int k = 0; k < 200; ++k) {
+    sonar_synth::EchoPing p;
+    p.depthM = 8.0 + 4.0 * k / 199.0;
+    p.level = 0.7;
+    p.tauM = 0.4;
+    p.rangeM = 20.0;
+    pings.push_back(p);
+  }
+  const std::string f = (dir / "echogramme.sl2").u8string();
+  CHECK(sonar_synth::WriteSl2Bottom(f, pings));
+  SonarLog log;
+  std::string err;
+  CHECK(log.Open(f, err) && log.BuildIndex(err));
+  const std::vector<EchoChannelInfo> chs = EchogramChannels(log);
+  CHECK(chs.size() == 2 && chs[0].channel == 0 && chs[1].channel == 2 && chs[0].pings == 200 && chs[1].pings == 200);
+  CHECK(chs[0].t0Us == 1795687200000000LL && chs[0].t1Us == chs[0].t0Us + 199 * 300000LL);
+  CHECK(std::fabs(chs[0].pingS - 0.3) < 1e-9 && chs[0].topM == 0 && std::fabs(chs[0].bottomM - 20.0) < 1e-4);
+  CHECK(std::fabs(chs[0].fKHz - 200) < 1e-9 && std::fabs(chs[1].fKHz - 455) < 1e-9 && chs[0].samples == 1024);
+  EchogramRequest rq;
+  rq.channel = 0;
+  rq.t0Us = chs[0].t0Us - 150000;  // une colonne = deux pings
+  rq.t1Us = chs[0].t1Us + 150000;
+  rq.width = 100;
+  rq.height = 200;
+  rq.topM = 0;
+  rq.bottomM = 20;
+  EchogramImage im;
+  CHECK(RenderEchogram(log, rq, im, err));
+  std::printf("échogramme synthétique : %d colonnes remplies, %llu pings lus, fond de l'écran sur %d colonnes, lu sur "
+              "l'image sur %d\n", im.columns, (unsigned long long)im.pingsRead, im.deviceLine, im.pickLine);
+  CHECK(im.width == 100 && im.height == 200 && im.px.size() == 20000u && im.columns == 100 && im.pingsRead == 200);
+  CHECK(im.deviceLine == 100 && im.pickLine >= 95);
+  // fond de l'écran à sa place (ping le plus proche du milieu de chaque colonne), plus clair dessous qu'au-dessus
+  int badRow = 0;
+  double above = 0, below = 0;
+  for (int c = 0; c < 100; ++c) {
+    int rd = -1;
+    for (int r = 0; r < 200; ++r)
+      if (im.px[(size_t)r * 100 + c] == kEchoDeviceLine) rd = r;
+    const int k = std::min(199, (int)std::lround((c + 0.5) * 2.0 - 0.5));
+    const int expect = (int)std::floor(pings[(size_t)k].depthM / 20.0 * 200);
+    if (rd < 0 || std::abs(rd - expect) > 1) ++badRow;
+    for (int r = 0; r < 60; ++r) above += im.px[(size_t)r * 100 + c];
+    for (int r = rd + 3; r < rd + 8; ++r) below += im.px[(size_t)r * 100 + c];
+  }
+  above /= 100.0 * 60;
+  below /= 100.0 * 5;
+  std::printf("  colonne d'eau %.1f, sous le fond %.1f (niveaux 0 à %d)\n", above, below, kEchoLevels - 1);
+  CHECK(badRow == 0 && below > above + 60);
+  for (uint8_t v : im.px) CHECK(v < kEchoColors);
+  CHECK(SameEchoPrint("echo.synth", EchoPrint(im)));
+  // zoom : 10 pings sur 200 colonnes, chaque colonne prend le ping le plus proche ; DownScan sans trait du fond hors
+  // de son échelle
+  EchogramRequest z = rq;
+  z.t0Us = chs[0].t0Us + 50 * 300000LL;
+  z.t1Us = z.t0Us + 10 * 300000LL;
+  z.width = 200;
+  z.height = 80;
+  z.topM = 5;
+  z.bottomM = 15;
+  EchogramImage iz;
+  CHECK(RenderEchogram(log, z, iz, err) && iz.columns == 200 && iz.deviceLine == 200);
+  CHECK(SameEchoPrint("echo.synth.zoom", EchoPrint(iz)));
+  // au-delà du journal : colonnes sans donnée ; vue d'ensemble : au plus maxPingsPerColumn pings lus par colonne
+  EchogramRequest g = rq;
+  g.t1Us = chs[0].t1Us + 60000000LL;
+  EchogramImage ig;
+  CHECK(RenderEchogram(log, g, ig, err) && ig.columns < 100 && ig.columns > 20);
+  CHECK(ig.px[(size_t)50 * 100 + 99] == kEchoNoData);
+  EchogramRequest o = rq;
+  o.width = 10;
+  o.maxPingsPerColumn = 3;
+  EchogramImage io;
+  CHECK(RenderEchogram(log, o, io, err) && io.columns == 10 && io.pingsRead == 30);
+  // ordonnée au-delà de l'image du ping : sans donnée ; sans traits
+  EchogramRequest d = rq;
+  d.bottomM = 40;
+  d.lines = false;
+  d.channel = 2;
+  EchogramImage id;
+  CHECK(RenderEchogram(log, d, id, err) && id.deviceLine == 0 && id.pickLine == 0);
+  CHECK(id.px[(size_t)150 * 100 + 50] == kEchoNoData && id.px[(size_t)50 * 100 + 50] != kEchoNoData);
+  // demandes refusées
+  EchogramImage ib;
+  EchogramRequest bad = rq;
+  bad.width = 0;
+  CHECK(!RenderEchogram(log, bad, ib, err) && !err.empty());
+  bad = rq;
+  bad.t1Us = bad.t0Us;
+  CHECK(!RenderEchogram(log, bad, ib, err));
+  bad = rq;
+  bad.bottomM = 0;
+  CHECK(!RenderEchogram(log, bad, ib, err));
+  bad = rq;
+  bad.channel = 5;
+  CHECK(!RenderEchogram(log, bad, ib, err));
+  // ping le plus proche
+  CHECK(EchoNearestFrame(log, 0, chs[0].t0Us + 3 * 300000LL + 100000) == (long long)log.ChannelFrames(0)[3]);
+  CHECK(EchoNearestFrame(log, 0, chs[0].t0Us - 1000000000LL) == (long long)log.ChannelFrames(0)[0]);
+  CHECK(EchoNearestFrame(log, 9, chs[0].t0Us) == -1);
+  // palettes : trois palettes distinctes ; nuit : rouge seul ; « sans donnée » et traits distincts des niveaux
+  uint8_t gray[kEchoColors * 3], amber[kEchoColors * 3], night[kEchoColors * 3];
+  EchoPaletteRgb(EchoPalette::kGray, gray);
+  EchoPaletteRgb(EchoPalette::kAmber, amber);
+  EchoPaletteRgb(EchoPalette::kNight, night);
+  CHECK(std::memcmp(gray, amber, sizeof gray) != 0 && std::memcmp(gray, night, sizeof gray) != 0);
+  for (int i = 0; i < kEchoColors; ++i) CHECK(night[3 * i + 1] == 0 || i == kEchoDeviceLine);
+  for (int i = 0; i < kEchoColors; ++i) CHECK(night[3 * i + 2] == 0 || i == kEchoDeviceLine);
+  CHECK(gray[0] == 0 && gray[3 * (kEchoLevels - 1)] == 255 && night[0] == 40 && night[3 * kEchoNoData] == 0);
+  EchoPalette ep;
+  CHECK(ParseEchoPalette("night", ep) && ep == EchoPalette::kNight && !ParseEchoPalette("rouge", ep));
+  CHECK(std::string(EchoPaletteKey(EchoPalette::kAmber)) == "amber");
+  // PNG indexé : relu par un décodage indépendant, pixels et palette identiques
+  {
+    std::string png;
+    CHECK(bathycore::util::EncodePngIndexed(im.width, im.height, im.px.data(), amber, kEchoColors, png));
+    int w = 0, h = 0;
+    std::vector<uint8_t> rgb, px;
+    CHECK(DecodePng(png, w, h, rgb, px) && w == 100 && h == 200 && px == im.px);
+    CHECK(rgb.size() == (size_t)kEchoColors * 3 && std::memcmp(rgb.data(), amber, rgb.size()) == 0);
+    std::printf("  PNG : %zu octets pour %d × %d pixels\n", png.size(), w, h);
+    std::string x;
+    const uint8_t one = 3;
+    CHECK(!bathycore::util::EncodePngIndexed(0, 1, &one, amber, kEchoColors, x));
+    CHECK(!bathycore::util::EncodePngIndexed(1, 1, &one, amber, 2, x));  // indice hors de la palette
+  }
+  std::printf("Échogramme synthétique : OK\n");
+
+  // ---- journal HydroSim (simulé) : chaque voie sur tout le journal ; latéral bâbord en haut
+  SonarLog hl;
+  CHECK(hl.Open(Data("simule_hds_pro.sl2"), err) && hl.BuildIndex(err));
+  const std::vector<EchoChannelInfo> hc = EchogramChannels(hl);
+  CHECK(hc.size() == 4 && hc[0].chan == 0 && hc[1].chan == 1 && hc[2].chan == 2 && hc[3].chan == 5);
+  for (const auto& c : hc) {
+    EchogramRequest r;
+    r.channel = c.channel;
+    r.t0Us = c.t0Us;
+    r.t1Us = c.t1Us + 1;
+    r.width = 120;
+    r.height = 150;
+    r.topM = c.chan == 5 ? c.topM : 0;
+    r.bottomM = c.bottomM;
+    EchogramImage e;
+    CHECK(RenderEchogram(hl, r, e, err));
+    std::printf("  HydroSim voie %u (code %u, %.0f kHz) : %llu pings, %.1f à %.1f m, %d colonnes, fond %d / %d\n",
+                (unsigned)c.channel, (unsigned)c.chan, c.fKHz, (unsigned long long)c.pings, c.topM, c.bottomM,
+                e.columns, e.deviceLine, e.pickLine);
+    CHECK(e.columns > 100);
+    if (c.chan == 5) CHECK(c.topM < 0 && std::fabs(c.topM + c.bottomM) < 0.01 && e.deviceLine == 0);
+    else CHECK(e.deviceLine > 100);
+    const std::string what = "echo.hds." + std::to_string(c.chan);
+    CHECK(SameEchoPrint(what.c_str(), EchoPrint(e)));
+  }
+  std::printf("Échogramme d'un journal HydroSim : OK (empreintes comparées : %d)\n", g_echoCompared);
+  CHECK(kFamily < 0 || g_echoCompared == (int)(sizeof kEchoRef / sizeof kEchoRef[0]));
+  return 0;
+}
+
 int Run(const fs::path& dir) {
   std::error_code ec;
   fs::remove_all(dir, ec);
@@ -1036,6 +1300,7 @@ int Run(const fs::path& dir) {
   }
   if (TestTimeAlign()) return 1;
   if (TestBottom(dir)) return 1;
+  if (TestEchogram(dir)) return 1;
   std::printf("Empreintes comparées à celles d'avant le déplacement : %d (famille %d)\n", g_compared, kFamily);
   CHECK(kFamily < 0 || g_compared == (int)(sizeof kRef / sizeof kRef[0]));
   fs::remove_all(dir, ec);

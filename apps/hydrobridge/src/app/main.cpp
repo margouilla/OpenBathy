@@ -22,6 +22,7 @@
 #include "app/App.h"
 #include "app/Lang.h"
 #include "cli/Cli.h"
+#include "cli/Sonar.h"
 #include "io/Message.h"
 
 #include "bathycore/util/Text.h"
@@ -161,6 +162,7 @@ int Run(const std::vector<std::string>& args) {
   o.configPath = config;
   o.hbVersion = HB_VERSION;
   o.print = Print;
+  o.echoNav = &hb::cli::SonarSessionTrack;  // échogramme : position du curseur par la navigation (T14g)
   hb::app::App app;
   std::vector<std::string> errors;
   if (!app.start(o, errors)) {

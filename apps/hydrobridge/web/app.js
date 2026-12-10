@@ -32,6 +32,7 @@
     for (const e of document.querySelectorAll('[data-t]')) e.textContent = T(e.dataset.t, e.dataset.c);
     const ls = document.getElementById('langSel');
     if (ls) ls.title = T('Langue de cette page');
+    echo.built = false;  // échogramme : textes des bandes refaits
   }
   let tableLang = '';  // langue de `table`
   function loadLang(code) {
@@ -158,6 +159,7 @@
         refreshWho();
         call('get_state').then((m) => { onState(m); applyLang(wantedLang(m.language)); });
         call('get_config').then(onConfig);
+        if (tab === 'echogram') echoOpen();  // échogramme ouvert avant la connexion (adresse #echogram)
       };
       if (token) call('auth', { token }).then((r) => { if (r.type !== 'auth_ok') store(TOKEN_KEY, null); after(); });
       else after();
@@ -246,11 +248,12 @@
   for (const b of document.querySelectorAll('.tab')) b.addEventListener('click', () => showTab(b.dataset.tab));
   $('roPair').addEventListener('click', () => showTab('devices'));
   function showTab(t) {
-    if (!['status', 'settings', 'devices'].includes(t)) t = 'status';
+    if (!['status', 'echogram', 'settings', 'devices'].includes(t)) t = 'status';
     tab = t;
     if (location.hash !== '#' + t) history.replaceState(null, '', '#' + t);
     for (const s of document.querySelectorAll('.view')) s.hidden = s.id !== t;
     renderHeader();
+    if (t === 'echogram') echoOpen();
   }
 
   // ------------------------------------------------------------------ onglet État
@@ -624,6 +627,53 @@
       renderSettings();
     } }, '+ ' + T('Ajouter')));
 
+    // écrans (T14g, A-VALIDER Q48 b 2, Q51 i, Q52) : transducteur de l'écran dont on relit les journaux .sl2 / .sl3
+    if (!Array.isArray(m.displays)) m.displays = [];
+    const disp = el('fieldset', null, el('legend', null, T('Écrans')),
+      el('p', { class: 'muted' }, T("Transducteur de l'écran dont on relit les journaux (.sl2, .sl3) avec « hydrobridge sonar » ; case vide : inconnu")));
+    if (m.displays.length) {
+      const optNum = (obj, key) => {  // nombre facultatif : vide = absent
+        const e = el('input', { type: 'text', class: 'n', inputmode: 'decimal', disabled: !canCommand(),
+                                value: obj[key] === undefined || obj[key] === null ? '' : fieldFmt(obj[key]) });
+        e.addEventListener('input', () => {
+          const n = parseNum(e.value);
+          if (e.value.trim() === '' || isNaN(n)) delete obj[key]; else obj[key] = n;
+          touch();
+        });
+        return e;
+      };
+      const rows = m.displays.map((d, i) => {
+        // bras de levier : vue à trois cases ; toutes vides = inconnu
+        const lv = Array.isArray(d.offset_m) ? { a: d.offset_m[0], t: d.offset_m[1], b: d.offset_m[2] } : {};
+        const lever = (k) => {
+          const e = optNum(lv, k);
+          e.addEventListener('input', () => {
+            if (lv.a === undefined && lv.t === undefined && lv.b === undefined) delete d.offset_m;
+            else d.offset_m = [lv.a || 0, lv.t || 0, lv.b || 0];
+          });
+          return e;
+        };
+        return el('tr', null, el('td', null, input(d, 'name', { placeholder: 'HDS' })),
+          el('td', null, input(d, 'sounder', { cls: 'n' })),  // vide : écran non relié à un sondeur
+          el('td', null, optNum(d, 'transducer_depth_m')),
+          el('td', null, lever('a')), el('td', null, lever('t')), el('td', null, lever('b')),
+          el('td', null, el('button', { type: 'button', class: 'danger', disabled: !canCommand(),
+                                        onclick: () => { m.displays.splice(i, 1); touch(); renderSettings(); } }, T('Supprimer'))));
+      });
+      disp.append(el('table', null,
+        el('thead', null, el('tr', null, el('th', null, T('Nom')), el('th', null, T('Sondeur (profondeur envoyée)')),
+          el('th', null, T('Immersion (m)')), el('th', null, T('Avant (m)')), el('th', null, T('Tribord (m)')),
+          el('th', null, T('Dessous (m)')), el('th', null, ''))),
+        el('tbody', null, rows)));
+    }
+    disp.append(el('button', { type: 'button', disabled: !canCommand(), onclick: () => {
+      let n = 1;
+      while (m.displays.some((d) => d.name === T('Écran') + ' ' + n)) n++;
+      m.displays.push({ name: T('Écran') + ' ' + n });
+      touch();
+      renderSettings();
+    } }, '+ ' + T('Ajouter un écran')));
+
     // cap et assiette (Q34 b, f) : automatique ou ne pas corriger
     if (!m.attitude) m.attitude = { heading: 'auto', attitude: 'auto', heave: 'auto' };
     const att = el('fieldset', null, el('legend', null, T('Cap et assiette')),
@@ -699,7 +749,7 @@
         dirty = false; saveMsg = null; editing = -1; model = JSON.parse(JSON.stringify(config)); renderSettings();
       } }, T('Annuler les changements')),
       el('button', { type: 'button', class: 'primary', disabled: !canCommand(), onclick: save }, T('Enregistrer les réglages')));
-    form.replaceChildren(...[g, conns, snd, att, fwd, raw, live, net, msg, actions].filter((x) => x));
+    form.replaceChildren(...[g, conns, snd, disp, att, fwd, raw, live, net, msg, actions].filter((x) => x));
   }
 
   // Sources vues sur la connexion (onglet État) avec une case « Ignorer » chacune (A-VALIDER Q42 c bis 3) : une
@@ -863,6 +913,426 @@
     });
   }
 
+  // ------------------------------------------------------------------ onglet Échogramme (T14g, A-VALIDER Q46 b 1, Q52)
+  // Journaux d'écran relus par « hydrobridge sonar » (recette « sonar » de la session) ; images rendues par le
+  // service (GET echogram.png, palette grise, ambre ou nuit) ; bandes empilées, temps de gauche à droite : primaire,
+  // secondaire, DownScan, latéral (bâbord au-dessus, tribord au-dessous) ; seules les voies présentes. Barre de temps
+  // du journal entier (glisser), molette ou pincement pour zoomer, flèches pour avancer d'un écran, clic = curseur.
+  const ECHO_PAL_KEY = 'hydrobridge.echo.palette';
+  const ECHO_ORDER = [0, 1, 2, 5, 3, 4];
+  const echo = { sessions: [], session: '', logs: [], log: '', info: null, t0: 0, t1: 0, msg: '', loaded: false,
+                 pal: load(ECHO_PAL_KEY) === 'gray' ? 'gray' : 'amber', lines: true, cursor: null, bands: [],
+                 timer: null, built: false, opened: false };
+
+  function echoChanName(c) {
+    return { 0: T('Primaire'), 1: T('Secondaire'), 2: T('DownScan'), 3: T('Latéral bâbord'), 4: T('Latéral tribord'),
+             5: T('Latéral (bâbord en haut, tribord en bas)') }[c] || F(T('Voie {0}'), c);
+  }
+  function echoMethod(a) {
+    if (!a) return '';
+    const m = { depth: F(T('profondeurs du sondeur {0}'), a.source || '?'), track: T('route (positions du journal)'),
+                log_time: T('heure du journal'), forced: T('décalage imposé (--decalage)') }[a.method];
+    return m ? m : T('aucun, navigation du journal');
+  }
+  // heure GNSS d'une heure du journal (recalage linéaire, bouts donnés par le service) ; null sans recalage
+  function echoGnss(t) {
+    const i = echo.info;
+    if (!i || i.gnss_t0_us === null || i.gnss_t0_us === undefined || i.t1_us <= i.t0_us) return null;
+    return i.gnss_t0_us + (t - i.t0_us) * (i.gnss_t1_us - i.gnss_t0_us) / (i.t1_us - i.t0_us);
+  }
+  // heure UTC (hh:mm:ss, ou hh:mm:ss,mmm)
+  function utcFmt(us, ms) {
+    const d = new Date(Math.round(us / 1000));
+    const p = (n, k) => String(n).padStart(k || 2, '0');
+    let s = p(d.getUTCHours()) + ':' + p(d.getUTCMinutes()) + ':' + p(d.getUTCSeconds());
+    if (ms) s += (lang === 'en' ? '.' : ',') + p(d.getUTCMilliseconds(), 3);
+    return s;
+  }
+  function echoTimeText(t, ms) {
+    const g = echoGnss(t);
+    if (g !== null) return utcFmt(g, ms) + ' UTC';
+    return echo.info && echo.info.date_known ? utcFmt(t, ms) + ' ' + T('(heure du journal)')
+      : durFmt(t - (echo.info ? echo.info.t0_us : 0));
+  }
+
+  function echoOpen() {
+    echo.opened = true;
+    if (!connected) { echoRender(); return; }
+    call('sonar_logs', { session: echo.session }).then((r) => {
+      if (r.type !== 'sonar_logs') { echo.msg = r.message || ''; echoRender(); return; }
+      echo.loaded = true;
+      echo.sessions = r.sessions || [];
+      echo.session = r.session || '';
+      echo.logs = r.logs || [];
+      echo.msg = '';
+      const keep = echo.logs.find((l) => l.id === echo.log && l.found);
+      const first = echo.logs.find((l) => l.found);
+      if (!keep) echo.info = null;
+      echo.built = false;
+      echoRender();
+      if (keep) echoSelect(keep.id, true);
+      else if (first) echoSelect(first.id, false);
+    });
+  }
+  function echoSelect(id, keepView) {
+    echo.log = id;
+    call('sonar_log', { session: echo.session, log: id }).then((r) => {
+      if (r.type !== 'sonar_log') { echo.info = null; echo.msg = r.message || ''; echo.built = false; echoRender(); return; }
+      const same = keepView && echo.info && echo.info.log === r.log;
+      echo.info = r;
+      echo.msg = '';
+      if (!same) {
+        // vue de départ : tout le journal jusqu'à 5 min, sinon ses 5 premières minutes
+        echo.t0 = r.t0_us;
+        echo.t1 = Math.min(r.t1_us, r.t0_us + 300e6);
+        if (echo.t1 <= echo.t0) echo.t1 = echo.t0 + 1e6;
+        echo.cursor = null;
+      }
+      echo.built = false;
+      echoRender();
+    });
+  }
+
+  // voies dans l'ordre des bandes, avec leur ordonnée (profondeur sous le transducteur ; latéral : distance signée)
+  function echoChannels() {
+    if (!echo.info) return [];
+    const chs = echo.info.channels.slice().filter((c) => ECHO_ORDER.includes(c.chan));
+    chs.sort((a, b) => ECHO_ORDER.indexOf(a.chan) - ECHO_ORDER.indexOf(b.chan));
+    return chs.map((c) => ({ ch: c, top: c.chan <= 2 ? Math.min(0, c.top_m) : c.top_m, bottom: c.bottom_m,
+                             height: c.chan === 5 ? 240 : (c.chan >= 3 ? 140 : 180) }));
+  }
+
+  function echoRender() {
+    const card = $('echoCard');
+    if (!card || !echo.opened) return;
+    if (echo.built && echo.info) { echoInfoText(); return; }  // état reçu : bandes inchangées
+    const parts = [];
+    const sess = el('select', { title: T('Session') }, echo.sessions.map((n) => el('option', { value: n }, n)));
+    sess.value = echo.session;
+    sess.addEventListener('change', () => { echo.session = sess.value; echo.log = ''; echo.info = null; echoOpen(); });
+    const logs = el('select', { title: T('Journal') }, echo.logs.map((l) =>
+      el('option', { value: l.id, disabled: !l.found }, l.file + (l.simulated ? ' · ' + T('SIMULATION') : '') +
+         (l.found ? '' : ' · ' + T('introuvable')))));
+    logs.value = echo.log;
+    logs.addEventListener('change', () => echoSelect(logs.value, false));
+    const pal = el('select', { title: T('Palette') }, [['amber', T('Ambre')], ['gray', T('Gris')]].map(([v, t]) => el('option', { value: v }, t)));
+    pal.value = echo.pal;
+    pal.addEventListener('change', () => { echo.pal = pal.value; store(ECHO_PAL_KEY, pal.value); echoDraw(true); });
+    const lines = el('input', { type: 'checkbox' });
+    lines.checked = echo.lines;
+    lines.addEventListener('change', () => { echo.lines = lines.checked; echoDraw(true); });
+    parts.push(el('div', { class: 'bar' },
+      echo.sessions.length ? lbl(T('Session'), sess) : null,
+      echo.logs.length ? lbl(T('Journal'), logs) : null,
+      lbl(T('Palette'), pal), lbl(lines, T("Fonds (écran : trait plein ; lu sur l'image : pointillé)")),
+      el('button', { type: 'button', onclick: echoOpen }, T('Actualiser'))));
+    if (!echo.loaded) parts.push(el('p', { class: 'muted' }, '…'));
+    else if (!echo.sessions.length)
+      parts.push(el('p', { class: 'muted' }, T('Aucun journal relu : lancer « hydrobridge sonar <session> <journal> » sur cette machine.')));
+    if (echo.msg) parts.push(el('p', { class: 'errors' }, echo.msg));
+    echo.bands = [];
+    if (echo.info) {
+      parts.push(el('p', { id: 'echoAlign', class: 'muted' }));
+      const bands = el('div', { class: 'bands' });
+      for (const b of echoChannels()) {
+        const cv = el('canvas', { height: String(b.height) });
+        cv.style.height = b.height + 'px';
+        const f = b.ch.f_khz ? ' · ' + numFmt(b.ch.f_khz) + ' ' + T('kHz') : '';
+        bands.append(el('div', { class: 'band' }, el('span', { class: 'name' }, echoChanName(b.ch.chan) + f), cv));
+        const band = Object.assign(b, { cv, img: null, imgT0: 0, imgT1: 0, want: '' });
+        echo.bands.push(band);
+        echoPointer(cv, band);
+      }
+      parts.push(bands);
+      const tb = el('canvas', { class: 'time', height: '40' });
+      echoTimeBar(tb);
+      parts.push(tb);
+      parts.push(el('div', { class: 'nav' },
+        el('button', { type: 'button', title: T('Écran précédent (flèche gauche)'), onclick: () => echoShift(-1) }, '◀'),
+        el('button', { type: 'button', title: T('Zoom arrière (−)'), onclick: () => echoZoom(2, 0.5) }, '−'),
+        el('span', { id: 'echoSpan', class: 'grow' }),
+        el('button', { type: 'button', title: T('Zoom avant (+)'), onclick: () => echoZoom(0.5, 0.5) }, '+'),
+        el('button', { type: 'button', onclick: () => { echo.t0 = echo.info.t0_us; echo.t1 = echo.info.t1_us; echoDraw(false); } }, T('Tout')),
+        el('button', { type: 'button', title: T('Écran suivant (flèche droite)'), onclick: () => echoShift(1) }, '▶')));
+      parts.push(el('div', { id: 'echoCursor', class: 'cursor' }));
+    }
+    card.replaceChildren(...parts);
+    echo.built = true;
+    if (echo.info) { echoInfoText(); echoCursorText(); echoDraw(false); }  // largeur des bandes lue tout de suite
+  }
+
+  function echoInfoText() {
+    const a = $('echoAlign');
+    if (!a || !echo.info) return;
+    const al = echo.info.alignment;
+    let t = F(T('Recalage : {0}'), echoMethod(al));
+    if (al && al.hb_navigation && al.u95_s !== null) t += ' · ± ' + fixedFmt(al.u95_s, 3) + ' s (95 %)';
+    if (al && !al.hb_navigation) t += ' · ' + T('heures et positions du journal');
+    t += ' · ' + F(T('durée {0}'), durFmt(echo.info.t1_us - echo.info.t0_us));
+    a.textContent = t;
+  }
+
+  // vue bornée au journal, largeur au moins 20 pings (et 1 s)
+  function echoClamp() {
+    const i = echo.info;
+    const ping = Math.max(...i.channels.map((c) => c.ping_s || 0), 0.05) * 1e6;
+    const full = Math.max(i.t1_us - i.t0_us, 1e6);
+    let span = Math.min(Math.max(echo.t1 - echo.t0, 20 * ping, 1e6), full);
+    let t0 = Math.max(i.t0_us, Math.min(echo.t0, i.t0_us + full - span));
+    echo.t0 = Math.round(t0);
+    echo.t1 = Math.round(t0 + span);
+  }
+  function echoShift(dir) {
+    if (!echo.info) return;
+    const span = echo.t1 - echo.t0;
+    echo.t0 += dir * span;
+    echo.t1 += dir * span;
+    echoDraw(false);
+  }
+  // facteur `k` sur la largeur, autour de la fraction `at` (0 : bord gauche, 1 : bord droit)
+  function echoZoom(k, at) {
+    if (!echo.info) return;
+    const c = echo.t0 + (echo.t1 - echo.t0) * at;
+    echo.t0 = c - (c - echo.t0) * k;
+    echo.t1 = c + (echo.t1 - c) * k;
+    echoDraw(false);
+  }
+
+  // Dessin : image reçue placée à son heure (aperçu immédiat pendant un glissement), images demandées après 150 ms
+  function echoDraw(refetch) {
+    if (!echo.info || !echo.bands.length) return;
+    echoClamp();
+    const night = document.documentElement.dataset.theme === 'night';
+    const pal = night ? 'night' : echo.pal;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    for (const b of echo.bands) {
+      const w = Math.max(50, Math.min(2048, Math.round(b.cv.clientWidth * dpr)));
+      const h = Math.max(20, Math.min(1024, Math.round(b.height * dpr)));
+      if (b.cv.width !== w || b.cv.height !== h) { b.cv.width = w; b.cv.height = h; }
+      b.url = 'echogram.png?' + new URLSearchParams({ session: echo.session, log: echo.info.log, ch: b.ch.channel,
+        t0: echo.t0, t1: echo.t1, w, h, top: b.top, bottom: b.bottom, pal, lines: echo.lines ? 1 : 0 }).toString();
+      if (refetch) b.want = '';
+      echoPaint(b);
+    }
+    echoTimeBarDraw();
+    const sp = $('echoSpan');
+    if (sp) sp.textContent = echoTimeText(echo.t0) + ' → ' + echoTimeText(echo.t1) + ' (' + fixedFmt((echo.t1 - echo.t0) / 1e6, 1) + ' s)';
+    // images demandées 150 ms après le dernier changement de la vue (glissement, zoom) ; rien si rien n'a changé
+    if (!echo.bands.some((b) => b.want !== b.url)) return;
+    clearTimeout(echo.timer);
+    echo.timer = setTimeout(() => {
+      for (const b of echo.bands) {
+        if (b.want === b.url) continue;
+        const url = b.url, t0 = echo.t0, t1 = echo.t1;
+        b.want = url;
+        const img = new Image();
+        img.onload = () => { if (b.want !== url) return; b.img = img; b.imgT0 = t0; b.imgT1 = t1; echoPaint(b); };
+        img.onerror = () => { if (b.want === url) b.want = ''; };
+        img.src = url;
+      }
+    }, 150);
+  }
+
+  function echoPaint(b) {
+    const ctx = b.cv.getContext('2d');
+    const W = b.cv.width, H = b.cv.height, span = echo.t1 - echo.t0;
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, W, H);
+    if (b.img) {
+      const x = (b.imgT0 - echo.t0) / span * W, w = (b.imgT1 - b.imgT0) / span * W;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(b.img, x, 0, w, H);
+    }
+    const night = document.documentElement.dataset.theme === 'night';
+    const ink = night ? '#c0331f' : '#ffffff';
+    const dpr = W / Math.max(1, b.cv.clientWidth);
+    ctx.font = Math.round(12 * dpr) + 'px system-ui, sans-serif';
+    ctx.fillStyle = ink;
+    ctx.strokeStyle = ink;
+    ctx.globalAlpha = 0.8;
+    ctx.textAlign = 'right';
+    // graduations de l'ordonnée (m) : haut, milieu, bas ; latéral : 0 au milieu
+    const marks = b.ch.chan >= 3 ? [b.top, 0, b.bottom] : [b.top, (b.top + b.bottom) / 2, b.bottom];
+    for (const v of marks) {
+      const y = (v - b.top) / (b.bottom - b.top) * H;
+      ctx.fillRect(W - 6 * dpr, Math.min(H - 1, Math.max(0, y)), 6 * dpr, 1);
+      ctx.textBaseline = y < 12 * dpr ? 'top' : (y > H - 12 * dpr ? 'bottom' : 'middle');
+      ctx.fillText(numFmt(Math.abs(v), 1) + ' m', W - 9 * dpr, Math.min(H, Math.max(0, y)));
+    }
+    if (b.ch.chan === 5) {
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(T('bâbord'), 6 * dpr, H / 2 - 3 * dpr);
+      ctx.textBaseline = 'top';
+      ctx.fillText(T('tribord'), 6 * dpr, H / 2 + 3 * dpr);
+    }
+    if (echo.cursor) {  // curseur : trait vertical sur toutes les bandes
+      const x = (echo.cursor.t - echo.t0) / span * W;
+      if (x >= 0 && x <= W) { ctx.globalAlpha = 1; ctx.fillRect(Math.round(x), 0, Math.max(1, Math.round(dpr)), H); }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // Bandes : glisser = déplacer dans le temps ; clic = curseur ; molette = zoom ; deux doigts = pincement
+  function echoPointer(cv, band) {
+    const pts = new Map();
+    let start = null;
+    cv.addEventListener('pointerdown', (e) => {
+      cv.setPointerCapture(e.pointerId);
+      pts.set(e.pointerId, e.clientX);
+      start = { x: e.clientX, t0: echo.t0, t1: echo.t1, moved: false, d: null };
+      if (pts.size === 2) { const v = [...pts.values()]; start.d = Math.abs(v[0] - v[1]); start.c = (v[0] + v[1]) / 2; }
+    });
+    cv.addEventListener('pointermove', (e) => {
+      if (!pts.has(e.pointerId) || !start) return;
+      pts.set(e.pointerId, e.clientX);
+      const r = cv.getBoundingClientRect();
+      const span = start.t1 - start.t0;
+      if (pts.size === 2 && start.d) {
+        const v = [...pts.values()];
+        const d = Math.max(10, Math.abs(v[0] - v[1]));
+        const at = (start.c - r.left) / r.width;
+        const c = start.t0 + span * at;
+        const k = start.d / d;
+        echo.t0 = c - span * at * k;
+        echo.t1 = echo.t0 + span * k;
+        start.moved = true;
+        echoDraw(false);
+        return;
+      }
+      const dx = e.clientX - start.x;
+      if (Math.abs(dx) > 4) start.moved = true;
+      if (!start.moved) return;
+      const dt = -dx / r.width * span;
+      echo.t0 = start.t0 + dt;
+      echo.t1 = start.t1 + dt;
+      echoDraw(false);
+    });
+    const up = (e) => {
+      if (!pts.has(e.pointerId)) return;
+      pts.delete(e.pointerId);
+      if (pts.size > 0) { start = null; return; }
+      if (start && !start.moved) {
+        const r = cv.getBoundingClientRect();
+        echoCursor(band, echo.t0 + (e.clientX - r.left) / r.width * (echo.t1 - echo.t0));
+      }
+      start = null;
+    };
+    cv.addEventListener('pointerup', up);
+    cv.addEventListener('pointercancel', up);
+    cv.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const r = cv.getBoundingClientRect();
+      echoZoom(e.deltaY > 0 ? 1.25 : 0.8, (e.clientX - r.left) / r.width);
+    }, { passive: false });
+  }
+
+  function echoCursor(band, t) {
+    echo.cursor = { t: Math.round(t), chan: band.ch.chan, info: null };
+    echoDraw(false);
+    echoCursorText();
+    call('sonar_cursor', { session: echo.session, log: echo.info.log, channel: band.ch.channel, t_us: Math.round(t) }).then((r) => {
+      if (!echo.cursor || r.type !== 'sonar_cursor') { if (r.message) { echo.msg = r.message; } return; }
+      echo.cursor.t = r.t_log_us;  // ping le plus proche
+      echo.cursor.info = r;
+      echoDraw(false);
+      echoCursorText();
+    });
+  }
+  function echoCursorText() {
+    const box = $('echoCursor');
+    if (!box) return;
+    const c = echo.cursor;
+    if (!c) { box.replaceChildren(el('span', { class: 'muted' }, T('Cliquer sur une bande pour poser le curseur.'))); return; }
+    const r = c.info;
+    if (!r) { box.replaceChildren(el('span', { class: 'muted' }, '…')); return; }
+    const rows = [];
+    rows.push([T('Heure'), r.t_gnss_us !== null ? utcFmt(r.t_gnss_us, true) + ' UTC ' + T('(GNSS, recalée)')
+      : echoTimeText(r.t_log_us, true)]);
+    const p = r.position;
+    let pos = '—';
+    if (p.lat !== null && p.lat !== undefined) {
+      const ll = (v, a, b) => numFmt(Math.abs(v), 6) + '° ' + (v >= 0 ? a : b);
+      pos = ll(p.lat, T('N'), T('S')) + ' ' + ll(p.lon, T('E'), T('O'));
+      pos += ' · ' + ({ hydrobridge: p.transducer ? T('navigation de HydroBridge, transducteur') : T('navigation de HydroBridge, point de position GNSS'),
+                         log: T('position du journal'), log_pending: T('position du journal (navigation de HydroBridge en lecture…)') }[p.source] || '');
+    } else if (p.source === 'pending') {
+      pos = T('navigation de HydroBridge en lecture…');
+    }
+    rows.push([T('Position'), pos]);
+    if (r.chan <= 2) {
+      let d = r.depth_m !== null ? numFmt(r.depth_m, 2) + ' m (' + T('écran') + ')' : T("fond non trouvé par l'écran");
+      if (r.pick_m !== null) d += ' · ' + numFmt(r.pick_m, 2) + ' m (' + T("lu sur l'image") + ')';
+      rows.push([T('Profondeur sous le transducteur'), d]);
+    }
+    rows.push([T('Fréquence'), r.f_khz !== null ? numFmt(r.f_khz) + ' ' + T('kHz') : '—']);
+    rows.push([T('Portée'), numFmt(r.upper_m, 1) + ' → ' + numFmt(r.lower_m, 1) + ' m · ' + F(T('{0} échantillons'), r.samples)]);
+    rows.push([T('Ping'), echoChanName(r.chan) + ' · n° ' + r.ping]);
+    box.replaceChildren(kv(rows));
+  }
+
+  // Barre de temps du journal entier : fenêtre visible (glisser), clic = centrer
+  function echoTimeBar(tb) {
+    let drag = null;
+    const tAt = (e) => {
+      const r = tb.getBoundingClientRect();
+      return echo.info.t0_us + (e.clientX - r.left) / r.width * (echo.info.t1_us - echo.info.t0_us);
+    };
+    tb.addEventListener('pointerdown', (e) => {
+      if (!echo.info) return;
+      tb.setPointerCapture(e.pointerId);
+      const t = tAt(e);
+      const span = echo.t1 - echo.t0;
+      if (t < echo.t0 || t > echo.t1) { echo.t0 = t - span / 2; echo.t1 = t + span / 2; echoDraw(false); }
+      drag = { t, t0: echo.t0, t1: echo.t1 };
+    });
+    tb.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      const dt = tAt(e) - drag.t;
+      echo.t0 = drag.t0 + dt;
+      echo.t1 = drag.t1 + dt;
+      echoDraw(false);
+    });
+    const end = () => { drag = null; };
+    tb.addEventListener('pointerup', end);
+    tb.addEventListener('pointercancel', end);
+    echo.timeBar = tb;
+  }
+  function echoTimeBarDraw() {
+    const tb = echo.timeBar;
+    if (!tb || !echo.info || !tb.isConnected) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const W = Math.max(50, Math.round(tb.clientWidth * dpr)), H = Math.round(40 * dpr);
+    if (tb.width !== W || tb.height !== H) { tb.width = W; tb.height = H; }
+    const ctx = tb.getContext('2d');
+    const cs = getComputedStyle(document.documentElement);
+    const i = echo.info, full = Math.max(1, i.t1_us - i.t0_us);
+    ctx.fillStyle = cs.getPropertyValue('--line') || '#888';
+    ctx.fillRect(0, 0, W, H);
+    const x0 = (echo.t0 - i.t0_us) / full * W, x1 = (echo.t1 - i.t0_us) / full * W;
+    ctx.fillStyle = cs.getPropertyValue('--accent') || '#06c';
+    ctx.globalAlpha = 0.6;
+    ctx.fillRect(x0, 0, Math.max(2 * dpr, x1 - x0), H);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = cs.getPropertyValue('--fg') || '#000';
+    ctx.font = Math.round(12 * dpr) + 'px system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.fillText(echoTimeText(i.t0_us), 4 * dpr, H / 2);
+    ctx.textAlign = 'right';
+    ctx.fillText(echoTimeText(i.t1_us), W - 4 * dpr, H / 2);
+    if (echo.cursor) ctx.fillRect(Math.round((echo.cursor.t - i.t0_us) / full * W), 0, Math.max(1, dpr), H);
+  }
+
+  window.addEventListener('keydown', (e) => {
+    if (tab !== 'echogram' || !echo.info || /^(INPUT|SELECT|TEXTAREA)$/.test((e.target || {}).tagName || '')) return;
+    if (e.key === 'ArrowLeft') { echoShift(-1); e.preventDefault(); }
+    else if (e.key === 'ArrowRight') { echoShift(1); e.preventDefault(); }
+    else if (e.key === '+' || e.key === '=') { echoZoom(0.5, 0.5); e.preventDefault(); }
+    else if (e.key === '-' || e.key === '_') { echoZoom(2, 0.5); e.preventDefault(); }
+  });
+  window.addEventListener('resize', () => { if (tab === 'echogram') echoDraw(false); });
+
   // ------------------------------------------------------------------ onglet Appareils
   function renderDevices() {
     const card = $('devicesCard');
@@ -914,6 +1384,7 @@
     renderStatus();
     if (!dirty) renderSettings();
     renderDevices();
+    echoRender();
   }
 
   // mode nuit (A-VALIDER Q45 a) : rouge sur noir, retenu par ce navigateur ; un appui l'ouvre ou le quitte
@@ -922,6 +1393,7 @@
     else delete document.documentElement.dataset.theme;
     $('nightBtn').setAttribute('aria-pressed', on ? 'true' : 'false');
     store(NIGHT_KEY, on ? '1' : null);
+    echoDraw(true);  // échogramme : palette de nuit suivie
   }
   $('nightBtn').addEventListener('click', () => setNight(document.documentElement.dataset.theme !== 'night'));
   setNight(load(NIGHT_KEY) === '1');
@@ -932,7 +1404,7 @@
   langSel.addEventListener('change', () => { store(LANG_KEY, langSel.value); applyLang(langSel.value); });
   loadLang(langSel.value);
 
-  // onglet ouvert par l'adresse (#status, #settings, #devices : favori sur la tablette)
+  // onglet ouvert par l'adresse (#status, #echogram, #settings, #devices : favori sur la tablette)
   window.addEventListener('hashchange', () => showTab(location.hash.slice(1)));
   translateStatic();
   renderAll();

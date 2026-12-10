@@ -191,9 +191,9 @@ and its source, cell size, placed pings, extent).
 - **Alignment**: taken from the recipe already written for this log (checked: same session, same log); without a
   recipe it is done on the way; `--replace` redoes it and replaces recipe and mosaic.
 - **Lever arm** (forward, starboard, down; m; from the session's GNSS position point): `--lever-arm "a;s;d"`
-  (decimal comma) or `--lever-arm a,s,d` (decimal point); otherwise that of the registry sounder whose depths
-  aligned the log (the display that sends its depth: same transducer); otherwise zero, with a warning
-  (A-VALIDER Q48 d).
+  (decimal comma) or `--lever-arm a,s,d` (decimal point); otherwise that of the **registry display** (T14g, see
+  below); otherwise that of the registry sounder whose depths aligned the log (the display that sends its depth:
+  same transducer); otherwise zero, with a warning (A-VALIDER Q48 d).
 - **Cell size**: automatic (range / 400, from 0.1 to 1 m, widened above 25 million pixels); `--pixel <m>` imposes
   it (0.02 to 10 m).
 - **Fallback** (alignment impossible, A-VALIDER Q46 g): the log's own navigation, antenna / transducer offset
@@ -224,10 +224,34 @@ sensor `<log>/<channel>`), read by `tools/hbj.py` and imported by BathyView, whi
 immersion, method, windows, slope per channel). The service and `replay --serve` send these soundings to BathyView
 as streams of the session, with no option.
 
-- **Unknown immersion** (no registry sounder with `transducer_depth`): depths below the transducer, soundings
-  marked doubtful, with a warning.
+- **Transducer depth** (T14g): `--draft <m>` (0 to 50, decimal comma or point; with `--soundings` only), otherwise
+  that of the registry display, otherwise that of the registry sounder that aligned the log. **Unknown**: depths
+  below the transducer, soundings marked doubtful, with a warning.
 - **Fallback** (alignment impossible): the log's position, with a warning.
 - An existing soundings log is only replaced with `--replace` (new stream ids: BathyView replaces its layers).
   `--mosaic` and `--soundings` can go together; a reused recipe keeps what was already computed.
 
-Command form, names, texts and BathyView layers: A-VALIDER **Q51** (recommendations applied pending the answer).
+Command form, names, texts and BathyView layers: A-VALIDER **Q51** (recommendations accepted).
+
+### Registry display: `--display`, `--config` (T14g)
+
+```powershell
+hydrobridge sonar <session folder> Sonar0001.sl2 --soundings                          # display linked to the aligning sounder
+hydrobridge sonar <session folder> Sonar0001.sl2 --soundings --display "HDS 12" --draft 0.45
+```
+
+**Displays** are set in the web page (Settings, "Displays" section): name, sounder through which the display sends
+its depth (optional), depth and lever arm of its transducer (empty box: unknown). `sonar` takes the display given by
+`--display <name>` (with `--mosaic` or `--soundings`), otherwise the one linked to the aligning sounder, otherwise
+the only display in the registry; displays are read from the session's raw registry, otherwise from the
+configuration file (`--config <file>`, otherwise this machine's). A display without values takes those of the
+aligning sounder. The output says where each value comes from:
+
+```
+  registry display: HDS 12 (configuration file)
+  soundings: HydroBridge navigation, lever arm forward -3.40 m, starboard -0.40 m, down +3.60 m (registry display HDS 12)
+  soundings: transducer depth 0.45 m (option --immersion), below the surface
+```
+
+The recipe (version 0.4) keeps the display (`display`), the source of each value and the log's path (`log.path`),
+for the "Echogram" page. A-VALIDER **Q52**.

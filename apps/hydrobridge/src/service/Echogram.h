@@ -1,0 +1,94 @@
+// OpenBathy - HydroBridge : échogramme des journaux d'écran servi à la page web (tâche T14g)
+// Copyright (C) 2026 Marcaurelio Franzetti <marcaurelio.franzetti@gmail.com>
+//
+// This program is free software; you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation; either version 2 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// Panneau « Échogramme » de la page web (A-VALIDER Q46 b 1, Q52) : journaux d'écran déjà relus par
+// `hydrobridge sonar` (une recette « sonar » par journal, dossier `<session>/sonar`), images rendues par libs/sonar
+// (Echogram) et servies en PNG indexé, curseur (heure GNSS recalée, position, profondeur, fréquence, portée).
+//  - sessions : dossiers du dossier des données (et la session du service) qui ont au moins une recette « sonar » ;
+//    désignées par le nom de leur dossier (jamais un chemin reçu de la page) ;
+//  - journal : désigné par le nom de sa recette sans « .sonar.json » ; retrouvé au chemin noté par la commande
+//    (recette 0.4), sinon dans `<session>/sonar`, sinon dans `<session>` ; reconnu à sa taille, puis à son empreinte
+//    SHA-256 à la première ouverture ; jamais modifié ;
+//  - caches : 4 journaux ouverts et indexés au plus ; images PNG déjà rendues, 32 Mio au plus (les plus anciennes
+//    sorties d'abord) ;
+//  - navigation de HydroBridge (position du curseur) : piste tirée du brut de la session par `navLoader` (relecture
+//    par la recette « direct », fournie par la ligne de commande), dans un fil à part, une session à la fois ; tant
+//    qu'elle n'est pas prête : position du journal (« pending »).
+#pragma once
+
+#include "bathycore/sonar/Navigation.h"
+#include "bathycore/util/JsonWriter.h"
+
+#include <atomic>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace hb::service {
+
+// Piste de navigation de HydroBridge d'une session (points à l'heure GNSS) ; `stop` interrompt la relecture
+using EchoNavLoader = std::function<bool(const std::string& sessionDir, std::vector<bathycore::sonar::TrackPoint>& track,
+                                         const std::atomic<bool>* stop, std::string& err)>;
+
+struct EchoStats {
+  uint64_t images = 0;      // images rendues
+  uint64_t cacheHits = 0;   // images servies du cache
+  uint64_t cacheBytes = 0;  // octets en cache
+  double lastRenderS = 0;   // rendu de la dernière image (s)
+  double lastEncodeS = 0;   // compression PNG de la dernière image (s)
+  uint64_t lastBytes = 0;   // taille de la dernière image (octets)
+  uint64_t lastPings = 0;   // pings lus pour la dernière image
+};
+
+class EchogramService {
+ public:
+  explicit EchogramService(EchoNavLoader navLoader = nullptr);
+  ~EchogramService();
+  EchogramService(const EchogramService&) = delete;
+  EchogramService& operator=(const EchogramService&) = delete;
+
+  // Dossier des données et dossier de la session du service (vide : aucun)
+  void setPlaces(const std::string& dataDir, const std::string& currentSessionDir);
+
+  // Réponse « sonar_logs » (clés écrites dans l'objet ouvert) : sessions qui ont des journaux relus, session choisie
+  // (`session` vide : celle du service si elle en a, sinon la plus récente), ses journaux (recalage, fichier trouvé)
+  void writeLogs(bathycore::util::JsonWriter& w, const std::string& session);
+  // Réponse « sonar_log » : voies du journal (ouvre et indexe le journal) ; lance la lecture de la navigation de la
+  // session. false : `code` (« invalid » : session ou journal inconnu ; « failed » : journal introuvable ou
+  // illisible) et `err` (traduit)
+  bool writeLog(bathycore::util::JsonWriter& w, const std::string& session, const std::string& log, std::string& code,
+                std::string& err);
+  // Réponse « sonar_cursor » : ping de la voie le plus proche de `tUs` (heure du journal)
+  bool writeCursor(bathycore::util::JsonWriter& w, const std::string& session, const std::string& log, int channel,
+                   int64_t tUs, std::string& code, std::string& err);
+  // Image : requête HTTP (`session`, `log`, `ch`, `t0`, `t1` (µs, heure du journal), `w`, `h`, `top`, `bottom` (m),
+  // `pal` (gray | amber | night), `lines` (0 | 1)) → statut HTTP (200, 400, 404, 500), type et corps
+  int image(const std::string& query, std::string& contentType, std::string& body);
+
+  EchoStats stats() const;
+  // Attend la navigation de la session (essais) ; false si elle n'a pas pu être lue
+  bool waitNavigation(const std::string& session, int timeoutMs);
+
+ private:
+  struct Impl;
+  std::unique_ptr<Impl> d_;
+};
+
+// Décodage d'une requête d'URL (« a=1&b=%C3%A9 ») : valeur de `key`, vide si absente
+std::string QueryValue(const std::string& query, const std::string& key);
+
+}  // namespace hb::service

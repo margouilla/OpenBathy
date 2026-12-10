@@ -42,6 +42,12 @@
 //                  offset_m : transducteur par rapport au point de position
 //                  GNSS (avant, tribord, bas), facultatif (Q34 a, b) ; latency_s : 0 à 5, mesure → émission,
 //                  facultatif (A-VALIDER Q37 b)
+//   "displays": [{"name": "HDS", "sounder": "n2k/2", "offset_m": [-3.5, -0.4, 3.7], "transducer_depth_m": 0.5}],
+//                  écrans dont on relit les journaux .sl2 / .sl3 (T14g, A-VALIDER Q48 b 2, Q51 i) : nom (1 à 40
+//                  caractères), sondeur facultatif (clé du chemin par lequel l'écran envoie sa profondeur : même
+//                  transducteur), bras de levier et immersion du transducteur de l'écran, chacun facultatif (absent :
+//                  inconnu) ; utilisés par `hydrobridge sonar` ; écrits seulement s'il y en a ; ne changent pas de
+//                  session (pas dans la recette « direct »)
 //   "attitude": {"heading": "auto", "attitude": "auto", "heave": "auto"},   auto | none (Q34 b)
 //   "gnss": {"dr_max_s": 10, "k": 0.05},     estime (A-VALIDER Q39 b, contrat C2 § 8 point 9) : sondes « douteuses »
 //                  dr_max_s (0 à 60 s) après le début de l'estime, puis « rejetées » ; k (0 à 1) : thu de l'estime
@@ -82,6 +88,16 @@ struct SounderSetting {
   process::TvuParams tvu;
 };
 
+// Écran (T14g) : transducteur de l'écran dont on relit les journaux (`hydrobridge sonar`)
+struct DisplaySetting {
+  std::string name;     // 1 à 40 caractères, unique
+  std::string sounder;  // facultatif : clé du sondeur par lequel l'écran envoie sa profondeur (« n2k/2 »)
+  bool hasOffset = false;
+  std::array<double, 3> offsetM{{0, 0, 0}};  // avant, tribord, bas (m), par rapport au point de position GNSS
+  bool hasDepth = false;
+  double transducerDepthM = 0;               // immersion du transducteur (m)
+};
+
 struct AppConfig {
   std::string language = "fr";
   std::string dataDir;
@@ -95,6 +111,7 @@ struct AppConfig {
   // connexion → sources ignorées par la recette (émetteur NMEA 0183, adresse NMEA 2000, `$source` Signal K ; Q42 c)
   std::map<std::string, std::vector<std::string>> ignoredSources;
   std::vector<SounderSetting> sounders;
+  std::vector<DisplaySetting> displays;  // écrans (T14g)
   bool useHeading = true, useAttitude = true, useHeave = true;  // « attitude » : auto / none
   double drMaxS = 10.0;  // « gnss » (A-VALIDER Q39 b)
   double drK = 0.05;

@@ -23,11 +23,14 @@
 //  - commandes du protocole 2.1 (docs/hydrobridge/interface-commande.md) : lecture libre (get_state, get_config) ;
 //    appairage (pair, auth) ; commandes réservées aux appareils appairés, ou à la machine elle-même (127.0.0.1,
 //    Q24) ; une page d'un autre site (en-tête Origin différent de Host) n'est jamais autorisée ;
-//  - messages (console, et 200 derniers pour la page) dans la langue du service (Q25).
+//  - messages (console, et 200 derniers pour la page) dans la langue du service (Q25) ;
+//  - échogramme des journaux d'écran (T14g, A-VALIDER Q46 b 1, Q52) : lecture libre comme `fetch` (sonar_logs,
+//    sonar_log, sonar_cursor ; images `GET /echogram.png`).
 #pragma once
 
 #include "app/Config.h"
 #include "app/Pairing.h"
+#include "service/Echogram.h"
 
 #include <cstdint>
 #include <functional>
@@ -42,6 +45,8 @@ struct AppOptions {
   std::string hbVersion;
   std::string defaultDataDir;  // vide : DefaultDataDir() (premier lancement seulement)
   std::function<void(const std::string& line)> print;  // console ; vide : rien
+  // échogramme (T14g) : piste de navigation d'une session (position du curseur) ; vide : position du journal
+  service::EchoNavLoader echoNav;
   // essais
   bool localTrusted = true;                    // machine elle-même sans code (Q24)
   int pairMaxTries = 5;                        // Q24
@@ -77,6 +82,7 @@ class App {
   std::vector<io::ConnectionStatus> connections() const;  // ports réellement écoutés compris
   bool startRecording(std::string& err);
   bool stopRecording(std::string& err);
+  service::EchoStats echogramStats() const;  // mesures (essais)
 
  private:
   struct Impl;

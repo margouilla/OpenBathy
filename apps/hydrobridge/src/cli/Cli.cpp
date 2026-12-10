@@ -78,6 +78,8 @@ const std::vector<OptSpec>& Options() {
       {"levier", true, {"--levier", "--lever-arm"}},
       {"pixel", true, {"--pixel"}},
       {"sondes", false, {"--sondes", "--soundings"}},  // sonar (T14f, A-VALIDER Q51)
+      {"immersion", true, {"--immersion", "--draft"}},  // sonar (T14g, A-VALIDER Q51 i, Q52)
+      {"ecran", true, {"--ecran", "--écran", "--display"}},  // sonar (T14g, A-VALIDER Q48 b 2, Q52)
   };
   return v;
 }
@@ -1074,6 +1076,28 @@ int CmdSonar(const Parsed& p, const CliContext& c) {
     }
     cmd.leverGiven = true;
   }
+  if (p.has("immersion")) {
+    if (!cmd.soundings) {
+      c.err(Format(Tr("--{0} s'emploie seulement avec --sondes"), {"immersion"}));
+      return kUsage;
+    }
+    std::string v = p.get("immersion");
+    std::replace(v.begin(), v.end(), ',', '.');
+    if (!bathycore::util::ParseNumber(v, '.', cmd.immersionM) || !(cmd.immersionM >= 0 && cmd.immersionM <= 50)) {
+      c.err(Format(Tr("--immersion : profondeur du transducteur en mètres attendue, de 0 à 50 : {0}"),
+                   {p.get("immersion")}));
+      return kUsage;
+    }
+    cmd.immersionGiven = true;
+  }
+  if (p.has("ecran")) {
+    if (!cmd.mosaic && !cmd.soundings) {
+      c.err(Format(Tr("--{0} s'emploie seulement avec --mosaique ou --sondes"), {"ecran"}));
+      return kUsage;
+    }
+    cmd.display = p.get("ecran");
+  }
+  cmd.configPath = app::ResolveConfigPath(p.get("config"));
   if (p.has("pixel")) {
     std::string v = p.get("pixel");
     std::replace(v.begin(), v.end(), ',', '.');

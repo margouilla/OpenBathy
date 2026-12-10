@@ -2206,3 +2206,82 @@ le transducteur, sondes douteuses, avertissement.
 
 **Réponse de l'auteur (2026-12-09) à Q51** : oui aux recommandations — a 1, b 1, c gardé, d 1, e 2 m, f gardé, g pas
 de couche `e2`, h 1, i 1 (`--immersion` plus tard avec l'entrée « écran » du registre, T14g). Rien à changer.
+
+## Q52 — 2026-12-10 — T14g : échogramme en relecture, écrans du registre, `--immersion` (§ 6.2, points 1, 4 et 5)
+
+La page de HydroBridge a un onglet **« Échogramme »** (Q46 b 1) : les journaux `.sl2` / `.sl3` relus par
+`hydrobridge sonar` s'y affichent en bandes empilées, avec un curseur qui donne l'heure GNSS recalée, la position
+(navigation de HydroBridge), la profondeur, la fréquence et la portée. Les réglages ont une section **« Écrans »**
+(Q48, Q51 i) que `hydrobridge sonar` prend avant le sondeur du registre ; nouvelle option **`--immersion`**.
+Mesures (PC, journal HydroSim de 3 min 25, 615 pings par voie) : un écran de 1600 × 300 pixels se rend en 9 ms
+(journal entier) ou 2 ms (10 s), PNG compris en 20 ms ; image de 15 à 145 Ko. Ce qui suit est visible ; j'ai
+appliqué mes recommandations pour avancer.
+
+**a) Place du panneau.** Onglet « Échogramme » entre « État » et « Réglages » (adresse `#echogram`, favori possible
+sur la tablette).
+  1. **Ainsi** (appliqué).
+  2. Page à part (`/echogramme`), hors des onglets.
+  Recommandation : 1.
+
+**b) Bandes.** Une bande par voie présente, de haut en bas : primaire, secondaire, DownScan (180 pixels, profondeur
+sous le transducteur de 0 à la portée du journal), puis le latéral (240 pixels, **bâbord en haut, tribord en bas**,
+distance de −portée à +portée ; voies 3 / 4 séparées : 140 pixels chacune). Nom et fréquence en haut à gauche,
+graduations à droite (haut, milieu, bas). Vue de départ : le journal entier s'il dure moins de 5 min, sinon ses
+5 premières minutes.
+  Recommandation : garder ainsi.
+
+**c) Palettes.** Rendues par HydroBridge (le navigateur ne fait que placer l'image) :
+  1. **Ambre** par défaut (noir → brun → orange → jaune pâle), **gris** au choix (retenu par l'appareil) ; en mode
+     nuit, **rouge sur noir** sans choix (le bouton « Nuit » est suivi). Sans donnée : gris bleuté (nuit : noir).
+     Fond de l'écran : trait plein cyan (nuit : rouge vif) ; fond lu sur l'image : pointillé vert (ambre) ou
+     magenta (gris), rouge en nuit ; case « Fonds » pour les ôter.
+  2. Palette « Lowrance » (bleu → jaune → rouge).
+  Recommandation : 1 ; 2 si vous voulez retrouver l'aspect de l'écran (palette à ajouter, rien d'autre ne change).
+
+**d) Commandes.** Glisser sur une bande : avancer ou reculer ; molette ou pincement : zoom autour du pointeur ;
+flèches ← → : un écran ; touches + / − : zoom ; boutons ◀ − + « Tout » ▶ ; barre de temps du journal entier sous
+les bandes (fenêtre visible en bleu, glisser ; un clic hors de la fenêtre la centre). Zoom limité à 20 pings
+(et 1 s) par écran.
+  Recommandation : garder ainsi.
+
+**e) Curseur.** Un clic sans glisser pose un trait vertical sur toutes les bandes ; dessous : heure (GNSS recalée,
+au milliseconde ; sinon heure du journal), position (« navigation de HydroBridge, transducteur » si le bras de levier
+est connu, sinon « point de position GNSS » ; « position du journal » tant que la navigation de la session est en
+lecture ou si la recette n'a pas de recalage), profondeur de l'écran et fond lu sur l'image, fréquence, portée et
+nombre d'échantillons, numéro du ping.
+  Recommandation : garder ainsi.
+
+**f) Accès.** Journaux, curseur et images sont en **lecture libre**, comme `fetch` : un appareil non appairé du
+réseau du bord voit les journaux relus et les positions. Rien ne se commande ni ne s'écrit par là.
+  1. **Lecture libre** (appliqué), comme le reste de l'état.
+  2. Appareils appairés seulement.
+  Recommandation : 1 (même règle que le direct, Q24) ; 2 si les journaux sont plus privés que la trace.
+
+**g) Section « Écrans » des réglages** (après « Sondeurs ») : par écran, nom (1 à 40 caractères), sondeur par lequel
+il envoie sa profondeur (facultatif, par exemple `n2k/2`), immersion, bras de levier avant / tribord / dessous ;
+**case vide = inconnu** (rien n'est pris pour 0). Changer les écrans pendant un enregistrement ne coupe pas la session.
+  Recommandation : garder ainsi.
+
+**h) Choix du transducteur par `hydrobridge sonar`.** Écran : `--ecran <nom>`, sinon celui lié au sondeur du
+recalage, sinon le seul écran du registre. Écrans pris au registre du brut de la session, sinon au fichier de
+configuration (celui de `--config`, sinon celui de cette machine). Bras de levier : `--levier`, sinon l'écran, sinon
+le sondeur du registre qui a servi au recalage, sinon nul (avertissement). Immersion : `--immersion`, sinon l'écran,
+sinon ce sondeur, sinon inconnue (avertissement). Un écran choisi sans bras de levier ni immersion **reprend ceux du
+sondeur du recalage** ; la sortie et la recette disent toujours d'où vient chaque valeur.
+  1. **Ainsi** (appliqué).
+  2. Écran choisi sans valeur : rien n'est repris du sondeur (inconnu, avertissement).
+  Recommandation : 1 (le sondeur du recalage est d'ordinaire le même transducteur) ; 2 si vous avez deux écrans
+  sur des transducteurs différents.
+
+**i) Options.** `--immersion <m>` (anglais `--draft`), avec `--sondes` seulement, de 0 à 50 m, virgule ou point ;
+`--ecran <nom>` (`--écran`, anglais `--display`), avec `--mosaique` ou `--sondes`. Mal employées : code 2.
+  Recommandation : garder ainsi.
+
+**j) Chemin du journal dans la recette.** La recette 0.4 garde le chemin complet du journal (`log.path`) pour que
+la page le retrouve après un redémarrage ; il contient le nom du compte (`C:\Users\…`). La recette reste dans la
+session, sur cette machine ; elle n'est envoyée nulle part.
+  Recommandation : garder ainsi.
+
+**k) Curseur sur la carte de BathyView** (conception § 13 point 7) : **proposé, pas fait.** Un message `cursor`
+(heure GNSS, position) de HydroBridge vers BathyView montrerait sur la carte l'endroit du curseur, et l'inverse
+(clic sur la carte → ping le plus proche). Recommandation : à faire avec la suite de la V2, si vous le voulez.

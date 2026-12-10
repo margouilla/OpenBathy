@@ -52,7 +52,7 @@ foreach(_d bathycore_deps_miniz bathycore_deps_lzma bathycore_deps_civetweb)
   endif()
 endforeach()
 
-# ---- util : ouverture de fichiers (chemins UTF-8, positions 64 bits), nombres, JSON (lecture, écriture), UUID, SHA-256, décompression
+# ---- util : ouverture de fichiers (chemins UTF-8, positions 64 bits), nombres, JSON (lecture, écriture), UUID, SHA-256, PNG indexé, décompression
 # (zlib, archives zip / 7z) ; ne dépend que de deps/
 add_library(bathycore_util STATIC
   util/include/bathycore/util/Archive.h
@@ -60,6 +60,7 @@ add_library(bathycore_util STATIC
   util/include/bathycore/util/Json.h
   util/include/bathycore/util/JsonWriter.h
   util/include/bathycore/util/Number.h
+  util/include/bathycore/util/Png.h
   util/include/bathycore/util/Sha256.h
   util/include/bathycore/util/Text.h
   util/include/bathycore/util/Uuid.h
@@ -69,6 +70,7 @@ add_library(bathycore_util STATIC
   util/src/Json.cpp
   util/src/JsonWriter.cpp
   util/src/Number.cpp
+  util/src/Png.cpp
   util/src/Sha256.cpp
   util/src/Text.cpp
   util/src/Uuid.cpp
@@ -139,7 +141,8 @@ add_library(bathycore::c2 ALIAS bathycore_c2)
 # ---- sonar : journaux d'écran Lowrance / Simrad / B&G (.sl2, .sl3) : profondeurs, mosaïque de sonar latéral,
 #      décalage sonde / antenne ; repris de BathyView à l'identique (T14a) ; lecteur unique SonarLog, ping par
 #      ping (T14b) ; recalage de l'heure d'un journal sur la navigation GNSS, TimeAlign (T14c) ; navigation des pings
-#      par interface (journal ou HydroBridge), bras de levier, image de la mosaïque (T14d) ; dépend de util et geo
+#      par interface (journal ou HydroBridge), bras de levier, image de la mosaïque (T14d) ; attributs de fond (T14f) ;
+#      échogramme en relecture (T14g) ; dépend de util et geo
 add_library(bathycore_sonar STATIC
   sonar/include/bathycore/sonar/SonarLog.h
   sonar/include/bathycore/sonar/LogDepths.h
@@ -147,12 +150,14 @@ add_library(bathycore_sonar STATIC
   sonar/include/bathycore/sonar/TimeAlign.h
   sonar/include/bathycore/sonar/Navigation.h
   sonar/include/bathycore/sonar/BottomAttributes.h
+  sonar/include/bathycore/sonar/Echogram.h
   sonar/src/SonarLog.cpp
   sonar/src/LogDepths.cpp
   sonar/src/SideScan.cpp
   sonar/src/TimeAlign.cpp
   sonar/src/Navigation.cpp
-  sonar/src/BottomAttributes.cpp)
+  sonar/src/BottomAttributes.cpp
+  sonar/src/Echogram.cpp)
 target_include_directories(bathycore_sonar PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/sonar/include)
 target_link_libraries(bathycore_sonar PUBLIC bathycore::util bathycore::geo)
 set_target_properties(bathycore_sonar PROPERTIES POSITION_INDEPENDENT_CODE ON

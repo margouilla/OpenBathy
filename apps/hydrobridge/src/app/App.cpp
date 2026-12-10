@@ -133,6 +133,7 @@ std::string RecordingKey(AppConfig c) {
   c.recordAtStart = false;
   c.netAddress.clear();
   c.netPort = 0;
+  c.displays.clear();  // écrans (T14g) : relecture des journaux seulement, pas la recette « direct »
   return ConfigToJson(c, false);
 }
 
@@ -206,6 +207,45 @@ struct App::Impl {
   // mosaïques du sonar latéral de la dernière session (T14e) : dossier <session>/sonar relu toutes les 5 s
   service::MosaicCatalog mosaics;
   int64_t nextMosaicScan = 0;
+  // échogramme des journaux d'écran (T14g)
+  std::unique_ptr<service::EchogramService> echo;
+
+  void echoPlaces() {
+    std::lock_guard<std::mutex> lk(cfgM);
+    echo->setPlaces(cfg.dataDir, sessionDir);
+  }
+
+  // Lecture libre (comme fetch) : journaux relus, voies d'un journal, curseur (A-VALIDER Q52)
+  bool echoCommand(uint64_t c, const std::string& type, const Json& j, int64_t req) {
+    if (type != "sonar_logs" && type != "sonar_log" && type != "sonar_cursor") return false;
+    echoPlaces();
+    JsonWriter w;
+    begin(w, type.c_str(), req);
+    std::string code, err;
+    bool ok = true;
+    if (type == "sonar_logs") {
+      echo->writeLogs(w, j["session"].str());
+    } else if (type == "sonar_log") {
+      ok = echo->writeLog(w, j["session"].str(), j["log"].str(), code, err);
+    } else {
+      const Json& t = j["t_us"];
+      if (t.type() != Json::Number || j["channel"].type() != Json::Number) {
+        code = "invalid";
+        err = Tr("demande d'échogramme invalide");
+        ok = false;
+      } else {
+        ok = echo->writeCursor(w, j["session"].str(), j["log"].str(), static_cast<int>(j["channel"].integer()),
+                               static_cast<int64_t>(t.integer()), code, err);
+      }
+    }
+    if (!ok) {
+      sendError(c, code, err, req);
+      return true;
+    }
+    w.endObject();
+    svc.sendTo(c, w.str());
+    return true;
+  }
 
   // Demandes d'accès Signal K (A-VALIDER Q45 c) : état par connexion, un fil par demande en cours
   struct SkAccess {
@@ -617,6 +657,7 @@ struct App::Impl {
       svc.sendTo(c, configText(authorized(c, peer), req));
       return;
     }
+    if (echoCommand(c, type, j, req)) return;
     if (type == "whoami") {
       const bool ok = authorized(c, peer);
       const bool local = ok && o.localTrusted && (peer.ip == "127.0.0.1" || peer.ip == "::1");
@@ -1094,6 +1135,11 @@ struct App::Impl {
       rs.body = w.str();
       return;
     }
+    if (rq.path == "/echogram.png") {  // échogramme (T14g) : lecture libre comme fetch
+      echoPlaces();
+      rs.status = echo->image(rq.query, rs.contentType, rs.body);
+      return;
+    }
     const std::string path = rq.path == "/" ? std::string("/index.html") : rq.path;
     for (size_t i = 0; i < kWebFileCount; ++i)
       if (path == kWebFiles[i].path) {
@@ -1186,6 +1232,7 @@ bool App::start(const AppOptions& o, std::vector<std::string>& errors) {
   so.wsAddress = d.cfg.netAddress;
   so.wsPort = d.cfg.netPort;
   so.recordAtStart = false;
+  d.echo = std::make_unique<service::EchogramService>(o.echoNav);
   Impl* p = &d;
   so.http = [p](const bathycore::net::HttpRequest& rq, bathycore::net::HttpResponse& rs) { p->http(rq, rs); };
   so.commands = [p](uint64_t c, const bathycore::net::WsPeer& peer, const std::string& type, const Json& j) {
@@ -1250,6 +1297,7 @@ void App::stop() {
     d.stopRec(e);
   }
   d.svc.stop();
+  d.echo.reset();  // échogramme : journaux ouverts fermés, lecture de la navigation arrêtée (plus aucun fil du serveur)
   if (d.o.print) d.o.print(LocalClock() + "  " + Tr("HydroBridge arrêté"));
 }
 
@@ -1269,6 +1317,9 @@ int App::port() const { return d_->portUsed; }
 bool App::recording() const { return d_->svc.recording(); }
 std::string App::session() const { return d_->svc.session(); }
 std::vector<io::ConnectionStatus> App::connections() const { return d_->svc.connections(); }
+service::EchoStats App::echogramStats() const {
+  return d_->echo ? d_->echo->stats() : service::EchoStats();
+}
 
 bool App::startRecording(std::string& err) {
   std::lock_guard<std::mutex> lk(d_->cmdM);

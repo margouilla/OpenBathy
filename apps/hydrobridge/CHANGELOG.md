@@ -2,6 +2,25 @@
 
 ## Non publié
 
+### 2026-12-10 — échogramme en relecture, écrans du registre, `--immersion` (T14g)
+
+- **Onglet « Échogramme »** de la page web : journaux `.sl2` / `.sl3` relus par `sonar` (session, journal), une
+  bande par voie présente (primaire, secondaire, DownScan, latéral bâbord en haut / tribord en bas), temps de
+  gauche à droite, fond de l'écran et fond lu sur l'image en traits fins ; palettes ambre et grise, rouge en mode
+  nuit ; barre de temps du journal entier, glisser, molette ou pincement, flèches ; clic = curseur (heure GNSS
+  recalée, position par la navigation de HydroBridge, profondeur, fréquence, portée). Images PNG indexées rendues
+  par le service (`GET /echogram.png`, cache de 32 Mio), commandes `sonar_logs`, `sonar_log`, `sonar_cursor`
+  (lecture libre).
+- **Écrans du registre** (`displays` de `hydrobridge.json`, section « Écrans » des réglages) : nom, sondeur lié,
+  bras de levier et immersion du transducteur ; `sonar` les prend avant le sondeur du registre (`--levier` et
+  `--immersion` d'abord) ; options **`--immersion <m>`** (`--draft`, avec `--sondes`), **`--ecran <nom>`**
+  (`--display`) et `--config` ; recette « sonar » 0.4 (`log.path`, `display`, source de l'immersion).
+- `App::stop` ferme les journaux ouverts par l'échogramme.
+- Messages et page en anglais et en russe ; aide ; `ligne-de-commande.md`, `command-line.md`,
+  `interface-commande.md`. Choix visibles : A-VALIDER **Q52** (recommandations appliquées en attendant).
+- Mesure (PC) : écran de 1600 × 300 pixels rendu en 9 ms (journal de 3 min 25) ou 2 ms (10 s), PNG en 4 à 7 ms,
+  15 à 145 Ko. Nouvel essai `hydrobridge_echogram`.
+
 ### 2026-12-09 — sondes des journaux d'écran avec les attributs de fond (T14f)
 
 - **`sonar --sondes`** (`--soundings`) : sondes des voies primaire et DownScan du journal (profondeur de l'écran),

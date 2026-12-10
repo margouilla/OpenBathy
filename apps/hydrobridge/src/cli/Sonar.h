@@ -30,15 +30,21 @@
 //    chan, f_khz) à côté de la recette ; un flux par voie (capteur « <journal>/<voie> » ; identifiants 3000 à
 //    4095, choisis par l'empreinte du journal, différents de ceux des autres journaux du dossier et de la version
 //    remplacée) ; servies à BathyView par le service et par `rejeu --servir` (contrat C2 § 6) ;
+//  - écran du registre (T14g, A-VALIDER Q48 b 2, Q51 i) : bras de levier et immersion du transducteur de l'écran
+//    pris dans l'entrée « écran » (« displays ») choisie par --ecran, sinon celle liée au sondeur du recalage, sinon
+//    la seule ; écrans du registre du brut, sinon du fichier de configuration (--config) ; ordre : --levier /
+//    --immersion, puis l'écran, puis le sondeur du registre qui a servi au recalage ;
 //  - ni le journal ni le brut ne sont modifiés.
 #pragma once
 
 #include "cli/Cli.h"
 #include "process/DirectRecipe.h"
 
+#include "bathycore/sonar/Navigation.h"
 #include "bathycore/sonar/TimeAlign.h"
 
 #include <array>
+#include <atomic>
 #include <string>
 #include <vector>
 
@@ -56,6 +62,10 @@ struct SonarCommand {
   double pixelM = 0;              // --pixel ; 0 : automatique (portée / 400, de 0,1 à 1 m, A-VALIDER Q46 i)
   bool leverGiven = false;        // --levier
   std::array<double, 3> lever{{0, 0, 0}};  // transducteur de l'écran / point de position GNSS : avant, tribord, bas
+  bool immersionGiven = false;    // --immersion (T14g, A-VALIDER Q51 i)
+  double immersionM = 0;
+  std::string display;            // --ecran : nom de l'écran du registre ; vide : choisi seul
+  std::string configPath;         // fichier de configuration (écrans absents du registre du brut)
 };
 
 // Valeur de --levier : « avant;tribord;bas » (décimales avec virgule ou point) ou « avant,tribord,bas » (point
@@ -67,6 +77,12 @@ int RunSonar(const SonarCommand& cmd, const CliContext& c);
 
 // Flux des sondes d'un journal d'écran (T14f) : premier identifiant possible ; voie C2 ajoutée (0 primaire, 2 DownScan)
 constexpr int kSonarStreamFirst = 3000;
+
+// Piste de navigation de HydroBridge d'une session (dossier ou brut) : relecture du brut par la recette « direct »
+// enregistrée, points non rejetés à l'heure GNSS (comme --mosaique) ; sert au curseur de l'échogramme du service
+// (service::EchoNavLoader, T14g). false et `err` (traduit) si la session est illisible ou la relecture interrompue.
+bool SonarSessionTrack(const std::string& session, std::vector<bathycore::sonar::TrackPoint>& track,
+                       const std::atomic<bool>* stop, std::string& err);
 
 // Pas de la piste de navigation (0,1 s)
 constexpr int64_t kSonarNavStepNs = 100000000LL;

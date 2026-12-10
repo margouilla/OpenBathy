@@ -158,7 +158,7 @@ bool ReadConfig(const Json& j, const AppConfig& base, AppConfig& out, std::vecto
   Reader r(j, "", errors);
   if (!r.object()) return false;
   r.only({"format", "language", "data_dir", "record_at_start", "simulation", "network", "connections", "sounders",
-          "attitude", "gnss", "tvu", "forward", "raw", "live"});
+          "displays", "attitude", "gnss", "tvu", "forward", "raw", "live"});
   if (r.has("format")) {  // obligatoire dans le fichier (ParseConfig), facultatif dans set_config
     std::string format;
     r.str("format", format);
@@ -323,6 +323,45 @@ bool ReadConfig(const Json& j, const AppConfig& base, AppConfig& out, std::vecto
           continue;
         }
         c.sounders.push_back(s);
+      }
+    }
+  }
+  if (r.has("displays")) {  // écrans (T14g, A-VALIDER Q48 b 2, Q51 i)
+    const Json& a = r.at("displays");
+    if (!a.isArray()) {
+      errors.push_back(Format(Tr("{0} : liste attendue"), {"displays"}));
+    } else {
+      c.displays.clear();
+      for (size_t i = 0; i < a.size(); ++i) {
+        Reader x(a[i], "displays[" + std::to_string(i) + "]", errors);
+        if (!x.object()) continue;
+        x.only({"name", "sounder", "offset_m", "transducer_depth_m"});
+        DisplaySetting d;
+        x.str("name", d.name);
+        x.str("sounder", d.sounder);
+        if (x.has("offset_m") && !x.at("offset_m").isNull()) {
+          const Json& o = x.at("offset_m");
+          bool ok = o.isArray() && o.size() == 3;
+          for (size_t k = 0; ok && k < 3; ++k) ok = o[k].type() == Json::Number && std::isfinite(o[k].num());
+          if (!ok) {
+            errors.push_back(Format(Tr("{0} : trois nombres attendus (avant, tribord, bas)"), {x.sub("offset_m")}));
+          } else {
+            d.hasOffset = true;
+            for (size_t k = 0; k < 3; ++k) {
+              const double v = o[k].num();
+              if (v < -50 || v > 50)
+                errors.push_back(Format(Tr("{0} : {1} hors limites ({2} à {3})"),
+                                        {x.sub("offset_m"), Num(v), Num(-50), Num(50)}));
+              else d.offsetM[k] = v;
+            }
+          }
+        }
+        if (x.has("transducer_depth_m") && !x.at("transducer_depth_m").isNull()) {
+          d.transducerDepthM = -1;
+          x.number("transducer_depth_m", d.transducerDepthM, 0, 50);
+          d.hasDepth = d.transducerDepthM >= 0;
+        }
+        c.displays.push_back(d);
       }
     }
   }
@@ -546,6 +585,21 @@ bool CheckConfig(const AppConfig& c, std::vector<std::string>& errors) {
     }
     if (!keys.insert(s.key).second) errors.push_back(Format(Tr("sondeur en double « {0} »"), {s.key}));
   }
+  std::set<std::string> displayNames;
+  for (const auto& d : c.displays) {  // écrans (T14g)
+    bool printable = !d.name.empty() && d.name.size() <= 40;
+    for (char ch : d.name) printable = printable && static_cast<unsigned char>(ch) >= 0x20 && ch != 0x7f;
+    if (!printable) {
+      errors.push_back(Format(Tr("nom d'écran invalide « {0} » (1 à 40 caractères)"), {d.name}));
+      continue;
+    }
+    if (!displayNames.insert(d.name).second) errors.push_back(Format(Tr("écran en double « {0} »"), {d.name}));
+    if (!d.sounder.empty()) {
+      const std::string conn = d.sounder.substr(0, d.sounder.find('/'));
+      if (!names.count(conn))
+        errors.push_back(Format(Tr("écran « {0} » : connexion inconnue « {1} »"), {d.name, conn}));
+    }
+  }
   if (errors.size() == before) {
     std::string e;
     if (!io::CheckForwardConfig(c.forward, c.connections, e)) errors.push_back(e);
@@ -597,6 +651,18 @@ std::string ConfigToJson(const AppConfig& c, bool pretty, bool withDataDir, bool
     w.endObject();
   }
   w.endArray();
+  if (!c.displays.empty()) {  // écrans (T14g) : seulement s'il y en a (fichiers et registres d'avant inchangés)
+    w.key("displays").beginArray();
+    for (const auto& d : c.displays) {
+      w.beginObject().key("name").value(d.name);
+      if (!d.sounder.empty()) w.key("sounder").value(d.sounder);
+      if (d.hasOffset)
+        w.key("offset_m").beginArray().value(d.offsetM[0]).value(d.offsetM[1]).value(d.offsetM[2]).endArray();
+      if (d.hasDepth) w.key("transducer_depth_m").value(d.transducerDepthM);
+      w.endObject();
+    }
+    w.endArray();
+  }
   w.key("attitude").beginObject().key("heading").value(c.useHeading ? "auto" : "none");
   w.key("attitude").value(c.useAttitude ? "auto" : "none").key("heave").value(c.useHeave ? "auto" : "none");
   w.endObject();

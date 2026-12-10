@@ -19,6 +19,7 @@
 #include "cli/Journal.h"
 #include "cli/RawSession.h"
 #include "service/Service.h"
+#include "service/SonarRecipe.h"
 
 #include "bathycore/geo/GeoTiffWriter.h"
 #include "bathycore/model/Hbj.h"
@@ -56,9 +57,23 @@ namespace {
 
 constexpr int kOk = 0, kFail = 1;
 // 0.2 (T14d) : objet « mosaic » quand la mosaïque est calculée ; 0.3 (T14f) : objet « soundings » (sondes du journal,
-// attributs de fond, normalisation) ; une recette reprise garde l'objet qui n'est pas recalculé ; le reste inchangé
-constexpr const char* kSonarRecipeVersion = "0.3";
+// attributs de fond, normalisation) ; 0.4 (T14g) : chemin du journal (« log.path »), écran du registre (« display »),
+// sources « option » et « display » du bras de levier et de l'immersion ; une recette reprise garde l'objet qui n'est
+// pas recalculé ; le reste inchangé
+constexpr const char* kSonarRecipeVersion = "0.4";
 constexpr double kDegM = 111194.92664;  // mètres par degré (comme libs/sonar)
+
+// Transducteur de l'écran (T14d, T14f, T14g) : bras de levier et immersion, chacun pris dans l'ordre option
+// (--levier, --immersion), écran du registre (--ecran, sinon celui lié au sondeur du recalage, sinon le seul), sondeur
+// du registre qui a servi au recalage (profondeurs de l'écran : même transducteur) ; source vide : inconnu
+struct Transducer {
+  std::array<double, 3> lever{{0, 0, 0}};
+  std::string leverSource, leverKey;  // « option » | « display » (leverKey : nom) | « registry » (clé du sondeur)
+  double immersionM = std::numeric_limits<double>::quiet_NaN();
+  std::string immersionSource, immersionKey;
+  const app::DisplaySetting* display = nullptr;
+  std::string displayFrom;  // « raw_registry » (registre du brut) | « config » (fichier de configuration)
+};
 
 // Mosaïque calculée (recette, sortie)
 struct MosaicReport {
@@ -83,7 +98,7 @@ struct SoundingReport {
     uint64_t soundings = 0, attributes = 0, navMissing = 0;
     sonar::BottomChannel ch;
   };
-  std::string file, sha256, navigation, leverSource, leverKey, immersionSource;
+  std::string file, sha256, navigation, leverSource, leverKey, immersionSource, immersionKey;
   std::array<double, 3> lever{{0, 0, 0}};
   double immersionM = std::numeric_limits<double>::quiet_NaN();
   uint64_t records = 0, headingMissing = 0;
@@ -167,10 +182,12 @@ void JsonSoundings(JsonWriter& w, const SoundingReport& r) {
   w.key("lever_arm_m").beginArray();
   for (double v : r.lever) w.value(v);
   w.endArray().key("lever_arm_source").value(r.leverSource);
-  if (!r.leverKey.empty()) w.key("lever_arm_sounder").value(r.leverKey);
+  if (!r.leverKey.empty()) w.key(r.leverSource == "display" ? "lever_arm_display" : "lever_arm_sounder").value(r.leverKey);
   if (std::isfinite(r.immersionM)) w.key("immersion_m").value(r.immersionM);
   else w.key("immersion_m").null();
-  w.key("immersion_source").value(r.immersionSource).key("heading_missing").value(r.headingMissing);
+  w.key("immersion_source").value(r.immersionSource);
+  if (!r.immersionKey.empty()) w.key("immersion_key").value(r.immersionKey);
+  w.key("heading_missing").value(r.headingMissing);
   // détection du fond et fenêtres des attributs (libs/sonar BottomAttributes)
   w.key("bottom").beginObject().key("method").value("step_half_height");
   w.key("check").value("device_depth").key("pick_tol_m").value(o.pickTolM).key("pick_tol_frac").value(o.pickTolFrac);
@@ -206,7 +223,8 @@ void JsonSoundings(JsonWriter& w, const SoundingReport& r) {
 std::string SonarRecipeJson(const CliContext& c, const RawSessionInfo& s, const service::ReplayNavigationResult& rn,
                             const std::string& logPath, const sonar::SonarLog& log, const sonar::LogPings& lp,
                             const sonar::TimeAlignResult& r, const sonar::TimeAlignOptions& o, bool simulated,
-                            const MosaicReport* mos, const SoundingReport* snd, const bathycore::util::Json* old) {
+                            const MosaicReport* mos, const SoundingReport* snd, const bathycore::util::Json* old,
+                            const Transducer& td) {
   app::ScopedLanguage fr(app::Language::Fr);
   JsonWriter w;
   w.beginObject().key("format").value("hydrobridge-sonar/1").key("recipe").value("sonar");
@@ -218,6 +236,11 @@ std::string SonarRecipeJson(const CliContext& c, const RawSessionInfo& s, const 
   w.key("navigation").beginObject().key("step_s").value(double(kSonarNavStepNs) * 1e-9);
   w.key("points").value(static_cast<uint64_t>(rn.nav.size())).key("reference").value("gnss_point").endObject();
   w.key("log").beginObject().key("file").value(bathycore::util::U8Path(logPath).filename().u8string());
+  {  // chemin complet (0.4, T14g) : l'échogramme du service relit le journal là où il était
+    std::error_code ec;
+    const fs::path abs = fs::absolute(bathycore::util::U8Path(logPath), ec);
+    w.key("path").value(ec ? logPath : abs.lexically_normal().u8string());
+  }
   w.key("size").value(static_cast<int64_t>(log.FileSize()));
   w.key("sha256").value(bathycore::util::Sha256::OfFile(logPath));
   w.key("format").value(log.Kind()).key("format_version").value(log.Version());
@@ -252,6 +275,14 @@ std::string SonarRecipeJson(const CliContext& c, const RawSessionInfo& s, const 
   w.key("search_s").value(o.searchS).key("window_s").value(o.windowS).key("max_u95_s").value(o.maxU95S);
   w.key("max_scatter_s").value(o.maxScatterS).key("log_time_check_m").value(o.logTimeCheckM);
   w.key("min_window_pings").value(o.minWindowPings).key("max_gap_s").value(o.maxGapS).endObject();
+  w.key("display");  // écran du registre (T14g)
+  if (td.display) {
+    w.beginObject().key("name").value(td.display->name).key("from").value(td.displayFrom);
+    if (!td.display->sounder.empty()) w.key("sounder").value(td.display->sounder);
+    w.endObject();
+  } else {
+    w.null();
+  }
   if (mos) {  // T14d : mosaïque du sonar latéral
     const auto& i = mos->info;
     w.key("mosaic").beginObject().key("file").value(mos->file).key("sha256").value(mos->sha256);
@@ -259,7 +290,8 @@ std::string SonarRecipeJson(const CliContext& c, const RawSessionInfo& s, const 
     w.key("lever_arm_m").beginArray();
     for (double v : mos->lever) w.value(v);
     w.endArray().key("lever_arm_source").value(mos->leverSource);
-    if (!mos->leverKey.empty()) w.key("lever_arm_sounder").value(mos->leverKey);
+    if (!mos->leverKey.empty())
+      w.key(mos->leverSource == "display" ? "lever_arm_display" : "lever_arm_sounder").value(mos->leverKey);
     w.key("offset_estimated").value(i.offsetAuto);
     w.key("offset_fwd_m").value(i.offsetFwd).key("offset_stbd_m").value(i.offsetStbd);
     w.key("offset_score").value(i.offsetScore);
@@ -289,43 +321,13 @@ std::string SonarRecipeJson(const CliContext& c, const RawSessionInfo& s, const 
   return w.str() + "\n";
 }
 
-// Clé stable → valeur (recette relue) ; false si la clé est inconnue
-bool MethodOfKey(const std::string& k, sonar::AlignMethod& m) {
-  for (auto v : {sonar::AlignMethod::kNone, sonar::AlignMethod::kDepth, sonar::AlignMethod::kTrack,
-                 sonar::AlignMethod::kLogTime, sonar::AlignMethod::kForced, sonar::AlignMethod::kLogNav})
-    if (k == sonar::AlignMethodKey(v)) {
-      m = v;
-      return true;
-    }
-  return false;
-}
-bool IssueOfKey(const std::string& k, sonar::AlignIssue& i) {
-  for (auto v : {sonar::AlignIssue::kNone, sonar::AlignIssue::kNoData, sonar::AlignIssue::kNoOverlap,
-                 sonar::AlignIssue::kNoSignal, sonar::AlignIssue::kInconsistent, sonar::AlignIssue::kUncertain})
-    if (k == sonar::AlignIssueKey(v)) {
-      i = v;
-      return true;
-    }
-  return false;
-}
-bool NoteOfKey(const std::string& k, sonar::AlignNoteCode& c) {
-  for (auto v : {sonar::AlignNoteCode::kFallback, sonar::AlignNoteCode::kLogTimeUnchecked,
-                 sonar::AlignNoteCode::kForcedDiffers, sonar::AlignNoteCode::kDepthTrackDiffer,
-                 sonar::AlignNoteCode::kDateUnknown})
-    if (k == sonar::AlignNoteKey(v)) {
-      c = v;
-      return true;
-    }
-  return false;
-}
-
 // Recalage et réglages d'une recette « sonar » déjà écrite (T14d : la mosaïque reprend son recalage) ; refusée si
 // elle vient d'une autre session ou d'un autre journal (empreinte)
 bool LoadSonarRecipe(const std::string& path, const std::string& sessionId, const std::string& logSha,
                      sonar::TimeAlignResult& r, sonar::TimeAlignOptions& o, bathycore::util::Json& j, std::string& err) {
   std::string text, perr;
   if (!bathycore::util::ReadWholeFile(path, text) || !bathycore::util::Json::Parse(text, j, perr) ||
-      j["format"].str() != "hydrobridge-sonar/1") {
+      j["format"].str() != service::kSonarRecipeFormat) {
     err = Format(Tr("recette illisible : {0}"), {path});
     return false;
   }
@@ -334,52 +336,7 @@ bool LoadSonarRecipe(const std::string& path, const std::string& sessionId, cons
                  {path});
     return false;
   }
-  const auto& al = j["alignment"];
-  r = sonar::TimeAlignResult();
-  bool ok = MethodOfKey(al["method"].str(), r.method);
-  r.source = al["source"].str();
-  r.hbNavigation = al["hb_navigation"].boolean();
-  r.refUs = static_cast<int64_t>(al["origin_log_us"].integer());
-  r.offsetS = al["offset_s"].num();
-  r.driftPpm = al["drift_ppm"].num();
-  r.driftKnown = al["drift_known"].boolean();
-  r.u95S = al["u95_s"].isNull() ? -1.0 : al["u95_s"].num(-1);
-  r.scatterS = al["scatter_s"].num();
-  r.windows = static_cast<int>(al["windows"].integer());
-  r.pings = static_cast<int>(al["pings"].integer());
-  for (const auto& w : al["warnings"].items()) {
-    sonar::AlignNote n;
-    ok = NoteOfKey(w["code"].str(), n.code) && ok;
-    if (w.has("issue")) ok = IssueOfKey(w["issue"].str(), n.issue) && ok;
-    n.value = w["value"].num();
-    r.notes.push_back(n);
-  }
-  for (const auto& t : al["trials"].items()) {
-    sonar::AlignTrial a;
-    ok = MethodOfKey(t["method"].str(), a.method) && IssueOfKey(t["issue"].str(), a.issue) && ok;
-    a.source = t["source"].str();
-    a.accepted = t["accepted"].boolean();
-    if (t.has("u95_s")) {
-      a.offsetS = t["offset_mid_s"].num();
-      a.driftPpm = t["drift_ppm"].num();
-      a.u95S = t["u95_s"].num();
-      a.scatterS = t["scatter_s"].num();
-      a.windows = static_cast<int>(t["windows"].integer());
-      a.pings = static_cast<int>(t["pings"].integer());
-    }
-    r.trials.push_back(a);
-  }
-  const auto& op = j["options"];
-  o = sonar::TimeAlignOptions();
-  o.forced = !op["forced_offset_s"].isNull();
-  if (o.forced) o.forcedOffsetS = op["forced_offset_s"].num();
-  o.searchS = op["search_s"].num(o.searchS);
-  o.windowS = op["window_s"].num(o.windowS);
-  o.maxU95S = op["max_u95_s"].num(o.maxU95S);
-  o.maxScatterS = op["max_scatter_s"].num(o.maxScatterS);
-  o.logTimeCheckM = op["log_time_check_m"].num(o.logTimeCheckM);
-  o.minWindowPings = static_cast<int>(op["min_window_pings"].integer(o.minWindowPings));
-  o.maxGapS = op["max_gap_s"].num(o.maxGapS);
+  const bool ok = service::ParseSonarAlignment(j, r, o);
   if (!ok) err = Format(Tr("recette illisible : {0}"), {path});
   return ok;
 }
@@ -406,24 +363,76 @@ std::vector<sonar::TrackPoint> TrackOf(const service::ReplayNavigationResult& rn
   return pts;
 }
 
-// Bras de levier du transducteur de l'écran : option, sinon sondeur du registre qui a servi au recalage (profondeurs
-// de l'écran : même transducteur) ; `source` vide : inconnu
-void ChooseLever(const SonarCommand& cmd, const RawSessionInfo& s, const sonar::TimeAlignResult& r,
-                 std::array<double, 3>& lever, std::string& source, std::string& key) {
-  lever = {{0, 0, 0}};
-  source.clear();
-  key.clear();
+// Écrans connus : registre du brut (état de la session), sinon fichier de configuration (réglés après le levé)
+std::vector<app::DisplaySetting> DisplaysOf(const SonarCommand& cmd, const RawSessionInfo& s, std::string& from) {
+  from.clear();
+  if (!s.config.displays.empty()) {
+    from = "raw_registry";
+    return s.config.displays;
+  }
+  std::string text;
+  app::AppConfig c;
+  std::vector<std::string> errors;
+  if (!cmd.configPath.empty() && bathycore::util::ReadWholeFile(cmd.configPath, text) &&
+      app::ParseConfig(text, c, errors) && !c.displays.empty()) {
+    from = "config";
+    return c.displays;
+  }
+  return {};
+}
+
+bool ChooseTransducer(const SonarCommand& cmd, const RawSessionInfo& s, const std::vector<app::DisplaySetting>& displays,
+                      const std::string& from, const sonar::TimeAlignResult& r, Transducer& t, std::string& err) {
+  t = Transducer();
+  const bool depth = r.method == sonar::AlignMethod::kDepth;
+  if (!cmd.display.empty()) {
+    for (const auto& d : displays)
+      if (d.name == cmd.display) t.display = &d;
+    if (!t.display) {
+      err = Format(Tr("écran inconnu du registre : {0}"), {cmd.display});
+      return false;
+    }
+  } else {
+    for (const auto& d : displays)
+      if (depth && !d.sounder.empty() && d.sounder == r.source) t.display = &d;
+    if (!t.display && displays.size() == 1) t.display = &displays.front();
+  }
+  if (t.display) t.displayFrom = from;
+  auto off = depth ? s.recipe.offset.find(r.source) : s.recipe.offset.end();
   if (cmd.leverGiven) {
-    lever = cmd.lever;
-    source = "option";
-    return;
+    t.lever = cmd.lever;
+    t.leverSource = "option";
+  } else if (t.display && t.display->hasOffset) {
+    t.lever = t.display->offsetM;
+    t.leverSource = "display";
+    t.leverKey = t.display->name;
+  } else if (off != s.recipe.offset.end()) {
+    t.lever = off->second;
+    t.leverSource = "registry";
+    t.leverKey = r.source;
   }
-  auto it = r.method == sonar::AlignMethod::kDepth ? s.recipe.offset.find(r.source) : s.recipe.offset.end();
-  if (it != s.recipe.offset.end()) {
-    lever = it->second;
-    source = "registry";
-    key = r.source;
+  auto im = depth ? s.recipe.transducerDepth.find(r.source) : s.recipe.transducerDepth.end();
+  if (cmd.immersionGiven) {
+    t.immersionM = cmd.immersionM;
+    t.immersionSource = "option";
+  } else if (t.display && t.display->hasDepth) {
+    t.immersionM = t.display->transducerDepthM;
+    t.immersionSource = "display";
+    t.immersionKey = t.display->name;
+  } else if (im != s.recipe.transducerDepth.end()) {
+    t.immersionM = im->second;
+    t.immersionSource = "registry";
+    t.immersionKey = r.source;
   }
+  return true;
+}
+
+// Texte de la source d'un réglage du transducteur
+std::string SourceText(const std::string& source, const std::string& key, const char* option) {
+  if (source == "option") return Format(Tr("option {0}"), {option});
+  if (source == "display") return Format(Tr("écran {0} du registre"), {key});
+  if (source == "registry") return Format(Tr("sondeur {0} du registre"), {key});
+  return Tr("inconnu");
 }
 
 // Pilonnement (µs, m, + vers le haut) à l'instant t, interpolé entre deux points espacés d'au plus 1 s ; 0 sinon
@@ -448,7 +457,7 @@ std::vector<std::pair<int64_t, double>> HeaveOf(const std::vector<process::Recip
 // journal), bras de levier de l'option, sinon du sondeur du registre qui a servi au recalage (même transducteur),
 // sinon nul avec un avertissement (A-VALIDER Q48 d : l'estimation sur les lignes de sens opposés s'est montrée
 // fausse sur le set aux cibles) ; GeoTIFF écrit dans `tif`. false et `err` si impossible.
-bool BuildMosaic(const SonarCommand& cmd, const RawSessionInfo& s, const service::ReplayNavigationResult& rn,
+bool BuildMosaic(const SonarCommand& cmd, const Transducer& td, const service::ReplayNavigationResult& rn,
                  const std::string& logPath, const sonar::TimeAlignResult& r, const std::string& tif,
                  MosaicReport& rep, std::vector<std::string>& warnings, std::string& err) {
   sonar::SideScanOptions so;
@@ -460,7 +469,9 @@ bool BuildMosaic(const SonarCommand& cmd, const RawSessionInfo& s, const service
   if (r.hbNavigation) {
     nav = std::make_unique<sonar::TrackNavigation>(TrackOf(rn), r);
     rep.navigation = "hydrobridge";
-    ChooseLever(cmd, s, r, rep.lever, rep.leverSource, rep.leverKey);
+    rep.lever = td.lever;
+    rep.leverSource = td.leverSource;
+    rep.leverKey = td.leverKey;
     for (int k = 0; k < 3; ++k) so.lever[k] = rep.lever[static_cast<size_t>(k)];
     so.autoOffset = false;
   } else {
@@ -540,7 +551,7 @@ int SonarStreamBase(const std::string& logSha, const std::set<int>& used, const 
 
 // Sondes du journal (T14f) : voies primaire et DownScan, profondeur de l'écran, attributs de fond (libs/sonar),
 // navigation de HydroBridge à l'heure recalée (repli : position du journal) ; `.hbj` écrit dans `hbjPath`
-bool BuildSoundings(const SonarCommand& cmd, const std::string& hbVersion, const RawSessionInfo& s, const service::ReplayNavigationResult& rn,
+bool BuildSoundings(const Transducer& td, const std::string& hbVersion, const RawSessionInfo& s, const service::ReplayNavigationResult& rn,
                     const std::string& logPath, sonar::SonarLog& log, const std::string& logSha,
                     const sonar::TimeAlignResult& r, const std::string& hbjPath, SoundingReport& rep,
                     std::vector<std::string>& warnings, std::string& err) {
@@ -554,7 +565,9 @@ bool BuildSoundings(const SonarCommand& cmd, const std::string& hbVersion, const
   if (r.hbNavigation) {
     nav = std::make_unique<sonar::TrackNavigation>(TrackOf(rn), r);
     rep.navigation = "hydrobridge";
-    ChooseLever(cmd, s, r, rep.lever, rep.leverSource, rep.leverKey);
+    rep.lever = td.lever;
+    rep.leverSource = td.leverSource;
+    rep.leverKey = td.leverKey;
     if (rep.leverSource.empty()) {
       rep.leverSource = "none";
       warnings.push_back(Tr("bras de levier du transducteur inconnu (--levier) : sondes placées au point de position "
@@ -565,16 +578,15 @@ bool BuildSoundings(const SonarCommand& cmd, const std::string& hbVersion, const
     rep.leverSource = "log";
     warnings.push_back(Tr("recalage impossible : sondes placées avec la position du journal"));
   }
-  // immersion du transducteur : celle du sondeur du registre qui a servi au recalage (même transducteur)
-  auto im = r.method == sonar::AlignMethod::kDepth ? s.recipe.transducerDepth.find(r.source)
-                                                   : s.recipe.transducerDepth.end();
-  if (im != s.recipe.transducerDepth.end()) {
-    rep.immersionM = im->second;
-    rep.immersionSource = "registry";
-  } else {
+  // immersion du transducteur : option, écran du registre, sinon sondeur du registre qui a servi au recalage
+  if (td.immersionSource.empty()) {
     rep.immersionSource = "none";
-    warnings.push_back(Tr("immersion du transducteur de l'écran inconnue : profondeurs sous le transducteur, sondes "
-                          "douteuses"));
+    warnings.push_back(Tr("immersion du transducteur de l'écran inconnue (--immersion) : profondeurs sous le "
+                          "transducteur, sondes douteuses"));
+  } else {
+    rep.immersionM = td.immersionM;
+    rep.immersionSource = td.immersionSource;
+    rep.immersionKey = td.immersionKey;
   }
   const std::vector<std::pair<int64_t, double>> heave = HeaveOf(rn.nav);
   // flux : un par voie
@@ -744,7 +756,8 @@ bool ParseLever(const std::string& text, std::array<double, 3>& out) {
 
 void HelpSonar(const CliContext& c) {
   c.out(Tr("usage : hydrobridge sonar <dossier de session | brut .hbr.mcap> <journal .sl2 | .sl3>… [--decalage <s>]"));
-  c.out(Tr("        [--mosaique [--pixel <m>]] [--sondes] [--levier <avant;tribord;bas>] [--sortie <dossier>] [--remplacer]"));
+  c.out(Tr("        [--mosaique [--pixel <m>]] [--sondes [--immersion <m>]] [--levier <avant;tribord;bas>] [--ecran <nom>]"));
+  c.out(Tr("        [--config <fichier>] [--sortie <dossier>] [--remplacer]"));
   c.out(Tr("  recale l'heure de chaque journal d'écran sur la navigation enregistrée par HydroBridge (profondeurs"));
   c.out(Tr("  envoyées par l'écran sur le NMEA, sinon route, sinon heure du journal) et l'écrit dans une recette"));
   c.out(Tr("  « sonar » ; recalage impossible : navigation du journal, avec un avertissement ; le journal et le brut"));
@@ -757,8 +770,13 @@ void HelpSonar(const CliContext& c) {
   c.out(Tr("                       avec les attributs de fond (intensité, 1er et 2e écho), écrites dans un journal"));
   c.out(Tr("                       .sondes.hbj à côté de la recette et servies à BathyView ; reprend le recalage"));
   c.out(Tr("  --levier <a;t;b>     transducteur de l'écran par rapport au point de position GNSS (m : avant,"));
-  c.out(Tr("                       tribord, bas) ; par défaut : celui du sondeur du registre qui a servi au"));
-  c.out(Tr("                       recalage, sinon nul (avertissement)"));
+  c.out(Tr("                       tribord, bas) ; par défaut : celui de l'écran du registre, sinon du sondeur du"));
+  c.out(Tr("                       registre qui a servi au recalage, sinon nul (avertissement)"));
+  c.out(Tr("  --immersion <m>      immersion du transducteur de l'écran (sondes) ; par défaut : celle de l'écran du"));
+  c.out(Tr("                       registre, sinon du sondeur qui a servi au recalage, sinon inconnue (avertissement)"));
+  c.out(Tr("  --ecran <nom>        écran du registre (page web, Réglages) ; par défaut : celui lié au sondeur du"));
+  c.out(Tr("                       recalage, sinon le seul écran du registre"));
+  c.out(Tr("  --config <fichier>   configuration où chercher les écrans absents du registre de la session"));
   c.out(Tr("  --pixel <m>          pas de la mosaïque (par défaut : portée / 400, de 0,1 à 1 m)"));
   c.out(Tr("  --sortie <dossier>   dossier des recettes (par défaut : <session>/sonar)"));
   c.out(Tr("  --remplacer          remplace la recette (et la mosaïque ou les sondes) du même journal déjà dans ce"));
@@ -800,6 +818,18 @@ void SonarReferences(const std::vector<process::RecipeNavPoint>& nav,
   refDepths.erase(std::remove_if(refDepths.begin(), refDepths.end(),
                                  [](const sonar::RefDepthSeries& d) { return d.points.size() < 2; }),
                   refDepths.end());
+}
+
+bool SonarSessionTrack(const std::string& session, std::vector<sonar::TrackPoint>& track, const std::atomic<bool>* stop,
+                       std::string& err) {
+  track.clear();
+  std::vector<std::string> files;
+  RawSessionInfo s;
+  if (!FindSessionFiles(session, files, err) || !OpenRawSession(files, s, err)) return false;
+  service::ReplayNavigationResult rn;
+  if (!service::ReplayNavigation(MakeReplayFeed(s, stop), s.recipe, s.simulated, kSonarNavStepNs, rn, err)) return false;
+  track = TrackOf(rn);
+  return true;
 }
 
 int RunSonar(const SonarCommand& cmd, const CliContext& c) {
@@ -850,6 +880,8 @@ int RunSonar(const SonarCommand& cmd, const CliContext& c) {
   sonar::TimeAlignOptions o;
   o.forced = cmd.forced;
   o.forcedOffsetS = cmd.offsetS;
+  std::string displaysFrom;
+  const std::vector<app::DisplaySetting> displays = DisplaysOf(cmd, s, displaysFrom);
   int code = kOk;
   for (const std::string& path : cmd.logs) {
     sonar::SonarLog log;
@@ -940,13 +972,27 @@ int RunSonar(const SonarCommand& cmd, const CliContext& c) {
         c.out(Format(Tr("  essai {0} : écarté, {1}"), {TrialName(t), sonar::AlignIssueText(t.issue)}));
     }
     for (const auto& n : r.notes) c.out(Format(Tr("  AVERTISSEMENT : {0}"), {sonar::AlignNoteText(n)}));
+    // transducteur de l'écran (T14g : écran du registre)
+    Transducer td;
+    {
+      std::string terr;
+      if (!ChooseTransducer(cmd, s, displays, displaysFrom, r, td, terr)) {
+        c.err(terr);
+        code = kFail;
+        continue;
+      }
+      if (td.display)
+        c.out(Format(Tr("  écran du registre : {0} ({1})"),
+                     {td.display->name, displaysFrom == "config" ? Tr("fichier de configuration")
+                                                                 : Tr("registre de la session")}));
+    }
     // mosaïque (T14d)
     MosaicReport mos;
     if (cmd.mosaic) {
       std::vector<std::string> warnings;
       std::string merr;
       c.out(Tr("  mosaïque du sonar latéral…"));
-      if (!BuildMosaic(cmd, s, rn, path, r, tif, mos, warnings, merr)) {
+      if (!BuildMosaic(cmd, td, rn, path, r, tif, mos, warnings, merr)) {
         c.err(Format(Tr("journal {0} : mosaïque impossible : {1}"), {name, merr}));
         code = kFail;
         continue;
@@ -955,9 +1001,7 @@ int RunSonar(const SonarCommand& cmd, const CliContext& c) {
       if (mos.navigation == "hydrobridge")
         c.out(Format(Tr("  mosaïque : navigation de HydroBridge, bras de levier avant {0} m, tribord {1} m, bas {2} m ({3})"),
                      {Meters(mos.lever[0]), Meters(mos.lever[1]), Meters(mos.lever[2]),
-                      mos.leverSource == "option"     ? Tr("option --levier")
-                      : mos.leverSource == "registry" ? Format(Tr("sondeur {0} du registre"), {mos.leverKey})
-                                                      : Tr("inconnu")}));
+                      SourceText(mos.leverSource, mos.leverKey, "--levier")}));
       else
         c.out(Tr("  mosaïque : navigation du journal"));
       c.out(Format(Tr("  mosaïque : {0} pings placés sur {1}, pixel {2} m, {3} × {4} pixels, route {5} km"),
@@ -972,7 +1016,7 @@ int RunSonar(const SonarCommand& cmd, const CliContext& c) {
       std::vector<std::string> warnings;
       std::string serr;
       c.out(Tr("  sondes et attributs de fond…"));
-      if (!BuildSoundings(cmd, c.hbVersion, s, rn, path, log, logSha, r, hbj, snd, warnings, serr)) {
+      if (!BuildSoundings(td, c.hbVersion, s, rn, path, log, logSha, r, hbj, snd, warnings, serr)) {
         c.err(Format(Tr("journal {0} : sondes impossibles : {1}"), {name, serr}));
         code = kFail;
         continue;
@@ -980,14 +1024,12 @@ int RunSonar(const SonarCommand& cmd, const CliContext& c) {
       if (snd.navigation == "hydrobridge")
         c.out(Format(Tr("  sondes : navigation de HydroBridge, bras de levier avant {0} m, tribord {1} m, bas {2} m ({3})"),
                      {Meters(snd.lever[0]), Meters(snd.lever[1]), Meters(snd.lever[2]),
-                      snd.leverSource == "option"     ? Tr("option --levier")
-                      : snd.leverSource == "registry" ? Format(Tr("sondeur {0} du registre"), {snd.leverKey})
-                                                      : Tr("inconnu")}));
+                      SourceText(snd.leverSource, snd.leverKey, "--levier")}));
       else
         c.out(Tr("  sondes : position du journal"));
       if (std::isfinite(snd.immersionM))
-        c.out(Format(Tr("  sondes : immersion du transducteur {0} m (sondeur {1} du registre), sous la surface"),
-                     {Fixed(snd.immersionM, "%.2f"), r.source}));
+        c.out(Format(Tr("  sondes : immersion du transducteur {0} m ({1}), sous la surface"),
+                     {Fixed(snd.immersionM, "%.2f"), SourceText(snd.immersionSource, snd.immersionKey, "--immersion")}));
       for (const auto& st : snd.streams) {
         const auto& ch = st.ch;
         c.out(Format(Tr("  sondes voie {0} ({1} kHz) : {2} sondes, {3} avec attributs de fond ; fond lu sur l'image : "
@@ -1015,7 +1057,7 @@ int RunSonar(const SonarCommand& cmd, const CliContext& c) {
     std::string werr;
     if (!bathycore::util::WriteFileReplace(
             out, SonarRecipeJson(c, s, rn, path, log, lp, r, ro, simulated, cmd.mosaic ? &mos : nullptr,
-                                 cmd.soundings ? &snd : nullptr, reuse ? &old : nullptr), werr)) {
+                                 cmd.soundings ? &snd : nullptr, reuse ? &old : nullptr, td), werr)) {
       c.err(Format(Tr("écriture impossible de {0} : {1}"), {out, werr}));
       code = kFail;
       continue;

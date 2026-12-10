@@ -2,6 +2,16 @@
 
 ## Non publié
 
+### 2026-12-10 — `sonar`, `util` : échogramme (T14g)
+
+- **`sonar` `Echogram`** : `RenderEchogram` (image en indices d'un intervalle de temps d'une voie, à la taille
+  demandée : maximum d'au plus 4 pings par colonne, ping le plus proche en vue rapprochée, fond de l'écran et fond
+  lu sur l'image en traits fins, latéral bâbord négatif), `EchogramChannels`, `EchoNearestFrame`, palettes grise,
+  ambre et nuit (`EchoPaletteRgb`).
+- **`util` `Png`** : `EncodePngIndexed` (PNG indexé 8 bits, filtre « Sub », zlib de miniz).
+- Essai `sonar` complété (journal synthétique, journal HydroSim, empreintes des images sur les deux familles
+  d'arrondis, PNG relu par un décodage indépendant).
+
 ### 2026-12-09 — `sonar` : attributs de fond (T14f)
 
 - **`BottomAttributes`** : `ReadBottomAttributes` (voies primaire et DownScan d'un journal), `PingBottom` (un ping),

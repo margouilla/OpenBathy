@@ -250,9 +250,9 @@ pas, pings placés, emprise).
 - **Recalage** : celui de la recette déjà écrite pour ce journal (vérifiée : même session, même journal) ; sans
   recette, il est fait au passage ; `--remplacer` le refait et remplace recette et mosaïque.
 - **Bras de levier** (avant, tribord, bas ; m ; par rapport au point de position GNSS de la session) :
-  `--levier "a;t;b"` (virgule décimale) ou `--levier a,t,b` (point décimal) ; sinon celui du sondeur du registre
-  dont les profondeurs ont servi au recalage (l'écran qui envoie sa profondeur : même transducteur) ; sinon nul,
-  avec un avertissement (A-VALIDER Q48 d).
+  `--levier "a;t;b"` (virgule décimale) ou `--levier a,t,b` (point décimal) ; sinon celui de l'**écran du
+  registre** (T14g, voir plus bas) ; sinon celui du sondeur du registre dont les profondeurs ont servi au recalage
+  (l'écran qui envoie sa profondeur : même transducteur) ; sinon nul, avec un avertissement (A-VALIDER Q48 d).
 - **Pas** : automatique (portée / 400, de 0,1 à 1 m, élargi si la mosaïque dépasserait 25 millions de pixels) ;
   `--pixel <m>` l'impose (0,02 à 10 m).
 - **Repli** (recalage impossible, A-VALIDER Q46 g) : navigation du journal, décalage antenne / sonde estimé sur les
@@ -293,8 +293,9 @@ capteur `<journal>/<voie>`), relu par `tools/hbj.py` et importé par BathyView, 
 navigation, bras de levier, immersion, méthode, fenêtres, pente par voie). Le service et `rejeu --servir` envoient
 ces sondes à BathyView comme des flux de la session, sans option.
 
-- **Immersion inconnue** (pas de sondeur du registre avec `transducer_depth`) : profondeurs sous le transducteur,
-  sondes marquées douteuses, avec un avertissement.
+- **Immersion** (T14g) : `--immersion <m>` (0 à 50, virgule ou point ; avec `--sondes` seulement), sinon celle de
+  l'écran du registre, sinon celle du sondeur du registre qui a servi au recalage. **Inconnue** : profondeurs sous
+  le transducteur, sondes marquées douteuses, avec un avertissement.
 - **Repli** (recalage impossible) : position du journal, avec un avertissement.
 - Un journal de sondes existant n'est remplacé qu'avec `--remplacer` (nouveaux identifiants de flux : BathyView
   remplace ses couches). `--mosaique` et `--sondes` peuvent aller ensemble ; une recette reprise garde ce qui a déjà
@@ -309,5 +310,27 @@ ces sondes à BathyView comme des flux de la session, sans option.
   sondes : …\sonar\Sonar0001_SIMULATION.sondes.hbj
 ```
 
-Forme de la commande, noms, textes et couches de BathyView : A-VALIDER **Q51** (recommandations appliquées en
-attendant la réponse).
+Forme de la commande, noms, textes et couches de BathyView : A-VALIDER **Q51** (recommandations acceptées).
+
+### Écran du registre : `--ecran`, `--config` (T14g)
+
+```powershell
+hydrobridge sonar <dossier de session> Sonar0001.sl2 --sondes                              # écran lié au sondeur du recalage
+hydrobridge sonar <dossier de session> Sonar0001.sl2 --sondes --ecran "HDS 12" --immersion 0,45
+```
+
+Les **écrans** se règlent dans la page web (Réglages, section « Écrans ») : nom, sondeur par lequel l'écran envoie
+sa profondeur (facultatif), immersion et bras de levier de son transducteur (case vide : inconnu). `sonar` prend
+l'écran donné par `--ecran <nom>` (avec `--mosaique` ou `--sondes`), sinon celui lié au sondeur du recalage, sinon
+le seul écran du registre ; les écrans sont lus dans le registre du brut de la session, sinon dans le fichier de
+configuration (`--config <fichier>`, sinon celui de cette machine). Un écran sans valeur reprend celles du sondeur
+du recalage. La sortie dit d'où vient chaque valeur :
+
+```
+  écran du registre : HDS 12 (fichier de configuration)
+  sondes : navigation de HydroBridge, bras de levier avant -3.40 m, tribord -0.40 m, bas +3.60 m (écran HDS 12 du registre)
+  sondes : immersion du transducteur 0.45 m (option --immersion), sous la surface
+```
+
+La recette (version 0.4) garde l'écran (`display`), la source de chaque valeur et le chemin du journal
+(`log.path`), pour la page « Échogramme ». A-VALIDER **Q52**.

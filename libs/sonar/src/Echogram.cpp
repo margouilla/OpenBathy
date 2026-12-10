@@ -1,0 +1,293 @@
+// OpenBathy - libs/sonar : échogramme d'un journal d'écran en relecture (tâche T14g)
+// Copyright (C) 2026 Marcaurelio Franzetti <marcaurelio.franzetti@gmail.com>
+//
+// This program is free software; you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation; either version 2 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "bathycore/sonar/Echogram.h"
+
+#include "bathycore/sonar/SonarLog.h"
+#include "bathycore/util/Text.h"
+
+#include <algorithm>
+#include <cmath>
+#include <map>
+
+namespace bathycore::sonar {
+
+using util::Tr;
+
+namespace {
+
+uint8_t Clamp8(double v) {
+  return static_cast<uint8_t>(std::lround(std::min(255.0, std::max(0.0, v))));
+}
+
+// Heures (µs) des trames d'une voie, dans l'ordre du fichier
+std::vector<int64_t> ChannelTimes(const SonarLog& log, const std::vector<uint32_t>& idx) {
+  std::vector<int64_t> t(idx.size());
+  for (size_t k = 0; k < idx.size(); ++k) t[k] = EchoTimeUs(log, log.Frames()[idx[k]]);
+  return t;
+}
+
+// Intervalle médian entre pings (µs) ; 0 si moins de deux pings
+int64_t MedianStep(const std::vector<int64_t>& t) {
+  if (t.size() < 2) return 0;
+  std::vector<int64_t> d;
+  d.reserve(t.size() - 1);
+  for (size_t k = 1; k < t.size(); ++k)
+    if (t[k] > t[k - 1]) d.push_back(t[k] - t[k - 1]);
+  if (d.empty()) return 0;
+  std::nth_element(d.begin(), d.begin() + static_cast<std::ptrdiff_t>(d.size() / 2), d.end());
+  return d[d.size() / 2];
+}
+
+// Position (k dans la voie) du ping le plus proche de t ; -1 si vide. Heures supposées croissantes.
+long long NearestIn(const std::vector<int64_t>& t, int64_t at) {
+  if (t.empty()) return -1;
+  const auto it = std::lower_bound(t.begin(), t.end(), at);
+  if (it == t.begin()) return 0;
+  if (it == t.end()) return static_cast<long long>(t.size()) - 1;
+  const long long k = it - t.begin();
+  return (at - t[static_cast<size_t>(k - 1)] <= *it - at) ? k - 1 : k;
+}
+
+bool HasBottom(uint8_t chan) { return chan == kChanPrimary || chan == kChanSecondary || chan == kChanDownScan; }
+
+}  // namespace
+
+const char* EchoPaletteKey(EchoPalette p) {
+  switch (p) {
+    case EchoPalette::kAmber: return "amber";
+    case EchoPalette::kNight: return "night";
+    case EchoPalette::kGray: break;
+  }
+  return "gray";
+}
+
+bool ParseEchoPalette(const std::string& key, EchoPalette& p) {
+  for (EchoPalette v : {EchoPalette::kGray, EchoPalette::kAmber, EchoPalette::kNight})
+    if (key == EchoPaletteKey(v)) {
+      p = v;
+      return true;
+    }
+  return false;
+}
+
+void EchoPaletteRgb(EchoPalette p, uint8_t rgb[kEchoColors * 3]) {
+  for (int i = 0; i < kEchoLevels; ++i) {
+    const double t = double(i) / (kEchoLevels - 1);
+    double r = 0, g = 0, b = 0;
+    switch (p) {
+      case EchoPalette::kGray: r = g = b = 255.0 * t; break;
+      case EchoPalette::kAmber:  // noir → brun → ambre → jaune pâle (proche des écrans de pêche)
+        if (t < 0.5) {
+          r = 400.0 * t;
+          g = 150.0 * t;
+          b = 0;
+        } else {
+          r = 200.0 + 110.0 * (t - 0.5);
+          g = 75.0 + 310.0 * (t - 0.5);
+          b = 180.0 * (t - 0.5);
+        }
+        break;
+      case EchoPalette::kNight:  // rouge seul, du rouge très sombre au rouge (vision de nuit)
+        r = 40.0 + 180.0 * t;
+        break;
+    }
+    rgb[3 * i] = Clamp8(r);
+    rgb[3 * i + 1] = Clamp8(g);
+    rgb[3 * i + 2] = Clamp8(b);
+  }
+  // sans donnée, fond de l'écran, fond lu sur l'image
+  static const uint8_t kGray[9] = {40, 48, 64, 0, 200, 255, 255, 64, 255};
+  static const uint8_t kAmber[9] = {32, 40, 56, 0, 200, 255, 120, 255, 120};
+  static const uint8_t kNight[9] = {0, 0, 0, 255, 40, 40, 255, 0, 0};
+  const uint8_t* x = p == EchoPalette::kNight ? kNight : p == EchoPalette::kAmber ? kAmber : kGray;
+  for (int k = 0; k < 9; ++k) rgb[3 * kEchoNoData + k] = x[k];
+}
+
+int64_t EchoTimeUs(const SonarLog& log, const SonarFrame& fr) {
+  return log.StartDate() != 0 ? static_cast<int64_t>(log.UtcUs(fr)) : static_cast<int64_t>(fr.timeMs) * 1000;
+}
+
+std::vector<EchoChannelInfo> EchogramChannels(const SonarLog& log) {
+  std::vector<EchoChannelInfo> out;
+  for (uint16_t ch : log.Channels()) {
+    const std::vector<uint32_t>& idx = log.ChannelFrames(ch);
+    if (idx.empty()) continue;
+    EchoChannelInfo c;
+    c.channel = ch;
+    const std::vector<SonarFrame>& fr = log.Frames();
+    c.chan = fr[idx.front()].chan;
+    c.pings = idx.size();
+    const std::vector<int64_t> t = ChannelTimes(log, idx);
+    c.t0Us = t.front();
+    c.t1Us = t.back();
+    c.pingS = double(MedianStep(t)) * 1e-6;
+    std::map<uint8_t, uint64_t> freq;
+    bool first = true;
+    for (uint32_t i : idx) {
+      const SonarFrame& f = fr[i];
+      const double up = f.UpperM(), lo = f.LowerM();
+      if (std::isfinite(up) && std::isfinite(lo) && lo > up) {
+        // voie 3 (bâbord séparé) : distance comptée vers le haut (négative)
+        const double a = c.chan == kChanSideLeft ? -lo : up, b = c.chan == kChanSideLeft ? -up : lo;
+        c.topM = first ? a : std::min(c.topM, a);
+        c.bottomM = first ? b : std::max(c.bottomM, b);
+        first = false;
+      }
+      c.samples = std::max(c.samples, f.samples);
+      ++freq[f.freqCode];
+    }
+    uint64_t best = 0;
+    for (const auto& kv : freq)
+      if (kv.second > best) {
+        best = kv.second;
+        c.fKHz = FreqKHzOfCode(kv.first);
+      }
+    out.push_back(c);
+  }
+  return out;
+}
+
+long long EchoNearestFrame(const SonarLog& log, uint16_t channel, int64_t tUs) {
+  const std::vector<uint32_t>& idx = log.ChannelFrames(channel);
+  const long long k = NearestIn(ChannelTimes(log, idx), tUs);
+  return k < 0 ? -1 : static_cast<long long>(idx[static_cast<size_t>(k)]);
+}
+
+bool RenderEchogram(SonarLog& log, const EchogramRequest& rq, EchogramImage& out, std::string& err) {
+  out = EchogramImage();
+  if (rq.width < 1 || rq.width > 4096 || rq.height < 1 || rq.height > 4096 || !(rq.t1Us > rq.t0Us) ||
+      !(rq.bottomM > rq.topM) || !std::isfinite(rq.topM) || !std::isfinite(rq.bottomM) || rq.maxPingsPerColumn < 1) {
+    err = Tr("demande d'échogramme invalide");
+    return false;
+  }
+  const std::vector<uint32_t>& idx = log.ChannelFrames(rq.channel);
+  if (idx.empty()) {
+    err = Tr("voie absente du journal");
+    return false;
+  }
+  const std::vector<SonarFrame>& frames = log.Frames();
+  const std::vector<int64_t> times = ChannelTimes(log, idx);
+  const int64_t step = MedianStep(times);
+  const int64_t tol = step > 0 ? step + step / 2 : 0;  // ping étiré jusqu'à 1,5 intervalle médian
+  const int W = rq.width, H = rq.height;
+  out.width = W;
+  out.height = H;
+  out.px.assign(static_cast<size_t>(W) * static_cast<size_t>(H), kEchoNoData);
+  const uint8_t chan = frames[idx.front()].chan;
+  const bool bottom = rq.lines && HasBottom(chan);
+  const double sign = chan == kChanSideLeft ? -1.0 : 1.0;  // voie 3 : distance négative (bâbord, vers le haut)
+  const double span = rq.bottomM - rq.topM;
+  const int64_t dt = rq.t1Us - rq.t0Us;
+  std::vector<uint8_t> col(static_cast<size_t>(H));
+  std::vector<int> devRow(static_cast<size_t>(W), -1), pickRow(static_cast<size_t>(W), -1);
+  // vue rapprochée : plusieurs colonnes de suite sur le même ping, lu une seule fois (colonne précédente recopiée)
+  long long prevSingle = -1;
+  for (int c = 0; c < W; ++c) {
+    const int64_t ca = rq.t0Us + dt * c / W, cb = rq.t0Us + dt * (c + 1) / W;
+    const int64_t mid = ca + (cb - ca) / 2;
+    const size_t lo = static_cast<size_t>(std::lower_bound(times.begin(), times.end(), ca) - times.begin());
+    const size_t hi = static_cast<size_t>(std::lower_bound(times.begin(), times.end(), cb) - times.begin());
+    std::vector<size_t> pick;  // positions dans la voie
+    if (hi > lo) {
+      const size_t n = hi - lo, m = std::min(n, static_cast<size_t>(rq.maxPingsPerColumn));
+      for (size_t k = 0; k < m; ++k) pick.push_back(lo + (k * n + n / 2) / m);
+    } else {
+      const long long k = NearestIn(times, mid);
+      if (k >= 0 && std::llabs(times[static_cast<size_t>(k)] - mid) <= tol) pick.push_back(static_cast<size_t>(k));
+    }
+    if (pick.empty()) {
+      prevSingle = -1;
+      continue;
+    }
+    if (pick.size() == 1 && static_cast<long long>(pick.front()) == prevSingle) {
+      ++out.columns;
+      devRow[static_cast<size_t>(c)] = devRow[static_cast<size_t>(c) - 1];
+      pickRow[static_cast<size_t>(c)] = pickRow[static_cast<size_t>(c) - 1];
+      for (int r = 0; r < H; ++r)
+        out.px[static_cast<size_t>(r) * W + c] = out.px[static_cast<size_t>(r) * W + c - 1];
+      continue;
+    }
+    prevSingle = -1;
+    // ping qui porte les traits : le plus proche du milieu de la colonne
+    size_t ref = pick.front();
+    for (size_t k : pick)
+      if (std::llabs(times[k] - mid) < std::llabs(times[ref] - mid)) ref = k;
+    std::fill(col.begin(), col.end(), kEchoNoData);
+    bool any = false;
+    for (size_t k : pick) {
+      const SonarFrame& f = frames[idx[k]];
+      const double up = f.UpperM(), dr = (f.LowerM() - up) / std::max<int>(1, f.samples);
+      if (f.samples < 1 || !(dr > 0) || !std::isfinite(up)) continue;
+      const uint8_t* s = log.Samples(f);
+      if (!s) continue;
+      ++out.pingsRead;
+      const int n = f.samples;
+      for (int r = 0; r < H; ++r) {
+        // tranche d'ordonnée de la ligne → échantillons (voie 3 : distance comptée vers le haut)
+        double o0 = rq.topM + span * r / H, o1 = rq.topM + span * (r + 1) / H;
+        if (sign < 0) {
+          const double a = -o1, b = -o0;
+          o0 = a;
+          o1 = b;
+        }
+        int j0 = static_cast<int>(std::floor((o0 - up) / dr));
+        int j1 = static_cast<int>(std::ceil((o1 - up) / dr));
+        if (j1 <= j0) j1 = j0 + 1;
+        if (j1 <= 0 || j0 >= n) continue;
+        j0 = std::max(j0, 0);
+        j1 = std::min(j1, n);
+        int v = 0;
+        for (int j = j0; j < j1; ++j) v = std::max<int>(v, s[j]);
+        const uint8_t lv = static_cast<uint8_t>((v * (kEchoLevels - 1) + 127) / 255);
+        uint8_t& d = col[static_cast<size_t>(r)];
+        if (d == kEchoNoData || lv > d) d = lv;
+        any = true;
+      }
+      if (bottom && k == ref) {
+        const double dev = f.DepthM();
+        if (std::isfinite(dev)) {
+          const int r = static_cast<int>(std::floor((dev - rq.topM) / span * H));
+          if (r >= 0 && r < H) devRow[static_cast<size_t>(c)] = r;
+          BottomPing bp;
+          PingBottom(s, n, up, f.LowerM(), dev, chan == kChanDownScan, rq.bottom, bp);
+          if (std::isfinite(bp.pickM)) {
+            const int rp = static_cast<int>(std::floor((bp.pickM - rq.topM) / span * H));
+            if (rp >= 0 && rp < H) pickRow[static_cast<size_t>(c)] = rp;
+          }
+        }
+      }
+    }
+    if (!any) continue;
+    ++out.columns;
+    if (pick.size() == 1) prevSingle = static_cast<long long>(pick.front());
+    for (int r = 0; r < H; ++r) out.px[static_cast<size_t>(r) * W + c] = col[static_cast<size_t>(r)];
+  }
+  // traits fins : fond lu sur l'image en pointillé (une colonne sur deux), fond de l'écran plein par-dessus
+  for (int c = 0; c < W; ++c) {
+    const int rp = pickRow[static_cast<size_t>(c)], rd = devRow[static_cast<size_t>(c)];
+    if (rp >= 0) {
+      ++out.pickLine;
+      if (c % 2 == 0) out.px[static_cast<size_t>(rp) * W + c] = kEchoPickLine;
+    }
+    if (rd >= 0) {
+      ++out.deviceLine;
+      out.px[static_cast<size_t>(rd) * W + c] = kEchoDeviceLine;
+    }
+  }
+  return true;
+}
+
+}  // namespace bathycore::sonar

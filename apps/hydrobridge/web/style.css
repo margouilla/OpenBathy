@@ -100,3 +100,16 @@ input.wide { width: min(100%, 40em); }
 .errors { color: var(--err); }
 .okmsg { color: var(--ok); font-weight: 600; }
 .code { font-size: 22px; font-weight: 700; letter-spacing: .15em; }
+/* Échogramme (T14g, A-VALIDER Q52) : bandes empilées, temps de gauche à droite ; images servies par HydroBridge
+   (palette grise, ambre ou nuit rendue par le service : aucun filtre ici) */
+.echo { margin-top: 0; }
+.echo .bar { display: flex; gap: 8px 12px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.echo .bands { display: flex; flex-direction: column; gap: 6px; touch-action: none; user-select: none; }
+.echo .band { position: relative; }
+.echo .band .name { position: absolute; left: 6px; top: 4px; z-index: 1; font-size: 13px; padding: 1px 6px;
+                    border-radius: 4px; background: var(--card); opacity: .85; pointer-events: none; }
+.echo canvas { display: block; width: 100%; border-radius: 4px; background: #000; cursor: crosshair; }
+.echo canvas.time { height: 40px; cursor: grab; background: var(--line); margin-top: 8px; }
+.echo .nav { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+.echo .nav .grow { flex: 1; text-align: center; font-variant-numeric: tabular-nums; }
+.echo .cursor { margin-top: 8px; font-variant-numeric: tabular-nums; }

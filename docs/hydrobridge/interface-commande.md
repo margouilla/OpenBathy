@@ -11,7 +11,8 @@ Clients : la page web (T05b), plus tard la ligne de commande et un panneau dans 
 ## 1. Accès (A-VALIDER Q5, Q24)
 
 - **Lecture libre** : `hello`, `fetch` (contrat C2), `get_state`, `get_config`, `whoami`, `set_language` (langue de
-  cet appareil, A-VALIDER Q45 b), et les abonnements `state`, `config` (dans `hello.subscribe`).
+  cet appareil, A-VALIDER Q45 b), les abonnements `state`, `config` (dans `hello.subscribe`), l'échogramme
+  (`sonar_logs`, `sonar_log`, `sonar_cursor`, `GET /echogram.png` ; T14g, A-VALIDER Q52 f).
 - **Appairage** : `pair` (code de 6 chiffres affiché au lancement, rangé dans `appairage-code.txt` du dossier de
   configuration) rend un **jeton** (64 chiffres hexadécimaux) que l'appareil garde ; `auth` le présente une fois
   par connexion. HydroBridge ne garde que l'empreinte SHA-256 du jeton (`appairage.json`).
@@ -44,6 +45,9 @@ Toute requête peut porter `req` (entier) ; la réponse (ou l'`error`) le repren
 | `unpair` | `device` | `unpair_ok` : `device` |
 | `new_code` | — | `new_code_ok` : `code` |
 | `set_language` | `language` : `fr`, `en` ou `ru` | `set_language_ok` : `language`, puis un `state` complet (avec `log`) dans cette langue ; ensuite `state`, `log` et messages d'erreur de cette connexion dans cette langue (A-VALIDER Q45 b) |
+| `sonar_logs` | `session` (facultatif ; défaut : la session en cours, sinon la dernière qui a des journaux relus) | `sonar_logs` : `sessions` (noms des dossiers de session du dossier des données qui ont une recette `sonar/*.sonar.json`), `session`, `logs` : [`id` (nom de la recette sans `.sonar.json`), `file`, `found` (journal retrouvé), `format`, `size`, `simulated`, `start_utc`, `end_utc`, `alignment` {`method`, `source`, `hb_navigation`, `offset_s`, `drift_ppm`, `drift_known`, `u95_s`, `warnings`}, `mosaic`, `soundings`] (T14g) |
+| `sonar_log` | `session`, `log` (`id`) | `sonar_log` : `session`, `log`, `file`, `format`, `simulated`, `date_known`, `alignment`, `channels` : [`channel`, `chan` (code de voie), `pings`, `t0_us`, `t1_us`, `top_m`, `bottom_m`, `f_khz`, `samples`, `ping_s`], `t0_us`, `t1_us` (heure du journal), `gnss_t0_us`, `gnss_t1_us` (bouts recalés ; null sans recalage) ; lance la lecture de la navigation de la session (curseur) |
+| `sonar_cursor` | `session`, `log`, `channel`, `t_us` (heure du journal, µs) | `sonar_cursor` : ping le plus proche — `chan`, `ping`, `t_log_us`, `t_gnss_us` (null sans recalage), `alignment`, `position` {`source` : `hydrobridge`, `pending` (navigation en lecture), `log`, `log_pending`, `none` ; `lat`, `lon`, `transducer` (bras de levier de la recette appliqué)}, `depth_m` (écran), `pick_m` (lu sur l'image), `f_khz`, `upper_m`, `lower_m`, `samples` |
 | `signalk_access` | `connection` : connexion Signal K enregistrée | `signalk_access_ok` : `connection` ; la demande suit son cours (`state.signalk_access`) (A-VALIDER Q45 c) |
 
 `set_config` : réglages vérifiés en entier (comme au lancement) ; refusés ⇒ `error` `invalid` avec `errors` (liste
@@ -127,6 +131,15 @@ jamais dans le brut, l'état, le journal ni la configuration envoyée aux pages 
 jeton obtenu ailleurs peut être écrit à la main dans le fichier. Jeton refusé (expiré, révoqué) : motif « accès
 refusé », détail qui conseille de redemander l'accès.
 
+Registre des **écrans** (T14g, A-VALIDER Q48 b 2, Q51 i, Q52 g) : `displays` : [`name` (1 à 40 caractères
+imprimables, unique), `sounder` (facultatif : clé du sondeur par lequel l'écran envoie sa profondeur ; sa connexion
+doit exister), `offset_m` [avant, tribord, dessous] (facultatif, −50 à 50 m), `transducer_depth_m` (facultatif, 0
+à 50 m)] ; valeur absente (ou `null`) = inconnue ; clé écrite seulement s'il y a des écrans. Changés pendant un
+enregistrement : **pas** de nouvelle session (seule la commande `sonar` s'en sert).
+
+Erreurs de l'échogramme : `invalid` (session ou journal inconnus, demande incomplète), `failed` (journal
+introuvable, empreinte différente de celle de la recette, illisible).
+
 ## 3. Messages poussés
 
 - **`state`** (abonnés `state`, toutes les secondes et après chaque commande) :
@@ -198,12 +211,18 @@ mot a deux traductions). Langue de la page (A-VALIDER Q45 b) : choisie dans la b
 service ; donnée au service par `set_language`. Mode nuit (A-VALIDER Q45 a) : bouton « Nuit » de la barre du haut,
 rouge sur noir, retenu par le navigateur. Bloc « Jeton d'accès » dans l'éditeur d'une connexion Signal K (Q45 c) :
 « présent » ou « aucun : lecture anonyme », bouton « Demander l'accès » (connexion enregistrée seulement) et état
-de la demande. Autre chemin : 404 ;
+de la demande. **Échogramme** (T14g) : `GET /echogram.png?session=…&log=…&ch=<voie>&t0=<µs>&t1=<µs>&w=<1 à
+4096>&h=<1 à 4096>&top=<m>&bottom=<m>[&pal=gray|amber|night][&lines=0|1]` (heures du journal ; latéral : `top`
+négatif = bâbord) : PNG indexé 8 bits (253 couleurs, palette rendue par HydroBridge) ; 400 demande invalide ou voie
+absente, 404 session ou journal inconnu ou introuvable, 500 image impossible (texte du motif) ; images gardées en
+mémoire (32 Mio, 4 journaux ouverts). Autre chemin : 404 ;
 autre méthode que `GET` / `HEAD` : 405. En-têtes : `Content-Security-Policy` (rien d'extérieur : scripts, styles
 et connexions vers HydroBridge seulement ; aucun cadre), `Referrer-Policy: no-referrer`, `Cache-Control: no-store`,
 `X-Content-Type-Options: nosniff`. Carte *Direct* (T11b, A-VALIDER Q39 f), sous la ligne « Horloge » : une ligne
 GNSS (« GNSS : HS75 (n2k, PGN 129029) — RTK fixe, 18 satellites, HDOP 0,7 — 2 récepteurs » ; à l'estime :
 « GNSS : HS75 (n2k) — à l'estime du récepteur depuis 12 s (sondes rejetées après 10 s) » ou « GNSS : aucun fix
 depuis 4 s — estime de HydroBridge (route 87°, 3,1 m/s) », en couleur d'alerte), puis « Positions écartées : 2 sauts,
-1 position figée » seulement s'il y en a. Onglet ouvert par l'adresse : `#status`, `#settings`, `#devices`. Le jeton
+1 position figée » seulement s'il y en a. Onglet ouvert par l'adresse : `#status`, `#echogram`, `#settings`, `#devices`. Onglet « Échogramme » (T14g,
+A-VALIDER Q52) : session et journal, palette (ambre, gris ; nuit suivie), bandes par voie, barre de temps,
+glisser, molette ou pincement, flèches, clic = curseur. Le jeton
 d'appairage est gardé dans le stockage local du navigateur (propre à l'adresse de HydroBridge).

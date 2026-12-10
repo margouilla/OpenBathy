@@ -6,7 +6,7 @@ tâche T14a ([`../hydrobridge/taches/T14-v2-sonar.md`](../hydrobridge/taches/T14
 BathyView (venu de PersonalDepth) repris **à l'identique**, pour servir aussi à HydroBridge en V2 (conception de
 HydroBridge v0.3, § 7.2 à § 7.4).
 
-## Contenu (T14a à T14d, T14f)
+## Contenu (T14a à T14d, T14f, T14g)
 
 | En-tête | Fonctions | Ce qu'elles font |
 |---|---|---|
@@ -19,6 +19,7 @@ HydroBridge v0.3, § 7.2 à § 7.4).
 | `bathycore/sonar/Navigation.h` | `LeverArmDown` | composante verticale du bras de levier tourné par l'assiette (T14f, sondes du journal) |
 | `bathycore/sonar/BottomAttributes.h` | `ReadBottomAttributes`, `PingBottom`, `PickStepIndex`, `NormalizeByDepth`, `BottomOptions`, `BottomPing`, `BottomChannel`, `BottomResult` | **attributs de fond** (T14f) des voies primaire et DownScan : fond lu sur l'image et contrôlé par la profondeur de l'écran, `bi`, `e1`, `e2`, normalisation selon la profondeur ; voir ci-dessous |
 | `bathycore/sonar/SideScan.h` | `MosaicToRaster`, `SideScanPingTrack` | image 8 bits de la mosaïque pour un GeoTIFF (`libs/geo`) ; position du transducteur de chaque ping (`keepTrack`) |
+| `bathycore/sonar/Echogram.h` | `RenderEchogram`, `EchogramRequest`, `EchogramImage`, `EchogramChannels`, `EchoChannelInfo`, `EchoNearestFrame`, `EchoTimeUs`, `EchoPalette`, `EchoPaletteRgb` | **échogramme** (T14g) : image en indices d'un intervalle de temps d'une voie, rééchantillonnée à la taille demandée, fonds en traits fins ; palettes grise, ambre et nuit ; voir ci-dessous |
 
 Formats lus : `.sl2` et `.sl3`, par `SonarLog` seulement (`LogDepths` et `SideScan` s'appuient dessus depuis T14b).
 
@@ -142,6 +143,28 @@ Une seule implémentation pour HydroBridge (`sonar --sondes`) et tout autre appe
 HydroSim 0.9.4 (journal complet), corrélation avec la dureté vraie : voie primaire 0,96 (`bi`) et 0,97 (`e1`),
 DownScan 0,84 (`bi`) ; pente selon la profondeur non significative (HydroSim n'applique pas de gain).
 
+## `Echogram` : image d'une voie sur un intervalle de temps (T14g)
+
+`RenderEchogram(log, demande, image, err)` : `log` ouvert et indexé (`BuildIndex`), demande = voie, `t0Us` → `t1Us`
+(heure du journal, µs ; `EchoTimeUs` : UTC si la date est connue, sinon temps depuis le début), largeur et hauteur
+(1 à 4096), ordonnée `topM` → `bottomM` (m sous le transducteur ; latéral : distance signée, bâbord négatif).
+
+- Colonne : **maximum** d'au plus `maxPingsPerColumn` (4) pings répartis dans la colonne ; colonne sans ping : ping
+  le plus proche s'il est à moins de 1,5 intervalle médian, sinon « sans donnée » ; plusieurs colonnes de suite sur
+  le même ping : lu une fois.
+- Ligne : maximum des échantillons de sa tranche d'ordonnée ; hors de la portée du ping : « sans donnée ».
+- Voie 3 (latéral bâbord seul) en distance négative ; voie 5 de −portée (bâbord) à +portée (tribord).
+- Indices : 0 à 249 niveaux (octet × 249 / 255), 250 sans donnée, 251 fond de l'écran (trait plein), 252 fond lu
+  sur l'image (`PingBottom` / `PickStepIndex`, une colonne sur deux) ; traits des voies primaire, secondaire et
+  DownScan seulement, ôtés avec `lines = false`.
+- `EchoPaletteRgb` : 253 couleurs (gris, ambre, nuit : rouge seul) ; `util::EncodePngIndexed` en fait un PNG.
+- Refus (`err` traduit) : demande invalide, voie absente du journal.
+- `EchogramChannels` : voies présentes (pings, heures, portée, fréquence, échantillons, intervalle médian) ;
+  `EchoNearestFrame` : trame la plus proche d'une heure (curseur).
+
+Mesures (PC, MSVC x64) : 1600 × 300 pixels d'un journal de 615 pings par voie, 9 ms (journal entier, 615 pings lus)
+ou 2 ms (10 s).
+
 ## Ce qui reste dans BathyView (et pourquoi)
 
 | Fonction | Raison |
@@ -185,7 +208,13 @@ BathyView garde ses noms (`pd::BuildSideScanMosaic`, `pd::TrackSample`…) par d
   et `e2`, DownScan sans `e1` ni `e2`, `e2` hors échelle, refus (désaccord avec l'écran, sans profondeur, image
   plate ou nulle) ; 640 pings de 5 à 15 m : pente retrouvée à 3 dB par décade près quand elle est injectée, non
   significative sinon, classes séparées de plus de 3 σ ; valeurs brutes sans normalisation. Essai de la commande avec
-  HydroSim : `tests/hydrobridge/test_sonar_soundings.cpp`.
+  HydroSim : `tests/hydrobridge/test_sonar_soundings.cpp` ;
+- échogramme (T14g) : journal synthétique (200 pings, fond de 8 à 12 m) : colonnes remplies, pings lus, fond de
+  l'écran à sa place dans chaque colonne, eau plus sombre que le fond, zoom, au-delà du journal, au plus
+  `maxPingsPerColumn` pings par colonne, ordonnée hors de l'image, refus, ping le plus proche, palettes ; PNG relu
+  par un décodage indépendant (CRC, inflate, filtre « Sub ») ; journal HydroSim, chaque voie (latéral sans trait) ;
+  empreintes des images comparées sur les deux familles d'arrondis (identiques). Essai du service avec HydroSim :
+  `tests/hydrobridge/test_echogram.cpp`.
 
 `tools/sonarlog_check.py` (essai CTest `sonar_sllib`) : `test_sonar --dump` écrit chaque trame lue par `SonarLog` ;
 l'outil compare chaque champ à **sllib** (lecteur Python de `hydrosim sonarlog`) sur les journaux de
@@ -197,4 +226,5 @@ trouvé : variable CMake `OPENBATHY_HYDROSIM`, sinon dossier `HydroSim` voisin d
 
 Plan et découpage : tâche T14, section « Plan ». En bref : lecteur unique `SonarLog` ping par ping (T14b, fait),
 recalage journal ↔ navigation (T14c, fait), mosaïque avec la navigation de HydroBridge (T14d, fait), tuiles `tiles` vers
-BathyView (T14e, fait), attributs de fond `bi`, `e1`, `e2` (T14f, fait), échogramme (T14g).
+BathyView (T14e, fait), attributs de fond `bi`, `e1`, `e2` (T14f, fait), échogramme (T14g, fait). Proposé ensuite :
+curseur partagé avec la carte de BathyView (conception § 13 point 7).

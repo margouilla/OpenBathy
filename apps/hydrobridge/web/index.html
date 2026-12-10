@@ -20,6 +20,7 @@
   </div>
   <nav>
     <button class="tab" data-tab="status" data-t="État">État</button>
+    <button class="tab" data-tab="echogram" data-t="Échogramme">Échogramme</button>
     <button class="tab" data-tab="settings" data-t="Réglages">Réglages</button>
     <button class="tab" data-tab="devices" data-t="Appareils">Appareils</button>
   </nav>
@@ -43,6 +44,9 @@
       <h2 data-t="Messages">Messages</h2>
       <ul id="log" class="log"></ul>
     </div>
+  </section>
+  <section id="echogram" class="view" hidden>
+    <div class="card wide echo" id="echoCard"></div>
   </section>
   <section id="settings" class="view" hidden>
     <form id="settingsForm" autocomplete="off"></form>

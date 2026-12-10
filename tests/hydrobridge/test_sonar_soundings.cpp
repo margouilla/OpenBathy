@@ -21,7 +21,7 @@
 // l'ouest, roche à l'est ; dureté vraie `hardness`).
 // 1. Brut fabriqué à partir de la capture (comme test_sonar_mosaic), registre : sondeur n2k/2 (immersion, bras de
 //    levier du transducteur de l'écran).
-// 2. Commande : hydrobridge sonar --sondes : recette 0.3 (objet « soundings »), journal .sondes.hbj relu (entête,
+// 2. Commande : hydrobridge sonar --sondes : recette 0.4 (objet « soundings »), journal .sondes.hbj relu (entête,
 //    flux, masque, ordre) ; refus sans --remplacer ; --remplacer : nouveaux identifiants de flux ; options refusées.
 // 3. Sondes comparées à la vérité, ping par ping (voie, heure) : heure, position de l'empreinte, profondeur sous la
 //    surface ; attributs comparés à la dureté vraie : corrélation (bi, e1 de la voie primaire ; bi DownScan),
@@ -411,7 +411,7 @@ int Test(const fs::path& base, const std::string& capturePath, const std::string
   }
   Json j;
   CHECK(LoadJson(recipe, j));
-  CHECK(j["version"].str() == "0.3" && !j.has("mosaic") && j["soundings"].isObject());
+  CHECK(j["version"].str() == "0.4" && !j.has("mosaic") && j["soundings"].isObject());
   const Json& js = j["soundings"];
   CHECK(js["file"].str() == "hds_SIMULATION.sondes.hbj" && js["sha256"].str() == Sha(hbj));
   CHECK(js["navigation"].str() == "hydrobridge" && js["lever_arm_source"].str() == "registry");
@@ -429,7 +429,7 @@ int Test(const fs::path& base, const std::string& capturePath, const std::string
   std::string perr;
   CHECK(Json::Parse(h.json, hj, perr));
   std::printf("Entête du journal : %s\n", h.json.c_str());
-  CHECK(hj["recipe"].str() == "sonar/0.3" && hj["log_sha256"].str() == logSha && hj["streams"].size() == 2);
+  CHECK(hj["recipe"].str() == "sonar/0.4" && hj["log_sha256"].str() == logSha && hj["streams"].size() == 2);
   CHECK(hj["hydrosim_session"].str() == "T14F" && hj["created_us"].integer() == S.front().t_us);
   std::map<int, int> chanOf;  // flux → voie
   for (const auto& st : hj["streams"].items()) {
