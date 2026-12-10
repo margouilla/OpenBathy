@@ -530,7 +530,9 @@ int Test(const fs::path& base, const std::string& capturePath, const std::string
   CHECK(id == "hds_SIMULATION" && L["file"].str() == "hds.sl2" && L["found"].boolean() && L["simulated"].boolean());
   CHECK(L["alignment"]["method"].str() == "depth" && L["alignment"]["hb_navigation"].boolean());
   CHECK(L["soundings"].boolean() && !L["mosaic"].boolean() && L["format"].str() == "SL2");
-  CHECK(P.call("sonar_logs", R"("session":"inconnue")")["logs"].size() == 0);
+  // requêtes hors de CHECK : MSVC 2022 refuse une chaîne brute changée en texte par la macro (C2017)
+  const Json none = P.call("sonar_logs", R"("session":"inconnue")");
+  CHECK(none["logs"].size() == 0);
 
   r = P.call("sonar_log", R"("session":"session","log":")" + id + "\"");
   CHECK(r["type"].str() == "sonar_log" && r["channels"].size() == 2 && r["date_known"].boolean());
@@ -541,9 +543,10 @@ int Test(const fs::path& base, const std::string& capturePath, const std::string
   CHECK(t1 > t0 && r["gnss_t0_us"].type() == Json::Number);
   const double bottom = C0["bottom_m"].num();
   // erreurs de commande
-  CHECK(P.call("sonar_log", R"("session":"session","log":"inconnu")")["code"].str() == "invalid");
-  CHECK(P.call("sonar_log", R"("session":"autre","log":")" + id + "\"")["type"].str() == "error");
-  CHECK(P.call("sonar_cursor", R"("session":"session","log":")" + id + "\",\"channel\":0")["code"].str() == "invalid");
+  const Json e1 = P.call("sonar_log", R"("session":"session","log":"inconnu")");
+  const Json e2 = P.call("sonar_log", R"("session":"autre","log":")" + id + "\"");
+  const Json e3 = P.call("sonar_cursor", R"("session":"session","log":")" + id + "\",\"channel\":0");
+  CHECK(e1["code"].str() == "invalid" && e2["type"].str() == "error" && e3["code"].str() == "invalid");
 
   // curseur : navigation de HydroBridge lue en arrière-plan (« pending » d'abord, puis « hydrobridge »)
   const int64_t tm = (t0 + t1) / 2;
