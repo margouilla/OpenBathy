@@ -2285,3 +2285,6 @@ session, sur cette machine ; elle n'est envoyée nulle part.
 **k) Curseur sur la carte de BathyView** (conception § 13 point 7) : **proposé, pas fait.** Un message `cursor`
 (heure GNSS, position) de HydroBridge vers BathyView montrerait sur la carte l'endroit du curseur, et l'inverse
 (clic sur la carte → ping le plus proche). Recommandation : à faire avec la suite de la V2, si vous le voulez.
+
+**Réponse de l'auteur (2026-12-10) à Q52** : oui aux recommandations — a 1, b gardé, c 1, d gardé, e gardé, f 1
+(lecture libre), g gardé, h 1, i gardé, j gardé, k curseur partagé à faire avec la suite de la V2. Rien à changer.

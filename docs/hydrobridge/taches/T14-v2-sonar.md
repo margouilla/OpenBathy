@@ -321,3 +321,4 @@ T14f peut passer avant T14d si l'auteur préfère les attributs à la mosaïque.
 - **2026-12-10** : CI de T14g (commit `0b0211c`) : **9 plateformes vertes** (run 48528005584 ; le run précédent
   échouait sur Windows 64 bits : MSVC 2022 refusait une chaîne brute dans `CHECK`, essai corrigé). T14g clos en
   attendant Q52.
+- **2026-12-10** : Q52 : **recommandations acceptées** par l'auteur ; rien à changer. T14g clos, **plan T14 terminé**.
