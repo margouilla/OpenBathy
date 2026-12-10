@@ -318,3 +318,6 @@ T14f peut passer avant T14d si l'auteur préfère les attributs à la mosaïque.
   `sonar` (journal synthétique et HydroSim), `hydrobridge_echogram` ; trois contrôles de version des essais T14d /
   T14f passés à 0.4 ; empreintes T14a inchangées. Questions visibles : A-VALIDER **Q52**. **Fin du plan T14.**
   Suite proposée : curseur partagé entre l'échogramme et la carte de BathyView (conception § 13 point 7, Q52 k).
+- **2026-12-10** : CI de T14g (commit `0b0211c`) : **9 plateformes vertes** (run 48528005584 ; le run précédent
+  échouait sur Windows 64 bits : MSVC 2022 refusait une chaîne brute dans `CHECK`, essai corrigé). T14g clos en
+  attendant Q52.
