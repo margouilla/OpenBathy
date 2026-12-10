@@ -24,6 +24,10 @@
 //    (heure recalée, position de la navigation de HydroBridge, profondeur, fréquence, portée), images
 //    GET /echogram.png (PNG indexé, palettes, cache, erreurs 400 / 404) ; mesures : temps de rendu et taille d'un
 //    écran de 1600 × 300 pixels.
+// 4. Curseur partagé avec la carte (T16, contrat C2 v0.20) : client de libs/c2 (comme BathyView) abonné à « cursor » :
+//    dernier curseur reçu après le status, curseur d'un clic de la page poussé (pas au demandeur), demande
+//    cursor_at de la carte (ping le plus proche, réponse avec req, poussée à la page), erreurs (trop loin, demande
+//    invalide, aucun journal), effacement ; délais mesurés.
 // Les fichiers sont effacés à la fin (gardés en cas d'échec).
 
 #include "app/App.h"
@@ -36,6 +40,7 @@
 #include "io/N2kFramer.h"
 #include "io/RawRecorder.h"
 
+#include "bathycore/c2/Client.h"
 #include "bathycore/c2/Messages.h"
 #include "bathycore/net/WebSocket.h"
 #include "bathycore/util/FileOpen.h"
@@ -93,6 +98,15 @@ constexpr int64_t kStartNs = 1795687200LL * 1000000000LL;  // 2026-11-26T10:00:0
 constexpr int64_t kBaseMono = 1000000000000LL;
 
 void SleepMs(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
+// Attente sans sommeil (mesure des délais du curseur, T16 : le sommeil de Windows dure au moins 1 à 15 ms)
+bool WaitFast(const std::function<bool()>& f, int ms = 15000) {
+  const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+  while (std::chrono::steady_clock::now() < end) {
+    if (f()) return true;
+    std::this_thread::yield();
+  }
+  return f();
+}
 bool WaitFor(const std::function<bool()>& f, int ms = 15000) {
   const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
   while (std::chrono::steady_clock::now() < end) {
@@ -604,6 +618,131 @@ int Test(const fs::path& base, const std::string& capturePath, const std::string
   CHECK(HttpGet(port, "GET", Url(id, 5, t0, t1, 100, 30, 0, bottom, "amber"), body) == 400);
   CHECK(body.find("voie absente") != std::string::npos);
   std::printf("Service : journaux, voies, curseur, images, erreurs : OK\n");
+
+  // ---- curseur partagé (T16)
+  {
+    constexpr double kDegM = 111194.92664;
+    const auto ms = [](std::chrono::steady_clock::time_point t) {
+      return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
+    };
+    // « BathyView » : client du direct abonné à « cursor » ; le dernier curseur (celui de P) arrive après le status
+    c2::Client bv;
+    c2::ClientOptions co;
+    co.host = "127.0.0.1";
+    co.port = port;
+    co.version = "essai";
+    co.clientId = "bbbbbbbb-0000-4000-8000-000000000000";
+    co.retryMs = 200;
+    co.subscribe = {"status", "cursor"};
+    bv.start(co);
+    if (!WaitFor([&] { return bv.view().state == c2::LinkState::Connected; }))
+      std::printf("client : état %d, erreur %s\n", static_cast<int>(bv.view().state), bv.view().error.c_str());
+    CHECK(bv.view().state == c2::LinkState::Connected);
+    CHECK(WaitFor([&] { return bv.view().hasCursor; }));
+    c2::ClientView v = bv.view();
+    CHECK(v.cursor.origin == "echogram" && v.cursor.ping == cu["ping"].integer() && v.cursor.session == "session");
+    CHECK(v.cursor.hasSimulated && v.cursor.simulated && v.cursor.file == "hds.sl2" && v.cursor.req < 0);
+    // une autre page abonnée à « cursor »
+    RawClient P2;
+    CHECK(P2.connect(port) && P2.hello({"cursor"}));
+    CHECK(WaitFor([&] { return P2.find("cursor") >= 0; }));  // dernier curseur, à elle aussi
+    // clic dans la page P2 : réponse à P2, poussé à BathyView (pas à P2)
+    const size_t p2Before = P2.count();
+    const uint64_t ch0 = bv.view().cursorChanges;
+    const int64_t tc = t0 + (t1 - t0) / 3;
+    const auto c0 = std::chrono::steady_clock::now();
+    P2.ws.sendText(R"({"type":"sonar_cursor","proto":"2.1","req":9001,"session":"session","log":")" + id +
+                   R"(","channel":0,"t_us":)" + std::to_string(tc) + "}");
+    CHECK(WaitFast([&] { return bv.view().cursorChanges > ch0; }));
+    const double pushMs = ms(c0);
+    CHECK(WaitFor([&] { return P2.find("sonar_cursor", p2Before) >= 0; }));
+    Json rc;
+    {
+      std::string e;
+      CHECK(Json::Parse(P2.at(P2.find("sonar_cursor", p2Before)), rc, e));
+    }
+    v = bv.view();
+    CHECK(rc["type"].str() == "sonar_cursor" && v.cursor.ping == rc["ping"].integer());
+    CHECK(rc["position"]["source"].str() == "hydrobridge" && v.cursor.positionSource == "hydrobridge");
+    CHECK(std::fabs(v.cursor.lat - rc["position"]["lat"].num()) < 1e-9 && v.cursor.tGnssUs == rc["t_gnss_us"].integer());
+    CHECK(rc["simulated"].boolean() && rc["file"].str() == "hds.sl2");
+    CHECK(P2.find("cursor", p2Before) < 0);  // le demandeur n'a que sa réponse
+    std::printf("clic dans la page → curseur reçu par le client de la carte : %.1f ms\n", pushMs);
+
+    // demande de la carte : à 2 m au nord d'un ping, rayon 30 m
+    const double la = rc["position"]["lat"].num(), lo = rc["position"]["lon"].num();
+    const size_t p2b = P2.count();
+    auto q0 = std::chrono::steady_clock::now();
+    const int64_t rq1 = bv.requestCursorAt(la + 2.0 / kDegM, lo, 30, "session");
+    CHECK(rq1 > 0);
+    CHECK(WaitFast([&] { return P2.find("cursor", p2b, "\"origin\":\"map\"") >= 0; }));
+    const double pageMs = ms(q0);  // demande de la carte → curseur reçu par la page
+    CHECK(WaitFor([&] { return !bv.view().cursorPending; }));
+    const double firstMs = bv.view().cursorRttMs;
+    v = bv.view();
+    CHECK(v.cursorErrorCode.empty() && v.cursor.origin == "map" && v.cursor.req == rq1);
+    CHECK(v.cursor.distanceM <= 2.0 + 1e-6 && v.cursor.positionSource == "hydrobridge" && v.cursor.channel == 0);
+    {  // distance donnée = distance du point demandé à la position rendue
+      const double dy = (v.cursor.lat - (la + 2.0 / kDegM)) * kDegM;
+      const double dx = (v.cursor.lon - lo) * kDegM * std::cos(la * 3.14159265358979323846 / 180);
+      CHECK(std::fabs(std::sqrt(dx * dx + dy * dy) - v.cursor.distanceM) < 0.02);
+    }
+    // la page P2 reçoit le curseur de la carte (sans req)
+    CHECK(WaitFor([&] { return P2.find("cursor", p2b, "\"origin\":\"map\"") >= 0; }));
+    {
+      Json pj;
+      std::string e;
+      CHECK(Json::Parse(P2.at(P2.find("cursor", p2b, "\"origin\":\"map\"")), pj, e));
+      CHECK(!pj.has("req") && pj["ping"].integer() == v.cursor.ping && pj["log"].str() == id);
+    }
+    const service::EchoStats es = a.echogramStats();
+    std::printf("carte → ping le plus proche (1re demande, route comprise) : %.1f ms aller-retour, %.1f ms jusqu'à la "
+                "page ; route %llu points en %.1f ms ; recherche %.1f ms ; ping %lld à %.2f m\n", firstMs, pageMs,
+                (unsigned long long)es.lastRoutePoints, es.lastRouteS * 1e3, es.lastCursorAtS * 1e3,
+                (long long)v.cursor.ping, v.cursor.distanceM);
+    CHECK(es.routes == 1 && es.lastRoutePoints > 100);
+    // au ping même : distance nulle ; route gardée ; mesure sur 20 demandes
+    double sum = 0, worst = 0;
+    for (int k = 0; k < 20; ++k) {
+      q0 = std::chrono::steady_clock::now();
+      const int64_t rq = bv.requestCursorAt(la, lo, 30);  // sans session : celle par défaut
+      CHECK(WaitFast([&] { return !bv.view().cursorPending && bv.view().cursorReq == rq; }));
+      const double d = ms(q0);
+      sum += d;
+      worst = std::max(worst, d);
+    }
+    v = bv.view();
+    CHECK(v.cursorErrorCode.empty() && v.cursor.distanceM < 0.01 && a.echogramStats().routes == 1);
+    std::printf("carte → ping le plus proche (route gardée) : %.2f ms en moyenne, %.2f ms au pire (20 demandes) ; "
+                "aller-retour du client %.2f ms\n", sum / 20, worst, v.cursorRttMs);
+    // trop loin : not_found / no_ping ; le curseur précédent reste
+    bv.requestCursorAt(la + 0.01, lo, 50);
+    CHECK(WaitFor([&] { return !bv.view().cursorPending; }));
+    v = bv.view();
+    CHECK(v.cursorErrorCode == "not_found" && v.cursorErrorReason == "no_ping" && v.hasCursor);
+    CHECK(v.cursorError.find("aucun ping à moins de 50 m") != std::string::npos);
+    // session inconnue : session par défaut
+    bv.requestCursorAt(la, lo, 30, "autre");
+    CHECK(WaitFor([&] { return !bv.view().cursorPending; }));
+    CHECK(bv.view().cursorErrorCode.empty() && bv.view().cursor.session == "session");
+    // demandes invalides (rayon, position)
+    const Json i1 = P2.call("cursor_at", R"("lat":95,"lon":0,"radius_m":10)");
+    const Json i2 = P2.call("cursor_at", R"("lat":48,"lon":-4,"radius_m":0)");
+    CHECK(i1["code"].str() == "invalid" && i2["code"].str() == "invalid");
+    // effacement par la page : BathyView n'a plus de curseur ; un nouveau client n'en reçoit pas
+    const Json cl = P2.call("cursor_clear");
+    CHECK(cl["type"].str() == "cursor_clear_ok");
+    CHECK(WaitFor([&] { return !bv.view().hasCursor; }));
+    RawClient P3;
+    CHECK(P3.connect(port) && P3.hello({"cursor", "status"}));
+    CHECK(WaitFor([&] { return P3.find("status") >= 0; }));
+    SleepMs(300);
+    CHECK(P3.find("cursor") < 0);
+    P3.ws.close();
+    P2.ws.close();
+    bv.stop();
+  }
+  std::printf("Curseur partagé : OK\n");
   P.ws.close();
   a.stop();
 
@@ -622,6 +761,9 @@ int Test(const fs::path& base, const std::string& capturePath, const std::string
     CHECK(x["logs"].size() == 1 && !x["logs"][size_t(0)]["found"].boolean());
     CHECK(HttpGet(b.port(), "GET", Url(id, 0, t0, t1, 100, 30, 0, bottom, "amber"), body) == 404);
     CHECK(body.find("introuvable") != std::string::npos);
+    // curseur de la carte : aucun journal retrouvé (T16)
+    const Json nf = Q.call("cursor_at", R"("lat":48,"lon":-4,"radius_m":50)");
+    CHECK(nf["code"].str() == "not_found" && nf["reason"].str() == "no_logs");
     Q.ws.close();
     b.stop();
   }

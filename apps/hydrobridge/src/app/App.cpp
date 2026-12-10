@@ -215,14 +215,75 @@ struct App::Impl {
     echo->setPlaces(cfg.dataDir, sessionDir);
   }
 
-  // Lecture libre (comme fetch) : journaux relus, voies d'un journal, curseur (A-VALIDER Q52)
+  // Curseur partagé (T16, A-VALIDER Q53) : dernier curseur (texte du message `cursor`, sans `req` ; vide : aucun),
+  // envoyé à tout client abonné à « cursor » après son status (onWelcome)
+  std::mutex cursorM;
+  std::string lastCursor;
+
+  // Pousse un curseur aux abonnés de « cursor » sauf `except` (le demandeur a sa réponse) et le garde
+  void shareCursor(const bathycore::c2::Cursor& c, uint64_t except) {
+    bathycore::c2::Cursor x = c;
+    x.req = -1;
+    const std::string text = bathycore::c2::Encode(x);
+    {
+      std::lock_guard<std::mutex> lk(cursorM);
+      lastCursor = c.clear ? std::string() : text;
+    }
+    for (uint64_t k : svc.subscribers("cursor"))
+      if (k != except) svc.sendTo(k, text);
+  }
+
+  void welcome(uint64_t c) {
+    std::string text;
+    {
+      std::lock_guard<std::mutex> lk(cursorM);
+      text = lastCursor;
+    }
+    if (text.empty()) return;
+    for (uint64_t k : svc.subscribers("cursor"))
+      if (k == c) svc.sendTo(c, text);
+  }
+
+  // Lecture libre (comme fetch) : journaux relus, voies d'un journal, curseur (A-VALIDER Q52 f) ; curseur partagé avec
+  // la carte (T16 : cursor_at de BathyView, cursor_clear de la page ; A-VALIDER Q53)
   bool echoCommand(uint64_t c, const std::string& type, const Json& j, int64_t req) {
-    if (type != "sonar_logs" && type != "sonar_log" && type != "sonar_cursor") return false;
+    if (type != "sonar_logs" && type != "sonar_log" && type != "sonar_cursor" && type != "cursor_at" &&
+        type != "cursor_clear")
+      return false;
     echoPlaces();
+    if (type == "cursor_clear") {
+      bathycore::c2::Cursor x;
+      x.clear = true;
+      shareCursor(x, c);
+      JsonWriter w;
+      begin(w, "cursor_clear_ok", req);
+      w.endObject();
+      svc.sendTo(c, w.str());
+      return true;
+    }
+    if (type == "cursor_at") {
+      bathycore::c2::CursorAt q;
+      std::string e;
+      if (!bathycore::c2::Decode(j, q, e)) {
+        sendError(c, "invalid", Tr("demande de curseur invalide"), req);
+        return true;
+      }
+      bathycore::c2::Cursor cur;
+      std::string code, reason, err;
+      if (!echo->cursorAt(q.session, q.lat, q.lon, q.radiusM, cur, code, reason, err)) {
+        sendError(c, code, err, req, {}, reason);
+        return true;
+      }
+      cur.req = req;
+      svc.sendTo(c, bathycore::c2::Encode(cur));
+      shareCursor(cur, c);
+      return true;
+    }
     JsonWriter w;
     begin(w, type.c_str(), req);
     std::string code, err;
     bool ok = true;
+    bathycore::c2::Cursor cur;
     if (type == "sonar_logs") {
       echo->writeLogs(w, j["session"].str());
     } else if (type == "sonar_log") {
@@ -234,8 +295,9 @@ struct App::Impl {
         err = Tr("demande d'échogramme invalide");
         ok = false;
       } else {
-        ok = echo->writeCursor(w, j["session"].str(), j["log"].str(), static_cast<int>(j["channel"].integer()),
-                               static_cast<int64_t>(t.integer()), code, err);
+        ok = echo->cursor(j["session"].str(), j["log"].str(), static_cast<int>(j["channel"].integer()),
+                          static_cast<int64_t>(t.integer()), cur, code, err);
+        if (ok) bathycore::c2::WriteCursorFields(w, cur);
       }
     }
     if (!ok) {
@@ -244,6 +306,10 @@ struct App::Impl {
     }
     w.endObject();
     svc.sendTo(c, w.str());
+    if (type == "sonar_cursor") {  // clic dans la page : montré sur la carte (et dans les autres pages)
+      cur.origin = "echogram";
+      shareCursor(cur, c);
+    }
     return true;
   }
 
@@ -292,11 +358,12 @@ struct App::Impl {
   }
 
   void sendError(uint64_t c, const std::string& code, const std::string& text, int64_t req,
-                 const std::vector<std::string>& errors = {}) {
+                 const std::vector<std::string>& errors = {}, const std::string& reason = std::string()) {
     JsonWriter w;
     w.beginObject().key("type").value("error").key("proto").value(c2::kProto).key("code").value(code);
     w.key("message").value(io::Render(text));
     if (req >= 0) w.key("req").value(req);
+    if (!reason.empty()) w.key("reason").value(reason);
     if (!errors.empty()) {
       w.key("errors").beginArray();
       for (const auto& e : errors) w.value(io::Render(e));
@@ -1238,6 +1305,7 @@ bool App::start(const AppOptions& o, std::vector<std::string>& errors) {
   so.commands = [p](uint64_t c, const bathycore::net::WsPeer& peer, const std::string& type, const Json& j) {
     p->onCommand(c, peer, type, j);
   };
+  so.onWelcome = [p](uint64_t c) { p->welcome(c); };
   so.onClientClosed = [p](uint64_t c) {
     std::lock_guard<std::mutex> lk(p->authM);
     p->auth.erase(c);

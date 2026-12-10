@@ -25,9 +25,15 @@
 //    sorties d'abord) ;
 //  - navigation de HydroBridge (position du curseur) : piste tirée du brut de la session par `navLoader` (relecture
 //    par la recette « direct », fournie par la ligne de commande), dans un fil à part, une session à la fois ; tant
-//    qu'elle n'est pas prête : position du journal (« pending »).
+//    qu'elle n'est pas prête : position du journal (« pending ») ;
+//  - curseur partagé avec la carte (T16) : `cursor` (clic dans la page) et `cursorAt` (ping le plus proche d'un point
+//    de la carte, parmi les journaux relus d'une session) rendent le même curseur (libs/c2 `Cursor`) ; position d'un
+//    ping par une seule fonction (navigation de HydroBridge à l'heure recalée et bras de levier de la recette, sinon
+//    position du journal) ; route de chaque journal (voie de référence : primaire, sinon secondaire, DownScan,
+//    latéral) gardée en mémoire, refaite quand la navigation de la session devient prête.
 #pragma once
 
+#include "bathycore/c2/Messages.h"
 #include "bathycore/sonar/Navigation.h"
 #include "bathycore/util/JsonWriter.h"
 
@@ -52,6 +58,11 @@ struct EchoStats {
   double lastEncodeS = 0;   // compression PNG de la dernière image (s)
   uint64_t lastBytes = 0;   // taille de la dernière image (octets)
   uint64_t lastPings = 0;   // pings lus pour la dernière image
+  // curseur partagé (T16)
+  uint64_t routes = 0;            // routes de journal calculées
+  uint64_t lastRoutePoints = 0;   // points de la dernière route
+  double lastRouteS = 0;          // calcul de la dernière route (s)
+  double lastCursorAtS = 0;       // dernière recherche du ping le plus proche, routes comprises (s)
 };
 
 class EchogramService {
@@ -72,9 +83,16 @@ class EchogramService {
   // illisible) et `err` (traduit)
   bool writeLog(bathycore::util::JsonWriter& w, const std::string& session, const std::string& log, std::string& code,
                 std::string& err);
-  // Réponse « sonar_cursor » : ping de la voie le plus proche de `tUs` (heure du journal)
-  bool writeCursor(bathycore::util::JsonWriter& w, const std::string& session, const std::string& log, int channel,
-                   int64_t tUs, std::string& code, std::string& err);
+  // Curseur de la réponse « sonar_cursor » : ping de la voie le plus proche de `tUs` (heure du journal) ; `out.session`
+  // = `session` (nom du dossier), `file`, `simulated` remplis
+  bool cursor(const std::string& session, const std::string& log, int channel, int64_t tUs,
+              bathycore::c2::Cursor& out, std::string& code, std::string& err);
+  // Curseur de la demande « cursor_at » de la carte (T16) : ping le plus proche de (lat, lon) à moins de `radiusM`
+  // parmi les journaux relus de la session `session` (vide ou inconnue : celle de sonar_logs par défaut) ;
+  // `distanceM` et `origin` = « map » remplis. false : `code` « not_found » (`reason` « no_logs » : aucun journal
+  // relu ou retrouvé ; « no_ping » : aucun ping assez proche) ou « failed » (journaux illisibles), `err` traduit
+  bool cursorAt(const std::string& session, double lat, double lon, double radiusM, bathycore::c2::Cursor& out,
+                std::string& code, std::string& reason, std::string& err);
   // Image : requête HTTP (`session`, `log`, `ch`, `t0`, `t1` (µs, heure du journal), `w`, `h`, `top`, `bottom` (m),
   // `pal` (gray | amber | night), `lines` (0 | 1)) → statut HTTP (200, 400, 404, 500), type et corps
   int image(const std::string& query, std::string& contentType, std::string& body);
@@ -85,6 +103,7 @@ class EchogramService {
 
  private:
   struct Impl;
+  struct CursorWork;
   std::unique_ptr<Impl> d_;
 };
 

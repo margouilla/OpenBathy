@@ -757,6 +757,29 @@ int TestEchogram(const fs::path& dir) {
   CHECK(EchoNearestFrame(log, 0, chs[0].t0Us + 3 * 300000LL + 100000) == (long long)log.ChannelFrames(0)[3]);
   CHECK(EchoNearestFrame(log, 0, chs[0].t0Us - 1000000000LL) == (long long)log.ChannelFrames(0)[0]);
   CHECK(EchoNearestFrame(log, 9, chs[0].t0Us) == -1);
+  // point de la route le plus proche (T16 : curseur partagé avec la carte) : à 48° N, 1e-4° = 11,12 m vers le nord
+  {
+    std::vector<EchoRoutePoint> route(5);
+    for (int k = 0; k < 5; ++k) {
+      route[static_cast<size_t>(k)].tUs = k * 100000LL;
+      route[static_cast<size_t>(k)].lat = 48.0 + 1e-4 * k;
+      route[static_cast<size_t>(k)].lon = -4.0;
+    }
+    route[2].lat = std::numeric_limits<double>::quiet_NaN();  // position inconnue : ignorée
+    double d = 0;
+    CHECK(EchoNearestPosition(route, 48.0 + 1.9e-4, -4.0, 50, d) == 1);  // le point 2 (le plus près) n'a pas de position
+    CHECK(std::fabs(d - 0.9e-4 * 111194.92664) < 1e-6);
+    CHECK(EchoNearestPosition(route, 48.0003, -4.0 + 1e-4, 50, d) == 3);  // 7,44 m vers l'est
+    CHECK(std::fabs(d - 1e-4 * 111194.92664 * std::cos(48.0003 * M_PI / 180)) < 1e-6);
+    CHECK(EchoNearestPosition(route, 48.0003, -4.0 + 1e-4, 7, d) == -1 && !std::isfinite(d));  // hors du rayon
+    CHECK(EchoNearestPosition(route, 48.0, -4.0, 0, d) == 0 && d == 0);
+    CHECK(EchoNearestPosition(std::vector<EchoRoutePoint>(), 48, -4, 50, d) == -1);
+    // antiméridien : 179,9999° E et 179,9999° O sont voisins
+    std::vector<EchoRoutePoint> am(1);
+    am[0].lat = 0;
+    am[0].lon = 179.9999;
+    CHECK(EchoNearestPosition(am, 0, -179.9999, 50, d) == 0 && d < 23);
+  }
   // palettes : trois palettes distinctes ; nuit : rouge seul ; « sans donnée » et traits distincts des niveaux
   uint8_t gray[kEchoColors * 3], amber[kEchoColors * 3], night[kEchoColors * 3];
   EchoPaletteRgb(EchoPalette::kGray, gray);

@@ -30,7 +30,6 @@ using util::JsonWriter;
 
 namespace {
 
-constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
 
 // Arrondi d'écriture à `scale` (1e3 : mm) : la précision des mesures, sans chiffres inutiles dans le texte (division
 // par une puissance de 10 exacte : le double le plus proche du décimal, écrit court par JsonWriter)
@@ -331,6 +330,59 @@ std::string Encode(const Error& m) {
   Head(w, "error");
   w.key("code").value(m.code).key("message").value(m.message);
   if (m.req >= 0) w.key("req").value(m.req);
+  if (!m.reason.empty()) w.key("reason").value(m.reason);
+  w.endObject();
+  return w.str();
+}
+
+namespace {
+void RealOrNull(JsonWriter& w, const char* name, double v, double scale) {
+  w.key(name).value(Round(v, scale));  // non fini : null
+}
+}  // namespace
+
+void WriteCursorFields(JsonWriter& w, const Cursor& m) {
+  w.key("session").value(m.session).key("log").value(m.log);
+  if (!m.file.empty()) w.key("file").value(m.file);
+  w.key("channel").value(m.channel).key("chan").value(m.chan).key("ping").value(m.ping);
+  w.key("t_log_us").value(m.tLogUs).key("t_gnss_us");
+  if (m.tGnssUs >= 0) w.value(m.tGnssUs);
+  else w.null();
+  w.key("alignment").value(m.alignment);
+  w.key("position").beginObject().key("source").value(m.positionSource);
+  RealOrNull(w, "lat", m.hasPosition() ? m.lat : kNaN, 1e9);  // 1e-9° : 0,1 mm
+  RealOrNull(w, "lon", m.hasPosition() ? m.lon : kNaN, 1e9);
+  w.key("transducer").value(m.transducer).endObject();
+  RealOrNull(w, "depth_m", m.depthM, 1e3);
+  RealOrNull(w, "pick_m", m.pickM, 1e3);
+  RealOrNull(w, "f_khz", m.fKHz, 1e3);
+  RealOrNull(w, "upper_m", m.upperM, 1e3);
+  RealOrNull(w, "lower_m", m.lowerM, 1e3);
+  w.key("samples").value(m.samples);
+  if (m.hasSimulated) w.key("simulated").value(m.simulated);
+  if (std::isfinite(m.distanceM)) w.key("distance_m").value(Round(m.distanceM, 1e2));
+}
+
+std::string Encode(const Cursor& m) {
+  JsonWriter w;
+  Head(w, "cursor");
+  if (m.req >= 0) w.key("req").value(m.req);
+  if (m.clear) {
+    w.key("clear").value(true).endObject();
+    return w.str();
+  }
+  if (!m.origin.empty()) w.key("origin").value(m.origin);
+  WriteCursorFields(w, m);
+  w.endObject();
+  return w.str();
+}
+
+std::string Encode(const CursorAt& m) {
+  JsonWriter w;
+  Head(w, "cursor_at");
+  w.key("req").value(m.req).key("lat").value(Round(m.lat, 1e9)).key("lon").value(Round(m.lon, 1e9));
+  w.key("radius_m").value(Round(m.radiusM, 1e2));
+  if (!m.session.empty()) w.key("session").value(m.session);
   w.endObject();
   return w.str();
 }
@@ -480,7 +532,9 @@ bool Decode(const Json& j, Status& m, std::string& err) {
     m.journalName = jr["name"].str();
     m.journalRecords = static_cast<uint64_t>(Int64(jr["records"], 0));
   }
-  if (m.session.empty()) {
+  // sans session : seulement un service au repos qui n'a encore rien enregistré (interface de commande § 4 ; T16 :
+  // le curseur de l'échogramme sert aussi sans enregistrement)
+  if (m.session.empty() && m.state != "idle") {
     err = "status sans session";
     return false;
   }
@@ -674,6 +728,81 @@ bool Decode(const Json& j, Error& m, std::string&) {
   m.code = j["code"].str();
   m.message = j["message"].str();
   m.req = Int64(j["req"], -1);
+  m.reason = j["reason"].str();
+  return true;
+}
+
+namespace {
+// Réel facultatif : nombre fini, sinon NaN (null ou absent) ; false si présent et ni nombre ni null
+bool OptReal(const Json& j, double& v) {
+  v = kNaN;
+  if (j.type() == Json::Number) {
+    if (!std::isfinite(j.num())) return false;
+    v = j.num();
+    return true;
+  }
+  return j.isNull();
+}
+}  // namespace
+
+bool Decode(const Json& j, Cursor& m, std::string& err) {
+  m = Cursor();
+  m.req = Int64(j["req"], -1);
+  if (j["clear"].boolean()) {
+    m.clear = true;
+    return true;
+  }
+  m.origin = j["origin"].str();
+  m.session = j["session"].str();
+  m.log = j["log"].str();
+  m.file = j["file"].str();
+  if (m.session.empty() || m.log.empty() || !IsInt(j["ping"]) || j["ping"].num() < 0 || !IsInt(j["t_log_us"])) {
+    err = "cursor : session, journal, ping et heure attendus";
+    return false;
+  }
+  m.ping = Int64(j["ping"], -1);
+  m.tLogUs = Int64(j["t_log_us"], 0);
+  m.tGnssUs = IsInt(j["t_gnss_us"]) ? Int64(j["t_gnss_us"], -1) : -1;
+  m.channel = IntOr(j["channel"], -1);
+  m.chan = IntOr(j["chan"], -1);
+  m.alignment = j["alignment"].str();
+  const Json& p = j["position"];
+  m.positionSource = p["source"].str().empty() ? std::string("none") : p["source"].str();
+  m.transducer = p["transducer"].boolean();
+  double lat = kNaN, lon = kNaN;
+  if (!OptReal(p["lat"], lat) || !OptReal(p["lon"], lon) || std::isfinite(lat) != std::isfinite(lon) ||
+      (std::isfinite(lat) && (std::fabs(lat) > 90 || std::fabs(lon) > 180))) {
+    err = "cursor : position invalide";
+    return false;
+  }
+  m.lat = lat;
+  m.lon = lon;
+  if (!OptReal(j["depth_m"], m.depthM) || !OptReal(j["pick_m"], m.pickM) || !OptReal(j["f_khz"], m.fKHz) ||
+      !OptReal(j["upper_m"], m.upperM) || !OptReal(j["lower_m"], m.lowerM) ||
+      !OptReal(j["distance_m"], m.distanceM)) {
+    err = "cursor : valeur invalide";
+    return false;
+  }
+  m.samples = IntOr(j["samples"], -1);
+  m.hasSimulated = j["simulated"].type() == Json::Bool;
+  m.simulated = j["simulated"].boolean();
+  return true;
+}
+
+bool Decode(const Json& j, CursorAt& m, std::string& err) {
+  m = CursorAt();
+  m.req = Int64(j["req"], 0);
+  const Json &la = j["lat"], &lo = j["lon"], &r = j["radius_m"];
+  if (la.type() != Json::Number || lo.type() != Json::Number || r.type() != Json::Number ||
+      !std::isfinite(la.num()) || !std::isfinite(lo.num()) || !std::isfinite(r.num()) || std::fabs(la.num()) > 90 ||
+      std::fabs(lo.num()) > 180 || r.num() < kCursorRadiusMin || r.num() > kCursorRadiusMax) {
+    err = "cursor_at : position ou rayon invalide";
+    return false;
+  }
+  m.lat = la.num();
+  m.lon = lo.num();
+  m.radiusM = r.num();
+  m.session = j["session"].str();
   return true;
 }
 

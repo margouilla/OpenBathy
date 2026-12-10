@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <map>
 
 namespace bathycore::sonar {
@@ -164,6 +165,31 @@ long long EchoNearestFrame(const SonarLog& log, uint16_t channel, int64_t tUs) {
   const std::vector<uint32_t>& idx = log.ChannelFrames(channel);
   const long long k = NearestIn(ChannelTimes(log, idx), tUs);
   return k < 0 ? -1 : static_cast<long long>(idx[static_cast<size_t>(k)]);
+}
+
+long long EchoNearestPosition(const std::vector<EchoRoutePoint>& route, double lat, double lon, double maxM,
+                              double& distM) {
+  constexpr double kDegM = 111194.92664;  // mètres par degré (comme SideScan)
+  distM = std::numeric_limits<double>::quiet_NaN();
+  if (!std::isfinite(lat) || !std::isfinite(lon) || !(maxM >= 0)) return -1;
+  const double kx = kDegM * std::cos(lat * M_PI / 180.0);
+  long long best = -1;
+  double bestD2 = maxM * maxM;
+  for (size_t k = 0; k < route.size(); ++k) {
+    const EchoRoutePoint& p = route[k];
+    if (!std::isfinite(p.lat) || !std::isfinite(p.lon)) continue;
+    double dl = p.lon - lon;
+    if (dl > 180) dl -= 360;  // antiméridien
+    if (dl < -180) dl += 360;
+    const double dx = dl * kx, dy = (p.lat - lat) * kDegM;
+    const double d2 = dx * dx + dy * dy;
+    if (d2 <= bestD2 && (best < 0 || d2 < bestD2)) {
+      best = static_cast<long long>(k);
+      bestD2 = d2;
+    }
+  }
+  if (best >= 0) distM = std::sqrt(bestD2);
+  return best;
 }
 
 bool RenderEchogram(SonarLog& log, const EchogramRequest& rq, EchogramImage& out, std::string& err) {

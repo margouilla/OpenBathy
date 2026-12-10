@@ -411,6 +411,11 @@ class BathyView_pi : public opencpn_plugin_118 {
   bool LiveVisible() const;        // quelque chose du direct à dessiner (sondes, bandeaux)
   bool SimSourceShown() const;     // source simulée de la base affichée à l'écran (bandeau SIMULATION)
   void RenderLive(wxDC* dc, PlugIn_ViewPort* vp);  // dc nul : OpenGL
+  // Curseur partagé avec l'échogramme de HydroBridge (T16, A-VALIDER Q53) : menu du clic droit, demande, réponse
+  void UpdateCursorMenu(bool rebuild);  // entrée « Échogramme : ping le plus proche » (créée, visible si connecté)
+  void AskCursorAt(double lat, double lon);
+  void CursorTick(const bathycore::c2::ClientView& v);  // réponse reçue : bandeau en cas d'erreur
+  bool CursorShown() const;  // marqueur du curseur à dessiner
   void SaveConfig();
   void TideChanged();              // réglage de marée modifié dans le panneau
   void UpdateTide(bool findStation);
@@ -471,6 +476,13 @@ class BathyView_pi : public opencpn_plugin_118 {
   wxBitmap m_icon;
   int m_toolId = -1;
   int m_ctxMenuId = -1;  // menu contextuel de la carte : « BathyView… »
+  int m_ctxCursorId = -1;  // menu contextuel : « Échogramme : ping le plus proche » (T16)
+  bool m_ctxCursorViz = true;  // visibilité appliquée
+  int64_t m_cursorReq = -1;    // demande cursor_at en cours (-1 : aucune)
+  double m_cursorRadiusM = 0;  // rayon de la demande en cours
+  wxString m_cursorNote;       // bandeau d'une demande sans curseur (5 s)
+  wxLongLong m_cursorNoteUntil = 0;
+  double m_vpPpm = 0;          // pixels par mètre de la carte (dernière vue)
   BathyDialog* m_dlg = nullptr;
   TideChartDialog* m_chart = nullptr;
   double m_tideBox[4] = {0, 0, 0, 0};  // emprise des données (lon0 lon1 lat0 lat1)

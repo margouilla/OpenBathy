@@ -911,6 +911,14 @@ soundings are always left out, doubtful ones according to the *Include doubtful 
 > with a sounding of the chart); tide off: "(no tide)" source in orange; a second session leaves the first on
 > the chart.
 
+**Echogram cursor** (display logs read back by `hydrobridge sonar`, "Echogram" tab of HydroBridge's web page). The
+cursor placed in the echogram is shown on the chart: magenta circle and cross at the ping, with the (aligned GNSS)
+time and the depth; "SIMULATION" for a simulated log. The chart does not move. The other way round: right-click
+on the chart, **Echogram: nearest ping** (shown while BathyView is connected to HydroBridge); HydroBridge looks
+for the nearest ping in the logs read back for the session (within 24 pixels of the chart), places the cursor on
+it, and the echogram page follows. Without a ping close enough, a banner says so for 5 s. The cursor is removed
+from the page ("Remove the cursor").
+
 ## 10. Units and language
 
 - **Units** follow OpenCPN: *Options › Display › Units* (metres or feet;

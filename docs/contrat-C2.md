@@ -1,13 +1,28 @@
-# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.19)
+# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.20)
 
-Statut : **v0.19 du 2026-12-09** (attributs de fond des sondes d'un journal d'écran, T14f). Protocole **2.0** inchangé pour BathyView ; les commandes
+Statut : **v0.20 du 2026-12-10** (curseur partagé entre l'échogramme de HydroBridge et la carte de BathyView, T16).
+Protocole **2.0** (types ajoutés, compatibles) ; les commandes
 de la page web (types ajoutés, `proto` 2.1) sont décrites à part : [`hydrobridge/interface-commande.md`](hydrobridge/interface-commande.md).
 Implémenté :
 `hello`, `status` (avec `products`), `soundings`, `journal`, `session_end`, `tiles` et ses binaires joints,
-`fetch` (sondes, tuiles), `fetch_end`, `error` — messages dans `libs/c2` (une seule implémentation pour les deux
+`fetch` (sondes, tuiles), `fetch_end`, `error`, `cursor`, `cursor_at` — messages dans `libs/c2` (une seule implémentation pour les deux
 produits), découpage en tuiles dans `libs/geo`, transport WebSocket dans `libs/net` (CivetWeb 1.16), service dans
 `apps/hydrobridge/src/service/`, client du direct dans BathyView. `contacts` : pas encore (un `fetch` de contacts
 reçoit seulement `fetch_end`).
+
+Changements de la v0.20 depuis la v0.19 (T16, A-VALIDER Q53 ; ajouts compatibles, formats des sondes et du `.hbj`
+inchangés) :
+- **`cursor`** (§ 4.3, HydroBridge → clients abonnés à « cursor ») : ping désigné dans l'échogramme d'un journal
+  d'écran relu (heure GNSS recalée, position par la navigation de HydroBridge, profondeur…), poussé quand une page
+  pose le curseur (`origin` `echogram`) ou quand la carte le demande (`origin` `map`) ; dernier curseur envoyé à un
+  client qui s'abonne, après `status` ; `{"clear":true}` quand il est retiré.
+- **`cursor_at`** (§ 4.3, BathyView → HydroBridge) : ping le plus proche d'un point de la carte ; lecture libre comme
+  `fetch` (§ 4.2 : BathyView envoie maintenant `hello`, `fetch` et `cursor_at`, toujours aucune commande de
+  configuration ni d'acquisition) ; réponse : le `cursor` avec `req`, ou `error` (`not_found` avec `reason`,
+  `invalid`, `failed`).
+- `error` : champ facultatif `reason` ; codes `not_found` et `failed` ajoutés.
+- `status` d'un service **au repos qui n'a encore rien enregistré** : `session` null accepté par le lecteur de
+  `libs/c2` (`state` `idle` seulement ; avant : le client restait « en connexion ») ; les sondes déjà reçues restent.
 
 Changements de la v0.19 depuis la v0.18 (T14f ; ajouts compatibles, formats inchangés) :
 - **Colonnes `bi`, `e1`, `e2`, `chan`, `f_khz` remplies** (§ 2, § 4.3, § 6) pour les **sondes d'un journal d'écran**
@@ -580,7 +595,8 @@ de la page (`live.path_offsets`) et par `rejeu`.
 
 ### 4.1 Enveloppe et versions
 - Chaque message texte : `{"type":"<nom>","proto":"2.0", …}`. Noms en minuscules (`hello`, `status`,
-  `soundings`, `journal`, `session_end`, `tiles`, `contacts`, `fetch`, `fetch_end`, `error`).
+  `soundings`, `journal`, `session_end`, `tiles`, `contacts`, `fetch`, `fetch_end`, `error`, `cursor`,
+  `cursor_at`).
 - `proto` `majeure.mineure` : un lecteur ignore les champs et les types inconnus de même majeure ; une majeure
   inconnue ferme la connexion avec `error` (`"code":"proto"`). La v0.4 (`proto` 1.x, messages de plugin) n'a
   jamais été implémentée : aucune compatibilité à garder.
@@ -591,7 +607,7 @@ de la page (`live.path_offsets`) et par `rejeu`.
   ```json
   {"type":"hello","proto":"2.0","from":"BathyView","version":"0.1.0",
    "client":"7c41…uuid",                                  // identifiant stable de l'installation de BathyView
-   "subscribe":["status","soundings","journal","tiles","contacts"],
+   "subscribe":["status","soundings","journal","tiles","contacts","cursor"],
    "resume":{"session":"3f2a…","soundings":{"1":4182},"tiles":{"b81e…":57},"contacts":{"c02d…":4}}}
   ```
   `resume` (facultatif) donne les derniers `seq` reçus.
@@ -602,8 +618,9 @@ de la page (`live.path_offsets`) et par `rejeu`.
   (rattrapage par `resume`). HydroBridge garde en mémoire au moins les 10 dernières minutes de sondes, de tuiles
   et de contacts de la session ; au-delà, les sondes sont relues dans son `.hbj`, les tuiles recalculées depuis la
   mosaïque de la session.
-- **Sens unique pour la donnée** : BathyView n'envoie à HydroBridge que `hello` et `fetch` ; aucune commande de
-  configuration ni d'acquisition (règle de la v0.4 conservée ; D8).
+- **Sens unique pour la donnée** : BathyView n'envoie à HydroBridge que `hello`, `fetch` et (v0.20) `cursor_at` ;
+  aucune commande de configuration ni d'acquisition (règle de la v0.4 conservée ; D8). `cursor_at` ne fait que lire
+  (journaux relus, navigation) ; il déplace le curseur partagé, comme un clic dans l'échogramme d'une page.
 - **Accès** (A-VALIDER Q5, validé par l'auteur) : le service écoute sur le **réseau du bord** ; la **lecture**
   (`hello`, `fetch` et les messages de ce contrat) est **libre**, sans saisie, pour tout appareil du réseau local ;
   les **commandes** de la page web (réglages, début / fin d'enregistrement, édition) demandent un **code
@@ -747,8 +764,50 @@ Tuiles (v0.18) : les messages `tiles` du produit, chacun avec son `seq` d'origin
 Une session entière se redemande par `"from_t":0` ; HydroBridge relit alors son `.hbj`. Les messages `replay`
 peuvent arriver mêlés aux messages en direct : BathyView les reconnaît par `seq`.
 
-**`error`** : `{"type":"error","proto":"2.0","code":"proto|session|refused|invalid|busy","message":"…","req":12}`
-(message en français ; la traduction est faite par le client ; codes : voir les changements de la v0.6).
+**`cursor`** (HydroBridge → clients abonnés à « cursor », v0.20, T16) : curseur de l'échogramme d'un journal
+d'écran relu par `hydrobridge sonar`. Mêmes champs que la réponse `sonar_cursor` de la page
+([interface de commande](hydrobridge/interface-commande.md) § 2 ; une seule écriture, `libs/c2` `WriteCursorFields`),
+plus `origin`, `file`, `simulated` et, en réponse à `cursor_at`, `distance_m` et `req`.
+```json
+{"type":"cursor","proto":"2.0","origin":"echogram",           // echogram : clic dans une page ; map : cursor_at
+ "session":"2026-11-26_1000","log":"hds_SIMULATION",           // dossier de session, journal (recette sans .sonar.json)
+ "file":"hds.sl2","channel":0,"chan":0,"ping":312,             // voie du journal, code de voie (§ 2), n° de trame
+ "t_log_us":1795687305120000,"t_gnss_us":1795687305318000,     // heure du journal ; heure GNSS recalée (null sans)
+ "alignment":"depth",                                          // méthode du recalage (sonar_logs)
+ "position":{"source":"hydrobridge","lat":48.380123456,"lon":-4.492314567,"transducer":true},
+ "depth_m":12.432,"pick_m":12.38,"f_khz":200,"upper_m":0,"lower_m":30.5,"samples":1500,
+ "simulated":true}
+```
+- `position.source` : `hydrobridge` (navigation de HydroBridge à l'heure recalée ; `transducer` : bras de levier de
+  la recette appliqué), `log` (position du journal : recalage impossible), `log_pending` (position du journal, la
+  navigation de la session est en lecture), `pending` ou `none` (pas de position : `lat`, `lon` null).
+- Inconnus : `null` (`t_gnss_us`, `depth_m` d'une voie latérale…). `simulated` : journal simulé (recette « sonar »).
+- Quand : une page pose le curseur (`sonar_cursor`) → poussé aux autres abonnés ; `cursor_at` → au demandeur (avec
+  `req`) et aux autres abonnés (sans `req`) ; retrait par une page (`cursor_clear`) →
+  `{"type":"cursor","proto":"2.0","clear":true}`. HydroBridge garde le dernier curseur et l'envoie à un client
+  abonné juste après son `status` (BathyView relancé ou reconnecté).
+- BathyView (§ 7) : marqueur sur la carte tant que la connexion dure ; aucun déplacement de la carte.
+
+**`cursor_at`** (BathyView → HydroBridge, v0.20) : ping le plus proche d'un point de la carte.
+```json
+{"type":"cursor_at","proto":"2.0","req":7,"lat":48.3801,"lon":-4.4923,
+ "radius_m":60,                                    // 0,5 à 5 000 m
+ "session":"2026-11-26_1000"}                      // facultatif : session d'un curseur déjà reçu
+```
+- Session : celle donnée si HydroBridge la connaît, sinon celle de l'échogramme par défaut (session du service si
+  elle a des journaux relus, sinon la plus récente) ; tous ses journaux relus et retrouvés sont cherchés.
+- Route de chaque journal : voie de référence (primaire, sinon secondaire, DownScan, latéral), un point par ping,
+  placé par la même fonction que la position du curseur ; distance dans le plan local (111 194,93 m par degré de
+  latitude, × cos(latitude) en longitude). Ping retenu : le plus proche à moins de `radius_m`.
+- Réponse : `cursor` (`origin` `map`, `req`, `distance_m`), poussé aussi aux autres abonnés sans `req` ; ou `error`
+  avec `req` : `invalid` (position ou rayon hors limites), `not_found` avec `reason` `no_logs` (aucun journal relu ou
+  retrouvé) ou `no_ping` (aucun ping à moins de `radius_m`), `failed` (journal illisible ou changé depuis la
+  recette). Un HydroBridge antérieur à la v0.20 répond `refused`.
+- Accès : lecture libre (§ 4.2, A-VALIDER Q53 e), comme `fetch` et l'échogramme de la page (Q52 f).
+
+**`error`** : `{"type":"error","proto":"2.0","code":"proto|session|refused|invalid|busy|not_found|failed","message":"…","req":12}`
+(message en français ; la traduction est faite par le client ; codes : voir les changements de la v0.6 ; `reason`
+facultatif, v0.20 : motif de `not_found`).
 
 ### 4.4 Messages binaires joints
 Un message texte qui annonce des données jointes (`bin` : 1, 2, …) est suivi **immédiatement**, sur la même
@@ -897,6 +956,10 @@ bit 5 édité (état forcé par l'utilisateur) · bits 6 à 15 réservés.
 - **Imagerie et contacts** : tuiles et contacts reçus rangés dans la base (pyramide calculée par BathyView),
   emprise redessinée ; symbole par nature, libellé, vignette au clic, filtre par état ; export GPX à la demande.
 - Trou de `seq` ou reconnexion : `fetch` ou `resume`.
+- **Curseur de l'échogramme** (v0.20, A-VALIDER Q53) : abonnement « cursor » ; marqueur (cercle et croix) au ping
+  avec une étiquette (heure, profondeur, SIMULATION) tant que la connexion dure ; menu du clic droit
+  « Échogramme : ping le plus proche » (rayon : 24 pixels de l'échelle de la carte, de 2 à 2 000 m) ; réponse sans
+  ping montrée 5 s en bandeau.
 - En fin de session : proposer de convertir la session en source normale (relecture complète par `fetch` ou
   import du `.hbj`, analyse du levé, interpolation, priorités). **Refuser** la conversion en source normale d'une
   session simulée, sauf demande explicite (elle reste marquée simulée).

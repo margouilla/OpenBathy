@@ -2,6 +2,22 @@
 
 ## Non publié
 
+### 2026-12-10 — curseur partagé entre l'échogramme et la carte de BathyView (T16)
+
+- **Curseur de l'échogramme sur la carte** : un clic dans l'onglet « Échogramme » pousse le curseur (heure GNSS
+  recalée, position, profondeur, journal, ping) à BathyView et aux autres pages (message `cursor` du contrat C2
+  v0.20, abonnement « cursor ») ; dernier curseur envoyé à un client qui se connecte.
+- **Ping le plus proche d'un point de la carte** (`cursor_at`, demandé par BathyView) : cherché dans tous les
+  journaux relus de la session, sur la route de chaque journal (position de chaque ping par la même fonction que le
+  curseur : navigation de HydroBridge, bras de levier de la recette) ; la page suit (journal choisi, vue centrée
+  sur le ping) si l'onglet est ouvert, sinon à sa prochaine ouverture. Ligne « Carte » (distance au point choisi)
+  et bouton **« Retirer le curseur »** (`cursor_clear`) dans l'encadré du curseur. Lecture libre, comme
+  l'échogramme.
+- Mesure (PC, boucle locale, journal HydroSim de 615 pings) : clic dans la page → curseur reçu par la carte 1,0 ms ;
+  demande de la carte → réponse 0,8 à 1,3 ms, route d'un journal calculée en 0,1 ms.
+- Messages et page en anglais et en russe ; `interface-commande.md`, contrat C2 v0.20. Choix visibles : A-VALIDER
+  **Q53** (recommandations appliquées en attendant). Essai `hydrobridge_echogram` complété.
+
 ### 2026-12-10 — échogramme en relecture, écrans du registre, `--immersion` (T14g)
 
 - **Onglet « Échogramme »** de la page web : journaux `.sl2` / `.sl3` relus par `sonar` (session, journal), une

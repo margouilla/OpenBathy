@@ -2,6 +2,17 @@
 
 ## Non publié
 
+### 2026-12-10 — `c2`, `sonar` : curseur partagé (T16)
+
+- **`c2`** : messages `cursor` (`Cursor`, `WriteCursorFields` : mêmes champs pour la réponse `sonar_cursor` de la
+  page) et `cursor_at` (`CursorAt`), champ `reason` de `error` ; contrat C2 v0.20. Client : abonnement « cursor »,
+  dernier curseur gardé dans la vue (oublié à la déconnexion), `requestCursorAt` et sa réponse (curseur ou erreur,
+  temps aller-retour). `status` d'un service au repos sans session accepté (le client restait « en connexion »
+  devant un HydroBridge qui n'avait encore rien enregistré).
+- **`sonar`** : `EchoNearestPosition` (point d'une route de pings le plus proche d'une position, rayon maximal,
+  antiméridien).
+- Essais `c2` et `sonar` complétés.
+
 ### 2026-12-10 — `sonar`, `util` : échogramme (T14g)
 
 - **`sonar` `Echogram`** : `RenderEchogram` (image en indices d'un intervalle de temps d'une voie, à la taille

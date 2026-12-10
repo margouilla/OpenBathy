@@ -14,6 +14,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "core/Lang.h"
+#include "core/LiveCursor.h"
 #include "core/WaterLevel.h"
 #include "GaugeManager.h"
 #include "bathycore/util/FileOpen.h"
@@ -136,6 +137,7 @@ int BathyView_pi::Init() {
   // menu contextuel de la carte : accès au panneau, utile quand l'icône
   // bascule l'affichage
   m_ctxMenuId = AddCanvasContextMenuItem(new wxMenuItem(nullptr, wxID_ANY, U8("BathyView…")), this);
+  UpdateCursorMenu(false);  // curseur de l'échogramme de HydroBridge (T16), visible quand le direct est connecté
 
   m_timer = std::make_unique<Ticker>(this);
   m_timer->Start(250);
@@ -157,6 +159,7 @@ bool BathyView_pi::DeInit() {
   if (m_live) m_live->stop();  // fil du client arrêté avant le déchargement du plugin (≤ 2 s)
   m_live.reset();
   if (m_ctxMenuId >= 0) RemoveCanvasContextMenuItem(m_ctxMenuId);
+  if (m_ctxCursorId >= 0) RemoveCanvasContextMenuItem(m_ctxCursorId);
   if (m_timer) m_timer->Stop();
   m_timer.reset();
   if (m_cursorRefresh) m_cursorRefresh->Stop();
@@ -209,6 +212,7 @@ void BathyView_pi::ShowPreferencesDialog(wxWindow*) { ShowPanel(); }
 
 void BathyView_pi::OnContextMenuItemCallback(int id) {
   if (id == m_ctxMenuId) ShowPanel();
+  if (id == m_ctxCursorId) AskCursorAt(m_curLat, m_curLon);  // position du clic droit (dernière du curseur)
 }
 
 void BathyView_pi::SetShown(bool on) {
@@ -402,6 +406,7 @@ void BathyView_pi::OnTick() {
     RequestRefresh(GetOCPNCanvasWindow());
   }
   if (UpdateLanguage()) {  // langue changée : fenêtres reconstruites dans la nouvelle langue
+    UpdateCursorMenu(true);
     const bool dlgShown = m_dlg && m_dlg->IsShown(), chartShown = m_chart && m_chart->IsShown();
     wxPoint pos = m_dlg ? m_dlg->GetPosition() : wxDefaultPosition;
     if (m_chart) { m_chart->Destroy(); m_chart = nullptr; }
@@ -1084,6 +1089,7 @@ void BathyView_pi::StoreViewport(PlugIn_ViewPort* vp) {
   }
   m_vpBox[0] = vp->lon_min; m_vpBox[1] = vp->lon_max; m_vpBox[2] = vp->lat_min; m_vpBox[3] = vp->lat_max;
   m_vpValid = true;
+  m_vpPpm = vp->view_scale_ppm;
   const wxPoint c[4] = {wxPoint(0, 0), wxPoint(vp->pix_width, 0),
                         wxPoint(vp->pix_width, vp->pix_height), wxPoint(0, vp->pix_height)};
   m_vpQuadOk = vp->pix_width > 0 && vp->pix_height > 0;
@@ -3645,7 +3651,14 @@ void BathyView_pi::ClearLive() {
 
 // Appelé par le minuteur (250 ms) : copie les nouvelles sondes reçues par le fil du client
 void BathyView_pi::UpdateLive() {
-  if (!m_live || !m_set.liveOn) return;
+  if (!m_cursorNote.empty() && wxGetLocalTimeMillis() >= m_cursorNoteUntil) {  // bandeau du curseur : 5 s
+    m_cursorNote.clear();
+    RequestRefresh(GetOCPNCanvasWindow());
+  }
+  if (!m_live || !m_set.liveOn) {
+    UpdateCursorMenu(false);
+    return;
+  }
   const bathycore::c2::ClientView v = m_live->view();
   if (v.changes == m_liveChanges) return;
   m_liveChanges = v.changes;
@@ -3675,6 +3688,8 @@ void BathyView_pi::UpdateLive() {
                                v.state == bathycore::c2::LinkState::Connecting))
     m_liveLost = true;
   m_liveView = v;
+  CursorTick(v);
+  UpdateCursorMenu(false);
   if (m_dlg) m_dlg->RefreshLive();
   RequestRefresh(GetOCPNCanvasWindow());
 }
@@ -3691,7 +3706,9 @@ bool LiveDeadReckoning(const bathycore::c2::ClientView& v) {
 
 bool BathyView_pi::LiveVisible() const {
   if (SimSourceShown()) return true;  // bandeau SIMULATION (A-VALIDER Q29 e)
+  if (!m_cursorNote.empty()) return true;  // bandeau du curseur de l'échogramme (T16)
   if (!m_live || !m_set.liveOn) return false;
+  if (CursorShown()) return true;
   const bool pts = m_set.liveShow && !m_livePts.empty();
   return pts || m_liveLost || LiveDeadReckoning(m_liveView) ||
          (LiveSimulated(m_liveView) && (pts || m_liveView.state == bathycore::c2::LinkState::Connected));
@@ -3706,10 +3723,76 @@ void BathyView_pi::RenderLive(wxDC* dc, PlugIn_ViewPort* vp) {
     notes.push_back({U8("SIMULATION"), pd::RGBA(200, 30, 30), true});
   if (LiveDeadReckoning(m_liveView)) notes.push_back({U8("GNSS À L'ESTIME"), pd::RGBA(215, 110, 0), true});
   if (m_liveLost) notes.push_back({U8("HydroBridge : déconnecté"), pd::RGBA(90, 90, 90), true});  // en haut (A-VALIDER Q19)
+  if (!m_cursorNote.empty()) notes.push_back({m_cursorNote, pd::RGBA(40, 70, 110), true});  // curseur (T16)
+  BathyRenderer::LiveMark mark;
+  const BathyRenderer::LiveMark* pm = nullptr;
+  if (CursorShown()) {  // marqueur du curseur de l'échogramme (T16, A-VALIDER Q53 a)
+    const bathycore::c2::Cursor& c = m_liveView.cursor;
+    pd::LiveCursorInfo ci;
+    ci.tGnssUs = c.tGnssUs;
+    ci.tLogUs = c.tLogUs;
+    ci.depthM = c.depthM;
+    ci.positionSource = c.positionSource;
+    ci.simulated = c.simulated;
+    mark.lat = c.lat;
+    mark.lon = c.lon;
+    mark.label = wxString::FromUTF8(pd::CursorLabel(ci).c_str());
+    pm = &mark;
+  }
   if (dc)
-    m_renderer->RenderLiveDC(*dc, vp, pts, m_set.ramp, notes, m_set.fontSize);
+    m_renderer->RenderLiveDC(*dc, vp, pts, m_set.ramp, notes, m_set.fontSize, pm);
   else
-    m_renderer->RenderLiveGL(vp, pts, m_set.ramp, notes, m_set.fontSize);
+    m_renderer->RenderLiveGL(vp, pts, m_set.ramp, notes, m_set.fontSize, pm);
+}
+
+// ------------------------------------------------- curseur partagé avec l'échogramme de HydroBridge (T16)
+bool BathyView_pi::CursorShown() const {
+  return m_live && m_set.liveOn && m_liveView.state == bathycore::c2::LinkState::Connected && m_liveView.hasCursor &&
+         m_liveView.cursor.hasPosition();
+}
+
+void BathyView_pi::UpdateCursorMenu(bool rebuild) {
+  if (rebuild && m_ctxCursorId >= 0) {  // langue changée : texte refait
+    RemoveCanvasContextMenuItem(m_ctxCursorId);
+    m_ctxCursorId = -1;
+  }
+  if (m_ctxCursorId < 0) {
+    m_ctxCursorId =
+        AddCanvasContextMenuItem(new wxMenuItem(nullptr, wxID_ANY, U8("Échogramme : ping le plus proche")), this);
+    m_ctxCursorViz = true;
+  }
+  const bool viz = m_live && m_set.liveOn && m_liveView.state == bathycore::c2::LinkState::Connected;
+  if (viz != m_ctxCursorViz && m_ctxCursorId >= 0) {
+    SetCanvasContextMenuItemViz(m_ctxCursorId, viz);
+    m_ctxCursorViz = viz;
+  }
+}
+
+void BathyView_pi::AskCursorAt(double lat, double lon) {
+  m_cursorRadiusM = pd::CursorSearchRadiusM(m_vpPpm);
+  m_cursorReq = m_live && m_set.liveOn ? m_live->requestCursorAt(lat, lon, m_cursorRadiusM, m_liveView.cursorSession)
+                                       : -1;
+  if (m_cursorReq < 0) {
+    m_cursorNote = wxString::FromUTF8(pd::CursorErrorText("offline", std::string(), m_cursorRadiusM).c_str());
+    m_cursorNoteUntil = wxGetLocalTimeMillis() + 5000;
+    RequestRefresh(GetOCPNCanvasWindow());
+  }
+}
+
+void BathyView_pi::CursorTick(const bathycore::c2::ClientView& v) {
+  if (m_cursorReq < 0 || v.cursorReq != m_cursorReq || v.cursorPending) return;
+  m_cursorReq = -1;
+  // journal d'OpenCPN : délai entre la demande et la réponse (A-VALIDER Q53, mesures)
+  wxLogMessage(wxString::FromUTF8("BathyView : curseur de l'échogramme, réponse de HydroBridge en %.1f ms (%s)"),
+               v.cursorRttMs,
+               wxString::FromUTF8(v.cursorErrorCode.empty() ? "ping trouvé" : v.cursorErrorCode.c_str()));
+  if (v.cursorErrorCode.empty()) {
+    m_cursorNote.clear();
+    return;
+  }
+  m_cursorNote =
+      wxString::FromUTF8(pd::CursorErrorText(v.cursorErrorCode, v.cursorErrorReason, m_cursorRadiusM).c_str());
+  m_cursorNoteUntil = wxGetLocalTimeMillis() + 5000;
 }
 
 // ------------------------------------------------- source « Direct » dans la base (T07a, A-VALIDER Q29)
@@ -4366,7 +4449,8 @@ bathycore::c2::ClientOptions BathyView_pi::LiveClientOptions() const {
   o.version = std::to_string(PLUGIN_VERSION_MAJOR) + "." + std::to_string(PLUGIN_VERSION_MINOR) + "." +
               std::to_string(PLUGIN_VERSION_PATCH);
   o.clientId = m_set.liveClientId;
-  o.subscribe = {"status", "soundings", "journal", "tiles"};  // tiles : imagerie de HydroBridge (T14e)
+  // tiles : imagerie de HydroBridge (T14e) ; cursor : curseur de l'échogramme (T16)
+  o.subscribe = {"status", "soundings", "journal", "tiles", "cursor"};
   return o;
 }
 

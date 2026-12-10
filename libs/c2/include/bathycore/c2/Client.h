@@ -24,6 +24,9 @@
 // `seq` d'un produit déclenche un `fetch` de son emprise, une reconnexion un `resume.tiles` ; un binaire inattendu,
 // incomplet ou illisible ferme la connexion (reprise par `resume`). Un produit recalculé (`rev` changé dans
 // `status.products`) est redemandé en entier.
+// Curseur partagé (T16, abonnement « cursor ») : dernier `cursor` reçu gardé dans la vue (oublié à la déconnexion :
+// HydroBridge le renvoie au hello suivant) ; `requestCursorAt` envoie `cursor_at` (lecture, comme fetch) et la vue
+// note la réponse (curseur ou erreur) et le temps aller-retour.
 // Utilisé par BathyView (couche « direct »), et plus tard par la ligne de commande ; essais : tests/libs/test_c2.cpp
 // et tests/hydrobridge/test_ws.cpp.
 #pragma once
@@ -119,6 +122,18 @@ struct ClientView {
   uint64_t tilesLost = 0;      // messages tiles jamais reçus (trous restés après fetch)
   size_t tilesQueued = 0;      // lots en attente de takeTiles
   uint64_t changes = 0;        // compteur de changements (sondes, status) : à comparer pour redessiner
+  // curseur partagé (T16)
+  bool hasCursor = false;        // un curseur est posé (dernier `cursor` reçu, sans `clear`)
+  Cursor cursor;
+  uint64_t cursorChanges = 0;    // + 1 à chaque `cursor` reçu (posé ou effacé) et à la déconnexion
+  std::string cursorSession;     // session du dernier curseur reçu (gardée après un effacement)
+  int64_t cursorReq = -1;        // dernière demande cursor_at (-1 : aucune)
+  bool cursorPending = false;    // réponse attendue
+  uint64_t cursorAnswers = 0;    // réponses reçues (curseur ou erreur)
+  std::string cursorErrorCode;   // réponse en erreur : code (not_found, invalid, refused…) ; vide : réussie
+  std::string cursorErrorReason;  // not_found : no_ping | no_logs
+  std::string cursorError;       // message d'erreur du service (français)
+  double cursorRttMs = std::numeric_limits<double>::quiet_NaN();  // aller-retour de la dernière réponse
   // essais
   uint64_t connects = 0, hellos = 0, fetches = 0;
   std::string lastHello;       // texte du dernier hello envoyé
@@ -149,6 +164,9 @@ class Client {
   void clear();
   // Lots de tuiles reçus depuis le dernier appel (dans l'ordre d'arrivée) ; rend leur nombre
   size_t takeTiles(std::vector<TileBatch>& out);
+  // Ping le plus proche du point (`cursor_at`, T16) ; rend le numéro de la demande, -1 si le client n'est pas
+  // connecté (réponse dans la vue : cursorReq, cursorPending, cursor ou cursorErrorCode)
+  int64_t requestCursorAt(double lat, double lon, double radiusM, const std::string& session = std::string());
 
  private:
   struct Impl;

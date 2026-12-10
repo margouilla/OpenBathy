@@ -41,6 +41,7 @@
 namespace hb::service {
 
 namespace fs = std::filesystem;
+namespace c2 = bathycore::c2;
 namespace sonar = bathycore::sonar;
 namespace util = bathycore::util;
 using util::Format;
@@ -143,6 +144,15 @@ struct EchogramService::Impl {
     std::string png;
     std::list<std::string>::iterator at;
   };
+  // route des pings d'un journal (T16 : ping le plus proche d'un point de la carte)
+  struct Route {
+    int64_t size = 0;
+    std::string sha256;
+    bool navReady = false;  // positions de la navigation de HydroBridge (sinon du journal)
+    int channel = -1;       // voie de référence ; -1 : aucune
+    std::vector<sonar::EchoRoutePoint> pts;
+  };
+  std::map<std::string, std::shared_ptr<const Route>> routes;  // chemin du journal → route
   std::map<std::string, Cached> cache;
   std::list<std::string> order;  // du plus ancien au plus récent
   EchoStats st;
@@ -455,8 +465,84 @@ bool EchogramService::writeLog(JsonWriter& w, const std::string& session, const 
   return true;
 }
 
-bool EchogramService::writeCursor(JsonWriter& w, const std::string& session, const std::string& log, int channel,
-                                  int64_t tUs, std::string& code, std::string& err) {
+namespace {
+
+// Position d'un ping (une seule fonction pour le curseur et pour la route, T16) : navigation de HydroBridge à
+// l'heure recalée (transducteur si le bras de levier de la recette est connu), sinon position du journal
+struct PingPlacer {
+  bool hbNav = false;   // recalage sur la navigation de HydroBridge
+  bool ready = false;   // navigation de la session lue
+  bool failed = false;  // lecture impossible
+  std::unique_ptr<sonar::TrackNavigation> tn;
+  double lever[3] = {0, 0, 0};
+  bool hasLever = false;
+
+  // source : « hydrobridge », « pending » (navigation en lecture), « log », « log_pending », « none »
+  std::string at(const sonar::SonarFrame& f, int64_t tLog, double& lat, double& lon, bool& transducer) const {
+    std::string src = "none";
+    transducer = false;
+    lat = lon = std::numeric_limits<double>::quiet_NaN();
+    if (hbNav) {
+      sonar::NavState ns;
+      if (ready && tn && tn->At(tLog, ns)) {
+        double dn = 0, de = 0;
+        if (hasLever && std::isfinite(ns.headingRad)) {
+          sonar::LeverArmNE(lever, ns.headingRad, ns.rollRad, ns.pitchRad, dn, de);
+          transducer = true;
+        }
+        lat = ns.lat + dn / kDegM;
+        lon = ns.lon + de / (kDegM * std::cos(ns.lat * (kPi / 180.0)));
+        return "hydrobridge";
+      }
+      if (!ready && !failed) src = "pending";
+    }
+    if (f.HasPosition()) {
+      lat = f.Lat();
+      lon = f.Lon();
+      return src == "none" ? "log" : "log_pending";
+    }
+    return src;
+  }
+};
+
+// Voie de référence de la route d'un journal : primaire, sinon secondaire, DownScan, latéral
+int RouteChannel(const std::vector<sonar::EchoChannelInfo>& chs) {
+  static const int kOrder[] = {0, 1, 2, 5, 3, 4};
+  for (int c : kOrder)
+    for (const auto& x : chs)
+      if (x.chan == c && x.pings > 0) return static_cast<int>(x.channel);
+  for (const auto& x : chs)
+    if (x.pings > 0) return static_cast<int>(x.channel);
+  return -1;
+}
+
+}  // namespace
+
+struct EchogramService::CursorWork {
+  // Placement des pings d'un journal (navigation de la session copiée une fois)
+  static PingPlacer Placer(Impl& d, const std::string& dir, const Json& recipe, const sonar::TimeAlignResult& r) {
+    PingPlacer p;
+    p.hbNav = r.hbNavigation;
+    if (!p.hbNav) return p;
+    auto n = d.navOf(dir);
+    if (n) {
+      std::vector<sonar::TrackPoint> track;
+      {
+        std::lock_guard<std::mutex> lk(d.m);
+        p.ready = n->ready;
+        p.failed = n->failed;
+        if (p.ready) track = n->track;  // copie : la piste reste lisible sans tenir le verrou
+      }
+      if (p.ready) p.tn = std::make_unique<sonar::TrackNavigation>(std::move(track), r);
+    }
+    std::string ls;
+    p.hasLever = SonarRecipeLever(recipe, p.lever, ls);
+    return p;
+  }
+};
+
+bool EchogramService::cursor(const std::string& session, const std::string& log, int channel, int64_t tUs,
+                             c2::Cursor& out, std::string& code, std::string& err) {
   std::string dir;
   LogEntry e;
   if (!d_->findLog(session, log, dir, e, code, err)) return false;
@@ -470,6 +556,7 @@ bool EchogramService::writeCursor(JsonWriter& w, const std::string& session, con
   sonar::TimeAlignResult r;
   sonar::TimeAlignOptions o;
   service::ParseSonarAlignment(e.j, r, o);
+  if (r.hbNavigation) d_->startNav(dir);
   sonar::SonarFrame f;
   double pickM = std::numeric_limits<double>::quiet_NaN();
   int64_t tLog = 0;
@@ -493,68 +580,136 @@ bool EchogramService::writeCursor(JsonWriter& w, const std::string& session, con
       }
     }
   }
-  w.key("session").value(session).key("log").value(e.id).key("channel").value(channel);
-  w.key("chan").value(static_cast<int>(f.chan)).key("ping").value(static_cast<uint64_t>(f.index));
-  w.key("t_log_us").value(tLog).key("t_gnss_us");
-  if (r.hbNavigation) w.value(r.GnssUs(tLog));
-  else w.null();
-  w.key("alignment").value(sonar::AlignMethodKey(r.method));
-  // position : navigation de HydroBridge à l'heure recalée (transducteur si le bras de levier est connu), sinon
-  // position du journal
-  std::string src = "none";
-  double lat = 0, lon = 0;
-  bool leverApplied = false;
-  if (r.hbNavigation) {
-    auto n = d_->navOf(dir);
-    bool ready = false;
-    std::vector<sonar::TrackPoint> track;
-    if (n) {
+  out = c2::Cursor();
+  out.session = session;
+  out.log = e.id;
+  out.file = e.file;
+  out.channel = channel;
+  out.chan = static_cast<int>(f.chan);
+  out.ping = static_cast<int64_t>(f.index);
+  out.tLogUs = tLog;
+  out.tGnssUs = r.hbNavigation ? r.GnssUs(tLog) : -1;
+  out.alignment = sonar::AlignMethodKey(r.method);
+  const PingPlacer pl = CursorWork::Placer(*d_, dir, e.j, r);
+  out.positionSource = pl.at(f, tLog, out.lat, out.lon, out.transducer);
+  out.depthM = f.DepthM();
+  out.pickM = pickM;
+  out.fKHz = f.FreqKHz();
+  out.upperM = f.UpperM();
+  out.lowerM = f.LowerM();
+  out.samples = static_cast<int>(f.samples);
+  out.hasSimulated = true;
+  out.simulated = e.j["simulated"].boolean();
+  return true;
+}
+
+bool EchogramService::cursorAt(const std::string& session, double lat, double lon, double radiusM, c2::Cursor& out,
+                               std::string& code, std::string& reason, std::string& err) {
+  const auto t0 = std::chrono::steady_clock::now();
+  std::string chosen, dir;
+  if (session.empty() || !d_->sessionDir(session, chosen, dir)) {  // session inconnue : celle par défaut
+    if (!d_->sessionDir(std::string(), chosen, dir)) {
+      code = "not_found";
+      reason = "no_logs";
+      err = Tr("aucun journal relu");
+      return false;
+    }
+  }
+  struct Best {
+    std::string id;
+    int channel = -1;
+    int64_t tUs = 0;
+    double distM = 0;
+  } best;
+  bool any = false, found = false;
+  std::string lastErr;
+  for (const LogEntry& e : Impl::logsOf(dir)) {
+    if (e.path.empty()) continue;
+    std::string c, er;
+    auto ol = d_->openLog(e, c, er);
+    if (!ol) {
+      lastErr = er;
+      continue;
+    }
+    any = true;
+    sonar::TimeAlignResult r;
+    sonar::TimeAlignOptions o;
+    service::ParseSonarAlignment(e.j, r, o);
+    if (r.hbNavigation) d_->startNav(dir);
+    const PingPlacer pl = CursorWork::Placer(*d_, dir, e.j, r);
+    // route gardée : refaite si la navigation de la session est devenue prête depuis
+    std::shared_ptr<const Impl::Route> route;
+    {
       std::lock_guard<std::mutex> lk(d_->m);
-      ready = n->ready;
-      if (ready) track = n->track;  // copie : la piste reste lisible sans tenir le verrou
+      auto it = d_->routes.find(e.path);
+      if (it != d_->routes.end() && it->second->size == e.size && it->second->navReady == pl.ready &&
+          it->second->sha256 == e.sha256)
+        route = it->second;
     }
-    if (ready) {
-      sonar::TrackNavigation tn(std::move(track), r);
-      sonar::NavState ns;
-      if (tn.At(tLog, ns)) {
-        double lever[3] = {0, 0, 0};
-        std::string ls;
-        double dn = 0, de = 0;
-        if (SonarRecipeLever(e.j, lever, ls) && std::isfinite(ns.headingRad)) {
-          sonar::LeverArmNE(lever, ns.headingRad, ns.rollRad, ns.pitchRad, dn, de);
-          leverApplied = true;
+    if (!route) {
+      const auto r0 = std::chrono::steady_clock::now();
+      auto rt = std::make_shared<Impl::Route>();
+      rt->size = e.size;
+      rt->sha256 = e.sha256;
+      rt->navReady = pl.ready;
+      {
+        std::lock_guard<std::mutex> lk(ol->lm);
+        rt->channel = RouteChannel(ol->channels);
+        if (rt->channel >= 0) {
+          const auto& frames = ol->log.Frames();
+          const std::vector<uint32_t>& idx = ol->log.ChannelFrames(static_cast<uint16_t>(rt->channel));
+          rt->pts.reserve(idx.size());
+          for (uint32_t k : idx) {
+            const sonar::SonarFrame& f = frames[k];
+            sonar::EchoRoutePoint p;
+            p.tUs = sonar::EchoTimeUs(ol->log, f);
+            bool tr = false;
+            pl.at(f, p.tUs, p.lat, p.lon, tr);
+            rt->pts.push_back(p);
+          }
         }
-        lat = ns.lat + dn / kDegM;
-        lon = ns.lon + de / (kDegM * std::cos(ns.lat * (kPi / 180.0)));
-        src = "hydrobridge";
       }
-    } else if (!n || !n->failed) {
-      src = "pending";
+      const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - r0).count();
+      std::lock_guard<std::mutex> lk(d_->m);
+      if (d_->routes.size() >= 16) d_->routes.clear();  // journaux de plusieurs sessions : refaites à la demande
+      d_->routes[e.path] = rt;
+      ++d_->st.routes;
+      d_->st.lastRoutePoints = rt->pts.size();
+      d_->st.lastRouteS = sec;
+      route = rt;
     }
+    if (route->channel < 0) continue;
+    double dist = 0;
+    const long long k = sonar::EchoNearestPosition(route->pts, lat, lon, found ? best.distM : radiusM, dist);
+    if (k < 0 || (found && dist >= best.distM)) continue;
+    found = true;
+    best.id = e.id;
+    best.channel = route->channel;
+    best.tUs = route->pts[static_cast<size_t>(k)].tUs;
+    best.distM = dist;
   }
-  if ((src == "none" || src == "pending") && f.HasPosition()) {
-    lat = f.Lat();
-    lon = f.Lon();
-    if (src == "none") src = "log";
-    else src = "log_pending";
+  if (!any) {
+    if (!lastErr.empty()) {
+      code = "failed";
+      err = lastErr;
+    } else {
+      code = "not_found";
+      reason = "no_logs";
+      err = Tr("aucun journal relu");
+    }
+    return false;
   }
-  w.key("position").beginObject().key("source").value(src);
-  if (src == "none" || src == "pending") {
-    w.key("lat").null().key("lon").null();
-  } else {
-    w.key("lat").value(lat).key("lon").value(lon);
+  if (!found) {
+    code = "not_found";
+    reason = "no_ping";
+    err = Format(Tr("aucun ping à moins de {0} m"), {std::to_string(std::llround(radiusM))});
+    return false;
   }
-  w.key("transducer").value(leverApplied).endObject();
-  w.key("depth_m");
-  if (std::isfinite(f.DepthM())) w.value(f.DepthM());
-  else w.null();
-  w.key("pick_m");
-  if (std::isfinite(pickM)) w.value(pickM);
-  else w.null();
-  w.key("f_khz");
-  if (std::isfinite(f.FreqKHz())) w.value(f.FreqKHz());
-  else w.null();
-  w.key("upper_m").value(f.UpperM()).key("lower_m").value(f.LowerM()).key("samples").value(static_cast<int>(f.samples));
+  if (!cursor(chosen, best.id, best.channel, best.tUs, out, code, err)) return false;
+  out.origin = "map";
+  out.distanceM = best.distM;
+  std::lock_guard<std::mutex> lk(d_->m);
+  d_->st.lastCursorAtS = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
   return true;
 }
 

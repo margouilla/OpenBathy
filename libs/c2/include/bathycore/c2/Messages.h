@@ -15,8 +15,8 @@
 
 // Une seule implémentation des messages pour HydroBridge (écrivain) et BathyView (lecteur) : écriture par
 // bathycore::util::JsonWriter, lecture par bathycore::util::Json. Messages de cette version : hello, status,
-// soundings, journal, session_end, tiles (T14e : texte et binaires joints, § 4.4), fetch, fetch_end, error
-// (contacts : plus tard).
+// soundings, journal, session_end, tiles (T14e : texte et binaires joints, § 4.4), fetch, fetch_end, error, cursor et
+// cursor_at (T16 : curseur partagé entre l'échogramme et la carte, contrat v0.20) (contacts : plus tard).
 // Règles de lecture (§ 4.1, § 4.3) : champs et types inconnus ignorés ; majeure de `proto` différente de 2 refusée ;
 // lot de sondes sans `zref`, colonnes de longueurs différentes ou `dt` décroissant refusés.
 // Valeurs inconnues : NaN pour les réels, -1 pour les entiers (colonne présente, valeur `null`).
@@ -24,7 +24,9 @@
 
 #include "bathycore/model/Hbj.h"
 #include "bathycore/util/Json.h"
+#include "bathycore/util/JsonWriter.h"
 
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <map>
@@ -198,9 +200,53 @@ struct FetchEnd {
   int64_t req = 0;
 };
 struct Error {
-  std::string code;     // proto | session | refused | busy | invalid
+  std::string code;     // proto | session | refused | busy | invalid | not_found | failed
   std::string message;  // français
   int64_t req = -1;
+  std::string reason;   // not_found (T16) : no_ping | no_logs ; vide : absent
+};
+
+constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
+
+// ---- cursor (HydroBridge → abonnés de « cursor », T16, contrat v0.20) : ping désigné dans l'échogramme d'un journal
+// d'écran relu. Mêmes champs que la réponse `sonar_cursor` de la page (interface de commande § 2), écrits par
+// WriteCursorFields ; inconnus : NaN pour les réels, -1 pour les entiers (null).
+struct Cursor {
+  bool clear = false;      // « clear » : plus de curseur (les autres champs sont absents)
+  std::string origin;      // echogram (clic dans une page) | map (demande de la carte, cursor_at) ; vide : absent
+  std::string session;     // dossier de la session (nom, comme sonar_logs)
+  std::string log;         // journal (nom de sa recette sans « .sonar.json »)
+  std::string file;        // nom du fichier du journal ; vide : absent
+  int channel = -1;        // voie du journal
+  int chan = -1;           // code de voie (contrat § 2)
+  int64_t ping = -1;       // numéro du ping (trame) dans le journal
+  int64_t tLogUs = 0;      // heure du journal (µs)
+  int64_t tGnssUs = -1;    // heure GNSS recalée (µs UTC) ; -1 : sans recalage (null)
+  std::string alignment;   // méthode du recalage (depth, track, log_time, forced, none)
+  std::string positionSource = "none";  // hydrobridge | pending | log | log_pending | none
+  double lat = kNaN, lon = kNaN;        // position du ping ; NaN : inconnue (null)
+  bool transducer = false;  // bras de levier de la recette appliqué (position du transducteur)
+  double depthM = kNaN;     // profondeur de l'écran sous le transducteur (m)
+  double pickM = kNaN;      // fond lu sur l'image (m)
+  double fKHz = kNaN;       // fréquence (kHz)
+  double upperM = kNaN, lowerM = kNaN;  // portée (m)
+  int samples = -1;
+  bool hasSimulated = false;  // « simulated » présent
+  bool simulated = false;     // journal simulé (HydroSim)
+  double distanceM = kNaN;    // cursor_at : distance du point demandé au ping (m)
+  int64_t req = -1;           // réponse à cursor_at : numéro de la demande
+
+  bool hasPosition() const { return std::isfinite(lat) && std::isfinite(lon); }
+};
+
+// ---- cursor_at (BathyView → HydroBridge, T16) : ping le plus proche d'un point de la carte
+constexpr double kCursorRadiusMin = 0.5;   // m
+constexpr double kCursorRadiusMax = 5000;  // m
+struct CursorAt {
+  int64_t req = 0;
+  double lat = 0, lon = 0;  // WGS84
+  double radiusM = 50;      // rayon de recherche (kCursorRadiusMin à kCursorRadiusMax)
+  std::string session;      // dossier de la session ; vide : session de l'échogramme par défaut
 };
 
 // ---- écriture (texte JSON d'un message)
@@ -213,6 +259,10 @@ std::string Encode(const Tiles& m);
 std::string Encode(const Fetch& m);
 std::string Encode(const FetchEnd& m);
 std::string Encode(const Error& m);
+std::string Encode(const Cursor& m);
+std::string Encode(const CursorAt& m);
+// Champs d'un curseur dans un objet ouvert (message `cursor`, réponse `sonar_cursor` de la page : une seule écriture)
+void WriteCursorFields(util::JsonWriter& w, const Cursor& m);
 
 // ---- lecture
 // Enveloppe : `type` et version. false et `err` si le texte n'est pas un objet JSON avec `type`. `majorOk` faux si
@@ -228,6 +278,10 @@ bool Decode(const util::Json& j, Tiles& m, std::string& err);
 bool Decode(const util::Json& j, Fetch& m, std::string& err);
 bool Decode(const util::Json& j, FetchEnd& m, std::string& err);
 bool Decode(const util::Json& j, Error& m, std::string& err);
+// cursor : session, journal et ping obligatoires (sauf clear) ; position dans [-90, 90] × [-180, 180] ou null
+bool Decode(const util::Json& j, Cursor& m, std::string& err);
+// cursor_at : lat, lon et radius_m obligatoires et dans leurs limites
+bool Decode(const util::Json& j, CursorAt& m, std::string& err);
 
 // ---- messages binaires joints (§ 4.4) : entête petit-boutien uint32 bin, uint32 taille, puis les octets
 std::string EncodeBinary(uint32_t bin, const std::string& payload);

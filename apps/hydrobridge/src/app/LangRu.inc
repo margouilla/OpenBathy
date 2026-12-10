@@ -776,3 +776,10 @@
     {"{0} échantillons", "{0} отсчётов"},
     {"Ping", "Посылка"},
     {"Échogramme", "Эхограмма"},
+    // ---- curseur partagé avec la carte de BathyView (T16)
+    {"demande de curseur invalide", "неверный запрос курсора"},
+    {"aucun journal relu", "нет прочитанных журналов"},
+    {"aucun ping à moins de {0} m", "нет посылок ближе {0} м"},
+    {"Carte", "Карта"},
+    {"ping le plus proche du point choisi dans BathyView, à {0} m", "посылка, ближайшая к точке, выбранной в BathyView, в {0} м"},
+    {"Retirer le curseur", "Убрать курсор"},

@@ -108,6 +108,7 @@ struct Client::Impl {
   bool binWait = false;                         // binaires joints attendus
   Tiles pending;
   TileBatch building;
+  std::chrono::steady_clock::time_point cursorSent;  // envoi de la dernière demande cursor_at (T16)
 
   // ---- appelé sous le verrou
   void newSession(const std::string& s) {
@@ -279,6 +280,33 @@ struct Client::Impl {
     if (!b.replay && b.seq > before + 1 && t.fetchReq < 0) queueFetch(b.stream, t, t.firstHole());
   }
 
+  // réponse à la demande cursor_at en cours (sous le verrou)
+  void answerCursor() {
+    v.cursorPending = false;
+    ++v.cursorAnswers;
+    v.cursorRttMs =
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - cursorSent).count();
+    v.cursorErrorCode.clear();
+    v.cursorErrorReason.clear();
+    v.cursorError.clear();
+    ++v.changes;
+  }
+
+  void onCursor(const util::Json& j) {
+    Cursor c;
+    std::string err;
+    if (!Decode(j, c, err)) {
+      v.error = err;
+      return;
+    }
+    if (c.req >= 0 && c.req == v.cursorReq && v.cursorPending) answerCursor();
+    v.hasCursor = !c.clear;
+    if (!c.clear) v.cursorSession = c.session;
+    v.cursor = c;
+    ++v.cursorChanges;
+    ++v.changes;
+  }
+
   void onText(const std::string& text) {
     util::Json j;
     std::string type, err;
@@ -305,7 +333,8 @@ struct Client::Impl {
         v.error = err;
         return;
       }
-      if (st.session != v.session) newSession(st.session);
+      // service au repos sans session (rien enregistré depuis son lancement) : sondes déjà reçues gardées
+      if (!st.session.empty() && st.session != v.session) newSession(st.session);
       // produit recalculé (autre version du contenu) : ses lots sont de nouveau attendus depuis le seq 1
       for (const auto& p : st.products) {
         std::string& r = prevRev[p.id];
@@ -338,6 +367,8 @@ struct Client::Impl {
         v.sessionEnded = true;
         ++v.changes;
       }
+    } else if (type == "cursor") {
+      onCursor(j);
     } else if (type == "fetch_end") {
       FetchEnd fe;
       Decode(j, fe, err);
@@ -359,6 +390,13 @@ struct Client::Impl {
         v.state = LinkState::Incompatible;
         fail(v.error);
       }
+      if (e.req >= 0 && e.req == v.cursorReq && v.cursorPending) {  // demande cursor_at refusée (T16)
+        answerCursor();
+        v.cursorErrorCode = e.code;
+        v.cursorErrorReason = e.reason;
+        v.cursorError = e.message;
+        v.error.clear();  // réponse attendue, pas une panne
+      }
       if (e.req >= 0) {
         for (auto& kv : tracks)
           if (kv.second.fetchReq == e.req) kv.second.fetchReq = -1;
@@ -367,6 +405,17 @@ struct Client::Impl {
       }
     }
     // autres types (contacts…) : ignorés (§ 4.1)
+  }
+
+  // connexion perdue : curseur oublié (renvoyé au hello suivant), demande en cours sans réponse
+  void dropCursor() {
+    if (v.hasCursor) ++v.cursorChanges;
+    v.hasCursor = false;
+    v.cursor = Cursor();
+    if (v.cursorPending) {
+      answerCursor();
+      v.cursorErrorCode = "lost";
+    }
   }
 
   std::string helloText() {
@@ -467,6 +516,7 @@ struct Client::Impl {
         quit = stop;
         if (v.state != LinkState::Incompatible) v.state = LinkState::Disconnected;
         if (v.error.empty()) v.error = "connexion perdue";
+        dropCursor();
         ++v.changes;
       }
       if (quit || waitStop(o.retryMs)) break;
@@ -523,6 +573,24 @@ size_t Client::takeTiles(std::vector<TileBatch>& out) {
   out.clear();
   out.swap(d_->tq);
   return out.size();
+}
+
+int64_t Client::requestCursorAt(double lat, double lon, double radiusM, const std::string& session) {
+  std::lock_guard<std::mutex> lk(d_->m);
+  if (d_->stop || d_->v.state != LinkState::Connected) return -1;
+  CursorAt c;
+  c.req = d_->nextReq++;
+  c.lat = lat;
+  c.lon = lon;
+  c.radiusM = std::max(kCursorRadiusMin, std::min(kCursorRadiusMax, radiusM));
+  c.session = session;
+  d_->outbox.push_back(Encode(c));
+  d_->cursorSent = std::chrono::steady_clock::now();
+  d_->v.cursorReq = c.req;
+  d_->v.cursorPending = true;
+  ++d_->v.changes;
+  d_->cv.notify_all();
+  return c.req;
 }
 
 uint64_t Client::copy(uint64_t generation, size_t from, std::vector<LiveSounding>& out) const {

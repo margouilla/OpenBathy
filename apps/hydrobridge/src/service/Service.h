@@ -90,6 +90,8 @@ struct ServiceOptions {
   bathycore::net::HttpHandler http;               // pages HTTP sur le port du WebSocket (facultatif)
   CommandHandler commands;                        // autres messages (facultatif ; sinon `error` `refused`)
   std::function<void(uint64_t client)> onClientClosed;  // facultatif
+  // facultatif : client qui vient de recevoir son premier status après hello (fil du service ; T16 : dernier curseur)
+  std::function<void(uint64_t client)> onWelcome;
   // Rejeu servi : non nul ⇒ phrases lues par `replay` (connexions et brut inutilisés ; `raw.sessionId` : session
   // servie, tirée au hasard si vide ; journal dans `journalDir`, obligatoire) ; renvoi vers OpenCPN par `forward`
   // (connexions nommées comme `replay->sources`)

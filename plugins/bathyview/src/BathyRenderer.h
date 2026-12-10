@@ -92,10 +92,18 @@ class BathyRenderer {
     uint32_t bg = 0;   // couleur du fond (RGBA)
     bool top = true;   // en haut au centre (les uns sous les autres), sinon en bas à gauche (inutilisé)
   };
+  // Curseur de l'échogramme de HydroBridge (T16, A-VALIDER Q53 a) : cercle et croix magenta à halo blanc au ping,
+  // étiquette sur fond sombre à sa droite
+  struct LiveMark {
+    double lat = 0, lon = 0;
+    wxString label;
+  };
   void RenderLiveGL(PlugIn_ViewPort* vp, const std::vector<bathycore::c2::LiveSounding>& pts,
-                    const pd::ColorRamp& ramp, const std::vector<LiveNote>& notes, int fontSize);
+                    const pd::ColorRamp& ramp, const std::vector<LiveNote>& notes, int fontSize,
+                    const LiveMark* mark = nullptr);
   void RenderLiveDC(wxDC& dc, PlugIn_ViewPort* vp, const std::vector<bathycore::c2::LiveSounding>& pts,
-                    const pd::ColorRamp& ramp, const std::vector<LiveNote>& notes, int fontSize);
+                    const pd::ColorRamp& ramp, const std::vector<LiveNote>& notes, int fontSize,
+                    const LiveMark* mark = nullptr);
   // Position du curseur pour l'étiquette de lecture (on=false : masquée)
   void SetCursor(bool on, double lat, double lon) { m_curOn = on; m_curLat = lat; m_curLon = lon; }
   // couches ajoutées / retirées ; la vue adoptée (AdoptPending) garde ses textures et isobathes

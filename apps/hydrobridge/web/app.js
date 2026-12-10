@@ -153,7 +153,7 @@
       connected = true;
       everConnected = true;
       send({ type: 'hello', proto: '2.0', from: 'page', version: '1', client: clientId,
-             subscribe: ['status', 'state', 'config'] });
+             subscribe: ['status', 'state', 'config', 'cursor'] });
       const token = load(TOKEN_KEY);
       const after = () => {
         refreshWho();
@@ -177,6 +177,7 @@
       if (m.type === 'state') onState(m);
       else if (m.type === 'log') { log.push(m); if (log.length > 200) log.shift(); renderLog(); }
       else if (m.type === 'config') onConfig(m);
+      else if (m.type === 'cursor') echoShared(m);
     };
     ws.onclose = () => {
       connected = false;
@@ -920,9 +921,12 @@
   // du journal entier (glisser), molette ou pincement pour zoomer, flèches pour avancer d'un écran, clic = curseur.
   const ECHO_PAL_KEY = 'hydrobridge.echo.palette';
   const ECHO_ORDER = [0, 1, 2, 5, 3, 4];
+  // Curseur partagé avec la carte de BathyView (T16, A-VALIDER Q53) : un curseur demandé depuis la carte (origin
+  // « map ») est suivi (journal choisi, vue centrée sur le ping) si l'onglet est ouvert, sinon gardé pour sa prochaine
+  // ouverture ; les curseurs posés dans d'autres pages sont ignorés.
   const echo = { sessions: [], session: '', logs: [], log: '', info: null, t0: 0, t1: 0, msg: '', loaded: false,
                  pal: load(ECHO_PAL_KEY) === 'gray' ? 'gray' : 'amber', lines: true, cursor: null, bands: [],
-                 timer: null, built: false, opened: false };
+                 timer: null, built: false, opened: false, mapCursor: null, follow: null };
 
   function echoChanName(c) {
     return { 0: T('Primaire'), 1: T('Secondaire'), 2: T('DownScan'), 3: T('Latéral bâbord'), 4: T('Latéral tribord'),
@@ -958,6 +962,12 @@
   function echoOpen() {
     echo.opened = true;
     if (!connected) { echoRender(); return; }
+    if (echo.mapCursor) {  // curseur venu de la carte : sa session et son journal
+      echo.follow = echo.mapCursor;
+      echo.mapCursor = null;
+      echo.session = echo.follow.session;
+      echo.log = echo.follow.log;
+    }
     call('sonar_logs', { session: echo.session }).then((r) => {
       if (r.type !== 'sonar_logs') { echo.msg = r.message || ''; echoRender(); return; }
       echo.loaded = true;
@@ -965,6 +975,8 @@
       echo.session = r.session || '';
       echo.logs = r.logs || [];
       echo.msg = '';
+      if (echo.follow && (echo.follow.session !== echo.session || !echo.logs.some((l) => l.id === echo.follow.log && l.found)))
+        echo.follow = null;
       const keep = echo.logs.find((l) => l.id === echo.log && l.found);
       const first = echo.logs.find((l) => l.found);
       if (!keep) echo.info = null;
@@ -990,7 +1002,32 @@
       }
       echo.built = false;
       echoRender();
+      if (echo.follow && echo.follow.log === r.log) { const f = echo.follow; echo.follow = null; echoApply(f); }
     });
+  }
+
+  // Curseur poussé par HydroBridge (message « cursor ») : seuls ceux de la carte sont suivis
+  function echoShared(m) {
+    if (m.clear) { echo.mapCursor = null; return; }
+    if (m.origin !== 'map') return;
+    echo.mapCursor = m;
+    if (tab !== 'echogram') return;  // appliqué à la prochaine ouverture de l'onglet
+    if (echo.info && echo.session === m.session && echo.info.log === m.log && echo.built) {
+      echo.mapCursor = null;
+      echoApply(m);
+    } else {
+      echoOpen();
+    }
+  }
+  // Vue centrée sur le ping du curseur (largeur gardée), curseur posé
+  function echoApply(m) {
+    if (!echo.info) return;
+    const span = echo.t1 - echo.t0;
+    echo.t0 = m.t_log_us - span / 2;
+    echo.t1 = echo.t0 + span;
+    echo.cursor = { t: m.t_log_us, chan: m.chan, info: m };
+    echoDraw(false);
+    echoCursorText();
   }
 
   // voies dans l'ordre des bandes, avec leur ordonnée (profondeur sous le transducteur ; latéral : distance signée)
@@ -1268,7 +1305,15 @@
     rows.push([T('Fréquence'), r.f_khz !== null ? numFmt(r.f_khz) + ' ' + T('kHz') : '—']);
     rows.push([T('Portée'), numFmt(r.upper_m, 1) + ' → ' + numFmt(r.lower_m, 1) + ' m · ' + F(T('{0} échantillons'), r.samples)]);
     rows.push([T('Ping'), echoChanName(r.chan) + ' · n° ' + r.ping]);
-    box.replaceChildren(kv(rows));
+    if (r.origin === 'map' && r.distance_m !== undefined)
+      rows.push([T('Carte'), F(T('ping le plus proche du point choisi dans BathyView, à {0} m'), numFmt(r.distance_m, 1))]);
+    const clear = el('button', { type: 'button', onclick: () => {
+      echo.cursor = null;
+      echoDraw(false);
+      echoCursorText();
+      call('cursor_clear');
+    } }, T('Retirer le curseur'));
+    box.replaceChildren(kv(rows), el('div', { class: 'bar' }, clear));
   }
 
   // Barre de temps du journal entier : fenêtre visible (glisser), clic = centrer

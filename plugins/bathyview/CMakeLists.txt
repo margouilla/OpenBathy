@@ -96,7 +96,7 @@ add_library(pd_core STATIC
   src/core/GeoTiff.cpp src/core/Imagery.cpp src/core/SideScan.cpp
   src/core/Refmar.cpp src/core/TideGauge.cpp src/core/NoaaCoops.cpp src/core/Catalog.cpp
   src/core/NetCdf.cpp src/core/NcConvert.cpp src/core/TideUnits.cpp src/core/LiveGrid.cpp
-  src/core/HbjCloud.cpp src/core/BottomLayers.cpp)
+  src/core/HbjCloud.cpp src/core/BottomLayers.cpp src/core/LiveCursor.cpp)
 target_include_directories(pd_core PUBLIC src)
 # catalogue des données externes intégré (data/catalog.json -> tableau d'octets)
 file(READ ${CMAKE_CURRENT_SOURCE_DIR}/data/catalog.json PD_CATALOG_HEX HEX)

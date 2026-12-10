@@ -99,4 +99,15 @@ bool RenderEchogram(SonarLog& log, const EchogramRequest& rq, EchogramImage& out
 // Ping de la voie le plus proche de l'heure t (EchoTimeUs) : indice dans log.Frames(), -1 si la voie est absente
 long long EchoNearestFrame(const SonarLog& log, uint16_t channel, int64_t tUs);
 
+// Point d'une route de pings (T16 : curseur partagé avec la carte) : heure du journal (µs), position WGS84 (degrés)
+struct EchoRoutePoint {
+  int64_t tUs = 0;
+  double lat = 0, lon = 0;
+};
+// Point de la route le plus proche de (lat, lon) : indice, -1 si la route est vide ou si aucun point n'est à moins de
+// `maxM` mètres ; `distM` : distance (plan local, mètres par degré de libs/sonar). Points de position non finie
+// ignorés. À égalité de distance : le premier.
+long long EchoNearestPosition(const std::vector<EchoRoutePoint>& route, double lat, double lon, double maxM,
+                              double& distM);
+
 }  // namespace bathycore::sonar

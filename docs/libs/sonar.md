@@ -160,7 +160,9 @@ DownScan 0,84 (`bi`) ; pente selon la profondeur non significative (HydroSim n'a
 - `EchoPaletteRgb` : 253 couleurs (gris, ambre, nuit : rouge seul) ; `util::EncodePngIndexed` en fait un PNG.
 - Refus (`err` traduit) : demande invalide, voie absente du journal.
 - `EchogramChannels` : voies présentes (pings, heures, portée, fréquence, échantillons, intervalle médian) ;
-  `EchoNearestFrame` : trame la plus proche d'une heure (curseur).
+  `EchoNearestFrame` : trame la plus proche d'une heure (curseur) ; `EchoNearestPosition` (T16) : point d'une
+  route de pings (`EchoRoutePoint` : heure, position) le plus proche d'une position, à moins d'un rayon (plan local,
+  111 194,93 m par degré ; antiméridien ; positions non finies ignorées) : ping désigné sur la carte de BathyView.
 
 Mesures (PC, MSVC x64) : 1600 × 300 pixels d'un journal de 615 pings par voie, 9 ms (journal entier, 615 pings lus)
 ou 2 ms (10 s).
@@ -226,5 +228,5 @@ trouvé : variable CMake `OPENBATHY_HYDROSIM`, sinon dossier `HydroSim` voisin d
 
 Plan et découpage : tâche T14, section « Plan ». En bref : lecteur unique `SonarLog` ping par ping (T14b, fait),
 recalage journal ↔ navigation (T14c, fait), mosaïque avec la navigation de HydroBridge (T14d, fait), tuiles `tiles` vers
-BathyView (T14e, fait), attributs de fond `bi`, `e1`, `e2` (T14f, fait), échogramme (T14g, fait). Proposé ensuite :
-curseur partagé avec la carte de BathyView (conception § 13 point 7).
+BathyView (T14e, fait), attributs de fond `bi`, `e1`, `e2` (T14f, fait), échogramme (T14g, fait), curseur partagé
+avec la carte de BathyView (T16, fait : `EchoNearestPosition`).

@@ -2288,3 +2288,93 @@ session, sur cette machine ; elle n'est envoyée nulle part.
 
 **Réponse de l'auteur (2026-12-10) à Q52** : oui aux recommandations — a 1, b gardé, c 1, d gardé, e gardé, f 1
 (lecture libre), g gardé, h 1, i gardé, j gardé, k curseur partagé à faire avec la suite de la V2. Rien à changer.
+
+## Q53 — 2026-12-10 — T16 : curseur partagé entre l'échogramme de HydroBridge et la carte de BathyView (§ 6.2, points 1, 4 et 5)
+
+Le curseur de l'onglet « Échogramme » (Q52 e) apparaît maintenant sur la carte de BathyView, et un clic droit sur la
+carte place le curseur de l'échogramme sur le ping le plus proche (contrat C2 v0.20 : messages `cursor` et
+`cursor_at`). Mesures (PC, HydroBridge et client sur la même machine, journal HydroSim de 615 pings) : clic dans la
+page → curseur reçu par le client de la carte **1,0 ms** ; demande de la carte → réponse **0,8 à 1,3 ms**, curseur
+reçu par la page 1,3 ms ; route d'un journal calculée en 0,1 ms. À ce délai s'ajoute le redessin d'OpenCPN (minuteur
+de BathyView : 250 ms au plus). Ce qui suit est visible ; j'ai appliqué mes recommandations pour avancer, tout se
+change sans toucher aux messages.
+
+**a) Forme du curseur sur la carte.**
+  1. **Cercle (rayon 9 pixels) et croix magenta à halo blanc** au ping, étiquette sur fond sombre à sa droite :
+     « Échogramme 10:01:45 UTC · 12,4 m » ; heure du journal s'il n'y a pas de recalage (« 10:01:45 (heure du
+     journal) ») ; « · position du journal » si la navigation de HydroBridge n'a pas servi ; « · SIMULATION » si le
+     journal est simulé (appliqué). Le magenta ne se confond ni avec les palettes de profondeur ni avec l'imagerie.
+  2. Comme 1, plus un trait court dans le sens de la route.
+  3. Simple point, sans étiquette.
+  Recommandation : 1.
+
+**b) Depuis la carte : outil ou menu.**
+  1. **Entrée du menu du clic droit « Échogramme : ping le plus proche »**, visible seulement quand BathyView est
+     connecté à HydroBridge (appliqué). Rayon de recherche : 24 pixels à l'échelle de la carte, de 2 à 2 000 m.
+  2. Bouton « curseur » dans la barre d'outils, puis clic gauche sur la carte.
+  3. Clic gauche avec une touche (Maj + clic).
+  Recommandation : 1 (rien de nouveau dans la barre d'outils, pas de conflit avec les clics d'OpenCPN).
+
+**c) Comportement de la page de l'échogramme.**
+  1. **Un curseur venu de la carte est suivi** si l'onglet « Échogramme » est ouvert : session et journal choisis
+     si besoin, vue centrée sur le ping (largeur de la vue gardée), curseur posé, ligne « Carte : ping le plus proche
+     du point choisi dans BathyView, à 2,0 m » ; onglet fermé : gardé et appliqué à la prochaine ouverture de
+     l'onglet (la page ne change pas d'onglet d'elle-même). Les curseurs posés par **d'autres pages** sont ignorés
+     (deux personnes ne se disputent pas la vue). Bouton **« Retirer le curseur »** sous l'encadré : retire le
+     curseur partout (carte comprise) (appliqué).
+  2. La page suit aussi les curseurs des autres pages.
+  3. La page passe d'elle-même à l'onglet « Échogramme » quand la carte demande un ping.
+  Recommandation : 1.
+
+**d) La carte suit-elle le curseur ?**
+  1. **Non** : la carte ne se déplace jamais ; si le ping est hors de l'écran, le marqueur n'est simplement pas vu
+     (appliqué).
+  2. Carte recentrée quand le ping est hors de l'écran.
+  3. Réglage « Centrer la carte sur le curseur de l'échogramme ».
+  Recommandation : 1 (on peut naviguer avec OpenCPN pendant qu'un équipier relit l'échogramme) ; 3 si vous relisez
+  surtout seul, à terre.
+
+**e) Accès.**
+  1. **Lecture libre**, comme l'échogramme (Q52 f) et `fetch` (Q24) : tout appareil du réseau du bord peut poser,
+     demander ou retirer le curseur ; rien ne se configure ni ne s'enregistre par là (appliqué).
+  2. Poser et retirer le curseur réservés aux appareils appairés (BathyView devrait alors s'appairer, ce qu'il ne
+     fait jamais aujourd'hui).
+  Recommandation : 1.
+
+**f) Abonnement de BathyView.**
+  1. **Toujours abonné** quand le direct est activé ; pas de réglage (appliqué).
+  2. Case « Curseur de l'échogramme » dans les réglages du direct de BathyView.
+  Recommandation : 1 (rien ne s'affiche tant que personne ne pose de curseur).
+
+**g) Durée du marqueur.**
+  1. **Tant que la connexion dure** ; retiré par le bouton de la page, ou quand la connexion est perdue (HydroBridge
+     le renvoie à la reconnexion) ; dernier curseur gardé en mémoire par HydroBridge seulement (perdu à son
+     redémarrage) (appliqué).
+  2. Comme 1, plus une entrée « Masquer le curseur de l'échogramme » dans le menu du clic droit de BathyView
+     (masqué sur cette carte seulement).
+  Recommandation : 1 ; 2 si le marqueur gêne en navigation.
+
+**h) Réponse sans ping.** Bandeau en haut de la carte pendant 5 s : « Échogramme : aucun ping à moins de 60 m »,
+« Échogramme : aucun journal relu par HydroBridge », « Échogramme : HydroBridge trop ancien pour cette demande »,
+« Échogramme : HydroBridge non connecté », « Échogramme : demande refusée (…) ».
+  Recommandation : garder ainsi.
+
+**i) Textes ajoutés** (décidés par moi ; anglais et russe faits) : BathyView « Échogramme : ping le plus proche »,
+l'étiquette du point a et les bandeaux du point h ; page de HydroBridge « Carte », « ping le plus proche du point
+choisi dans BathyView, à {0} m », « Retirer le curseur » ; messages du service « aucun journal relu », « aucun ping à
+moins de {0} m », « demande de curseur invalide ». À changer si un mot ne vous convient pas.
+
+**j) Mode nuit.** Le marqueur et son étiquette gardent leurs couleurs de jour dans BathyView : les couleurs de nuit de
+BathyView sont réservées à votre session à part (mémoire « BathyView night colors »). La page de HydroBridge suit
+déjà le mode nuit (trait du curseur rouge).
+
+**k) Raspberry Pi** (estimation, non mesuré). Le calcul d'une route est linéaire : 615 pings en 0,1 ms sur PC, donc
+un journal d'une heure (≈ 50 000 pings par voie) ≈ 10 ms sur PC et 50 à 100 ms sur un Raspberry Pi 4 (5 à 10 fois
+plus lent), une seule fois par journal ; ensuite la recherche ≈ 1 à 5 ms. Sur le réseau du bord en Wi-Fi, ajouter
+5 à 30 ms d'aller-retour. **Première demande sur un journal jamais ouvert** : HydroBridge vérifie d'abord son
+empreinte SHA-256 (comme l'onglet « Échogramme ») : environ 2 s par Go sur PC, 5 à 10 s par Go sur Raspberry Pi 4.
+Reste à faire par l'auteur, quand il le pourra : relire un journal sur le Raspberry Pi et noter dans le journal
+d'OpenCPN (opencpn.log) la ligne « BathyView : curseur de l'échogramme, réponse de HydroBridge en … ms ».
+
+- **Recommandation d'ensemble** : a 1, b 1, c 1, d 1, e 1, f 1, g 1, h gardé, i noté, j session de nuit à part,
+  k mesure à faire sur le Raspberry Pi.

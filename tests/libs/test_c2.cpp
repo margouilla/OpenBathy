@@ -18,6 +18,9 @@
 // 2. WebSocket : serveur et client de libs/net en local (texte, binaire, gros message, fermeture par le serveur).
 // 3. Client du direct face à un faux HydroBridge : hello, status, trou de seq → fetch, rejeu, fetch_end avec trou
 //    restant (perdu), lots refusés, reconnexion → resume, nouvelle session, version incompatible, mémoire bornée.
+// 4. Curseur partagé (T16, contrat v0.20) : cursor et cursor_at écrits puis relus, refus (position, rayon) ; client :
+//    abonnement « cursor », curseur poussé gardé, effacé, demande cursor_at et sa réponse (curseur ou erreur), oubli à
+//    la déconnexion.
 // Sondes inventées pour l'essai (aucune donnée réelle).
 
 #include "bathycore/c2/Client.h"
@@ -855,6 +858,207 @@ int TestTilesClient() {
   return 0;
 }
 
+// ---------------------------------------------------------------- 4. curseur partagé (T16)
+Cursor MakeCursor() {
+  Cursor c;
+  c.origin = "echogram";
+  c.session = "2026-11-26_1000";
+  c.log = "hds_SIMULATION";
+  c.file = "hds.sl2";
+  c.channel = 0;
+  c.chan = 0;
+  c.ping = 312;
+  c.tLogUs = 1795687305120000LL;
+  c.tGnssUs = 1795687305318000LL;
+  c.alignment = "depth";
+  c.positionSource = "hydrobridge";
+  c.lat = 48.380123456;
+  c.lon = -4.492314567;
+  c.transducer = true;
+  c.depthM = 12.4321;
+  c.pickM = 12.38;
+  c.fKHz = 200;
+  c.upperM = 0;
+  c.lowerM = 30.5;
+  c.samples = 1500;
+  c.hasSimulated = true;
+  c.simulated = true;
+  return c;
+}
+
+int TestCursorMessages() {
+  std::string err, type;
+  bool major = false;
+  Json j;
+  const Cursor c = MakeCursor();
+  const std::string t = Encode(c);
+  std::printf("cursor : %s\n", t.c_str());
+  CHECK(ParseEnvelope(t, j, type, major, err) && type == "cursor" && major);
+  Cursor b;
+  CHECK(Decode(j, b, err));
+  CHECK(!b.clear && b.origin == "echogram" && b.session == c.session && b.log == c.log && b.file == "hds.sl2");
+  CHECK(b.channel == 0 && b.chan == 0 && b.ping == 312 && b.tLogUs == c.tLogUs && b.tGnssUs == c.tGnssUs);
+  CHECK(b.alignment == "depth" && b.positionSource == "hydrobridge" && b.transducer && b.hasPosition());
+  CHECK(std::fabs(b.lat - c.lat) < 1e-9 && std::fabs(b.lon - c.lon) < 1e-9);
+  CHECK(std::fabs(b.depthM - 12.432) < 1e-9 && std::fabs(b.lowerM - 30.5) < 1e-12 && b.samples == 1500);
+  CHECK(b.hasSimulated && b.simulated && b.req < 0 && !std::isfinite(b.distanceM));
+  // inconnues : null ; réponse à cursor_at : req et distance
+  Cursor u = MakeCursor();
+  u.tGnssUs = -1;
+  u.positionSource = "pending";
+  u.lat = u.lon = kNaN;
+  u.depthM = u.pickM = kNaN;
+  u.origin = "map";
+  u.req = 7;
+  u.distanceM = 3.14159;
+  const std::string tu = Encode(u);
+  CHECK(tu.find("\"t_gnss_us\":null") != std::string::npos && tu.find("\"lat\":null") != std::string::npos);
+  CHECK(tu.find("\"depth_m\":null") != std::string::npos && tu.find("\"distance_m\":3.14") != std::string::npos);
+  CHECK(ParseEnvelope(tu, j, type, major, err) && Decode(j, b, err));
+  CHECK(b.req == 7 && b.origin == "map" && b.tGnssUs == -1 && !b.hasPosition() && b.positionSource == "pending");
+  CHECK(!std::isfinite(b.depthM) && std::fabs(b.distanceM - 3.14) < 1e-12);
+  // effacement
+  Cursor clr;
+  clr.clear = true;
+  CHECK(Encode(clr) == "{\"type\":\"cursor\",\"proto\":\"2.0\",\"clear\":true}");
+  CHECK(ParseEnvelope(Encode(clr), j, type, major, err) && Decode(j, b, err) && b.clear);
+  // refus : sans journal, position hors limites ou à moitié connue
+  const char* bad[] = {
+      R"({"type":"cursor","proto":"2.0","session":"s","ping":1,"t_log_us":5})",
+      R"({"type":"cursor","proto":"2.0","session":"s","log":"l","ping":1,"t_log_us":5,"position":{"lat":95,"lon":0}})",
+      R"({"type":"cursor","proto":"2.0","session":"s","log":"l","ping":1,"t_log_us":5,"position":{"lat":45,"lon":null}})",
+      R"({"type":"cursor","proto":"2.0","session":"s","log":"l","ping":-1,"t_log_us":5})",
+      R"({"type":"cursor","proto":"2.0","session":"s","log":"l","ping":1,"t_log_us":5,"depth_m":"x"})"};
+  for (const char* x : bad) {
+    CHECK(ParseEnvelope(x, j, type, major, err));
+    CHECK(!Decode(j, b, err));
+  }
+  // cursor_at
+  CursorAt a;
+  a.req = 12;
+  a.lat = 48.3801;
+  a.lon = -4.4923;
+  a.radiusM = 60.004;
+  a.session = "2026-11-26_1000";
+  const std::string ta = Encode(a);
+  std::printf("cursor_at : %s\n", ta.c_str());
+  CHECK(ParseEnvelope(ta, j, type, major, err) && type == "cursor_at");
+  CursorAt a2;
+  CHECK(Decode(j, a2, err) && a2.req == 12 && std::fabs(a2.lat - a.lat) < 1e-12 && std::fabs(a2.radiusM - 60) < 1e-12);
+  CHECK(a2.session == a.session);
+  const char* badAt[] = {R"({"type":"cursor_at","proto":"2.0","req":1,"lat":91,"lon":0,"radius_m":10})",
+                         R"({"type":"cursor_at","proto":"2.0","req":1,"lat":45,"lon":-181,"radius_m":10})",
+                         R"({"type":"cursor_at","proto":"2.0","req":1,"lat":45,"lon":0,"radius_m":0.1})",
+                         R"({"type":"cursor_at","proto":"2.0","req":1,"lat":45,"lon":0,"radius_m":6000})",
+                         R"({"type":"cursor_at","proto":"2.0","req":1,"lat":45,"lon":0})"};
+  for (const char* x : badAt) {
+    CHECK(ParseEnvelope(x, j, type, major, err));
+    CHECK(!Decode(j, a2, err));
+  }
+  // erreur avec motif (not_found)
+  Error e;
+  e.code = "not_found";
+  e.message = "aucun ping à moins de 60 m";
+  e.req = 12;
+  e.reason = "no_ping";
+  Error e2;
+  CHECK(ParseEnvelope(Encode(e), j, type, major, err) && Decode(j, e2, err) && e2.reason == "no_ping" && e2.req == 12);
+  // status d'un service au repos qui n'a rien enregistré : sans session, accepté (curseur sans enregistrement) ;
+  // sans session hors repos : refusé
+  {
+    Status st;
+    st.hbVersion = "0.1.0";
+    st.host = "essai";
+    Status back;
+    CHECK(ParseEnvelope(Encode(st), j, type, major, err) && Decode(j, back, err) && back.session.empty());
+    st.state = "live";
+    CHECK(ParseEnvelope(Encode(st), j, type, major, err) && !Decode(j, back, err));
+  }
+  std::printf("Messages du curseur : OK\n");
+  return 0;
+}
+
+int TestCursorClient() {
+  FakeHb hb;
+  std::string err;
+  CHECK(hb.start(err));
+  const std::string S1 = "11111111-0000-4000-8000-000000000000";
+  Client cl;
+  ClientOptions o;
+  o.host = "127.0.0.1";
+  o.port = hb.srv.port();
+  o.version = "essai";
+  o.clientId = "cccccccc-0000-4000-8000-000000000000";
+  o.retryMs = 200;
+  o.subscribe = {"status", "soundings", "journal", "tiles", "cursor"};
+  CHECK(cl.requestCursorAt(48, -4, 50) == -1);  // pas encore connecté
+  cl.start(o);
+  std::string msg, type;
+  Json j;
+  bool major = false;
+  CHECK(hb.wait(1, msg));
+  Hello h;
+  CHECK(ParseEnvelope(msg, j, type, major, err) && Decode(j, h, err) && h.subscribe.back() == "cursor");
+  hb.send(StatusText(S1));
+  CHECK(WaitFor([&] { return cl.view().state == LinkState::Connected; }));
+  CHECK(!cl.view().hasCursor);
+
+  // curseur poussé (clic dans la page), puis effacé
+  hb.send(Encode(MakeCursor()));
+  CHECK(WaitFor([&] { return cl.view().hasCursor; }));
+  ClientView v = cl.view();
+  CHECK(v.cursor.ping == 312 && v.cursor.origin == "echogram" && v.cursorSession == "2026-11-26_1000");
+  const uint64_t ch0 = v.cursorChanges;
+  Cursor clr;
+  clr.clear = true;
+  hb.send(Encode(clr));
+  CHECK(WaitFor([&] { return !cl.view().hasCursor; }));
+  CHECK(cl.view().cursorChanges == ch0 + 1 && cl.view().cursorSession == "2026-11-26_1000");
+
+  // demande de la carte → curseur avec req
+  const int64_t r1 = cl.requestCursorAt(48.3801, -4.4923, 1e6, "2026-11-26_1000");  // rayon borné à 5 km
+  CHECK(r1 > 0 && cl.view().cursorPending);
+  CHECK(hb.wait(2, msg));
+  CursorAt a;
+  CHECK(ParseEnvelope(msg, j, type, major, err) && type == "cursor_at" && Decode(j, a, err));
+  CHECK(a.req == r1 && std::fabs(a.radiusM - kCursorRadiusMax) < 1e-9 && a.session == "2026-11-26_1000");
+  Cursor rep = MakeCursor();
+  rep.origin = "map";
+  rep.req = a.req;
+  rep.distanceM = 2.5;
+  hb.send(Encode(rep));
+  CHECK(WaitFor([&] { return !cl.view().cursorPending; }));
+  v = cl.view();
+  CHECK(v.hasCursor && v.cursor.origin == "map" && v.cursorAnswers == 1 && v.cursorErrorCode.empty());
+  CHECK(std::isfinite(v.cursorRttMs) && v.cursorRttMs >= 0 && std::fabs(v.cursor.distanceM - 2.5) < 1e-12);
+  std::printf("aller-retour cursor_at (faux service, boucle locale) : %.2f ms\n", v.cursorRttMs);
+
+  // demande refusée : not_found / no_ping ; l'erreur ne reste pas comme panne de la connexion
+  const int64_t r2 = cl.requestCursorAt(10, 10, 20);
+  CHECK(hb.wait(3, msg));
+  Error e;
+  e.code = "not_found";
+  e.message = "aucun ping à moins de 20 m";
+  e.req = r2;
+  e.reason = "no_ping";
+  hb.send(Encode(e));
+  CHECK(WaitFor([&] { return !cl.view().cursorPending; }));
+  v = cl.view();
+  CHECK(v.cursorErrorCode == "not_found" && v.cursorErrorReason == "no_ping" && v.cursorAnswers == 2);
+  CHECK(v.hasCursor && v.error.empty());  // le curseur précédent reste
+
+  // déconnexion : curseur oublié, demande en cours close (« lost ») ; reconnexion : hello avec « cursor »
+  cl.requestCursorAt(10, 10, 20);
+  CHECK(hb.wait(4, msg));
+  hb.srv.close(hb.client);
+  CHECK(WaitFor([&] { return !cl.view().hasCursor && !cl.view().cursorPending; }));
+  CHECK(cl.view().cursorErrorCode == "lost");
+  CHECK(hb.wait(5, msg) && msg.find("\"cursor\"") != std::string::npos);
+  cl.stop();
+  std::printf("Client et curseur : OK\n");
+  return 0;
+}
+
 }  // namespace
 
 int main() {
@@ -866,6 +1070,8 @@ int main() {
   if (TestClient()) return 1;
   if (TestTilesMessages()) return 1;
   if (TestTilesClient()) return 1;
+  if (TestCursorMessages()) return 1;
+  if (TestCursorClient()) return 1;
   std::printf("c2 : tous les essais réussis\n");
   return 0;
 }

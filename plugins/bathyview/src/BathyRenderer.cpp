@@ -1875,8 +1875,13 @@ void ProjectLive(PlugIn_ViewPort* vp, const std::vector<bathycore::c2::LiveSound
 }
 }  // namespace
 
+// Marqueur du curseur de l'échogramme (T16) : rayon du cercle, bras de la croix (pixels)
+constexpr float kMarkR = 9.f, kMarkIn = 4.f, kMarkOut = 15.f;
+const uint32_t kMarkInk = RGBA(225, 0, 170);  // magenta : distinct des palettes de profondeur et d'imagerie
+
 void BathyRenderer::RenderLiveGL(PlugIn_ViewPort* vp, const std::vector<bathycore::c2::LiveSounding>& pts,
-                                 const pd::ColorRamp& ramp, const std::vector<LiveNote>& notes, int fontSize) {
+                                 const pd::ColorRamp& ramp, const std::vector<LiveNote>& notes, int fontSize,
+                                 const LiveMark* mark) {
   std::vector<LiveDot> dots;
   ProjectLive(vp, pts, ramp, dots);
   GLHostState hostState(vp->pix_width, vp->pix_height);
@@ -1908,6 +1913,51 @@ void BathyRenderer::RenderLiveGL(PlugIn_ViewPort* vp, const std::vector<bathycor
     }
     glPointSize(1.f);
   }
+  if (mark) {  // curseur de l'échogramme (T16)
+    wxPoint2DDouble p;
+    GetDoubleCanvasPixLL(vp, &p, mark->lat, mark->lon);
+    const float x = static_cast<float>(p.m_x), y = static_cast<float>(p.m_y);
+    if (x > -100 && y > -100 && x < vp->pix_width + 100 && y < vp->pix_height + 100) {
+      for (int pass = 0; pass < 2; ++pass) {  // halo blanc, puis magenta
+        if (pass == 0) {
+          glLineWidth(5.f);
+          glColor4f(1, 1, 1, 0.9f);
+        } else {
+          glLineWidth(2.f);
+          glColor4f(R_(kMarkInk) / 255.f, G_(kMarkInk) / 255.f, B_(kMarkInk) / 255.f, 1);
+        }
+        glBegin(GL_LINE_LOOP);
+        for (int k = 0; k < 32; ++k) {
+          const double a = k * 2 * M_PI / 32;
+          glVertex2f(x + kMarkR * static_cast<float>(std::cos(a)), y + kMarkR * static_cast<float>(std::sin(a)));
+        }
+        glEnd();
+        glBegin(GL_LINES);
+        glVertex2f(x - kMarkOut, y); glVertex2f(x - kMarkIn, y);
+        glVertex2f(x + kMarkIn, y); glVertex2f(x + kMarkOut, y);
+        glVertex2f(x, y - kMarkOut); glVertex2f(x, y - kMarkIn);
+        glVertex2f(x, y + kMarkIn); glVertex2f(x, y + kMarkOut);
+        glEnd();
+      }
+      glLineWidth(1.f);
+      if (!mark->label.empty()) {
+        BuildGlyphs(fontSize);
+        const float w = GLTextWidth(mark->label, 1.f) + 12, h = static_cast<float>(m_glyphs->lineH) + 6;
+        const float bx = x + kMarkOut + 4, by = y - h / 2;
+        glColor4f(0.1f, 0.1f, 0.12f, 0.8f);
+        glBegin(GL_QUADS);
+        glVertex2f(bx, by); glVertex2f(bx + w, by); glVertex2f(bx + w, by + h); glVertex2f(bx, by + h);
+        glEnd();
+        glEnable(GL_TEXTURE_2D);
+        glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+        glColor4f(1, 1, 1, 1);
+        m_glLight = true;
+        DrawGLText(bx + w / 2, by + h / 2, mark->label, 1.f, true);
+        m_glLight = false;
+        glDisable(GL_TEXTURE_2D);
+      }
+    }
+  }
   if (!notes.empty()) {
     glEnable(GL_TEXTURE_2D);
     glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
@@ -1934,7 +1984,8 @@ void BathyRenderer::RenderLiveGL(PlugIn_ViewPort* vp, const std::vector<bathycor
 }
 
 void BathyRenderer::RenderLiveDC(wxDC& dc, PlugIn_ViewPort* vp, const std::vector<bathycore::c2::LiveSounding>& pts,
-                                 const pd::ColorRamp& ramp, const std::vector<LiveNote>& notes, int fontSize) {
+                                 const pd::ColorRamp& ramp, const std::vector<LiveNote>& notes, int fontSize,
+                                 const LiveMark* mark) {
   std::vector<LiveDot> dots;
   ProjectLive(vp, pts, ramp, dots);
   const wxColour ink(R_(kInk), G_(kInk), B_(kInk));
@@ -1953,6 +2004,33 @@ void BathyRenderer::RenderLiveDC(wxDC& dc, PlugIn_ViewPort* vp, const std::vecto
       dc.SetPen(*wxTRANSPARENT_PEN);
       dc.SetBrush(wxBrush(c));
       dc.DrawRectangle(x - 2, y - 2, 4, 4);
+    }
+  }
+  if (mark) {  // curseur de l'échogramme (T16)
+    wxPoint2DDouble p;
+    GetDoubleCanvasPixLL(vp, &p, mark->lat, mark->lon);
+    const int x = static_cast<int>(std::lround(p.m_x)), y = static_cast<int>(std::lround(p.m_y));
+    const int r = static_cast<int>(kMarkR), in = static_cast<int>(kMarkIn), out = static_cast<int>(kMarkOut);
+    if (x > -100 && y > -100 && x < vp->pix_width + 100 && y < vp->pix_height + 100) {
+      dc.SetBrush(*wxTRANSPARENT_BRUSH);
+      for (int pass = 0; pass < 2; ++pass) {
+        dc.SetPen(pass == 0 ? wxPen(*wxWHITE, 5) : wxPen(wxColour(R_(kMarkInk), G_(kMarkInk), B_(kMarkInk)), 2));
+        dc.DrawCircle(x, y, r);
+        dc.DrawLine(x - out, y, x - in, y);
+        dc.DrawLine(x + in, y, x + out, y);
+        dc.DrawLine(x, y - out, x, y - in);
+        dc.DrawLine(x, y + in, x, y + out);
+      }
+      if (!mark->label.empty()) {
+        dc.SetFont(wxFont(fontSize, wxFONTFAMILY_SWISS, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL));
+        const wxSize t = dc.GetTextExtent(mark->label);
+        const int bx = x + out + 4, by = y - (t.y + 6) / 2;
+        dc.SetPen(*wxTRANSPARENT_PEN);
+        dc.SetBrush(wxBrush(wxColour(25, 25, 30)));
+        dc.DrawRectangle(bx, by, t.x + 12, t.y + 6);
+        dc.SetTextForeground(*wxWHITE);
+        dc.DrawText(mark->label, bx + 6, by + 3);
+      }
     }
   }
   if (notes.empty()) return;

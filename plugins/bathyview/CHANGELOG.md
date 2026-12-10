@@ -81,6 +81,15 @@
   replaced by a single one in `libs/sonar`. Same soundings and same mosaic as before (fingerprints unchanged). One
   fix: in a `.sl3` log, a frame with a short header (128 bytes, some channels of version 2 logs, e.g. channel 9)
   no longer stops the side-scan import; the depths import already read past it.
+- **Echogram cursor on the chart** (task T16, contract C2 v0.20, A-VALIDER Q53): the live client subscribes to
+  `cursor`. The cursor placed in the "Echogram" tab of HydroBridge's web page is shown on the chart: magenta circle
+  and cross with a white halo at the ping, label "Echogram 10:01:45 UTC · 12.4 m" (log time without alignment, "log
+  position" without HydroBridge navigation, SIMULATION when simulated); the chart is never moved. New chart
+  right-click item **"Echogram: nearest ping"** (shown while connected to HydroBridge): asks HydroBridge for the
+  ping nearest to the clicked point (radius 24 pixels at the chart scale, 2 to 2,000 m); the page of the echogram
+  follows. Without a ping nearby, a banner for 5 s ("Echogram: no ping within 60 m"…). Reply time written to
+  opencpn.log. The live client now also connects to an idle HydroBridge that has not recorded anything yet.
+  English and Russian texts. Night colours: not changed (left for a later session).
 - **Bottom intensity and hardness layers** (task T14f, contract C2 v0.19, A-VALIDER Q46 c option 1): soundings
   carrying bottom attributes (display logs processed by `hydrobridge sonar --soundings`: `bi`, `e1`) give two
   **imagery** layers, "Bottom intensity" (`bi`, dB) and "Bottom hardness" (10·log10 `e1`, dB), one per stream
@@ -718,6 +727,16 @@ crash of OpenCPN when opening the plugin panel.
   inchangées). Une correction : dans un journal `.sl3`, une trame à entête court (128 octets, certaines voies des
   journaux de version 2, par exemple la voie 9) n'arrête plus l'import du sonar latéral ; l'import des profondeurs
   la passait déjà.
+- **Curseur de l'échogramme sur la carte** (tâche T16, contrat C2 v0.20, A-VALIDER Q53) : le client du direct
+  s'abonne à `cursor`. Le curseur posé dans l'onglet « Échogramme » de la page de HydroBridge apparaît sur la
+  carte : cercle et croix magenta à halo blanc au ping, étiquette « Échogramme 10:01:45 UTC · 12,4 m » (heure du
+  journal sans recalage, « position du journal » sans la navigation de HydroBridge, SIMULATION si simulé) ; la
+  carte ne se déplace jamais. Nouvelle entrée du menu du clic droit **« Échogramme : ping le plus proche »** (visible
+  quand HydroBridge est connecté) : demande à HydroBridge le ping le plus proche du point cliqué (rayon de 24 pixels
+  à l'échelle de la carte, de 2 à 2 000 m) ; la page de l'échogramme suit. Sans ping proche, bandeau de 5 s
+  (« Échogramme : aucun ping à moins de 60 m »…). Délai de réponse écrit dans opencpn.log. Le client du direct se
+  connecte aussi à un HydroBridge au repos qui n'a encore rien enregistré. Textes anglais et russes. Couleurs de
+  nuit : inchangées (réservées à une session à part).
 - **Couches « Intensité du fond » et « Dureté du fond »** (tâche T14f, contrat C2 v0.19, A-VALIDER Q46 c option
   1) : les sondes portant des attributs de fond (journaux d'écran traités par `hydrobridge sonar --sondes` : `bi`,
   `e1`) donnent deux couches d'**imagerie**, « Intensité du fond » (`bi`, dB) et « Dureté du fond » (10·log10

@@ -946,6 +946,14 @@ Sondes rejetées toujours écartées, douteuses selon la case *Inclure les sonde
 > zéro des cartes (comparer avec une sonde de la carte) ; marée coupée : source « (sans marée) » en orange ;
 > une deuxième session laisse la première sur la carte.
 
+**Curseur de l'échogramme** (journaux d'écran relus par `hydrobridge sonar`, onglet « Échogramme » de la page de
+HydroBridge). Le curseur posé dans l'échogramme apparaît sur la carte : cercle et croix magenta au ping, avec
+l'heure (GNSS, recalée) et la profondeur ; « SIMULATION » pour un journal simulé. La carte ne se déplace pas.
+Dans l'autre sens : clic droit sur la carte, **Échogramme : ping le plus proche** (entrée visible quand BathyView
+est connecté à HydroBridge) ; HydroBridge cherche le ping le plus proche dans les journaux relus de la session (à
+moins de 24 pixels de la carte), y pose le curseur, et la page de l'échogramme le suit. Sans ping assez proche, un
+bandeau le dit pendant 5 s. Le curseur se retire depuis la page (« Retirer le curseur »).
+
 ## 10. Unités et langue
 
 - Les **unités** suivent OpenCPN : *Options › Affichage › Unités* (mètres ou

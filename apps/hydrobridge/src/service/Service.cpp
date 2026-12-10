@@ -818,6 +818,8 @@ struct Service::Impl {
     }
     const std::string status = statusText();
     for (auto c : fresh) send(c, status);
+    if (o.onWelcome)  // après le status (T16 : dernier curseur aux abonnés de « cursor »)
+      for (auto c : fresh) o.onWelcome(c);
     // status à tous : changement d'état ; hausse de order_refused au plus toutes les statusMinNs
     uint64_t refused = 0;
     bool changed = dirty;

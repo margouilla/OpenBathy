@@ -39,6 +39,7 @@
 #include "../src/core/BathyDb.h"
 #include "../src/core/TileCodec.h"
 #include "../src/core/Lang.h"
+#include "../src/core/LiveCursor.h"
 #include "../src/core/Triangulate.h"
 #include "../src/core/WebMerc.h"
 #include <thread>
@@ -2092,6 +2093,58 @@ int main(int argc, char** argv) {
     pd::SetLanguage(pd::kFrench);
     CHECK(!r && e == "Sonar log not recognised (SL2 and SL3 formats)");
     std::printf("Messages de libs/sonar traduits (anglais, russe) : OK\n");
+  }
+  {  // curseur de l'échogramme de HydroBridge sur la carte (T16) : rayon, étiquette, bandeau, traductions
+    CHECK(pd::CursorSearchRadiusM(0) == 50 && pd::CursorSearchRadiusM(std::nan("")) == 50);
+    CHECK(std::fabs(pd::CursorSearchRadiusM(0.24) - 100) < 1e-9);  // 24 pixels à 0,24 pixel par mètre
+    CHECK(pd::CursorSearchRadiusM(100) == 2 && pd::CursorSearchRadiusM(1e-6) == 2000);  // bornes
+    pd::LiveCursorInfo c;
+    c.tGnssUs = 1795687305318000LL;  // 2026-11-26 10:01:45,318 UTC
+    c.tLogUs = 1795687305120000LL;
+    c.depthM = 12.43;
+    c.positionSource = "hydrobridge";
+    c.simulated = true;
+    pd::SetLanguage(pd::kFrench);
+    CHECK(pd::CursorLabel(c) == "Échogramme 10:01:45 UTC · 12,4 m · SIMULATION");
+    pd::LiveCursorInfo u = c;  // sans recalage, profondeur inconnue (latéral), position du journal
+    u.tGnssUs = -1;
+    u.depthM = std::nan("");
+    u.positionSource = "log";
+    u.simulated = false;
+    CHECK(pd::CursorLabel(u) == "Échogramme 10:01:45 (heure du journal) · position du journal");
+    CHECK(pd::CursorErrorText("", "", 60).empty());
+    CHECK(pd::CursorErrorText("not_found", "no_ping", 60.4) == "Échogramme : aucun ping à moins de 60 m");
+    CHECK(pd::CursorErrorText("not_found", "no_logs", 60) == "Échogramme : aucun journal relu par HydroBridge");
+    CHECK(pd::CursorErrorText("invalid", "", 60) == "Échogramme : demande refusée (invalid)");
+    pd::SetLanguage(pd::kEnglish);
+    CHECK(pd::CursorLabel(c) == "Echogram 10:01:45 UTC · 12.4 m · SIMULATION");
+    CHECK(pd::CursorLabel(u) == "Echogram 10:01:45 (log time) · log position");
+    CHECK(pd::CursorErrorText("not_found", "no_ping", 60) == "Echogram: no ping within 60 m");
+    CHECK(pd::CursorErrorText("refused", "", 60) == "Echogram: HydroBridge too old for this request");
+    pd::SetLanguage(pd::kRussian);
+    CHECK(pd::CursorLabel(c) == "Эхограмма 10:01:45 UTC · 12,4 m · SIMULATION");
+    CHECK(pd::CursorErrorText("lost", "", 60) == "Эхограмма: нет связи с HydroBridge");
+    pd::SetLanguage(pd::kFrench);
+    // tous les textes du curseur sont dans les tables anglaise et russe
+    static const char* const en[][2] = {
+#include "../src/core/LangTable.inc"
+    };
+    static const char* const ru[][2] = {
+#include "../src/core/LangTableRu.inc"
+    };
+    const char* const texts[] = {"Échogramme : ping le plus proche", "Échogramme", "%s (heure du journal)",
+                                 "position du journal", "Échogramme : aucun journal relu par HydroBridge",
+                                 "Échogramme : aucun ping à moins de %s m",
+                                 "Échogramme : HydroBridge trop ancien pour cette demande",
+                                 "Échogramme : HydroBridge non connecté", "Échogramme : demande refusée (%s)"};
+    for (const char* t : texts) {
+      bool inEn = false, inRu = false;
+      for (const auto& x : en) inEn |= std::strcmp(x[0], t) == 0;
+      for (const auto& x : ru) inRu |= std::strcmp(x[0], t) == 0;
+      if (!inEn || !inRu) std::printf("texte du curseur sans traduction : %s\n", t);
+      CHECK(inEn && inRu);
+    }
+    std::printf("Curseur de l'échogramme sur la carte (rayon, étiquette, bandeau, langues) : OK\n");
   }
   {  // interpolation entre les lignes d'un levé monofaisceau, à l'import
     std::string err;

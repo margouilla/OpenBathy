@@ -1,7 +1,8 @@
 # HydroBridge — interface de commande (protocole 2.1)
 
 Statut : **v0.2 du 2026-11-30** (T05a ; T05b : `whoami`, `state.now`, page web ; T10b du 2026-12-03 : horloge,
-latences et écarts entre chemins dans `state.live` ; T11b du 2026-12-04 : `state.live.gnss`). Complète le [contrat C2](../contrat-C2.md), qui ne décrit que ce dont
+latences et écarts entre chemins dans `state.live` ; T11b du 2026-12-04 : `state.live.gnss` ; T14g du 2026-12-10 :
+échogramme ; T16 du 2026-12-10 : curseur partagé avec la carte de BathyView, `cursor_clear`, abonnement « cursor »). Complète le [contrat C2](../contrat-C2.md), qui ne décrit que ce dont
 BathyView a besoin. Même WebSocket (`ws://<hôte>:10120/v2`), même enveloppe (`{"type":…,"proto":…}`), même
 `hello`. Les types ajoutés ici portent `"proto":"2.1"` ; un client 2.0 (BathyView) les ignore (contrat § 4.1).
 Implémentation : `apps/hydrobridge/src/app/App.cpp` ; essai : `tests/hydrobridge/test_app.cpp`.
@@ -12,7 +13,8 @@ Clients : la page web (T05b), plus tard la ligne de commande et un panneau dans 
 
 - **Lecture libre** : `hello`, `fetch` (contrat C2), `get_state`, `get_config`, `whoami`, `set_language` (langue de
   cet appareil, A-VALIDER Q45 b), les abonnements `state`, `config` (dans `hello.subscribe`), l'échogramme
-  (`sonar_logs`, `sonar_log`, `sonar_cursor`, `GET /echogram.png` ; T14g, A-VALIDER Q52 f).
+  (`sonar_logs`, `sonar_log`, `sonar_cursor`, `GET /echogram.png` ; T14g, A-VALIDER Q52 f), le curseur partagé
+  (`cursor_at` du contrat C2, `cursor_clear`, abonnement « cursor » ; T16, A-VALIDER Q53 e).
 - **Appairage** : `pair` (code de 6 chiffres affiché au lancement, rangé dans `appairage-code.txt` du dossier de
   configuration) rend un **jeton** (64 chiffres hexadécimaux) que l'appareil garde ; `auth` le présente une fois
   par connexion. HydroBridge ne garde que l'empreinte SHA-256 du jeton (`appairage.json`).
@@ -47,7 +49,8 @@ Toute requête peut porter `req` (entier) ; la réponse (ou l'`error`) le repren
 | `set_language` | `language` : `fr`, `en` ou `ru` | `set_language_ok` : `language`, puis un `state` complet (avec `log`) dans cette langue ; ensuite `state`, `log` et messages d'erreur de cette connexion dans cette langue (A-VALIDER Q45 b) |
 | `sonar_logs` | `session` (facultatif ; défaut : la session en cours, sinon la dernière qui a des journaux relus) | `sonar_logs` : `sessions` (noms des dossiers de session du dossier des données qui ont une recette `sonar/*.sonar.json`), `session`, `logs` : [`id` (nom de la recette sans `.sonar.json`), `file`, `found` (journal retrouvé), `format`, `size`, `simulated`, `start_utc`, `end_utc`, `alignment` {`method`, `source`, `hb_navigation`, `offset_s`, `drift_ppm`, `drift_known`, `u95_s`, `warnings`}, `mosaic`, `soundings`] (T14g) |
 | `sonar_log` | `session`, `log` (`id`) | `sonar_log` : `session`, `log`, `file`, `format`, `simulated`, `date_known`, `alignment`, `channels` : [`channel`, `chan` (code de voie), `pings`, `t0_us`, `t1_us`, `top_m`, `bottom_m`, `f_khz`, `samples`, `ping_s`], `t0_us`, `t1_us` (heure du journal), `gnss_t0_us`, `gnss_t1_us` (bouts recalés ; null sans recalage) ; lance la lecture de la navigation de la session (curseur) |
-| `sonar_cursor` | `session`, `log`, `channel`, `t_us` (heure du journal, µs) | `sonar_cursor` : ping le plus proche — `chan`, `ping`, `t_log_us`, `t_gnss_us` (null sans recalage), `alignment`, `position` {`source` : `hydrobridge`, `pending` (navigation en lecture), `log`, `log_pending`, `none` ; `lat`, `lon`, `transducer` (bras de levier de la recette appliqué)}, `depth_m` (écran), `pick_m` (lu sur l'image), `f_khz`, `upper_m`, `lower_m`, `samples` |
+| `sonar_cursor` | `session`, `log`, `channel`, `t_us` (heure du journal, µs) | `sonar_cursor` : ping le plus proche — `session`, `log`, `file` (T16), `channel`, `chan`, `ping`, `t_log_us`, `t_gnss_us` (null sans recalage), `alignment`, `position` {`source` : `hydrobridge`, `pending` (navigation en lecture), `log`, `log_pending`, `none` ; `lat`, `lon`, `transducer` (bras de levier de la recette appliqué)}, `depth_m` (écran), `pick_m` (lu sur l'image), `f_khz`, `upper_m`, `lower_m`, `samples`, `simulated` (T16) ; champs écrits par `libs/c2` `WriteCursorFields` (contrat C2 § 4.3, message `cursor`). T16 : le même curseur est poussé (`cursor`, `origin` `echogram`) aux **autres** clients abonnés à « cursor » (BathyView, autres pages) et gardé comme dernier curseur |
+| `cursor_clear` | — | `cursor_clear_ok` ; `{"type":"cursor","proto":"2.0","clear":true}` poussé aux autres abonnés de « cursor » ; plus de dernier curseur (T16, A-VALIDER Q53 c) |
 | `signalk_access` | `connection` : connexion Signal K enregistrée | `signalk_access_ok` : `connection` ; la demande suit son cours (`state.signalk_access`) (A-VALIDER Q45 c) |
 
 `set_config` : réglages vérifiés en entier (comme au lancement) ; refusés ⇒ `error` `invalid` avec `errors` (liste
@@ -193,6 +196,8 @@ introuvable, empreinte différente de celle de la recette, illisible).
   `discarded` (positions écartées depuis le début de la session : `jumps` sauts, `frozen` périodes de position figée),
   `switches` (changements de récepteur).
 - **`log`** (abonnés `state`) : `t` (µs UTC), `level` (`info` | `warning` | `error`), `text`.
+- **`cursor`** (abonnés `cursor`, T16) : message du contrat C2 § 4.3 (curseur posé par une autre page ou demandé
+  par la carte de BathyView par `cursor_at`, ou `clear`) ; dernier curseur envoyé à l'abonnement, après `status`.
 - **`config`** (abonnés `config`, après `set_config`) : `config` sans `data_dir`.
 
 ## 4. Sans enregistrement
@@ -224,5 +229,9 @@ GNSS (« GNSS : HS75 (n2k, PGN 129029) — RTK fixe, 18 satellites, HDOP 0,7 —
 depuis 4 s — estime de HydroBridge (route 87°, 3,1 m/s) », en couleur d'alerte), puis « Positions écartées : 2 sauts,
 1 position figée » seulement s'il y en a. Onglet ouvert par l'adresse : `#status`, `#echogram`, `#settings`, `#devices`. Onglet « Échogramme » (T14g,
 A-VALIDER Q52) : session et journal, palette (ambre, gris ; nuit suivie), bandes par voie, barre de temps,
-glisser, molette ou pincement, flèches, clic = curseur. Le jeton
+glisser, molette ou pincement, flèches, clic = curseur. Curseur partagé (T16, A-VALIDER Q53) : la page s'abonne à
+« cursor » ; un curseur demandé depuis la carte de BathyView (`origin` `map`) est suivi si l'onglet est ouvert
+(session et journal choisis, vue centrée sur le ping, largeur gardée, ligne « Carte » avec la distance au point
+choisi), sinon gardé pour la prochaine ouverture de l'onglet ; les curseurs posés par les autres pages sont ignorés ;
+bouton « Retirer le curseur » (`cursor_clear`). Le jeton
 d'appairage est gardé dans le stockage local du navigateur (propre à l'adresse de HydroBridge).
