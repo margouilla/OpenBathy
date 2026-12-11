@@ -2461,3 +2461,54 @@ importés par *Options › Plugins › Importer*. Phrase proposée (anglais) :
 **Réponse de l'auteur (2026-12-11) à Q54** : oui aux recommandations — a gardé, b 1 (600 Mo en 32 bits, 4 Go en 64 bits),
 c 1 (avertissement avec choix, « Non » par défaut), d 1 (blocs inchangés), e envoi des paquets `dev.122` et de la
 phrase au testeur par l'auteur. Rien à changer.
+
+## Q55 — 2026-12-11 — T18 : données de Nouvelle-Zélande (LINZ) : marée et NZGeoid2016 (§ 6.2, points 1, 3, 4 et 5)
+
+Demande de l'auteur : intégrer, comme pour la France, les données ouvertes de LINZ promises au testeur
+néo-zélandais : prédictions de marée des ports principaux et différences des ports secondaires (réduction des sondes
+au zéro des cartes local), NZGeoid2016 (hauteurs GNSS / RTK).
+
+Ce que j'ai pu vérifier : les pages de LINZ (linz.govt.nz, geodesy.linz.govt.nz) refusent toute lecture automatique
+(erreur 403) ; je n'ai pas pu lire le format des fichiers CSV de marée, ni la licence exacte, ni les niveaux de marée
+des ports. D'après les résultats de recherche : prédictions des ports principaux en **CSV par port et par année**
+(heures et hauteurs des pleines et basses mers au zéro des cartes) ; ports secondaires en **PDF seulement**
+(différences d'heure et rapport de marnage) ; NZGeoid2016 publié par LINZ sur GitHub
+(`linz/New-Zealand-Quasigeoid-2016-various-formats`, dont `NZGeoid2016.gtx`, 15 Mo) et par PROJ (`nz_linz`).
+
+Ce que ferait BathyView (proposition) :
+- **Marée** : nouvelle source « Prédictions LINZ » à côté de REFMAR et NOAA CO-OPS : le CSV annuel du port est
+  téléchargé, la hauteur entre pleine et basse mer est calculée par la méthode recommandée par LINZ (courbe en
+  cosinus, à confirmer), puis appliquée à l'heure de chaque sonde comme les hauteurs d'eau observées ; port
+  secondaire : heures et hauteurs déduites du port principal par ses différences.
+- **NZGeoid2016** : entrée du catalogue des données externes (téléchargement depuis le GitHub de LINZ, empreinte
+  SHA-256), convertie en surface. Le géoïde donne NZVD2016 au-dessus de l'ellipsoïde ; pour passer d'une hauteur
+  RTK au zéro des cartes, il faut en plus **le zéro des cartes par rapport à NZVD2016 à chaque port** (niveaux de
+  marée publiés par LINZ, à confirmer) ; entre les ports, interpolation à définir.
+
+**a) Calendrier.**
+  1. **Envoyer tout de suite au testeur le paquet `dev.122`** (correction de la mémoire, indépendante), en lui
+     annonçant les données LINZ dans un paquet suivant.
+  2. Attendre T18 pour lui envoyer un seul paquet.
+  Recommandation : 1 (T18 demande plusieurs jours et des informations de LINZ que je ne peux pas lire seul).
+
+**b) Ports secondaires** (PDF seulement) :
+  1. **Table des différences recopiée une fois dans le catalogue** (fichier JSON mis à jour sans nouvelle version
+     du plugin), avec citation de LINZ ; vérification croisée sur quelques ports.
+  2. Ports principaux seulement dans un premier temps.
+  Recommandation : 2 d'abord, 1 ensuite si le testeur travaille près d'un port secondaire.
+
+**c) Zéro des cartes et RTK** : 
+  1. **Décalage zéro des cartes / NZVD2016 du port le plus proche** (constant autour du port, distance affichée).
+  2. Surface interpolée entre les ports (plus lisse, moins sûre loin des côtes).
+  3. NZGeoid2016 seul, hauteurs ramenées à NZVD2016 (pas au zéro des cartes).
+  Recommandation : 1, si LINZ publie ces décalages ; sinon 3 en attendant.
+
+**d) À me fournir** (copier-coller depuis un navigateur, ou fichiers enregistrés hors du dépôt) : un CSV de
+prédictions (Auckland, 2026) et l'adresse de son lien ; la page des niveaux de marée des ports principaux
+(« standard port tidal levels ») ; la page des ports secondaires (une page PDF suffit) ; la licence et la phrase
+d'attribution demandée par LINZ. À vérifier aussi : le téléchargement du CSV depuis BathyView (un serveur qui refuse
+les lectures automatiques pourrait refuser le plugin) ; je l'essaierai dès que j'aurai l'adresse.
+
+**e) Textes et place dans l'interface** : groupe « Nouvelle-Zélande » dans *Données externes* (comme « France »),
+source de marée « Prédictions LINZ (port) » dans l'onglet *Marée* et à l'import ; textes proposés avec T18.
+  Recommandation : ainsi.
