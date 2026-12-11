@@ -2389,7 +2389,7 @@ main pour l'instant).
 
 ## Q54 — 2026-12-11 — T17 : import d'un XYZ de plus de 2 Go, mémoire (§ 6.2, points 1, 2 et 4)
 
-Retour de Mike (testeur, 2026-12-11) : un XYZ de plus de 2 Go échoue après un long délai sur « Not enough Memory ».
+Retour d'un testeur (2026-12-11) : un XYZ de plus de 2 Go échoue après un long délai sur « Not enough Memory ».
 Sa capture et ses réponses (système, import dans la base ou couche, colonnes, nombre de points) ne sont pas encore
 arrivées. Ce que dit le code :
 - « Not enough memory… » est l'anglais de « Mémoire insuffisante : augmenter la taille de cellule », le seul
@@ -2400,7 +2400,7 @@ arrivées. Ce que dit le code :
 - Défaut trouvé et corrigé : le **comblement des trous d'un levé maillé** gardait toutes les tuiles comblées en
   mémoire jusqu'à la fin de la passe ; mesure avec l'ancien code sur la grille de l'essai (XYZ de 2,14 Go) : **626 Mo** de pointe au lieu de 228 Mo,
   et davantage pour un levé maillé plus étendu ; dans le fil de la base, l'exception n'était pas attrapée
-  (OpenCPN se serait fermé, sans message). Ce n'est donc pas forcément ce qu'a vu Mike : sa capture le dira.
+  (OpenCPN se serait fermé, sans message). Ce n'est donc pas forcément ce qu'a vu le testeur : sa capture le dira.
   Le nouveau parcours donne la même base au pixel près (empreinte comparée).
 - **Couche affichée sans import** : n'existe plus dans BathyView (couches fichiers retirées, tout passe par la
   base) ; la seule couche est la vue de la base, bornée par l'écran. Rien à décider ici.
@@ -2441,9 +2441,9 @@ avant de lire = sondes estimées sur le premier Mo × 16 octets + 200 Mo) :
 pointe mesurés.
   1. **Garder** (appliqué).
   2. Blocs de 1 million de sondes en 32 bits : pointe estimée vers 130 Mo (non mesuré), import un peu plus lent.
-  Recommandation : 1 ; 2 si la capture de Mike montre un échec pendant la lecture par blocs dans OpenCPN.
+  Recommandation : 1 ; 2 si la capture du testeur montre un échec pendant la lecture par blocs dans OpenCPN.
 
-**e) Paquet d'essai et phrase pour Mike** (envoi par vous) : paquet BathyView `dev.<n>` de la CI, numéro rempli à la
+**e) Paquet d'essai et phrase pour le testeur** (envoi par vous) : paquet BathyView `dev.<n>` de la CI, numéro rempli à la
 fin de T17. Phrase proposée (anglais) :
   « Please try again with this test build: import the same XYZ file into the database (Data management ›
   Import). BathyView now reads files over 200 MB in blocks and should stay around 250 MB of memory whatever the

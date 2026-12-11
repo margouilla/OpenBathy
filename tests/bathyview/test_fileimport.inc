@@ -38,11 +38,11 @@ struct Grid {
   }
 };
 
-// Décimal exact d'un entier en 1e-7 degré (« -4.6012340 »), virgule décimale si `comma`
+// Décimal exact d'un entier en 1e-7 degré (« -4.6012340 »), virgule décimale si `comma` ; `b` : 48 octets
 int Deg(char* b, long long q, bool comma) {
   const char* s = q < 0 ? "-" : "";
   const unsigned long long a = (unsigned long long)(q < 0 ? -q : q);
-  return std::sprintf(b, "%s%llu%c%07llu", s, a / 10000000ull, comma ? ',' : '.', a % 10000000ull);
+  return std::snprintf(b, 48, "%s%llu%c%07llu", s, a / 10000000ull, comma ? ',' : '.', a % 10000000ull);
 }
 
 // Écrit les lignes [j0, j1) de la grille ; format standard « lon lat z » ou personnalisé
@@ -63,7 +63,7 @@ uint64_t WriteGrid(const std::string& path, const Grid& g, long long j0, long lo
     const char* h = "n;lat;lon;profondeur;origine\n";
     buf.insert(buf.end(), h, h + std::strlen(h));
   }
-  char line[160], a[32], b[32];
+  char line[200], a[48], b[48];
   long long n = 0;
   for (long long j = j0; j < j1; ++j) {
     for (long long i = 0; i < g.nx; ++i) {
@@ -73,9 +73,10 @@ uint64_t WriteGrid(const std::string& path, const Grid& g, long long j0, long lo
       Deg(b, g.lat0 + j * g.step, custom);
       int k;
       if (custom)
-        k = std::sprintf(line, "%lld;%s;%s;%lld,%03lld;SIMULE-T17-%08lld\n", ++n, b, a, z / 1000, z % 1000, (i * j) % 99999989);
+        k = std::snprintf(line, sizeof line, "%lld;%s;%s;%lld,%03lld;SIMULE-T17-%08lld\n", ++n, b, a, z / 1000,
+                          z % 1000, (i * j) % 99999989);
       else
-        k = std::sprintf(line, "%s %s %lld.%03lld\n", a, b, z / 1000, z % 1000);
+        k = std::snprintf(line, sizeof line, "%s %s %lld.%03lld\n", a, b, z / 1000, z % 1000);
       buf.insert(buf.end(), line, line + k);
       out(false);
     }
