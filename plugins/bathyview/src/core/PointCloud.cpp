@@ -1046,11 +1046,13 @@ bool LoadXYZ(const std::string& path, const LoadOptions& optIn, PointCloud& pc,
   long long lineNo = 0, tMin = 0, tMax = 0;
   FILE* f = bathycore::util::OpenUtf8(path, "rb");
   if (!f) { err = pd::tr("Impossible d'ouvrir ") + path; return false; }
+  // fermé aussi sur exception (mémoire épuisée dans `sink`) : le fichier ne reste pas verrouillé
+  std::unique_ptr<FILE, int (*)(FILE*)> fileGuard(f, &std::fclose);
   const long long total = bathycore::util::FileSize(path);  // ftell : 32 bits sous Windows
   pc.clear();
   if (sink && blockN < 1024) blockN = 1024;
   if (sink) pc.reserve(blockN + (blockN >> 3));
-  else pc.reserve((size_t)std::max<long long>(1024, total / 28));  // ~28 o/ligne
+  bool reserved = sink != nullptr;  // lecture entière : réservé d'après les lignes du premier tampon
 
   const size_t CH = (sink ? 4u : 16u) << 20;
   std::vector<char> buf(CH + 4096);
@@ -1114,6 +1116,13 @@ bool LoadXYZ(const std::string& path, const LoadOptions& optIn, PointCloud& pc,
     if (!lastNL)
       for (const char* q = end - 1; q >= s; --q) if (*q == '\n') { lastNL = q + 1; break; }
     if (!lastNL) lastNL = end;  // ligne > 16 Mo : on la traite telle quelle
+    if (!reserved) {  // octets par ligne mesurés (une réserve trop grande coûtait ~1 Go pour 2 Go de texte)
+      reserved = true;
+      const size_t lines = (size_t)std::count(s, end, '\n');
+      if (lines && total > 0)
+        pc.reserve((size_t)std::min<long long>((long long)((double)total * lines / (double)len * 1.02) + 1024,
+                                               (long long)(SIZE_MAX / 16)));
+    }
     const char* p = s;
     while (p < lastNL) {
       const char* nl = (const char*)std::memchr(p, '\n', lastNL - p);
@@ -1127,11 +1136,11 @@ bool LoadXYZ(const std::string& path, const LoadOptions& optIn, PointCloud& pc,
     std::memmove(buf.data(), lastNL, carry);
     done += n;
     if (progress && total > 0) progress((float)done / (float)total);
-    if (cancel && *cancel) { std::fclose(f); err = "Annulé"; return false; }
+    if (cancel && *cancel) { err = "Annulé"; return false; }
     if (sink && pc.size() >= blockN && !flush()) { stopByUser = true; break; }
     if (n == 0) break;
   }
-  std::fclose(f);
+  fileGuard.reset();
   if (sink) {
     if (!stopByUser && !pc.empty()) flush();
     if (cancel && *cancel) { err = "Annulé"; return false; }
@@ -1175,9 +1184,11 @@ static bool NoData(double v, double nodata) {
   return std::fabs(v - nodata) <= 1e-6 * std::max(1.0, std::fabs(nodata));
 }
 
-bool LoadESRIAscii(const std::string& path, const LoadOptions& opt,
+bool LoadESRIAscii(const std::string& path, const LoadOptions& optIn,
                    PointCloud& pc, double& cellLon, double& cellLat,
-                   std::string& err, const std::atomic<bool>* cancel) {
+                   std::string& err, const std::atomic<bool>* cancel, const XYZBlockSink* sink,
+                   size_t blockN, const ProgressFn& progress) {
+  LoadOptions opt = optIn;  // signe automatique : décidé sur le premier bloc (lecture par blocs)
   std::ifstream in;
   bathycore::util::OpenIn(in, path);
   if (!in) { err = pd::tr("Impossible d'ouvrir ") + path; return false; }
@@ -1205,7 +1216,35 @@ bool LoadESRIAscii(const std::string& path, const LoadOptions& opt,
   if (ncols <= 0 || nrows <= 0 || dx <= 0 || dy <= 0) { err = pd::tr("Entête ASC invalide"); return false; }
   if (center) { xll -= dx / 2; yll -= dy / 2; }
   pc.clear();
-  pc.reserve((size_t)ncols * nrows);
+  if (sink && blockN < 1024) blockN = 1024;
+  if (sink) pc.reserve(blockN + (size_t)ncols);
+  else pc.reserve((size_t)ncols * nrows);
+  const long long fileBytes = bathycore::util::FileSize(path);
+  long long readBytes = 0;
+  // lecture par blocs : pas d'origine, signe, unité, puis remise à `sink`
+  size_t kept = 0;
+  bool stopByUser = false;
+  auto steps = [&]() {
+    if (opt.crs && !opt.crs->isGeographic()) {
+      pc.srcStepX = dx * opt.crs->unitToMeter();
+      pc.srcStepY = dy * opt.crs->unitToMeter();
+    }
+  };
+  auto flush = [&]() -> bool {
+    if (opt.zsign == LoadOptions::ZSign::Auto) {  // comme applySign, une fois pour toutes
+      size_t neg = 0, nv = 0;
+      for (float v : pc.z)
+        if (std::isfinite(v) && std::fabs(v) < 1e20f && !IsUserNoData(v, opt.nodata)) { ++nv; neg += (v < 0.f); }
+      if (nv)
+        opt.zsign = neg > (nv * 6) / 10 ? LoadOptions::ZSign::Elevation : LoadOptions::ZSign::DepthPositive;
+    }
+    steps();
+    pc.applySign(opt);
+    kept += pc.size();
+    const bool more = pc.empty() ? true : (*sink)(pc);
+    pc.qlon.clear(); pc.qlat.clear(); pc.z.clear();  // capacité gardée
+    return more;
+  };
   // corps lu par blocs avec l'analyseur rapide (ifstream >> double est très
   // lent, surtout sous MSVC) ; un jeton illisible (nan…) vaut NODATA
   const long long total = (long long)ncols * nrows;
@@ -1228,13 +1267,15 @@ bool LoadESRIAscii(const std::string& path, const LoadOptions& opt,
       nok[k] = opt.crs->toWGS84(xll + (c + 0.5) * dx, y, nlon[k], nlat[k]) ? 1 : 0;
     }
   };
-  while (idx < total && !last) {
+  while (idx < total && !last && !stopByUser) {
     buf.assign(carry.begin(), carry.end());
     carry.clear();
     const size_t old = buf.size();
     buf.resize(old + kChunk);
     in.read(buf.data() + old, (std::streamsize)kChunk);
     const size_t got = (size_t)in.gcount();
+    readBytes += (long long)got;
+    if (progress && fileBytes > 0) progress((float)((double)readBytes / (double)fileBytes));
     buf.resize(old + got);
     last = got < kChunk;
     size_t end = buf.size();
@@ -1258,6 +1299,7 @@ bool LoadESRIAscii(const std::string& path, const LoadOptions& opt,
       ++idx;
       if (c == 0) {
         if (cancel && *cancel && (r & 63) == 0) { err = "Annulé"; return false; }
+        if (sink && pc.size() >= blockN && !flush()) { stopByUser = true; break; }
         lat = yll + (nrows - 1 - r + 0.5) * dy;
         if (opt.crs) rowNodes(lat);
       }
@@ -1280,18 +1322,22 @@ bool LoadESRIAscii(const std::string& path, const LoadOptions& opt,
       }
     }
   }
+  if (stopByUser) { pc.clear(); return true; }
   if (idx < total) { err = pd::tr("Fichier ASC tronqué"); return false; }
-  if (pc.empty()) {
+  if (sink) {
+    if (!pc.empty()) flush();
+    pc.clear();
+    if (cancel && *cancel) { err = "Annulé"; return false; }
+  }
+  if (sink ? kept == 0 : pc.empty()) {
     err = (!opt.crs && (std::fabs(xll) > 1000 || std::fabs(yll) > 1000))
               ? pd::tr("Grille hors plage lon/lat : ") + GuessCrsHint(xll, yll)
               : pd::tr("Grille vide");
     return false;
   }
   cellLon = dx; cellLat = dy;
-  if (opt.crs && !opt.crs->isGeographic()) {
-    pc.srcStepX = dx * opt.crs->unitToMeter();
-    pc.srcStepY = dy * opt.crs->unitToMeter();
-  }
+  if (sink) return true;
+  steps();
   pc.applySign(opt);
   return true;
 }
@@ -1387,5 +1433,19 @@ bool LoadGdalRaster(const std::string& path, const LoadOptions& opt,
   return true;
 }
 #endif
+
+}  // namespace pd
+
+namespace pd {
+
+const char* MemImportMessage() {
+  return tr("Mémoire insuffisante pour importer ce fichier ; la base n'est pas modifiée. Fermer d'autres "
+            "programmes ou des cartes, ou découper le fichier, puis réessayer");
+}
+
+const char* MemGridMessage() {
+  return tr("Mémoire insuffisante pour la mise en grille : augmenter la taille de cellule ou réduire la zone "
+            "affichée");
+}
 
 }  // namespace pd

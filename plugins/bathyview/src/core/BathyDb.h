@@ -264,6 +264,8 @@ class BathyDb {
                  const ViewQuad* quad = nullptr);
   // Source retenue au point (fusion), 0 si aucune
   int64_t sourceAt(double lon, double lat, int z);
+  // Annule les écritures pas encore validées (échec ou exception au milieu d'une opération) et relit les sources
+  void rollbackAll();
 
  private:
   DbCell* cellFor(int z, int x, int y, bool create, std::string& err);
@@ -283,7 +285,6 @@ class BathyDb {
                     const std::atomic<bool>* cancel = nullptr, bool siblings = false);
   bool commitAll(std::string& err);
 
-  void rollbackAll();
   // écritures de tuiles en attente (encodage parallèle par lots)
   struct PendingWrite {
     bool merged;

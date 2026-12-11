@@ -1030,6 +1030,14 @@ un PC puis copier les fichiers `.pdb`.
   un autre type de levé, une autre nature ou une autre distance max. Les
   levés en lignes importés avant la beta.9 sont à réimporter (surface
   interpolée calculée autrement).
-- Les fichiers texte de plus de 200 Mo sont importés par blocs (mémoire
-  limitée) ; un levé très dense donne une grosse base : une *Résolution
-  imposée* (ex. 0,5 m) la réduit fortement.
+- Les fichiers texte de plus de 200 Mo (XYZ, CSV, colonnes personnalisées,
+  grilles ESRI ASCII) sont importés par blocs : mémoire limitée à quelques
+  centaines de Mo quelle que soit leur taille (essayé au-delà de 4 Go). Les
+  autres formats (GeoTIFF, TIN LandXML, traces) sont lus d'un bloc : si leur
+  lecture dépasse la mémoire disponible (estimée avant de lire : environ
+  600 Mo sous la version 32 bits d'OpenCPN pour Windows), BathyView prévient
+  tout de suite et propose de les laisser de côté ; les découper, ou les
+  enregistrer en XYZ texte. Un manque de mémoire en cours d'import arrête
+  l'import avec un message, sans fermer OpenCPN ni modifier la base. Un levé
+  très dense donne une grosse base : une *Résolution imposée* (ex. 0,5 m) la
+  réduit fortement.

@@ -124,6 +124,19 @@
   signature). No download address yet in `metadata.xml`: the download arrow of *Options › Plugins* does not
   work, the package is imported by hand.
 
+- **Very large files: memory kept bounded** (task T17; a tester's XYZ over 2 GB failed after a long wait with "Not
+  enough memory: increase the cell size"). Import in blocks above 200 MB now also covers ESRI ASCII grids (custom
+  text columns already were); the gap filling of gridded surveys no longer keeps every filled tile in memory until
+  the end of the pass (peak 626 MB instead of 228 MB for the 2.1 GB test grid, more for a wider survey), same result
+  to the pixel; a whole read reserves memory from the bytes per line measured on the file instead of size ÷ 28.
+  Import of a 2.1 GB XYZ (79 million soundings) and of a 4.3 GB custom-column file under Windows x86: peak memory
+  228 and 241 MB. Files that can only
+  be read in one piece (GeoTIFF, LandXML TIN, tracks) whose reading would exceed about 600 MB (32 bits) or 4 GB
+  (64 bits), estimated from the start of the file, are reported at once, before reading, with the choice to leave
+  them out. Running out of memory no longer closes OpenCPN on any import or display path (database operations,
+  FES2022 tide): import message "Not enough memory to import this file; the database is unchanged…", grid message
+  "Not enough memory to build the grid…" (English, Russian). Texts and threshold: A-VALIDER **Q54**.
+
 ### 0.1.0-beta.16 (unreleased)
 
 - Text files over 2 GB (XYZ, GPX) and archives: file size read in 64 bits on
@@ -772,6 +785,20 @@ crash of OpenCPN when opening the plugin panel.
   défauts) et, sous macOS, `bathyview_macos` (architectures, wxWidgets pris dans OpenCPN.app, signature). Pas
   encore d'adresse de téléchargement dans `metadata.xml` : la flèche de téléchargement d'*Options › Plugins* ne
   marche pas, le paquet s'importe à la main.
+
+- **Très gros fichiers : mémoire bornée** (tâche T17 ; un XYZ de plus de 2 Go d'un testeur échouait après un long
+  délai sur « Mémoire insuffisante : augmenter la taille de cellule »). L'import par blocs au-delà de 200 Mo
+  couvre maintenant les grilles ESRI ASCII (les colonnes personnalisées l'étaient déjà) ; le comblement des trous
+  d'un levé maillé ne garde plus toutes les tuiles comblées en mémoire jusqu'à la fin de la passe (pointe de
+  626 Mo au lieu de 228 Mo pour la grille d'essai de 2,1 Go, davantage pour un levé plus étendu), même résultat au
+  pixel près ; une lecture entière réserve la mémoire d'après les octets par ligne mesurés sur le fichier, et non
+  plus taille ÷ 28. Import d'un XYZ de 2,1 Go (79 millions de sondes) et d'un fichier de 4,3 Go en colonnes
+  personnalisées sous Windows x86 : mémoire de pointe 228 et 241 Mo. Les fichiers lus d'un bloc (GeoTIFF, TIN LandXML, traces) dont la lecture dépasserait
+  environ 600 Mo (32 bits) ou 4 Go (64 bits), estimée sur le début du fichier, sont signalés tout de suite, avant
+  la lecture, avec le choix de les laisser de côté. Un manque de mémoire ne ferme plus OpenCPN, sur aucun chemin
+  d'import ou d'affichage (opérations de la base, marée FES2022) : message de l'import « Mémoire insuffisante pour
+  importer ce fichier ; la base n'est pas modifiée… », de la mise en grille « Mémoire insuffisante pour la mise
+  en grille… » (anglais, russe). Textes et seuil : A-VALIDER **Q54**.
 
 ### 0.1.0-beta.16 (non publiée)
 

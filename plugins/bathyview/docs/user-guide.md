@@ -991,6 +991,13 @@ On a Raspberry Pi, prefer importing on a PC and copying the `.pdb` files.
 - Interpolation is done at import: re-import a survey to apply a new survey
   type, nature or max distance. Line surveys imported before beta.9 should be
   re-imported (interpolated surface computed differently).
-- Text files over 200 MB are imported in blocks (limited memory); a very
-  dense survey makes a large database: a *Fixed resolution* (e.g. 0.5 m)
-  reduces it a lot.
+- Text files over 200 MB (XYZ, CSV, custom columns, ESRI ASCII grids) are
+  imported in blocks: memory stays at a few hundred MB whatever their size
+  (tested beyond 4 GB). Other formats (GeoTIFF, LandXML TIN, tracks) are read
+  in one piece: if reading them would exceed the available memory (estimated
+  before reading: about 600 MB with the 32-bit OpenCPN for Windows), BathyView
+  warns at once and offers to leave them out; split them, or save them as XYZ
+  text. Running out of memory during an import stops the import with a
+  message, without closing OpenCPN or changing the database. A very dense
+  survey makes a large database: a *Fixed resolution* (e.g. 0.5 m) reduces it
+  a lot.

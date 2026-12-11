@@ -219,10 +219,17 @@ bool LoadXYZ(const std::string& path, const LoadOptions& opt, PointCloud& pc,
 
 // Grille ESRI ASCII (.asc) : chaque cellule valide devient une sonde au
 // centre de cellule. Renvoie le pas natif (degrés, ou unités du système).
+// Lecture par blocs comme LoadXYZ si `sink` est donné (blocs coupés en début de
+// rangée ; signe automatique décidé sur le premier bloc puis imposé).
 bool LoadESRIAscii(const std::string& path, const LoadOptions& opt,
                    PointCloud& pc, double& cellLon, double& cellLat,
                    std::string& err,
-                   const std::atomic<bool>* cancel = nullptr);
+                   const std::atomic<bool>* cancel = nullptr, const XYZBlockSink* sink = nullptr,
+                   size_t blockN = 0, const ProgressFn& progress = nullptr);
+
+// Mémoire épuisée (std::bad_alloc) : messages traduits, distincts selon le cas
+const char* MemImportMessage();  // import d'un fichier dans la base (lecture, répartition)
+const char* MemGridMessage();    // mise en grille pour l'affichage
 
 // TIN LandXML minimal : <P id="n">lat lon z</P> et <F>a b c</F>
 bool LoadLandXMLTin(const std::string& path, const LoadOptions& opt,

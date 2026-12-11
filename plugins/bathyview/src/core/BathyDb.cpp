@@ -28,6 +28,7 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <deque>
 #include <filesystem>
 #include <random>
 #include <thread>
@@ -844,9 +845,13 @@ bool BathyDb::importCloud(const PointCloud& pc, DbSource meta, bool gridded, DbP
                           const std::atomic<bool>* cancel, int64_t* newId) {
   // échec ou arrêt : la source partiellement écrite est annulée
   if (pc.empty()) { err = pd::tr("Source vide"); return false; }
-  if (importCloudImpl(&pc, nullptr, 0.5 * (pc.latMin + pc.latMax), meta, gridded, prio, err, progress,
-                      cancel, newId))
-    return true;
+  try {
+    if (importCloudImpl(&pc, nullptr, 0.5 * (pc.latMin + pc.latMax), meta, gridded, prio, err, progress,
+                        cancel, newId))
+      return true;
+  } catch (const std::bad_alloc&) {  // mémoire épuisée : la base reste telle qu'avant
+    err = MemImportMessage();
+  }
   rollbackAll();
   return false;
 }
@@ -854,8 +859,12 @@ bool BathyDb::importCloud(const PointCloud& pc, DbSource meta, bool gridded, DbP
 bool BathyDb::importCloudStream(const CloudFeed& feed, double midLat, DbSource meta, bool gridded,
                                 DbPriority prio, std::string& err, const DbProgress& progress,
                                 const std::atomic<bool>* cancel, int64_t* newId) {
-  if (importCloudImpl(nullptr, &feed, midLat, meta, gridded, prio, err, progress, cancel, newId))
-    return true;
+  try {
+    if (importCloudImpl(nullptr, &feed, midLat, meta, gridded, prio, err, progress, cancel, newId))
+      return true;
+  } catch (const std::bad_alloc&) {
+    err = MemImportMessage();
+  }
   rollbackAll();
   return false;
 }
@@ -1081,30 +1090,49 @@ bool BathyDb::importCloudImpl(const PointCloud* whole, const CloudFeed* feed, do
   //    (bords et trous de la grille gardés). Pixels marqués « comblés » :
   //    jamais pris comme sondes chiffrées. Écart toléré : la maille en pixels
   //    (1 pixel vide si elle est inconnue).
+  //    Une tuile comblée ne remplace l'originale qu'après le passage de ses deux voisines le long de la passe
+  //    (elles lisent ses nœuds d'origine) : parcours rangée par rangée (passe horizontale) ou colonne par colonne
+  //    (verticale), tuiles comblées gardées seulement le temps de ces deux voisines (mémoire bornée, quelle que
+  //    soit la taille du levé ; T17).
   if (gridded) {
     const int kx = GridFillSpan(meta.gridStepX, midLat, zs), ky = GridFillSpan(meta.gridStepY, midLat, zs);
     size_t q = 0;
     for (int pass = 0; pass < 2; ++pass) {
       const bool horiz = pass == 0;
       const int k = horiz ? kx : ky;  // deux nœuds au plus k pixels l'un de l'autre
-      std::map<TK, DepthTile> filled;
-      for (const TK& key : keysZs) {
+      // ordre du parcours : le long de la passe en dernier (voisines consécutives)
+      std::vector<TK> order(keysZs.begin(), keysZs.end());
+      if (horiz)
+        std::sort(order.begin(), order.end(), [](const TK& a, const TK& b) {
+          return a.second != b.second ? a.second < b.second : a.first < b.first;
+        });
+      std::deque<std::pair<TK, DepthTile>> filled;
+      auto apply = [&](std::pair<TK, DepthTile>& kv) -> bool {
+        rcache.erase(kv.first);
+        if (inMemory) { mem[kv.first] = std::move(kv.second); return true; }
+        return writeSrc(meta.id, zs, kv.first.first, kv.first.second, kv.second, err);
+      };
+      // plus lue par une tuile à venir : rangée (colonne) passée, ou deux tuiles derrière
+      auto done = [&](const TK& a, const TK& cur) {
+        const int la = horiz ? a.second : a.first, lc = horiz ? cur.second : cur.first;
+        const int ia = horiz ? a.first : a.second, ic = horiz ? cur.first : cur.second;
+        return la != lc || ia < ic - 1;
+      };
+      for (const TK& key : order) {
+        while (!filled.empty() && done(filled.front().first, key)) {
+          if (!apply(filled.front())) return false;
+          filled.pop_front();
+        }
         const DepthTile* tp = tileAt(key);
         if (!tp) continue;
         const DepthTile t = *tp;
         DepthTile out;
-        if (FillGridPass(t, key, horiz, k, tileAt, out))
-          filled.emplace(key, std::move(out));  // appliqué après le parcours (voisins inchangés)
+        if (FillGridPass(t, key, horiz, k, tileAt, out)) filled.emplace_back(key, std::move(out));
         if (progress && (++q % 32 == 0))
           progress(0.4f + 0.1f * q / (2 * keysZs.size()), pd::tr("Comblement des trous"));
       }
-      for (auto& kv : filled) {
-        if (inMemory) {
-          mem[kv.first] = std::move(kv.second);
-        } else if (!writeSrc(meta.id, zs, kv.first.first, kv.first.second, kv.second, err)) {
-          return false;
-        }
-      }
+      for (auto& kv : filled)
+        if (!apply(kv)) return false;
       rcache.clear();
     }
   }

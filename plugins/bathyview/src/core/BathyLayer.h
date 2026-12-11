@@ -83,7 +83,7 @@ class BathyLayer {
   void startLoad();  // asynchrone
   void cancel() { cancel_ = true; }
   void loadSync() { cancel_ = false; state_ = Loading; run(); }  // dans le fil appelant
-  // Très gros fichiers XYZ texte (import dans la base) : lecture par blocs
+  // Très gros fichiers texte (XYZ, CSV, colonnes personnalisées, ESRI ASCII ; import dans la base) : lecture par blocs
   // d'environ `blockN` sondes, converties (système, signe, hauteurs d'eau,
   // référence verticale, bornes) puis remises à `sink` ; rien n'est gardé.
   // `sink` renvoie false pour arrêter. Faux si erreur (ou aucune sonde).

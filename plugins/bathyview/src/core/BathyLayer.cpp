@@ -84,9 +84,12 @@ void BathyLayer::setupCrs(LoadOptions& lo) {
 }
 
 bool BathyLayer::IsStreamable(const LayerParams& p) {
+  // `custom` : couche calculée (vue de la base), sans fichier à lire. Le format de colonnes personnalisé
+  // (load.text.custom) est un fichier texte comme un autre : lu par blocs.
   if (p.custom) return false;
   const std::string ext = lowerExt(p.path);
-  return !(ext == ".asc" || ext == ".xml" || ext == ".landxml" || ext == ".tif" || ext == ".tiff" ||
+  // formats lus d'un bloc : TIN LandXML (triangles), images et rasters, journaux binaires, traces
+  return !(ext == ".xml" || ext == ".landxml" || ext == ".tif" || ext == ".tiff" ||
            ext == ".bag" || ext == ".nc" || ext == ".grd" || ext == ".pdpc" || ext == ".hbj" ||
            IsTrackFile(p.path));
 }
@@ -117,8 +120,14 @@ bool BathyLayer::streamXYZ(size_t blockN, const std::function<bool(PointCloud&)>
       kept += b.size();
       return sink(b);
     };
-    ok = LoadXYZ(params.path, lo, cloud, err, [this](float f) { progress_ = f; }, stopFlag(), &each,
-                 blockN);
+    if (lowerExt(params.path) == ".asc") {  // grille ESRI ASCII : blocs de rangées
+      double cl, ca;
+      ok = LoadESRIAscii(params.path, lo, cloud, cl, ca, err, stopFlag(), &each, blockN,
+                         [this](float f) { progress_ = f; });
+    } else {
+      ok = LoadXYZ(params.path, lo, cloud, err, [this](float f) { progress_ = f; }, stopFlag(), &each,
+                   blockN);
+    }
     cloud.clear();
     if (ok && !kept) {
       ok = false;
@@ -143,7 +152,8 @@ bool BathyLayer::streamXYZ(size_t blockN, const std::function<bool(PointCloud&)>
       }
     }
   } catch (const std::bad_alloc&) {
-    ok = false; err = pd::tr("Mémoire insuffisante : augmenter la taille de cellule");
+    cloud.clear();
+    ok = false; err = MemImportMessage();
   } catch (const std::exception& e) {
     ok = false; err = e.what();
   }
@@ -161,6 +171,7 @@ void BathyLayer::run() {
   GridParams gp = params.grid;
   const std::string ext = lowerExt(params.path);
   LoadOptions lo = params.load;
+  bool gridding = params.custom != nullptr;  // mise en grille (affichage) ; sinon lecture du fichier
   try {
     setupCrs(lo);
     const bool projected = lo.crs && !lo.crs->isGeographic();
@@ -297,6 +308,7 @@ void BathyLayer::run() {
     }
     // Levé maillé en projection : cellule = pas d'origine, et grille
     // d'affichage interpolée depuis les nœuds d'origine
+    gridding = !params.cloudOnly;
     LatticeSource lat;
     if (ok && params.cloudOnly) { progress_ = 1.f; state_.store(stopped() ? Failed : Ready, std::memory_order_release); return; }
     if (ok && projected && !params.custom && cloud.srcStepX > 0 && cloud.srcStepY > 0) {
@@ -316,7 +328,10 @@ void BathyLayer::run() {
       if (ok) index.build(cloud, pointInterp.empty() ? nullptr : &pointInterp);
     }
   } catch (const std::bad_alloc&) {
-    ok = false; err = pd::tr("Mémoire insuffisante : augmenter la taille de cellule");
+    cloud.clear();  // mémoire rendue tout de suite (OpenCPN continue)
+    grid = BathyGrid();
+    index = SoundingIndex();
+    ok = false; err = gridding ? MemGridMessage() : MemImportMessage();
   } catch (const std::exception& e) {
     ok = false; err = e.what();
   }

@@ -2386,3 +2386,72 @@ d'OpenCPN (opencpn.log) la ligne « BathyView : curseur de l'échogramme, répon
 **Réponse de l'auteur (2026-12-11) à Q53** : oui aux recommandations — a 1, b 1, c 1, d 1, e 1, f 1, g 1, h gardé,
 i noté, j session de nuit à part. Rien à changer. k : mesure sur Raspberry Pi reportée (pas de Raspberry Pi sous la
 main pour l'instant).
+
+## Q54 — 2026-12-11 — T17 : import d'un XYZ de plus de 2 Go, mémoire (§ 6.2, points 1, 2 et 4)
+
+Retour de Mike (testeur, 2026-12-11) : un XYZ de plus de 2 Go échoue après un long délai sur « Not enough Memory ».
+Sa capture et ses réponses (système, import dans la base ou couche, colonnes, nombre de points) ne sont pas encore
+arrivées. Ce que dit le code :
+- « Not enough memory… » est l'anglais de « Mémoire insuffisante : augmenter la taille de cellule », le seul
+  message de BathyView qui commence ainsi en dehors des archives 7z et du netCDF ; il venait de la lecture d'un
+  fichier pour l'import (lecture entière, ou lecture par blocs au-delà de 200 Mo), sur `std::bad_alloc`.
+- Les **colonnes personnalisées étaient déjà lues par blocs** (le refus de `custom` dans `IsStreamable` vise la
+  vue calculée de la base, qui n'a pas de fichier) ; les grilles **ESRI ASCII** ne l'étaient pas : c'est fait.
+- Défaut trouvé et corrigé : le **comblement des trous d'un levé maillé** gardait toutes les tuiles comblées en
+  mémoire jusqu'à la fin de la passe ; mesure avec l'ancien code sur la grille de l'essai (XYZ de 2,14 Go) : **626 Mo** de pointe au lieu de 228 Mo,
+  et davantage pour un levé maillé plus étendu ; dans le fil de la base, l'exception n'était pas attrapée
+  (OpenCPN se serait fermé, sans message). Ce n'est donc pas forcément ce qu'a vu Mike : sa capture le dira.
+  Le nouveau parcours donne la même base au pixel près (empreinte comparée).
+- **Couche affichée sans import** : n'existe plus dans BathyView (couches fichiers retirées, tout passe par la
+  base) ; la seule couche est la vue de la base, bornée par l'écran. Rien à décider ici.
+- **Mesures (Windows x86, hors d'OpenCPN)** : XYZ standard de 2,14 Gio (79 millions de sondes, grille 9190 × 9190
+  à trous) importé en 107 s, **mémoire de pointe 228 Mo** ; colonnes personnalisées (point-virgule, virgule
+  décimale, entête, colonne de texte) de 4,29 Gio importé en 261 s, **241 Mo** ; progression jusqu'à 100 % dans les
+  deux cas ; base identique à celle d'un petit fichier découpé au début du gros (rangées communes) et identique
+  entre les deux formats. Dans OpenCPN s'ajoute sa propre mémoire (cartes) : sous Windows 32 bits, 2 Go en tout.
+
+Ce qui suit est visible ; j'ai appliqué mes recommandations, tout se change sans toucher au reste.
+
+**a) Messages de mémoire épuisée** (anglais et russe faits) :
+  - import : « Mémoire insuffisante pour importer ce fichier ; la base n'est pas modifiée. Fermer d'autres
+    programmes ou des cartes, ou découper le fichier, puis réessayer » ;
+  - mise en grille (vue de la base, marée FES2022) : « Mémoire insuffisante pour la mise en grille : augmenter la
+    taille de cellule ou réduire la zone affichée ».
+  Recommandation : garder ainsi (l'ancien « augmenter la taille de cellule » était trompeur pour un import).
+
+**b) Seuil de l'avertissement** (fichiers lus d'un bloc seulement : GeoTIFF, TIN LandXML, traces ; mémoire estimée
+avant de lire = sondes estimées sur le premier Mo × 16 octets + 200 Mo) :
+  1. **600 Mo en 32 bits (OpenCPN Windows), 4 Go en 64 bits** (appliqué).
+  2. 400 Mo en 32 bits (plus prudent : OpenCPN chargé de cartes laisse souvent moins de 1 Go d'un seul tenant).
+  3. 1 Go en 32 bits.
+  Recommandation : 1. Les fichiers texte lus par blocs ne sont jamais concernés.
+
+**c) Fichier lu d'un bloc qui dépasse le seuil** : fenêtre tout de suite, avant toute lecture :
+  « Ces fichiers ne peuvent être lus que d'un bloc, et leur lecture dépasserait la mémoire disponible pour
+  BathyView : • nom : 2.31 Go, environ 85.0 millions de sondes, environ 1.47 Go de mémoire pour le lire en entier
+  (limite 600 Mo). Les lire quand même ? L'import échouera probablement (sans danger pour la base). « Non » : ces
+  fichiers sont laissés de côté, les autres sont importés. Conseil : découper le fichier, ou l'enregistrer en XYZ
+  texte (lu par blocs, sans limite de taille). » — boutons Oui / **Non** (par défaut).
+  1. **Avertir avec ce choix** (appliqué).
+  2. Refuser sans choix.
+  3. Ne rien dire (ancien comportement : échec après la lecture).
+  Recommandation : 1 (l'estimation peut se tromper ; un échec ne touche plus ni OpenCPN ni la base).
+
+**d) Taille des blocs** : inchangée (au-delà de 200 Mo de texte, blocs de 4 millions de sondes) : 228–241 Mo de
+pointe mesurés.
+  1. **Garder** (appliqué).
+  2. Blocs de 1 million de sondes en 32 bits : pointe estimée vers 130 Mo (non mesuré), import un peu plus lent.
+  Recommandation : 1 ; 2 si la capture de Mike montre un échec pendant la lecture par blocs dans OpenCPN.
+
+**e) Paquet d'essai et phrase pour Mike** (envoi par vous) : paquet BathyView `dev.<n>` de la CI, numéro rempli à la
+fin de T17. Phrase proposée (anglais) :
+  « Please try again with this test build: import the same XYZ file into the database (Data management ›
+  Import). BathyView now reads files over 200 MB in blocks and should stay around 250 MB of memory whatever the
+  size; progress should go to 100 %. If it still fails, please send the exact message, your system and OpenCPN
+  version, the import settings (column format) and how many points the file has. »
+  En français : « Merci de réessayer avec ce paquet d'essai : importer le même XYZ dans la base (Gestion des
+  données › Importer). Au-delà de 200 Mo, BathyView lit maintenant le fichier par blocs et devrait rester vers
+  250 Mo de mémoire quelle que soit sa taille, progression jusqu'à 100 %. En cas d'échec, envoyer le message exact,
+  le système et la version d'OpenCPN, le format des colonnes et le nombre de points. »
+
+- **Recommandation d'ensemble** : a gardé, b 1, c 1, d 1, e envoi du paquet et de la phrase.

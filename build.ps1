@@ -4,7 +4,8 @@
 #   -Cible bathyview   (défaut) : libs + BathyView, 32 bits comme OpenCPN, dossier build-x86\
 #   -Cible hydrobridge          : libs + HydroBridge, 64 bits, dossier build-x64\
 #   -Clean     : repart d'un dossier de compilation vide
-#   -Gros      : lance en plus les essais « fichier > 4 Gio » (~4,3 Go temporaires par essai)
+#   -Gros      : lance en plus les essais « fichier > 4 Gio » (~4,3 Go temporaires par essai ; BathyView :
+#                import de XYZ de plus de 2 et 4 Go, ~7 Go temporaires)
 #   -Paquet    : BathyView : paquet du gestionnaire de plugins d'OpenCPN dans dist\
 #   -Installer : BathyView : copie le plugin dans %LOCALAPPDATA%\opencpn\plugins (OpenCPN fermé)
 # Fichier enregistré en UTF-8 avec BOM (accents lus correctement par Windows PowerShell 5).
@@ -88,6 +89,10 @@ if ($Gros) {
   if (-not $bv) {
     & (Join-Path $bin "test_io.exe") --gros --dir (Join-Path $build "tmp_gros_io")
     if ($LASTEXITCODE) { Write-Host "ÉCHEC de l'essai fichier > 4 Gio (HydroBridge)" -ForegroundColor Red; exit 1 }
+  } else {
+    # T17 : import de XYZ simulés de plus de 2 et 4 Go (~7 Go temporaires, ~10 min), mémoire de pointe affichée
+    & (Join-Path $bin "test_core.exe") --gros (Join-Path $build "tmp_gros_t17")
+    if ($LASTEXITCODE) { Write-Host "ÉCHEC de l'essai d'import > 2 Go (BathyView)" -ForegroundColor Red; exit 1 }
   }
 }
 Write-Host "Tous les essais réussis" -ForegroundColor Green

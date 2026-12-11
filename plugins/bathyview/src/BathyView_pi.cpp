@@ -54,6 +54,7 @@
 #include "bathycore/geo/RasterTiles.h"
 #include "core/SideScan.h"
 #include "core/TideUnits.h"
+#include "core/FileImport.h"
 
 #define U8(s) wxString::FromUTF8(pd::tr(s))
 #define W8(s) wxString::FromUTF8(s)  // données : pas de traduction
@@ -747,8 +748,14 @@ void BathyView_pi::StartFes(const std::string& key, const std::string& atlas,
   m_fesThread = std::thread([this, next, atlas, b0, b1, b2, b3, z0]() {
     TideAtlas at;
     std::string err;
-    const bool ok = at.open(atlas, err) &&
-                    next->prepare(at, b0, b1, b2, b3, z0, err, &m_fesCancel, &m_fesProgress);
+    bool ok = false;
+    try {  // mémoire épuisée : marée indisponible, OpenCPN continue
+      ok = at.open(atlas, err) && next->prepare(at, b0, b1, b2, b3, z0, err, &m_fesCancel, &m_fesProgress);
+    } catch (const std::bad_alloc&) {
+      err = MemGridMessage();
+    } catch (const std::exception& e) {
+      err = e.what();
+    }
     m_fesThreadErr = ok ? std::string() : err;
     m_fesOk = ok;
     m_fesBusy = false;  // publié après les résultats
@@ -1697,7 +1704,20 @@ void BathyView_pi::StartDbJob(
   const std::string folder = m_set.dbFolder;
   const DatumConfig dcfg = DatumCfg();
   const Datum vk = ViewDatum();
-  m_dbThread = std::thread([this, folder, job, dcfg, vk, kind]() {
+  // une exception (mémoire épuisée…) arrête l'opération avec un message, jamais OpenCPN ; la base n'est pas
+  // modifiée (transactions annulées)
+  auto run = [job](BathyDb& db, std::string& err, const DbProgress& prog) -> bool {
+    try {
+      return job(db, err, prog);
+    } catch (const std::bad_alloc&) {
+      err = MemImportMessage();
+    } catch (const std::exception& e) {
+      err = e.what();
+    }
+    db.rollbackAll();
+    return false;
+  };
+  m_dbThread = std::thread([this, folder, run, dcfg, vk, kind]() {
     if (kind == DbKind::Imagery) {  // imagerie : sans référence verticale
       BathyDb db;
       std::string err;
@@ -1706,7 +1726,7 @@ void BathyView_pi::StartDbJob(
         std::lock_guard<std::mutex> lk(m_dbMx);
         m_dbStep = step;
       };
-      bool ok = db.open(folder, err, 0, DbKind::Imagery) && job(db, err, prog);
+      bool ok = db.open(folder, err, 0, DbKind::Imagery) && run(db, err, prog);
       if (!ok && err.empty()) err = pd::tr("échec");
       std::string e2;
       db.reloadSources(e2);
@@ -1727,7 +1747,7 @@ void BathyView_pi::StartDbJob(
       std::lock_guard<std::mutex> lk(m_dbMx);
       m_dbStep = step;
     };
-    bool ok = db.open(folder, err) && job(db, err, prog);
+    bool ok = db.open(folder, err) && run(db, err, prog);
     if (!ok && err.empty()) err = pd::tr("échec");
     std::string e2;
     // référence d'affichage LAT / ellipsoïde : surfaces des nouvelles sources
@@ -1749,13 +1769,35 @@ void BathyView_pi::StartDbJob(
   if (m_dlg && !m_dbJobQuiet) m_dlg->SetDbStatus(DbStatus());
 }
 
-// Import par blocs au-delà de 200 Mo de texte (~7 millions de sondes) : la
-// version Windows 32 bits n'a que 2 Go d'adresses, un nuage coûte 12 o / sonde.
-static constexpr uintmax_t kStreamBytes = 200ull << 20;
-static constexpr size_t kStreamBlock = 4u << 20;  // sondes par bloc (~50 Mo)
-
-void BathyView_pi::DbImport(const std::vector<LayerParams>& files, const std::string& group,
-                                const std::vector<std::vector<int64_t>>& replace) {
+void BathyView_pi::DbImport(const std::vector<LayerParams>& filesIn, const std::string& group,
+                                const std::vector<std::vector<int64_t>>& replaceIn) {
+  // fichiers lus d'un bloc (pas de lecture par blocs pour leur format) dont la lecture entière dépasserait la
+  // mémoire raisonnable : prévenu tout de suite, avant de lire (estimation sur le début du fichier, T17)
+  std::vector<LayerParams> files;
+  std::vector<std::vector<int64_t>> replace;
+  std::string big;
+  std::vector<bool> tooBig(filesIn.size(), false);
+  for (size_t i = 0; i < filesIn.size(); ++i) {
+    const LoadEstimate e = EstimateLoad(filesIn[i]);
+    if (!WholeLoadTooBig(e)) continue;
+    tooBig[i] = true;
+    big += "\n• " + WholeLoadLine(std::filesystem::u8path(filesIn[i].path).filename().u8string(), e);
+  }
+  bool keepBig = true;
+  if (!big.empty()) {
+    const wxString msg = U8("Ces fichiers ne peuvent être lus que d'un bloc, et leur lecture dépasserait la mémoire "
+                            "disponible pour BathyView :") + W8(big.c_str()) +
+                         U8("\n\nLes lire quand même ? L'import échouera probablement (sans danger pour la base). "
+                            "« Non » : ces fichiers sont laissés de côté, les autres sont importés.\n\nConseil : "
+                            "découper le fichier, ou l'enregistrer en XYZ texte (lu par blocs, sans limite de "
+                            "taille).");
+    keepBig = wxMessageBox(msg, "BathyView", wxYES_NO | wxNO_DEFAULT | wxICON_WARNING) == wxYES;
+  }
+  for (size_t i = 0; i < filesIn.size(); ++i) {
+    if (tooBig[i] && !keepBig) continue;
+    files.push_back(filesIn[i]);
+    replace.push_back(i < replaceIn.size() ? replaceIn[i] : std::vector<int64_t>());
+  }
   // journaux de HydroBridge : lecture, marée de l'onglet Marée à l'heure de chaque sonde, puis import (T07b)
   std::vector<LayerParams> other;
   std::vector<std::vector<int64_t>> otherRep;
@@ -1806,109 +1848,28 @@ void BathyView_pi::DbImportFiles(const std::vector<LayerParams>& files, const st
                };
                for (size_t i = 0; i < files.size(); ++i) {
                  if (*cancel) return stopped();
-                 LayerParams p = files[i];
-                 p.cloudOnly = true;
-                 p.stop = cancel;
+                 const LayerParams& p = files[i];
                  const std::string name = std::filesystem::u8path(p.path).filename().u8string();
                  const float f0 = (float)i / files.size(), f1 = (float)(i + 1) / files.size();
                  const std::string tag = "[" + std::to_string(i + 1) + "/" + std::to_string(files.size()) + "] ";
-                 prog(f0, tag + name + pd::tr(" : lecture"));
-                 // très gros fichier texte : lecture et import par blocs (mémoire limitée)
-                 std::error_code fec;
-                 const auto fsize = std::filesystem::file_size(std::filesystem::u8path(p.path), fec);
-                 const bool streamed = BathyLayer::IsStreamable(p) && !fec && fsize > kStreamBytes;
-                 BathyLayer L(p);
-                 PointCloud sample;  // nuage entier, ou premier bloc (analyse du levé)
-                 if (streamed) {
-                   std::string se;
-                   const bool sok = L.streamXYZ(kStreamBlock, [&](PointCloud& b) {
-                     sample = b;
-                     return false;  // premier bloc seulement
-                   }, se);
-                   if (*cancel) return stopped();
-                   if (!sok || sample.empty()) {
-                     errors += name + " : " + (se.empty() ? std::string(pd::tr("lecture impossible")) : se) + "\n";
-                     continue;
-                   }
-                 } else {
-                   L.loadSync();
-                   if (*cancel) return stopped();
-                   if (L.state() != BathyLayer::Ready || L.cloud.empty()) {
-                     errors += name + " : " + (L.error().empty() ? std::string(pd::tr("lecture impossible")) : L.error()) + "\n";
-                     continue;
-                   }
-                 }
-                 const PointCloud& cloud = streamed ? sample : L.cloud;
-                 // nature du levé (grille / nuage), résolution et distance D
-                 prog(f0, tag + name + pd::tr(" : analyse du levé"));
-                 const SurveyShape shape = AnalyzeSurvey(cloud, (Instrument)p.instrument, p.nature);
-                 const bool gridded = shape.isGrid();
-                 DbSource m;
-                 m.name = name;
-                 m.path = p.path;
-                 m.info = shape.describe();
-                 m.info += cloud.posInfo;  // traces : décalage sonde / antenne
-                 if (p.interpD > 0 && !gridded && p.interpolate) m.info += pd::tr(" ; D imposée");
-                 m.interpD = (!gridded && p.interpolate) ? (p.interpD > 0 ? p.interpD : shape.maxEdge) : 0;
-                 // méthode : automatique = voisin naturel pour un levé en lignes (pas de
-                 // traînées de longs triangles entre les lignes), sinon TIN
-                 m.interpMethod = p.interpMethod > 0 ? p.interpMethod - 1
-                                  : (int)(shape.lines ? InterpMethod::NaturalNeighbour : InterpMethod::Tin);
-                 // pas de la surface : celui de l'analyse (D automatique), jamais
-                 // déduit d'une distance max imposée (une grande D rendait la
-                 // surface grossière) ; la base garde au moins D / 128 (coût borné)
-                 m.res = m.interpD <= 0 ? shape.storeRes : shape.interpRes;
-                 if (gridded) { m.gridStepX = shape.dx; m.gridStepY = shape.dy; }
-                 if (p.storeRes > 0) m.res = p.storeRes;  // résolution imposée à l'import
-                 // date du levé : imposée, sinon première date de la colonne
-                 // date du fichier, sinon nom du fichier ou date du fichier
-                 m.date = p.surveyDate;
-                 // (dates avant 1970 comprises : pas de gmtime, NULL sous Windows)
-                 if (m.date.empty() && cloud.tMin != 0) m.date = pd::FormatTime(cloud.tMin).substr(0, 10);
-                 if (m.date.empty()) m.date = GuessSurveyDate(p.path);
-                 m.params = p.importPrefs;
-                 if (p.load.antAuto) {  // décalage sonde / antenne estimé sur ce fichier
-                   char b[160];
-                   std::snprintf(b, sizeof b, "antEstOk=%d\nantEstFwd=%.9g\nantEstStbd=%.9g\n", cloud.antEstOk ? 1 : 0,
-                                 cloud.antEstFwd, cloud.antEstStbd);
-                   if (!m.params.empty() && m.params.back() != '\n') m.params += '\n';
-                   m.params += b;
-                   std::lock_guard<std::mutex> lk(*estMx);
-                   est->set = true;
-                   est->ok = cloud.antEstOk;
-                   est->fwd = cloud.antEstFwd;
-                   est->stbd = cloud.antEstStbd;
-                 }
-                 m.crs = L.crsUsed().empty() ? "WGS84" : L.crsUsed();
-                 m.datum = p.datum;
-                 m.vref = p.vref.active() ? (p.vref.label.empty() ? "converti" : p.vref.label)
-                                          : DatumName((Datum)p.datum);
-                 m.group = !p.group.empty() ? p.group : (group.empty() ? GuessSourceGroup(p.path) : group);
-                 if (!p.sourceName.empty()) m.name = p.sourceName;  // journal de HydroBridge (T07b)
-                 if (!p.sourceInfo.empty()) m.info = p.sourceInfo + " ; " + m.info;
-                 if (!p.sourceParams.empty()) {
-                   if (!m.params.empty() && m.params.back() != '\n') m.params += '\n';
-                   m.params += p.sourceParams;
-                 }
-                 if (p.tideMiss) *p.tideMiss += cloud.waterMiss;
-                 std::string e;
                  const bool rep = i < replace.size() && !replace[i].empty();
                  auto sub = [&](float f, const std::string& step) {
                    prog(f0 + (f1 - f0) * (rep ? 0.7f * f : f), tag + name + " : " + step);
                  };
-                 bool iok;
-                 int64_t newId = 0;
-                 if (streamed) {
-                   const double midLat = 0.5 * (sample.latMin + sample.latMax);
-                   sample = PointCloud();  // libéré avant la lecture complète
-                   BathyDb::CloudFeed feed = [&](const BathyDb::CloudSink& sink, std::string& fe) {
-                     BathyLayer L2(p);
-                     return L2.streamXYZ(kStreamBlock, [&](PointCloud& b) { return sink(b, L2.progress()); }, fe);
-                   };
-                   iok = db.importCloudStream(feed, midLat, m, gridded, prio, e, sub, cancel, &newId);
-                 } else {
-                   iok = db.importCloud(L.cloud, m, gridded, prio, e, sub, cancel, &newId);
+                 // lecture par blocs au-delà de 200 Mo de texte (mémoire bornée), analyse et import (core/FileImport)
+                 std::string e;
+                 FileImportResult r;
+                 const bool iok = ImportFileToDb(
+                     db, p, group, prio, ImportReadLimits(), [&](const std::string& st) { prog(f0, tag + name + st); },
+                     sub, cancel, r, e);
+                 if (r.antSet) {  // décalage sonde / antenne estimé sur ce fichier
+                   std::lock_guard<std::mutex> lk(*estMx);
+                   est->set = true;
+                   est->ok = r.antOk;
+                   est->fwd = r.antFwd;
+                   est->stbd = r.antStbd;
                  }
+                 const int64_t newId = r.newId;
                  if (!iok) {
                    if (*cancel || e == "Annulé") return stopped();
                    errors += name + " : " + e + "\n";

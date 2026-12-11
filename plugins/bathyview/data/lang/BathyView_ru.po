@@ -1468,9 +1468,25 @@ msgstr " — %zu отметок вне зоны НЕ пересчитаны"
 msgid "No sounding between %.1f and %.1f m (import bounds)"
 msgstr "Нет отметок между %.1f и %.1f м (границы импорта)"
 
-#. fr: Mémoire insuffisante : augmenter la taille de cellule
-msgid "Not enough memory: increase the cell size"
-msgstr "Недостаточно памяти: увеличьте размер ячейки"
+#. fr: Mémoire insuffisante pour importer ce fichier ; la base n'est pas modifiée. Fermer d'autres programmes ou des cartes, ou découper le fichier, puis réessayer
+msgid "Not enough memory to import this file; the database is unchanged. Close other programs or charts, or split the file, then try again"
+msgstr "Недостаточно памяти для импорта этого файла; база не изменена. Закройте другие программы или карты либо разделите файл и повторите попытку"
+
+#. fr: Mémoire insuffisante pour la mise en grille : augmenter la taille de cellule ou réduire la zone affichée
+msgid "Not enough memory to build the grid: increase the cell size or reduce the displayed area"
+msgstr "Недостаточно памяти для построения сетки: увеличьте размер ячейки или уменьшите показываемую область"
+
+#. fr: %s : %s, environ %.1f millions de sondes, environ %s de mémoire pour le lire en entier (limite %s)
+msgid "%s: %s, about %.1f million soundings, about %s of memory to read it whole (limit %s)"
+msgstr "%s: %s, около %.1f млн глубин, около %s памяти для чтения целиком (предел %s)"
+
+#. fr: Ces fichiers ne peuvent être lus que d'un bloc, et leur lecture dépasserait la mémoire disponible pour BathyView :
+msgid "These files can only be read in one piece, and reading them would exceed the memory available to BathyView:"
+msgstr "Эти файлы читаются только целиком, и их чтение превысит память, доступную BathyView:"
+
+#. fr: \n\nLes lire quand même ? L'import échouera probablement (sans danger pour la base). « Non » : ces fichiers sont laissés de côté, les autres sont importés.\n\nConseil : découper le fichier, ou l'enregistrer en XYZ texte (lu par blocs, sans limite de taille).
+msgid "\n\nRead them anyway? The import will probably fail (the database is not at risk). “No”: these files are left out, the others are imported.\n\nTip: split the file, or save it as XYZ text (read in blocks, with no size limit)."
+msgstr "\n\nВсё равно прочитать? Импорт, скорее всего, не удастся (для базы это безопасно). «Нет»: эти файлы пропускаются, остальные импортируются.\n\nСовет: разделите файл или сохраните его как текст XYZ (читается блоками, без ограничения размера)."
 
 #. fr: %s — chargement %d %%
 msgid "%s — loading %d %%"
@@ -3698,9 +3714,9 @@ msgstr "своих линий: %d"
 msgid "All bathymetry files in the folder and its subfolders (.xyz .txt .csv .dat .asc .xml .tif .bag .gpx .sl2 .sl3)"
 msgstr "Все файлы батиметрии в папке и её подпапках (.xyz .txt .csv .dat .asc .xml .tif .bag .gpx .sl2 .sl3)"
 
-#. fr: Bathymétrie (*.xyz;*.txt;*.csv;*.dat;*.asc;*.xml;*.tif;*.tiff;*.bag;*.gpx;*.sl2;*.sl3)|*.xyz;*.XYZ;*.txt;*.csv;*.dat;*.asc;*.xml;*.landxml;*.tif;*.tiff;*.bag;*.gpx;*.GPX;*.sl2;*.SL2;*.sl3;*.SL3|Traces de sondeur (*.gpx;*.sl2;*.sl3)|*.gpx;*.GPX;*.sl2;*.SL2;*.sl3;*.SL3|Tous les fichiers|*
-msgid "Bathymetry (*.xyz;*.txt;*.csv;*.dat;*.asc;*.xml;*.tif;*.tiff;*.bag;*.gpx;*.sl2;*.sl3)|*.xyz;*.XYZ;*.txt;*.csv;*.dat;*.asc;*.xml;*.landxml;*.tif;*.tiff;*.bag;*.gpx;*.GPX;*.sl2;*.SL2;*.sl3;*.SL3|Echo sounder tracks (*.gpx;*.sl2;*.sl3)|*.gpx;*.GPX;*.sl2;*.SL2;*.sl3;*.SL3|All files|*"
-msgstr "Батиметрия (*.xyz;*.txt;*.csv;*.dat;*.asc;*.xml;*.tif;*.tiff;*.bag;*.gpx;*.sl2;*.sl3)|*.xyz;*.XYZ;*.txt;*.csv;*.dat;*.asc;*.xml;*.landxml;*.tif;*.tiff;*.bag;*.gpx;*.GPX;*.sl2;*.SL2;*.sl3;*.SL3|Треки эхолота (*.gpx;*.sl2;*.sl3)|*.gpx;*.GPX;*.sl2;*.SL2;*.sl3;*.SL3|Все файлы|*"
+#. fr: Bathymétrie (*.xyz;*.txt;*.csv;*.dat;*.asc;*.xml;*.tif;*.tiff;*.bag;*.gpx;*.sl2;*.sl3)|*.xyz;*.XYZ;*.txt;*.csv;*.dat;*.asc;*.xml;*.landxml;*.tif;*.tiff;*.bag;*.gpx;*.GPX;*.sl2;*.SL2;*.sl3;*.SL3|Traces de sondeur (*.gpx;*.sl2;*.sl3)|*.gpx;*.GPX;*.sl2;*.SL2;*.sl3;*.SL3|Journal HydroBridge (*.hbj)|*.hbj;*.HBJ|Tous les fichiers|*
+msgid "Bathymetry (*.xyz;*.txt;*.csv;*.dat;*.asc;*.xml;*.tif;*.tiff;*.bag;*.gpx;*.sl2;*.sl3)|*.xyz;*.XYZ;*.txt;*.csv;*.dat;*.asc;*.xml;*.landxml;*.tif;*.tiff;*.bag;*.gpx;*.GPX;*.sl2;*.SL2;*.sl3;*.SL3|Echo sounder tracks (*.gpx;*.sl2;*.sl3)|*.gpx;*.GPX;*.sl2;*.SL2;*.sl3;*.SL3|HydroBridge log (*.hbj)|*.hbj;*.HBJ|All files|*"
+msgstr "Батиметрия (*.xyz;*.txt;*.csv;*.dat;*.asc;*.xml;*.tif;*.tiff;*.bag;*.gpx;*.sl2;*.sl3)|*.xyz;*.XYZ;*.txt;*.csv;*.dat;*.asc;*.xml;*.landxml;*.tif;*.tiff;*.bag;*.gpx;*.GPX;*.sl2;*.SL2;*.sl3;*.SL3|Треки эхолота (*.gpx;*.sl2;*.sl3)|*.gpx;*.GPX;*.sl2;*.SL2;*.sl3;*.SL3|Журнал HydroBridge (*.hbj)|*.hbj;*.HBJ|Все файлы|*"
 
 #. fr: zéro national
 msgid "national chart datum"
@@ -5209,4 +5225,172 @@ msgstr "Прямой приём HydroBridge, сессия %s; сетка с ша
 #. fr: Direct : mise en grille
 msgid "Live: gridding"
 msgstr "Прямой приём: построение сетки"
+
+#. fr: Convertir en source normale…
+msgid "Convert to a normal source…"
+msgstr "Преобразовать в обычный источник…"
+
+#. fr: Convertir en source normale
+msgid "Convert to a normal source"
+msgstr "Преобразование в обычный источник"
+
+#. fr: Convertir
+msgid "Convert"
+msgstr "Преобразовать"
+
+#. fr: Possible après la fin de la session
+msgid "Available once the session has ended"
+msgstr "Доступно после окончания сессии"
+
+#. fr: Journal HydroBridge (*.hbj)
+msgid "HydroBridge log (*.hbj)"
+msgstr "Журнал HydroBridge (*.hbj)"
+
+#. fr: Journal HydroBridge (*.hbj)|*.hbj;*.HBJ
+msgid "HydroBridge log (*.hbj)|*.hbj;*.HBJ"
+msgstr "Журнал HydroBridge (*.hbj)|*.hbj;*.HBJ"
+
+#. fr: HydroBridge ne sert plus cette session : choisissez son journal (.hbj) — dossier de la session, ou sortie de « hydrobridge rejeu ».
+msgid "HydroBridge no longer serves this session: choose its log (.hbj) — session folder, or output of “hydrobridge replay”."
+msgstr "HydroBridge больше не передаёт эту сессию: выберите её журнал (.hbj) — папка сессии или результат «hydrobridge replay»."
+
+#. fr: Ce journal est celui d'une autre session.
+msgid "This log belongs to another session."
+msgstr "Этот журнал относится к другой сессии."
+
+#. fr: Session incomplète reçue de HydroBridge (%s sondes sur %s).
+msgid "Incomplete session received from HydroBridge (%s of %s soundings)."
+msgstr "Получена неполная сессия от HydroBridge (%s из %s промеров)."
+
+#. fr: Données simulées : la source restera marquée SIMULATION. Convertir quand même ?
+msgid "Simulated data: the source will stay marked SIMULATION. Convert anyway?"
+msgstr "Смоделированные данные: источник останется с пометкой SIMULATION. Всё равно преобразовать?"
+
+#. fr: Données simulées : la source sera marquée SIMULATION. Importer quand même ?
+msgid "Simulated data: the source will be marked SIMULATION. Import anyway?"
+msgstr "Смоделированные данные: источник будет помечен SIMULATION. Всё равно импортировать?"
+
+#. fr: Importez les journaux HydroBridge (.hbj) à part.
+msgid "Import HydroBridge logs (.hbj) separately."
+msgstr "Импортируйте журналы HydroBridge (.hbj) отдельно."
+
+#. fr: Pas de marée pour cette session : importer sans marée (source non rattachée) ?
+msgid "No tide for this session: import without tide (unreferenced source)?"
+msgstr "Нет прилива для этой сессии: импортировать без прилива (источник без привязки)?"
+
+#. fr: %s sondes sans marée écartées
+msgid "%s soundings without tide left out"
+msgstr "Исключено промеров без прилива: %s"
+
+#. fr: Session HydroBridge %s ; %s sondes (%s) ; marée : %s
+msgid "HydroBridge session %s; %s soundings (%s); tide: %s"
+msgstr "Сессия HydroBridge %s; промеров: %s (%s); прилив: %s"
+
+#. fr: valides seulement
+msgid "valid only"
+msgstr "только достоверные"
+
+#. fr: douteuses comprises
+msgid "doubtful included"
+msgstr "включая сомнительные"
+
+#. fr: Conversion : préparation de la marée
+msgid "Conversion: preparing the tide"
+msgstr "Преобразование: подготовка прилива"
+
+#. fr: réception de la session
+msgid "receiving the session"
+msgstr "получение сессии"
+
+#. fr: lecture du journal
+msgid "reading the log"
+msgstr "чтение журнала"
+
+#. fr: Aucune sonde du journal n'a de hauteur de marée
+msgid "No sounding of the log has a tide height"
+msgstr "Ни у одного промера журнала нет высоты прилива"
+
+#. fr: Aucune sonde retenue dans le journal (valides, ou douteuses si la case est cochée)
+msgid "No sounding kept in the log (valid ones, or doubtful ones if the box is ticked)"
+msgstr "В журнале нет подходящих промеров (достоверных, или сомнительных, если отмечен флажок)"
+
+#. fr: mosaïque
+msgid "mosaic"
+msgstr "мозаика"
+
+#. fr: Mosaïque du sonar latéral de HydroBridge, session %s, journal %s ; pixel %.2f × %.2f m, affichage %g – %g %s
+msgid "HydroBridge side-scan mosaic, session %s, log %s; pixel %.2f × %.2f m, display %g – %g %s"
+msgstr "Мозаика гидролокатора бокового обзора HydroBridge, сессия %s, журнал %s; пиксель %.2f × %.2f м, отображение %g – %g %s"
+
+#. fr: Direct : conversion de l'imagerie
+msgid "Live: imagery conversion"
+msgstr "Прямой приём: преобразование изображений"
+
+#. fr: Direct : imagerie
+msgid "Live: imagery"
+msgstr "Прямой приём: изображения"
+
+#. fr: Intensité du fond
+msgid "Bottom intensity"
+msgstr "Интенсивность дна"
+
+#. fr: Dureté du fond
+msgid "Bottom hardness"
+msgstr "Твёрдость дна"
+
+#. fr: aucune sonde avec attribut de fond
+msgid "no sounding with a bottom attribute"
+msgstr "нет промеров с характеристикой дна"
+
+#. fr: %s (%s) de la session HydroBridge %s, flux %d %s ; moyenne de %zu sondes par mailles de %.1f m (%zu mailles), affichage %.2f – %.2f dB ; valeurs relatives, à comparer pour un même sondeur et une même voie
+msgid "%s (%s) of HydroBridge session %s, stream %d %s; mean of %zu soundings in %.1f m cells (%zu cells), display %.2f – %.2f dB; relative values, to be compared for the same sounder and the same channel"
+msgstr "%s (%s) сессии HydroBridge %s, поток %d %s; среднее %zu промеров по ячейкам %.1f м (ячеек: %zu), отображение %.2f – %.2f дБ; относительные значения, сравнивать только для одного эхолота и одного канала"
+
+#. fr: Direct : conversion des attributs de fond
+msgid "Live: bottom attributes conversion"
+msgstr "Прямой приём: преобразование характеристик дна"
+
+#. fr: Direct : attributs de fond
+msgid "Live: bottom attributes"
+msgstr "Прямой приём: характеристики дна"
+
+#. fr: Journal HydroBridge : attributs de fond
+msgid "HydroBridge log: bottom attributes"
+msgstr "Журнал HydroBridge: характеристики дна"
+
+#. fr: Échogramme : ping le plus proche
+msgid "Echogram: nearest ping"
+msgstr "Эхограмма: ближайшая посылка"
+
+#. fr: Échogramme
+msgid "Echogram"
+msgstr "Эхограмма"
+
+#. fr: %s (heure du journal)
+msgid "%s (log time)"
+msgstr "%s (время журнала)"
+
+#. fr: position du journal
+msgid "log position"
+msgstr "координаты журнала"
+
+#. fr: Échogramme : aucun journal relu par HydroBridge
+msgid "Echogram: no log read back by HydroBridge"
+msgstr "Эхограмма: HydroBridge не прочитал ни одного журнала"
+
+#. fr: Échogramme : aucun ping à moins de %s m
+msgid "Echogram: no ping within %s m"
+msgstr "Эхограмма: нет посылок ближе %s м"
+
+#. fr: Échogramme : HydroBridge trop ancien pour cette demande
+msgid "Echogram: HydroBridge too old for this request"
+msgstr "Эхограмма: HydroBridge слишком старый для этого запроса"
+
+#. fr: Échogramme : HydroBridge non connecté
+msgid "Echogram: HydroBridge not connected"
+msgstr "Эхограмма: нет связи с HydroBridge"
+
+#. fr: Échogramme : demande refusée (%s)
+msgid "Echogram: request refused (%s)"
+msgstr "Эхограмма: запрос отклонён (%s)"
 

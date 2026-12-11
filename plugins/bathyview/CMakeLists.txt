@@ -96,7 +96,7 @@ add_library(pd_core STATIC
   src/core/GeoTiff.cpp src/core/Imagery.cpp src/core/SideScan.cpp
   src/core/Refmar.cpp src/core/TideGauge.cpp src/core/NoaaCoops.cpp src/core/Catalog.cpp
   src/core/NetCdf.cpp src/core/NcConvert.cpp src/core/TideUnits.cpp src/core/LiveGrid.cpp
-  src/core/HbjCloud.cpp src/core/BottomLayers.cpp src/core/LiveCursor.cpp)
+  src/core/HbjCloud.cpp src/core/BottomLayers.cpp src/core/LiveCursor.cpp src/core/FileImport.cpp)
 target_include_directories(pd_core PUBLIC src)
 # catalogue des données externes intégré (data/catalog.json -> tableau d'octets)
 file(READ ${CMAKE_CURRENT_SOURCE_DIR}/data/catalog.json PD_CATALOG_HEX HEX)
@@ -128,7 +128,7 @@ endif()
 
 if(PD_BUILD_TESTS)
   enable_testing()
-  add_executable(test_core ${OPENBATHY_ROOT}/tests/bathyview/test_core.cpp)
+  add_executable(test_core ${OPENBATHY_ROOT}/tests/bathyview/test_core.cpp ${OPENBATHY_ROOT}/tests/bathyview/peak_memory.cpp)
   target_link_libraries(test_core PRIVATE pd_core)
   target_compile_definitions(test_core PRIVATE PD_TEST_DATA="${OPENBATHY_ROOT}/tests/bathyview/data")
   target_include_directories(test_core PRIVATE ${OPENBATHY_ROOT}/tests/libs)  # sonar_synth.h (journaux synthétiques)
