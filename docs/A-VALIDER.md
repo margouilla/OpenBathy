@@ -2675,3 +2675,28 @@ pendant la première minute (contraste calculé sur les 300 premiers pings, Q56 
      dans l'onglet « Échogramme » ou « État ».
   2. Maintenant.
   Recommandation : 1.
+
+**Ajout (2026-12-11, après le premier essai à l'œil de l'auteur : « rien ne se passe dans OpenCPN »).** Les tuiles
+sont bien arrivées : la base de BathyView contient trois sources « Direct 2026-11-26 10:01 mosaïque hds.sl2
+SIMULATION » (une par rejeu, 189 à 197 tuiles chacune, port de Brest, 48,3790 – 48,3805 N, 4,4928 – 4,4864 W). Deux
+causes, antérieures à T19b, rendent l'essai invisible :
+
+**e) Ordre des sources en direct dans BathyView.** Chaque rejeu servi est une nouvelle session (nouvel UUID), donc une
+  nouvelle source ; comme toute source nouvelle (règle de l'import), elle est rangée **en dernier** (rang max + 1) :
+  la mosaïque d'un deuxième rejeu se construit **sous** celle du premier, déjà complète, et ne se voit pas.
+  1. **Une source « Direct » nouvelle est rangée en tête** (les données du levé en cours sont celles qu'on regarde) ;
+     les sources importées gardent la règle actuelle.
+  2. Tel quel ; l'utilisateur retire ou range les anciennes sources « Direct » lui-même.
+  3. Un nouveau rejeu du même journal remplace la source « Direct » d'un rejeu précédent de la même session d'origine.
+  Recommandation : 1 (petit changement de BathyView, sans texte nouveau) ; 3 à revoir avec la conversion des
+  sessions.
+
+**f) Position du bateau pendant un rejeu.** Le rejeu ne renvoie à OpenCPN que les phrases NMEA 0183 du brut, telles
+  quelles (Q20) ; la session du set T14d n'a que la dorsale NMEA 2000 : aucun bateau ne bouge dans OpenCPN et la carte
+  ne va pas à la mosaïque.
+  1. **Pour l'essai : la carte est placée à la main** (rien à changer) ; plus tard, HydroBridge pourrait écrire des
+     phrases `RMC` / `HDT` à partir de sa navigation (toutes sources) pour OpenCPN.
+  2. HydroBridge écrit dès maintenant `RMC` et `HDT` de sa navigation quand le brut n'a pas de position en NMEA 0183
+     (fonction nouvelle, réglage du renvoi).
+  Recommandation : 1 maintenant, 2 à décider avec T19d (sonars ouverts : leur navigation viendra souvent d'ailleurs que
+  de phrases NMEA 0183).
