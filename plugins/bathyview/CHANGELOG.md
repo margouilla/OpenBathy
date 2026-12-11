@@ -124,6 +124,10 @@
   signature). No download address yet in `metadata.xml`: the download arrow of *Options › Plugins* does not
   work, the package is imported by hand.
 
+- **New "Live" imagery source at the top of the list** (task T19b, A-VALIDER Q57 e): a mosaic received from
+  HydroBridge for a new session is now ranked first (the other sources move down one rank) instead of last; a
+  second replay of the same log is no longer drawn under the first one. Imported sources keep their rule.
+
 - **Very large files: memory kept bounded** (task T17; a tester's XYZ over 2 GB failed after a long wait with "Not
   enough memory: increase the cell size"). Import in blocks above 200 MB now also covers ESRI ASCII grids (custom
   text columns already were); the gap filling of gridded surveys no longer keeps every filled tile in memory until
@@ -785,6 +789,11 @@ crash of OpenCPN when opening the plugin panel.
   défauts) et, sous macOS, `bathyview_macos` (architectures, wxWidgets pris dans OpenCPN.app, signature). Pas
   encore d'adresse de téléchargement dans `metadata.xml` : la flèche de téléchargement d'*Options › Plugins* ne
   marche pas, le paquet s'importe à la main.
+
+- **Source d'imagerie « Direct » nouvelle en tête de liste** (tâche T19b, A-VALIDER Q57 e) : une mosaïque reçue
+  de HydroBridge pour une session nouvelle est maintenant rangée en premier (les autres sources descendent d'un
+  rang), et non plus en dernier ; un deuxième rejeu du même journal ne se dessine plus sous le premier. Les sources
+  importées gardent leur règle.
 
 - **Très gros fichiers : mémoire bornée** (tâche T17 ; un XYZ de plus de 2 Go d'un testeur échouait après un long
   délai sur « Mémoire insuffisante : augmenter la taille de cellule »). L'import par blocs au-delà de 200 Mo

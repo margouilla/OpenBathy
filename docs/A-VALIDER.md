@@ -2700,3 +2700,8 @@ causes, antérieures à T19b, rendent l'essai invisible :
      (fonction nouvelle, réglage du renvoi).
   Recommandation : 1 maintenant, 2 à décider avec T19d (sonars ouverts : leur navigation viendra souvent d'ailleurs que
   de phrases NMEA 0183).
+
+**Réponse de l'auteur (2026-12-11) à Q57** : essais à l'œil réussis (mosaïque qui se construit dans BathyView) ; oui
+aux recommandations — a 1 (`rejeu --servir --sonar <journal>` gardé), b 1 (une fois par seconde), c 1 (rien de plus
+dans BathyView), d 1 (état dans la page de HydroBridge en T19d), e 1 (source « Direct » nouvelle en tête : **fait**
+le 2026-12-11), f 1 (carte placée à la main pour l'essai ; `RMC` / `HDT` écrits par HydroBridge à décider avec T19d).

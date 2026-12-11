@@ -1558,9 +1558,13 @@ bool BathyDb::updateLiveImageryImpl(DbSource& meta, double midLat, const std::ve
     std::mt19937_64 rng((uint64_t)std::chrono::high_resolution_clock::now().time_since_epoch().count() ^
                         (uint64_t)std::random_device{}());
     meta.id = (int64_t)(rng() >> 2) + 1;
-    int maxRank = -1;
-    for (const auto& s : sources_) maxRank = std::max(maxRank, s.rank);
-    meta.rank = maxRank + 1;
+    // source en direct nouvelle : en tête (A-VALIDER Q57 e) ; les autres descendent d'un rang, dans chaque fichier
+    // (une ligne de source est rangée dans chaque fichier qu'elle touche), dans la même transaction
+    for (DbCell* c : allCells(err)) {
+      if (!c->begin(err) || !c->exec("UPDATE sources SET rank=rank+1;", err)) return false;
+    }
+    for (auto& s : sources_) ++s.rank;
+    meta.rank = 0;
     if (meta.imported.empty()) meta.imported = Today();
     if (meta.date.empty()) meta.date = meta.imported;
     meta.datum = (int)Datum::Free;  // imagerie : valeurs gardées telles quelles
@@ -1672,7 +1676,7 @@ bool BathyDb::updateLiveImageryImpl(DbSource& meta, double midLat, const std::ve
   bool found = false;
   for (auto& s : sources_)
     if (s.id == meta.id) { s = meta; found = true; }
-  if (!found) sources_.push_back(meta);
+  if (!found) sources_.insert(sources_.begin(), meta);  // rang 0 : en tête de la liste
   DbSource box = meta;
   box.lonMin = lo0; box.lonMax = lo1; box.latMin = la0; box.latMax = la1;
   affectedByBox(box, touched);

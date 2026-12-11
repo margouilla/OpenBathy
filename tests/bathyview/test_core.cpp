@@ -43,6 +43,7 @@
 #include "../src/core/LiveCursor.h"
 #include "../src/core/Triangulate.h"
 #include "../src/core/WebMerc.h"
+#include <set>
 #include <thread>
 #include "../src/core/ColorRamp.h"
 #include "../src/core/PointCloud.h"
@@ -456,7 +457,39 @@ int main(int argc, char** argv) {
         for (uint8_t f : ia) filledPx += (f & 2) != 0;
     }
     CHECK(filledPx > 0);  // trous entre les nœuds comblés aussi par la réception
-    std::printf("Imagerie reçue en tuiles (T14e ; T19b : une tuile reçue d'abord dans une version plus ancienne) = "
+    {  // source en direct nouvelle rangée en tête (A-VALIDER Q57 e) : à résolution et date égales, elle l'emporte
+      // sur la source déjà rangée là où elles se recouvrent
+      const auto& t = tiles[early];
+      double tw, te, ts, tn;
+      bathycore::geo::TileBounds(sa.level, (int)t.x, (int)t.y, tw, te, ts, tn);
+      const double in = (te - tw) * 0.05;  // intérieur de la tuile (pixels comblés des voisines exclus)
+      auto valuesAt = [&](BathyDb& D, std::set<float>& vals) -> size_t {
+        PointCloud v;
+        double dl = 0, dt = 0;
+        int u = 0;
+        if (!D.buildView(tw + in, te - in, ts + in * 0.6, tn - in * 0.6, sa.level, 20000000, v, dl, dt, u, err))
+          return 0;  // vue impossible : essai en échec (au moins un point attendu)
+        vals.insert(v.z.begin(), v.z.end());
+        return v.size();
+      };
+      std::set<float> before, after;
+      CHECK(valuesAt(A, before) > 0 && before.size() > 1);
+      DbSource mc = mb;
+      mc.id = 0;
+      mc.name = "Direct 2";
+      mc.date = sa.date;  // même date : seul le rang départage
+      std::vector<uint8_t> px = t.px;
+      for (auto& p : px) p = p ? 7 : 0;
+      CHECK(A.updateLiveImagery(mc, gr.midLat, {{t.x, t.y, px}}, DbPriority::ResolutionDate, err));
+      CHECK(A.source(mc.id) && A.source(mc.id)->rank == 0 && A.source(ida)->rank == 1);
+      CHECK(A.sources().front().id == mc.id);
+      CHECK(valuesAt(A, after) > 0 && after.size() == 1);
+      BathyDb A2;  // rangs relus depuis les fichiers
+      CHECK(A2.open(fa, err, 0, DbKind::Imagery));
+      CHECK(A2.source(mc.id) && A2.source(mc.id)->rank == 0 && A2.source(ida)->rank == 1);
+    }
+    std::printf("Imagerie reçue en tuiles (T14e ; T19b : une tuile reçue d'abord dans une version plus ancienne ; "
+                "Q57 e : source nouvelle en tête) = "
                 "import du GeoTIFF : %zu tuiles en %zu lots, niveau %d, %lld pixels comparés (%lld comblés au niveau "
                 "natif) : OK\n",
                 tiles.size(), passes, sb.level, cmp, filledPx);
