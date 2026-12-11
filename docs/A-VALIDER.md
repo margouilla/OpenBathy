@@ -2611,3 +2611,12 @@ demi-tours : la fenêtre passée garde alors la ligne précédente.
   - **HS-2, avant T19g, facultatif** : écrivains XTF et JSF des mêmes pings que le `.sl2` d'un set.
   - Contacts : **rien à faire** (`truth_targets.csv` et `truth_sidescan.csv` suffisent).
   Recommandation : HS-1 maintenant si T19c suit T19b ; HS-2 plus tard.
+
+**Réponse de l'auteur (2026-12-11) à Q56** : oui aux recommandations — a 1 (150 pings passés, aucun suivant ; la
+mosaïque de post-traitement remplace la mosaïque en direct), b 1 (tuiles changées, au plus une fois par seconde),
+c 1 (étirement des 300 premiers pings, puis figé), d 1 (pas de matériel ; HydroSim), e 1 (Ping et Omniscan ensemble
+en T19c), f 1 maintenant (repérage dans la page de HydroBridge, validation dans BathyView, GPX), 2 puis 3 plus tard,
+g 1 (fichiers seulement ; CSB jamais envoyé), h 1 (plus tard, non supervisée), i 2 (Humminbird et Garmin **avant**
+les sonars ouverts ; import direct dans BathyView oui ; pas de fichiers réels dans le dépôt), j : HS-1 et HS-2 faits
+par l'auteur dans HydroSim ; Claude dit quand les envoyer. Ordre retenu : T19b → T19f → T19c → T19d → T19e → T19g →
+T19h → T19i. **HS-1** à faire avant T19c (dès maintenant, en parallèle de T19b et T19f) ; **HS-2** avant T19g.
