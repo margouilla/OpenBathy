@@ -2,6 +2,21 @@
 
 ## Non publié
 
+### 2026-12-11 — `sonar` : journaux Humminbird et Garmin (T19f)
+
+- **`sonar` `SonarLog`** lit les journaux **Humminbird** (`.DAT` + dossier des `.SON` / `.IDX` ; 9xx, Helix, Solix,
+  Onix ; coordonnées Mercator Humminbird ; voies B000 à B004, bords latéraux réunis) et **Garmin `.RSD`**
+  (« varstruct », CRC-32 vérifiés par défaut, `SetVerifyChecksums`) derrière la même interface : `Kind`, `Variant`,
+  `DataFiles`, `EndDetail`, `Notes`, `Header` (entête d'origine, champs inconnus compris) ; trame : `posCode`,
+  `freqHz`, bords latéraux (`split`, `sideFile`, `sideData`, `sideSamples`) ; fins `kBadChecksum`, `kBadRecord`.
+  Fonctions `PositionLon` / `PositionLat`, `IsHumminbirdDat`, `SonarLogFiles`, `SonarLogSize`, `SonarLogSha256`.
+- `SideScan`, `LogDepths`, `Echogram` passent par ces fonctions (positions, échantillons, fréquence exacte) ;
+  `IsSonarLogFile` reconnaît `.rsd` et le `.dat` Humminbird. `.sl2` / `.sl3` : empreintes T14a, T14d, T14g
+  inchangées.
+- Essais : journaux de contrôle simulés (quatre variantes, `.RSD`), journaux abîmés, traitements ;
+  `tools/sonarlog_check.py` compare chaque champ aux lecteurs de HydroSim ; `tools/make_t19f_data.py`. Lecture :
+  130 000 pings latéraux/s (Humminbird), 250 000 (`.RSD`).
+
 ### 2026-12-11 — `sonar` : tuiles de la mosaïque en direct (T19b)
 
 - **`sonar` `LiveTiles`** : `MosaicBlockTiles` (tuiles Web Mercator touchées par des blocs changés, recalculées en

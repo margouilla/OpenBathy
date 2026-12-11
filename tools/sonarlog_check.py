@@ -14,13 +14,15 @@
 #
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Compare, trame par trame, le lecteur SonarLog de libs/sonar (via « test_sonar --dump ») à sllib, le lecteur
-Python installé avec HydroSim (celui de « hydrosim sonarlog »).
+Python installé avec HydroSim (celui de « hydrosim sonarlog ») ; T19f : journaux Humminbird (.DAT) et Garmin (.RSD)
+comparés champ par champ aux lecteurs de HydroSim (read_humminbird, read_rsd ; encoders/sonarlogs.py).
 
   sonarlog_check.py --exe <test_sonar> [--hydrosim <dossier HydroSim>] [--dir <dossier temporaire>] [journal…]
 
 - Journaux donnés en argument (par exemple tests/libs/data/sonar/*.sl2, SIMULÉS) ;
 - avec --hydrosim : journaux SIMULÉS écrits en plus par les encodeurs de HydroSim (importés, jamais modifiés) :
-  .sl2 profil HDS (version 0), .sl2 profil Elite (version 1), .sl3, et une copie tronquée de chacun.
+  .sl2 profil HDS (version 0), .sl2 profil Elite (version 1), .sl3, et une copie tronquée de chacun ; T19f :
+  Humminbird 9xx, Helix, Solix, Onix et Garmin .RSD (tools/make_t19f_data.py, write_gen).
 
 Lancer avec le Python de HydroSim (qui a sllib), par exemple :
   & D:\\Bathymetry\\Projets\\HydroSim\\.venv\\Scripts\\python.exe -I -B tools\\sonarlog_check.py `
@@ -69,13 +71,21 @@ def dump(exe: str, path: str):
     for line in text.splitlines():
         p = line.split("\t")
         if p[0] == "journal":
-            head = dict(format=int(p[1]), version=int(p[2]), block=int(p[3]), size=int(p[4]), start=int(p[5]))
+            head = dict(format=int(p[1]), version=int(p[2]), block=int(p[3]), size=int(p[4]), start=int(p[5]),
+                        kind=p[6] if len(p) > 6 else "", variant=p[7] if len(p) > 7 else "", files=[], notes=[])
+        elif p[0] == "fichier":
+            head["files"].append(p[2])
         elif p[0] == "trame":
             names = ("pos size samples truncated channel chan index upper lower freq date depth keel gps_speed temp "
-                     "east north water_speed cog alt heading flags time lat lon data_pos utc_us sha").split()
+                     "east north water_speed cog alt heading flags time lat lon data_pos utc_us sha pos_code freq_hz "
+                     "file split side0 side1 freq_khz depth_m").split()
             frames.append(dict(zip(names, p[1:])))
         elif p[0] == "fin":
             end = p[1]
+            if head is not None:
+                head["end_detail"] = p[2] if len(p) > 2 else ""
+        elif p[0] == "note" and head is not None:
+            head["notes"].append(p[1])
         elif p[0] == "erreur":
             raise SystemExit("{} : {}".format(path, p[1]))
     if head is None or end is None:
@@ -166,6 +176,176 @@ def compare(exe: str, path: str) -> int:
     return 0
 
 
+def _close(a: float, b: float, tol: float) -> bool:
+    if math.isnan(a) or math.isnan(b):
+        return math.isnan(a) and math.isnan(b)
+    return abs(a - b) <= tol
+
+
+# faisceau Humminbird -> voie (SonarLog : numéros Lowrance) ; voie Garmin selon le faisceau (2D : fréquence)
+HUM_CHANNEL = {0: 1, 1: 0, 2: 5, 3: 5, 4: 2}
+
+
+def compare_humminbird(exe: str, path: str, hydrosim: str) -> int:
+    """SonarLog (C++) contre read_humminbird de HydroSim : DAT, puis chaque ping de chaque .SON."""
+    sys.path.insert(0, hydrosim)
+    from hydrosim.encoders.sonarlogs import read_humminbird  # noqa: PLC0415
+    head, mine, end = dump(exe, path)
+    info, ref = read_humminbird(path)
+    errors = []
+
+    def err(what, a, b):
+        if len(errors) < 20:
+            errors.append("{} : {} (SonarLog) / {} (HydroSim)".format(what, a, b))
+
+    if head["kind"] != "Humminbird":
+        err("format", head["kind"], "Humminbird")
+    if head["start"] != (info.get("unix") or 0):
+        err("date de départ", head["start"], info.get("unix"))
+    names = head["files"]
+    if sorted(n[:-4] for n in names) != sorted(ref):
+        err("fichiers .SON", names, sorted(ref))
+    by_file = {}   # n° de fichier -> trames simples, dans l'ordre
+    sides = []
+    for m in mine:
+        if m["split"] == "1":
+            sides.append(m)
+        else:
+            by_file.setdefault(int(m["file"]), []).append(m)
+    total = sum(len(v) for v in ref.values())
+    if total != info["records"]:
+        err("pings du .DAT", total, info["records"])
+    if end != "fin":
+        err("fin de lecture", end, "fin")
+
+    def check_ping(tag, m, r, single):
+        if int(m["time"]) != r["time_ms"]:
+            err(tag + " heure", m["time"], r["time_ms"])
+        for what, a, b in (("latitude", float(m["lat"]), r["lat"]), ("longitude", float(m["lon"]), r["lon"])):
+            if not _close(a, b, 1e-9):
+                err(tag + " " + what, a, b)
+        flags = int(m["flags"])
+        hd = math.radians(r["heading_deg"])
+        if flags & 0x0100:
+            if not _close(f32(m["heading"]), hd, 1e-6):
+                err(tag + " cap", m["heading"], hd)
+        elif r["heading_deg"] != 0:
+            err(tag + " cap absent", m["heading"], r["heading_deg"])
+        sp = f32(m["gps_speed"]) * 1852.0 / 3600.0
+        if (flags & 0x0002 and not _close(sp, r["speed_mps"], 1e-5)) or (not flags & 0x0002 and r["speed_mps"] != 0):
+            err(tag + " vitesse", sp, r["speed_mps"])
+        d = float(m["depth_m"])
+        want = r["depth_m"] if r["depth_m"] > 0 else float("nan")
+        if not _close(d, want, 1e-5):
+            err(tag + " profondeur", d, want)
+        if int(m["freq_hz"]) != r["freq_hz"]:
+            err(tag + " fréquence", m["freq_hz"], r["freq_hz"])
+        if single:
+            if int(m["samples"]) != r["n"]:
+                err(tag + " échantillons", m["samples"], r["n"])
+            if int(m["channel"]) != HUM_CHANNEL.get(r["beam"], 100 + r["beam"]):
+                err(tag + " voie", m["channel"], r["beam"])
+            if m["truncated"] == "0" and hashlib.sha256(r["samples"]).hexdigest() != m["sha"]:
+                err(tag + " échantillons (empreinte)", m["sha"][:16], "")
+            if not _close(f32(m["lower"]) * 0.3048, r["n"] * 0.02, 1e-4):
+                err(tag + " portée", f32(m["lower"]) * 0.3048, r["n"] * 0.02)
+
+    for k, name in enumerate(names):
+        stem = name[:-4]
+        pings = ref.get(stem, [])
+        if stem in ("B002", "B003"):
+            continue
+        got = by_file.get(k, [])
+        if len(got) != len(pings):
+            err(stem + " pings", len(got), len(pings))
+        for i, (m, r) in enumerate(zip(got, pings)):
+            check_ping("{} ping {}".format(stem, i), m, r, True)
+    port, stbd = ref.get("B002", []), ref.get("B003", [])
+    if len(sides) != max(len(port), len(stbd)):
+        err("pings du latéral", len(sides), max(len(port), len(stbd)))
+    for i, m in enumerate(sides):
+        p = port[i] if i < len(port) else None
+        q = stbd[i] if i < len(stbd) else None
+        lead = p or q
+        check_ping("latéral ping {}".format(i), m, lead, False)
+        n0, n1 = (p["n"] if p else 0), (q["n"] if q else 0)
+        half = max(n0, n1)
+        if (int(m["side0"]), int(m["side1"]), int(m["samples"]), int(m["channel"])) != (n0, n1, 2 * half, 5):
+            err("latéral ping {} tailles".format(i), (m["side0"], m["side1"], m["samples"], m["channel"]), (n0, n1))
+        comp = bytearray(2 * half)
+        if p:
+            comp[half - n0:half] = bytes(reversed(p["samples"]))
+        if q:
+            comp[half:half + n1] = q["samples"]
+        if m["truncated"] == "0" and hashlib.sha256(bytes(comp)).hexdigest() != m["sha"]:
+            err("latéral ping {} échantillons".format(i), m["sha"][:16], hashlib.sha256(bytes(comp)).hexdigest()[:16])
+        if not _close(f32(m["lower"]) * 0.3048, half * 0.02, 1e-4) or f32(m["upper"]) != -f32(m["lower"]):
+            err("latéral ping {} portée".format(i), (m["upper"], m["lower"]), half * 0.02)
+    name = os.path.basename(path)
+    if errors:
+        print("ÉCHEC {} :".format(name))
+        for e in errors:
+            print("  " + e)
+        return 1
+    print("{} ({}, entête {} octets) : {} pings identiques à read_humminbird ({} trames dont {} latérales), fin : {}"
+          .format(name, head["variant"], head["version"], total, len(mine), len(sides), end))
+    return 0
+
+
+def compare_rsd(exe: str, path: str, hydrosim: str) -> int:
+    """SonarLog (C++) contre read_rsd de HydroSim (qui vérifie toutes les CRC) : chaque enregistrement."""
+    sys.path.insert(0, hydrosim)
+    from hydrosim.encoders.sonarlogs import read_rsd  # noqa: PLC0415
+    head, mine, end = dump(exe, path)
+    hdr, ref = read_rsd(path)
+    errors = []
+
+    def err(i, what, a, b):
+        if len(errors) < 20:
+            errors.append("enregistrement {} : {} {} (SonarLog) / {} (HydroSim)".format(i, what, a, b))
+
+    if head["kind"] != "RSD" or head["start"] != int(hdr["date_unix"]):
+        err("-", "entête", (head["kind"], head["start"]), ("RSD", hdr["date_unix"]))
+    if len(mine) != len(ref):
+        err("-", "nombre", len(mine), len(ref))
+    if end != "fin":
+        err("-", "fin de lecture", end, "fin")
+    for i, (m, r) in enumerate(zip(mine, ref)):
+        if (int(m["index"]), int(m["time"]), int(m["samples"])) != (r["seq"], r["time_ms"], r["n"]):
+            err(i, "n°, heure, échantillons", (m["index"], m["time"], m["samples"]), (r["seq"], r["time_ms"], r["n"]))
+        want_ch = {3: 5, 2: 2}.get(r["beam"])
+        if want_ch is not None and int(m["channel"]) != want_ch:
+            err(i, "voie", m["channel"], r["beam"])
+        if r["beam"] == 1 and int(m["channel"]) not in (0, 1):
+            err(i, "voie 2D", m["channel"], r["channel"])
+        d = float(m["depth_m"])
+        want = r["depth_m"] if r["depth_m"] > 0 else float("nan")
+        if not _close(d, want, 1e-5):
+            err(i, "profondeur", d, want)
+        lo = f32(m["lower"]) * 0.3048
+        if not _close(lo, r["lower_m"], 1e-5):
+            err(i, "limite basse", lo, r["lower_m"])
+        if "lat" in r:
+            if not (_close(float(m["lat"]), r["lat"], 1e-9) and _close(float(m["lon"]), r["lon"], 1e-9)):
+                err(i, "position", (m["lat"], m["lon"]), (r["lat"], r["lon"]))
+        elif int(m["east"]) or int(m["north"]):
+            err(i, "position absente", (m["east"], m["north"]), "-")
+        if hashlib.sha256(r["samples"]).hexdigest() != m["sha"]:
+            err(i, "échantillons", m["sha"][:16], hashlib.sha256(r["samples"]).hexdigest()[:16])
+    name = os.path.basename(path)
+    if errors:
+        print("ÉCHEC {} :".format(name))
+        for e in errors:
+            print("  " + e)
+        return 1
+    chans = {}
+    for m in mine:
+        chans[int(m["channel"])] = chans.get(int(m["channel"]), 0) + 1
+    print("{} : {} enregistrements identiques à read_rsd ({}), CRC vérifiées, fin : {}".format(
+        name, len(mine), ", ".join("voie {} : {}".format(k, v) for k, v in sorted(chans.items())), end))
+    return 0
+
+
 def generate(hydrosim: str, out_dir: str):
     """Journaux SIMULÉS écrits par les encodeurs de HydroSim (pings synthétiques), et leurs copies tronquées."""
     sys.path.insert(0, hydrosim)
@@ -201,6 +381,10 @@ def generate(hydrosim: str, out_dir: str):
         data = open(path, "rb").read()
         open(cut, "wb").write(data[:-700])
         paths.append(cut)
+    # T19f : Humminbird (quatre variantes) et Garmin .RSD écrits par les encodeurs de HydroSim
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import make_t19f_data  # noqa: PLC0415
+    paths += make_t19f_data.write_gen(hydrosim, out_dir)
     return paths
 
 
@@ -209,7 +393,7 @@ def main() -> int:
     ap.add_argument("--exe", required=True, help="essai test_sonar (mode --dump)")
     ap.add_argument("--hydrosim", help="dossier de HydroSim : journaux écrits en plus par ses encodeurs")
     ap.add_argument("--dir", help="dossier temporaire des journaux écrits (effacé si tout a réussi)")
-    ap.add_argument("logs", nargs="*", help="journaux .sl2 / .sl3")
+    ap.add_argument("logs", nargs="*", help="journaux .sl2 / .sl3 ; T19f : .DAT (Humminbird), .RSD (Garmin)")
     a = ap.parse_args()
     try:
         import sllib  # noqa: F401, PLC0415
@@ -226,13 +410,24 @@ def main() -> int:
     if not logs:
         print("aucun journal à comparer")
         return 2
-    bad = sum(compare(a.exe, p) for p in logs)
+    def one(p):
+        ext = os.path.splitext(p)[1].lower()
+        if ext in (".dat", ".rsd") and not a.hydrosim:
+            print("{} : --hydrosim nécessaire (lecteurs de HydroSim)".format(os.path.basename(p)))
+            return 1
+        if ext == ".dat":
+            return compare_humminbird(a.exe, p, a.hydrosim)
+        if ext == ".rsd":
+            return compare_rsd(a.exe, p, a.hydrosim)
+        return compare(a.exe, p)
+
+    bad = sum(one(p) for p in logs)
     if bad:
         print("{} journal(aux) différent(s) de sllib".format(bad))
         return 1
     if tmp:
         shutil.rmtree(tmp, ignore_errors=True)
-    print("SonarLog = sllib sur {} journaux".format(len(logs)))
+    print("SonarLog = sllib et lecteurs de HydroSim sur {} journaux".format(len(logs)))
     return 0
 
 

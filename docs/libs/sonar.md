@@ -1,4 +1,4 @@
-# `libs/sonar` — journaux d'écran Lowrance / Simrad / B&G
+# `libs/sonar` — journaux d'écran Lowrance / Simrad / B&G, Humminbird, Garmin
 
 Bibliothèque `bathycore::sonar` (cible `bathycore_sonar`, dépend de `bathycore::util` et, depuis T14d, de
 `bathycore::geo` pour l'image de la mosaïque). Créée le 2026-12-07 par la
@@ -6,11 +6,11 @@ tâche T14a ([`../hydrobridge/taches/T14-v2-sonar.md`](../hydrobridge/taches/T14
 BathyView (venu de PersonalDepth) repris **à l'identique**, pour servir aussi à HydroBridge en V2 (conception de
 HydroBridge v0.3, § 7.2 à § 7.4).
 
-## Contenu (T14a à T14d, T14f, T14g, T19a, T19b)
+## Contenu (T14a à T14d, T14f, T14g, T19a, T19b, T19f)
 
 | En-tête | Fonctions | Ce qu'elles font |
 |---|---|---|
-| `bathycore/sonar/SonarLog.h` | `SonarLog`, `SonarFrame`, `LogEnd`, `ChanCode`, `FreqKHzOfCode` | **lecteur unique** des `.sl2` / `.sl3` (T14b) : trame par trame (`Next`, `Samples`), index de toutes les trames, par voie et par heure (`BuildIndex`, `ChannelFrames`, `Nearest`), raison de la fin de lecture ; tous les champs connus de chaque trame |
+| `bathycore/sonar/SonarLog.h` | `SonarLog`, `SonarFrame`, `LogEnd`, `ChanCode`, `FreqKHzOfCode`, `PositionLon`, `PositionLat`, `IsHumminbirdDat`, `SonarLogFiles`, `SonarLogSha256`, `SonarLogSize` | **lecteur unique** des `.sl2` / `.sl3` (T14b), des journaux Humminbird `.DAT` / `.SON` / `.IDX` et Garmin `.RSD` (T19f) : trame par trame (`Next`, `Samples`), index de toutes les trames, par voie et par heure (`BuildIndex`, `ChannelFrames`, `Nearest`), raison de la fin de lecture ; tous les champs connus de chaque trame |
 | `bathycore/sonar/LogDepths.h` | `ReadSonarLogSamples`, `TrackSample`, `TrackInfo` | profondeur sous le transducteur de chaque ping (pieds → m), position et heure ; une seule voie gardée (primaire, sinon DownScan, sinon secondaire) ; pings d'une même position GPS réduits à leur médiane |
 | `bathycore/sonar/SideScan.h` | `IsSonarLogFile`, `BuildSideScanMosaic`, `SideScanMosaic`, `SideScanOptions`, `SideScanInfo` | mosaïque de la voie 5 (latéral) : hauteur au-dessus du fond lue sur l'image, correction de portée oblique, position GPS interpolée, route lissée, cap tiré de la route, rayures, parasites, égalisation glissante ±150 pings, empreinte de chaque échantillon, étirement 2–98 % |
 | | `EstimateSideScanOffset` | décalage sonde / antenne (avant, tribord) par corrélation de l'imagerie de lignes de sens opposés |
@@ -24,7 +24,8 @@ HydroBridge v0.3, § 7.2 à § 7.4).
 | `bathycore/sonar/LiveTiles.h` | `MosaicBlockTiles`, `MosaicGridOf`, `MosaicGrid` | **tuiles d'une mosaïque qui se construit** (T19b) : tuiles Web Mercator touchées par des blocs changés, recalculées en entier ; grille et niveau natif d'une emprise ; voir ci-dessous |
 | `bathycore/sonar/Echogram.h` | `RenderEchogram`, `EchogramRequest`, `EchogramImage`, `EchogramChannels`, `EchoChannelInfo`, `EchoNearestFrame`, `EchoTimeUs`, `EchoPalette`, `EchoPaletteRgb` | **échogramme** (T14g) : image en indices d'un intervalle de temps d'une voie, rééchantillonnée à la taille demandée, fonds en traits fins ; palettes grise, ambre et nuit ; voir ci-dessous |
 
-Formats lus : `.sl2` et `.sl3`, par `SonarLog` seulement (`LogDepths` et `SideScan` s'appuient dessus depuis T14b).
+Formats lus : `.sl2` et `.sl3`, Humminbird (9xx, Helix, Solix, Onix) et Garmin `.RSD` (T19f), par `SonarLog`
+seulement (`LogDepths`, `SideScan`, `TimeAlign`, `BottomAttributes`, `Echogram`, `LiveSideScan` s'appuient dessus).
 
 ## `SonarLog` : champs d'une trame
 
@@ -62,6 +63,37 @@ Règles : fichiers ouverts par `util::OpenUtf8` (chemins UTF-8, positions 64 bit
 de 8 Mio, champs lus octet par octet en petit-boutien ; messages en français traduits par `util::Tr` (BathyView
 donne `pd::tr` à `util::SetTranslator` : ses tables anglaise et russe traduisent ces messages, contrôlé par
 `bathyview_core`) ; symboles cachés.
+
+## Journaux Humminbird et Garmin (T19f)
+
+Même interface (`SonarLog`, `SonarFrame`) : les traitements ne savent pas de quel écran vient le journal. Écrits
+d'après les descriptions publiques (PINGVerter, PINGMapper, documentation de HydroSim) ; aucun code repris. Les
+trames gardent les unités Lowrance (pieds, nœuds) : les champs des nouveaux formats y sont convertis.
+
+| | Humminbird | Garmin `.RSD` |
+|---|---|---|
+| Fichiers | `<nom>.DAT` (donné à la commande) et dossier `<nom>/` : `B000.SON` à `B004.SON`, `.IDX` facultatifs | un fichier |
+| Variantes | `9xx` (`.DAT` de 64 octets gros-boutiste, entête de ping de 67 octets), `helix` (72), `solix` (`.DAT` de 96 ou 100 octets petit-boutiste, 152), `onix` (`.DAT` texte `<Nom=valeur>`, 72) : `Variant()`, `Version()` = taille de l'entête de ping | entête « varstruct » à 0x5000 octets (magie `0xD9264B7C`), enregistrements varstruct + bloc de fin |
+| Heure | `.DAT` (secondes Unix) + 0x81 (ms) | entête (secondes depuis le 1989-12-31) + champ 5 (ms) |
+| Position | Mercator Humminbird (rayon 6 378 388 m, latitude corrigée ×1,0067642927) : `posCode = kPosHumminbird` | demi-cercles : `posCode = kPosSemicircles` |
+| Voies | faisceau 0 → voie 1 (83 kHz), 1 → 0 (200 kHz), 4 → 2 (DownScan), 2 + 3 → 5 (latéral, bâbord puis tribord réunis rang par rang) | faisceau 3 (SideVü) → 5, 2 → 2, 1 → 0 ou 1 selon la fréquence (≥ 120 kHz : primaire) |
+| Échantillons | 8 bits, pas fixe de 2 cm, du près au loin ; latéral : bâbord retourné puis tribord (`split`, `sideFile`, `sideData`, `sideSamples`), `Samples` assemble | 8 bits ; latéral composite, limites 0..R ramenées à −R..+R |
+| Fréquence | 0x92 (Hz) → `freqHz`, `FreqKHz()` | milieu de f0..f1 de la voie (entête) |
+| Contrôles | magie `C0 DE AB 21` et fin `0x21` de chaque ping, taille, `.IDX` comparés (`Notes`) ; `.DAT` : nombre de pings annoncé | **CRC-32 vérifiés par défaut** (entête du fichier, entête, données et bloc de fin de chaque enregistrement) ; `SetVerifyChecksums(false)` pour lire quand même |
+| Inconnu | entête d'origine gardé entier (`Header(fr, n, side)`), étiquettes inconnues comprises | champs inconnus lus et sautés |
+
+Fin de lecture : en plus de celles des `.sl2`, `kBadChecksum` (CRC faux) et `kBadRecord` (marque attendue
+absente) ; `EndDetail()` dit où (« B003.SON : ping coupé par la fin du fichier (octet 3471) », « enregistrement à
+l'octet 12345 : somme de contrôle (CRC) des données fausse »). Un `.SON` coupé ou abîmé arrête la lecture du
+journal entier à cet endroit (pings des autres fichiers d'heure plus tardive non rendus), comme un `.sl2`. Un bord
+latéral absent (fichier manquant) est laissé à 0 avec une remarque (`Notes()`).
+
+`SonarLogFiles`, `SonarLogSize`, `SonarLogSha256` : fichiers d'un journal (`.DAT`, puis `.SON` / `.IDX` du dossier
+triés), taille totale, empreinte (un seul fichier : son SHA-256 ; plusieurs : SHA-256 des lignes « nom\tSHA-256 »)
+— utilisées par la recette « sonar » et l'échogramme de HydroBridge.
+
+Vitesse de lecture (PC, fichiers en cache, `Next` + `Samples` de la voie latérale) : 131 000 pings/s
+(Humminbird, 412 pings latéraux, 1,2 Mio), 250 000 pings/s (`.RSD`, 825), 700 000 pings/s (`.sl2`, 2 125).
 
 ## `TimeAlign` : heure du journal → heure GNSS (T14c)
 
@@ -289,6 +321,20 @@ l'outil compare chaque champ à **sllib** (lecteur Python de `hydrosim sonarlog`
 `tests/libs/data/sonar/` et sur des journaux écrits par les encodeurs de HydroSim (`.sl2` profils HDS et Elite,
 `.sl3`, copies coupées ; HydroSim importé, jamais modifié). Essai inscrit seulement si le Python de HydroSim est
 trouvé : variable CMake `OPENBATHY_HYDROSIM`, sinon dossier `HydroSim` voisin du dépôt ; absent de la CI.
+Depuis T19f, l'outil compare aussi les journaux Humminbird (`read_humminbird` de HydroSim : chaque ping de chaque
+`.SON`, champs de l'entête, échantillons, bords latéraux réunis) et Garmin (`read_rsd` : chaque enregistrement,
+voie, heure, position, profondeur, limites, échantillons) : journaux rangés et journaux écrits à l'essai (quatre
+variantes Humminbird, `.RSD` à quatre voies ; `tools/make_t19f_data.py`).
+
+T19f dans `test_sonar` (sans HydroSim, CI) : journaux de contrôle **simulés** rangés dans `tests/libs/data/sonar/`
+(`simule_gen_{9xx,helix,solix,onix}.DAT` et leurs dossiers, `simule_gen.RSD`) : chaque champ comparé aux pings
+synthétiques écrits (heure, position, profondeur absente tous les 13 pings, cap aux pings impairs, fréquences,
+limites, entête d'origine avec ses étiquettes inconnues), latéral réuni octet par octet, fichiers, taille et
+empreinte ; journaux abîmés (`.SON` coupé, ping abîmé, `.IDX` différent, bord absent, dossier ou `.SON` absents ;
+CRC des données, d'un entête, de l'entête du fichier faux, fichier coupé, lecture sans vérification) ; profondeurs,
+attributs de fond, échogramme, pings du recalage ; journaux du set aux cibles (`--t19f`) : mosaïque, ping au fil de
+l'eau, vitesse de lecture. Comparaison à la vérité de HydroSim (recalage, transducteur, portée oblique, mosaïque) :
+`tests/hydrobridge/test_sonar_mosaic.cpp` ; service de l'échogramme : `tests/hydrobridge/test_echogram.cpp`.
 
 ## Suite (V2)
 

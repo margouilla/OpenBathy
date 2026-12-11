@@ -25,6 +25,7 @@
 #include "GeoTiff.h"
 #include "Lang.h"
 #include "SurveyShape.h"
+#include "Tracks.h"
 #include "Triangulate.h"
 #include "WaterLevel.h"
 #include "bathycore/util/FileOpen.h"
@@ -96,7 +97,7 @@ LoadEstimate EstimateLoad(const LayerParams& p, const ImportReadLimits& lim) {
     e.points = (uint64_t)t.info().width * (uint64_t)t.info().height;
     e.bytesPerPoint = e.points ? (double)e.fileBytes / (double)e.points : 0;
   } else if (ext == ".sl2" || ext == ".sl3" || ext == ".hbj" || ext == ".bag" || ext == ".nc" ||
-             ext == ".grd" || ext == ".pdpc") {
+             ext == ".grd" || ext == ".pdpc" || (ext != ".gpx" && IsTrackFile(p.path))) {
     return e;  // binaires : une sonde par enregistrement de taille variable, pas d'estimation
   } else {     // texte : octets par ligne (par valeur pour l'ESRI ASCII)
     e.bytesPerPoint = MeasureBytesPerPoint(p.path, ext == ".asc");

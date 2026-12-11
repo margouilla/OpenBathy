@@ -13,7 +13,8 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// test_echogram --dir <d> --capture <hydrosim_n2k_t14f.tsv> --log <simule_hds_t14f.sl2> [--garder]
+// test_echogram --dir <d> --capture <hydrosim_n2k_t14f.tsv> --log <simule_hds_t14f.sl2> [--autre <journal>]…
+//               [--garder]
 // Données SIMULÉES (HydroSim 0.9.4, set_t14f.json ; jamais DATAtest) : dorsale NMEA 2000 et journal .sl2 de l'écran.
 // 1. Brut fabriqué (comme test_sonar_soundings), registre de la session sans écran.
 // 2. Écran du registre (Q48, Q51 i) : fichier de configuration (--config) avec l'écran « HDS » lié au sondeur n2k/2,
@@ -390,7 +391,8 @@ std::string Url(const std::string& log, int ch, int64_t t0, int64_t t1, int w, i
 }
 
 // ---------------------------------------------------------------- essais
-int Test(const fs::path& base, const std::string& capturePath, const std::string& logPath) {
+int Test(const fs::path& base, const std::string& capturePath, const std::string& logPath,
+         const std::vector<std::string>& otherLogs) {
   std::vector<Line> capture;
   CHECK(LoadCapture(capturePath, capture));
   const fs::path data = base / util::U8Path("données");
@@ -752,27 +754,86 @@ int Test(const fs::path& base, const std::string& capturePath, const std::string
     fs::rename(fs::u8path(log), logs / "ailleurs.sl2", ec);  // journal fermé par a.stop()
     CHECK(!ec);
   }
+  // ---- journaux Humminbird (.DAT et dossier des .SON) et Garmin (.RSD) de T19f : recette (décalage imposé : ces
+  // petits journaux de contrôle n'ont pas la route de la session), liste, voies, image, dossier des .SON déplacé
+  std::vector<std::pair<std::string, std::string>> others;  // id, format
+  for (const std::string& src : otherLogs) {
+    const fs::path s0 = fs::u8path(src);
+    fs::copy_file(s0, logs / s0.filename(), fs::copy_options::overwrite_existing);
+    if (fs::is_directory(s0.parent_path() / s0.stem())) {
+      std::error_code ec;
+      fs::remove_all(logs / s0.stem(), ec);
+      fs::copy(s0.parent_path() / s0.stem(), logs / s0.stem(), fs::copy_options::recursive);
+    }
+    const CliRun r = Cli({sess.u8string(), (logs / s0.filename()).u8string(), "--decalage", "0"});
+    CHECK(r.code == 0);
+    others.push_back({s0.stem().u8string() + "_SIMULATION", s0.extension().u8string() == ".RSD" ? "RSD" : "Humminbird"});
+  }
   {
     app::App b;
     CHECK(b.start(o, errs));
     RawClient Q;
     CHECK(Q.connect(b.port()) && Q.hello({}));
     Json x = Q.call("sonar_logs");
-    CHECK(x["logs"].size() == 1 && !x["logs"][size_t(0)]["found"].boolean());
+    CHECK(x["logs"].size() == 1 + others.size());
+    for (size_t k = 0; k < x["logs"].size(); ++k)
+      if (x["logs"][k]["id"].str() == id) CHECK(!x["logs"][k]["found"].boolean());
     CHECK(HttpGet(b.port(), "GET", Url(id, 0, t0, t1, 100, 30, 0, bottom, "amber"), body) == 404);
     CHECK(body.find("introuvable") != std::string::npos);
     // curseur de la carte : aucun journal retrouvé (T16)
-    const Json nf = Q.call("cursor_at", R"("lat":48,"lon":-4,"radius_m":50)");
-    CHECK(nf["code"].str() == "not_found" && nf["reason"].str() == "no_logs");
+    if (others.empty()) {
+      const Json nf = Q.call("cursor_at", R"("lat":48,"lon":-4,"radius_m":50)");
+      CHECK(nf["code"].str() == "not_found" && nf["reason"].str() == "no_logs");
+    }
+    for (const auto& ot : others) {
+      const Json* e = nullptr;
+      for (size_t k = 0; k < x["logs"].size(); ++k)
+        if (x["logs"][k]["id"].str() == ot.first) e = &x["logs"][k];
+      CHECK(e && (*e)["found"].boolean() && (*e)["format"].str() == ot.second && (*e)["simulated"].boolean());
+      const Json lg = Q.call("sonar_log", R"("session":"session","log":")" + ot.first + "\"");
+      CHECK(lg["type"].str() == "sonar_log" && lg["channels"].size() == 4);
+      CHECK(std::fabs(lg["channels"][size_t(0)]["f_khz"].num() - 200) < 1e-9);
+      CHECK(lg["channels"][size_t(3)]["channel"].integer() == 5);
+      const int64_t a0 = lg["t0_us"].integer(), a1 = lg["t1_us"].integer();
+      CHECK(HttpGet(b.port(), "GET", Url(ot.first, 0, a0, a1 + 1, 200, 100, 0, 20, "amber"), body) == 200);
+      CHECK(IsEchoPng(body, 200, 100));
+      CHECK(HttpGet(b.port(), "GET", Url(ot.first, 5, a0, a1 + 1, 200, 100, -4, 4, "gray"), body) == 200);
+      std::printf("  %s (%s) : %zu voies, image : OK\n", ot.first.c_str(), ot.second.c_str(),
+                  lg["channels"].size());
+    }
     Q.ws.close();
     b.stop();
   }
   std::printf("Journal déplacé : OK\n");
+  // Humminbird sans son dossier de .SON : introuvable (la taille de la recette couvre tous ses fichiers)
+  for (const std::string& src : otherLogs) {
+    const fs::path s0 = fs::u8path(src);
+    if (s0.extension().u8string() == ".RSD") continue;
+    std::error_code ec;
+    fs::rename(logs / s0.stem(), logs / (s0.stem().u8string() + "_ailleurs"), ec);
+    CHECK(!ec);
+    app::App b;
+    CHECK(b.start(o, errs));
+    RawClient Q;
+    CHECK(Q.connect(b.port()) && Q.hello({}));
+    const Json x = Q.call("sonar_logs");
+    bool seen = false;
+    for (size_t k = 0; k < x["logs"].size(); ++k)
+      if (x["logs"][k]["id"].str() == s0.stem().u8string() + "_SIMULATION") {
+        seen = true;
+        CHECK(!x["logs"][k]["found"].boolean());
+      }
+    CHECK(seen);
+    Q.ws.close();
+    b.stop();
+    std::printf("Humminbird sans le dossier des .SON : introuvable : OK\n");
+  }
   return 0;
 }
 
 int Run(const std::vector<std::string>& args) {
   std::string dir, capture, logPath;
+  std::vector<std::string> otherLogs;  // T19f : --autre <journal .DAT | .RSD>, répétable
   bool keep = false;
   for (size_t i = 1; i < args.size(); ++i) {
     if (args[i] == "--garder") {
@@ -783,9 +844,10 @@ int Run(const std::vector<std::string>& args) {
     if (args[i] == "--dir") dir = args[++i];
     else if (args[i] == "--capture") capture = args[++i];
     else if (args[i] == "--log") logPath = args[++i];
+    else if (args[i] == "--autre") otherLogs.push_back(args[++i]);
   }
   if (dir.empty() || capture.empty() || logPath.empty()) {
-    std::printf("usage : test_echogram --dir <d> --capture <c> --log <j> [--garder]\n");
+    std::printf("usage : test_echogram --dir <d> --capture <c> --log <j> [--autre <journal>]… [--garder]\n");
     return 2;
   }
   bathycore::util::SetTranslator(&app::Translate);
@@ -793,7 +855,7 @@ int Run(const std::vector<std::string>& args) {
   std::error_code ec;
   fs::remove_all(base, ec);
   fs::create_directories(base);
-  const int r = Test(base, capture, logPath);
+  const int r = Test(base, capture, logPath, otherLogs);
   if (r == 0) {
     if (!keep) fs::remove_all(base, ec);  // --garder : session et configuration gardées (page essayée à la main)
     std::printf("Tous les essais de l'échogramme réussis\n");

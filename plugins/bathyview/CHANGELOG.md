@@ -124,6 +124,12 @@
   signature). No download address yet in `metadata.xml`: the download arrow of *Options › Plugins* does not
   work, the package is imported by hand.
 
+- **Humminbird and Garmin logs** (task T19f, A-VALIDER Q58): Humminbird logs (`.DAT` with the folder of `.SON`
+  files next to it; 9xx, Helix, Solix, Onix) and Garmin `.RSD` logs (checksums verified) are imported like `.sl2`
+  logs: side-scan mosaic in *Imagery* (SideImaging, SideVü), depth tracks in the bathymetry import. A `.dat` file is
+  read as a Humminbird log only if its content is one; XYZ `.dat` files are read as before. File filters and
+  tooltips name the new formats (English, Russian); new messages for damaged logs (English, Russian).
+
 - **New "Live" imagery source at the top of the list** (task T19b, A-VALIDER Q57 e): a mosaic received from
   HydroBridge for a new session is now ranked first (the other sources move down one rank) instead of last; a
   second replay of the same log is no longer drawn under the first one. Imported sources keep their rule.
@@ -789,6 +795,13 @@ crash of OpenCPN when opening the plugin panel.
   défauts) et, sous macOS, `bathyview_macos` (architectures, wxWidgets pris dans OpenCPN.app, signature). Pas
   encore d'adresse de téléchargement dans `metadata.xml` : la flèche de téléchargement d'*Options › Plugins* ne
   marche pas, le paquet s'importe à la main.
+
+- **Journaux Humminbird et Garmin** (tâche T19f, A-VALIDER Q58) : les journaux Humminbird (`.DAT` avec le dossier
+  des `.SON` à côté ; 9xx, Helix, Solix, Onix) et Garmin `.RSD` (sommes de contrôle vérifiées) s'importent comme
+  les `.sl2` : mosaïque du sonar latéral dans *Imagerie* (SideImaging, SideVü), traces de profondeur dans l'import
+  de bathymétrie. Un `.dat` n'est lu comme journal Humminbird que si son contenu en est un ; les `.dat` XYZ sont lus
+  comme avant. Filtres de fichiers et bulles d'aide nomment les nouveaux formats (anglais, russe) ; messages
+  nouveaux pour les journaux abîmés (anglais, russe).
 
 - **Source d'imagerie « Direct » nouvelle en tête de liste** (tâche T19b, A-VALIDER Q57 e) : une mosaïque reçue
   de HydroBridge pour une session nouvelle est maintenant rangée en premier (les autres sources descendent d'un

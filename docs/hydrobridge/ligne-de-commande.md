@@ -145,7 +145,7 @@ hydrobridge rejeu <dossier de session> --servir --sonar <journal.sl2>           
 hydrobridge rejeu <dossier de session> --servir --vitesse 4 --sonar <journal.sl2>     # 4 fois plus vite
 ```
 
-`--sonar <journal>` relit un journal d'écran (`.sl2`, `.sl3`) **ping par ping au rythme du rejeu servi** et construit
+`--sonar <journal>` relit un journal d'écran (`.sl2`, `.sl3`, Humminbird `.DAT`, Garmin `.RSD`) **ping par ping au rythme du rejeu servi** et construit
 sa mosaïque du sonar latéral **en direct** : BathyView la voit se dessiner pendant le rejeu, comme pendant un levé.
 Chaque ping part à son heure GNSS (heure du journal recalée : recette « sonar » du journal reprise si
 `sonar` l'a déjà écrite, sinon recalage calculé au départ, rien n'est écrit) et il est placé avec la **navigation
@@ -215,9 +215,16 @@ sont pas réduites.
 hydrobridge sonar <dossier de session> D:\levés\Sonar0001.sl2               # recette dans <session>\sonar
 hydrobridge sonar <dossier de session> Sonar0001.sl2 Sonar0002.sl3          # plusieurs journaux
 hydrobridge sonar <dossier de session> Sonar0001.sl2 --decalage -3,5        # décalage connu, imposé
+hydrobridge sonar <dossier de session> D:\levés\R00012.DAT                  # Humminbird (dossier R00012 à côté)
+hydrobridge sonar <dossier de session> D:\levés\Sonar001.RSD                # Garmin
 ```
 
-L'écran (Lowrance, Simrad, B&G) enregistre ses journaux `.sl2` / `.sl3` avec **sa** montre ; la commande cherche
+Journaux lus (T19f) : Lowrance, Simrad, B&G (`.sl2`, `.sl3`) ; **Humminbird** (9xx, Helix, Solix, Onix) : on
+donne le fichier `.DAT`, le dossier du même nom (pings `B000.SON` à `B004.SON` et leurs index `.IDX`) doit être
+à côté ; **Garmin** `.RSD` (sommes de contrôle vérifiées). Recette, mosaïque, sondes et échogramme sont les mêmes
+pour tous ; l'empreinte et la taille de la recette d'un journal Humminbird couvrent tous ses fichiers.
+
+L'écran enregistre ses journaux avec **sa** montre ; la commande cherche
 de combien elle s'écarte de l'heure GNSS de la session enregistrée par HydroBridge, pour placer plus tard chaque
 ping avec la navigation de HydroBridge (cap, assiette, pilonnement, bras de levier : mosaïque T14d). Le **journal
 et le brut ne sont jamais modifiés** : le résultat est écrit dans une **recette « sonar »**

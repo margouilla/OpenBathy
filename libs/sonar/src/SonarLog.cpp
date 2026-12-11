@@ -1,4 +1,5 @@
-// OpenBathy - libs/sonar : lecteur unique des journaux sonar Lowrance / Simrad / B&G (.sl2, .sl3), ping par ping
+// OpenBathy - libs/sonar : lecteur unique des journaux sonar (Lowrance / Simrad / B&G .sl2 / .sl3 ; T19f : aiguillage
+// vers les lecteurs Humminbird et Garmin), ping par ping
 // Copyright (C) 2026 Marcaurelio Franzetti <marcaurelio.franzetti@gmail.com>
 //
 // This program is free software; you can redistribute it and/or modify
@@ -18,8 +19,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
 
+#include "SonarLogFormats.h"
 #include "bathycore/util/FileOpen.h"
+#include "bathycore/util/Sha256.h"
 #include "bathycore/util/Text.h"
 
 #ifndef M_PI
@@ -59,7 +63,7 @@ float F32(const uint8_t* p) {
   return v;
 }
 
-constexpr size_t kBuf = 8u << 20;  // lecture par blocs de 8 Mio
+constexpr size_t kBuf = detail::kLogBlock;  // lecture par blocs de 8 Mio
 const std::vector<uint32_t> kNoFrames;
 
 }  // namespace
@@ -72,10 +76,25 @@ double FreqKHzOfCode(uint8_t code) {
   return code < sizeof kKHz / sizeof kKHz[0] ? kKHz[code] : NAN;
 }
 
-double SonarFrame::Lon() const { return east / kLowranceRadius * 180.0 / M_PI; }
-double SonarFrame::Lat() const {
-  return (2.0 * std::atan(std::exp(north / kLowranceRadius)) - M_PI / 2) * 180.0 / M_PI;
+double PositionLon(uint8_t posCode, int32_t east) {
+  switch (posCode) {
+    case kPosHumminbird: return east / kHumminbirdRadius * 180.0 / M_PI;
+    case kPosSemicircles: return east * (180.0 / 2147483648.0);
+    default: return east / kLowranceRadius * 180.0 / M_PI;
+  }
 }
+double PositionLat(uint8_t posCode, int32_t north) {
+  switch (posCode) {
+    case kPosHumminbird:  // PING-Mapper (MIT) et HydroSim : latitude sphérique corrigée par un facteur
+      return std::atan(std::tan(std::atan(std::exp(north / kHumminbirdRadius)) * 2.0 - M_PI / 2) *
+                       kHumminbirdLatFactor) * 180.0 / M_PI;
+    case kPosSemicircles: return north * (180.0 / 2147483648.0);
+    default: return (2.0 * std::atan(std::exp(north / kLowranceRadius)) - M_PI / 2) * 180.0 / M_PI;
+  }
+}
+
+double SonarFrame::Lon() const { return PositionLon(posCode, east); }
+double SonarFrame::Lat() const { return PositionLat(posCode, north); }
 double SonarFrame::DepthM() const {
   return std::isfinite(depthFt) && depthFt > 0.f && depthFt < 40000.f ? depthFt * 0.3048 : NAN;
 }
@@ -83,9 +102,25 @@ double SonarFrame::DepthM() const {
 SonarLog::SonarLog() = default;
 SonarLog::~SonarLog() { Close(); }
 
+const char* SonarLog::Kind() const {
+  switch (format_) {
+    case kFormatSl3: return "SL3";
+    case kFormatHumminbird: return "Humminbird";
+    case kFormatRsd: return "RSD";
+    default: return "SL2";
+  }
+}
+
 void SonarLog::Close() {
   if (f_) std::fclose(f_);
   f_ = nullptr;
+  hum_.reset();
+  rsd_.reset();
+  side_.clear();
+  variant_.clear();
+  endDetail_.clear();
+  notes_.clear();
+  dataFiles_.clear();
   format_ = version_ = block_ = 0;
   total_ = 0;
   buf_.clear();
@@ -102,6 +137,21 @@ void SonarLog::Close() {
 
 bool SonarLog::Open(const std::string& path, std::string& err) {
   Close();
+  if (IsHumminbirdDat(path)) return OpenHumminbird(path, err);
+  std::FILE* f = util::OpenUtf8(path, "rb");
+  if (!f) {
+    err = Tr("Impossible d'ouvrir ") + path;
+    return false;
+  }
+  uint8_t h[6] = {0, 0, 0, 0, 0, 0};
+  const size_t got = std::fread(h, 1, sizeof h, f);
+  std::fclose(f);
+  // Garmin .RSD : structure variable dont le premier champ (n° 0, 4 octets) est la marque 0xD9264B7C
+  if (got == sizeof h && h[1] == 0x04 && U32(h + 2) == 0xD9264B7Cu) return OpenRsd(path, err);
+  return OpenLowrance(path, err);
+}
+
+bool SonarLog::OpenLowrance(const std::string& path, std::string& err) {
   f_ = util::OpenUtf8(path, "rb");
   if (!f_) {
     err = Tr("Impossible d'ouvrir ") + path;
@@ -111,9 +161,10 @@ bool SonarLog::Open(const std::string& path, std::string& err) {
   uint8_t fh[8];
   if (std::fread(fh, 1, 8, f_) != 8 || (U16(fh) != 2 && U16(fh) != 3)) {
     Close();
-    err = Tr("Journal sonar non reconnu (formats SL2 et SL3)");
+    err = Tr("Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD)");
     return false;
   }
+  dataFiles_.push_back(path);
   format_ = U16(fh);
   version_ = U16(fh + 2);
   block_ = U16(fh + 4);
@@ -126,8 +177,51 @@ bool SonarLog::Open(const std::string& path, std::string& err) {
 }
 
 void SonarLog::Rewind() {
-  pos_ = 8;
   end_ = LogEnd::kNone;
+  endDetail_.clear();
+  if (format_ == kFormatHumminbird && hum_) {
+    for (auto& f : hum_->files) {
+      f->next = 0;
+      f->count = 0;
+      f->done = f->hasPeek = false;
+      f->err = LogEnd::kNone;
+      f->errDetail.clear();
+      f->idxMismatch = 0;
+    }
+    hum_->counters.clear();
+    hum_->pings = hum_->sideUnpaired = 0;
+    notes_ = hum_->openNotes;
+    return;
+  }
+  if (format_ == kFormatRsd && rsd_) {
+    pos_ = rsd_->first;
+    rsd_->counters.clear();
+    return;
+  }
+  pos_ = 8;
+}
+
+long long SonarLog::Position() const {
+  if (format_ == kFormatHumminbird && hum_) {
+    long long s = 0;
+    for (const auto& f : hum_->files) s += f->next;
+    return s;
+  }
+  return pos_;
+}
+
+void SonarLog::Stop(LogEnd why, const std::string& detail) {
+  end_ = why;
+  endDetail_ = detail;
+}
+
+const uint8_t* SonarLog::Header(const SonarFrame& fr, size_t& n, int side) {
+  n = 0;
+  if (format_ == kFormatHumminbird) return HeaderHumminbird(fr, n, side);
+  if (fr.dataPos < fr.pos || fr.dataPos - fr.pos > (long long)kBuf) return nullptr;
+  const uint8_t* p = Bytes(fr.pos, (size_t)(fr.dataPos - fr.pos));
+  if (p) n = (size_t)(fr.dataPos - fr.pos);
+  return p;
 }
 
 const uint8_t* SonarLog::At(long long pos, size_t need) {
@@ -152,10 +246,18 @@ const uint8_t* SonarLog::Bytes(long long pos, size_t n) {
 
 const uint8_t* SonarLog::Samples(const SonarFrame& fr) {
   if (fr.truncated) return nullptr;
+  if (format_ == kFormatHumminbird) return SamplesHumminbird(fr);
   return Bytes(fr.dataPos, fr.samples);
 }
 
 bool SonarLog::Next(SonarFrame& fr) {
+  if (end_ != LogEnd::kNone) return false;
+  if (format_ == kFormatHumminbird) return NextHumminbird(fr);
+  if (format_ == kFormatRsd) return NextRsd(fr);
+  return NextLowrance(fr);
+}
+
+bool SonarLog::NextLowrance(SonarFrame& fr) {
   if (!f_ || end_ != LogEnd::kNone) return false;
   const Layout& L = format_ == 3 ? kSl3 : kSl2;
   const long long remain = total_ - pos_;
@@ -211,8 +313,8 @@ bool SonarLog::Next(SonarFrame& fr) {
 bool SonarLog::BuildIndex(std::string& err, const ProgressFn& progress, const std::atomic<bool>* cancel) {
   frames_.clear();
   byChannel_.clear();
-  if (!f_) {
-    err = Tr("Journal sonar non reconnu (formats SL2 et SL3)");
+  if (!IsOpen()) {
+    err = Tr("Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD)");
     return false;
   }
   Rewind();
@@ -222,7 +324,7 @@ bool SonarLog::BuildIndex(std::string& err, const ProgressFn& progress, const st
     byChannel_[fr.channel].push_back((uint32_t)frames_.size());
     frames_.push_back(fr);
     if ((frames_.size() & 4095) == 0) {
-      if (progress && total_ > 0) progress((float)pos_ / (float)total_);
+      if (progress && total_ > 0) progress((float)Position() / (float)total_);
       if (cancel && *cancel) {
         end_ = LogEnd::kCancelled;
         err = "Annulé";
@@ -231,7 +333,7 @@ bool SonarLog::BuildIndex(std::string& err, const ProgressFn& progress, const st
     }
   }
   if (frames_.empty()) {
-    err = Tr("Journal sonar non reconnu (formats SL2 et SL3)");
+    err = !endDetail_.empty() ? endDetail_ : std::string(Tr("Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD)"));
     return false;
   }
   return true;
@@ -262,6 +364,48 @@ long long SonarLog::Nearest(uint16_t channel, int32_t timeMs) const {
 long long SonarLog::UtcUs(const SonarFrame& fr) const {
   if (startDate_ == 0) return -1;
   return (long long)startDate_ * 1000000LL + (long long)fr.timeMs * 1000LL;
+}
+
+// ------------------------------------------------------------------ journaux de plusieurs fichiers (T19f)
+std::vector<std::string> SonarLogFiles(const std::string& path) {
+  std::vector<std::string> out{path};
+  if (!IsHumminbirdDat(path)) return out;
+  std::error_code ec;
+  const std::filesystem::path dat = util::U8Path(path);
+  std::filesystem::path dir = dat.parent_path() / dat.stem();
+  if (!std::filesystem::is_directory(dir, ec)) return out;
+  std::vector<std::string> names;
+  for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+    if (!it->is_regular_file(ec)) continue;
+    std::string e = it->path().extension().u8string();
+    for (auto& c : e) c = (char)std::tolower((unsigned char)c);
+    if (e == ".son" || e == ".idx") names.push_back(it->path().filename().u8string());
+  }
+  std::sort(names.begin(), names.end());
+  for (const auto& n : names) out.push_back((dir / util::U8Path(n)).u8string());
+  return out;
+}
+
+std::string SonarLogSha256(const std::string& path) {
+  const std::vector<std::string> files = SonarLogFiles(path);
+  if (files.size() == 1) return util::Sha256::OfFile(path);
+  std::string list;
+  for (const auto& f : files) {
+    const std::string h = util::Sha256::OfFile(f);
+    if (h.empty()) return std::string();
+    list += util::U8Path(f).filename().u8string() + "\t" + h + "\n";
+  }
+  return util::Sha256::OfString(list);
+}
+
+long long SonarLogSize(const std::string& path) {
+  long long s = 0;
+  for (const auto& f : SonarLogFiles(path)) {
+    const long long n = (long long)util::FileSize(f);
+    if (n < 0) return -1;
+    s += n;
+  }
+  return s;
 }
 
 }  // namespace bathycore::sonar

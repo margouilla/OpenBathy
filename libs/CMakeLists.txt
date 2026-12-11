@@ -143,7 +143,8 @@ add_library(bathycore::c2 ALIAS bathycore_c2)
 #      ping (T14b) ; recalage de l'heure d'un journal sur la navigation GNSS, TimeAlign (T14c) ; navigation des pings
 #      par interface (journal ou HydroBridge), bras de levier, image de la mosaïque (T14d) ; attributs de fond (T14f) ;
 #      échogramme en relecture (T14g) ; mosaïque au fil des pings, égalisation causale (T19a) ; tuiles de la
-#      mosaïque en direct (T19b) ; dépend de util et geo
+#      mosaïque en direct (T19b) ; journaux Humminbird (.DAT / .SON / .IDX) et Garmin (.RSD) derrière le même
+#      lecteur (T19f) ; dépend de util et geo
 add_library(bathycore_sonar STATIC
   sonar/include/bathycore/sonar/SonarLog.h
   sonar/include/bathycore/sonar/LogDepths.h
@@ -155,7 +156,10 @@ add_library(bathycore_sonar STATIC
   sonar/include/bathycore/sonar/LiveSideScan.h
   sonar/include/bathycore/sonar/LiveTiles.h
   sonar/src/SideScanCore.h
+  sonar/src/SonarLogFormats.h
   sonar/src/SonarLog.cpp
+  sonar/src/SonarLogHumminbird.cpp
+  sonar/src/SonarLogGarmin.cpp
   sonar/src/LogDepths.cpp
   sonar/src/SideScan.cpp
   sonar/src/TimeAlign.cpp
@@ -222,7 +226,8 @@ if(OPENBATHY_LIBS_TESTS)
   add_executable(test_sonar ${_t}/test_sonar.cpp ${_t}/sonar_synth.h)
   target_link_libraries(test_sonar PRIVATE bathycore::sonar)
   target_compile_definitions(test_sonar PRIVATE BATHYCORE_TEST_DATA="${_t}/data")
-  add_test(NAME sonar COMMAND test_sonar --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_sonar)
+  add_test(NAME sonar COMMAND test_sonar --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_sonar
+    --t19f ${OPENBATHY_ROOT}/tests/hydrobridge/data)
   # T19a : mosaïque au fil des pings (journaux synthétiques et journal HydroSim SIMULÉ du set T14d)
   add_executable(test_sonar_live ${_t}/test_sonar_live.cpp ${_t}/sonar_synth.h)
   target_link_libraries(test_sonar_live PRIVATE bathycore::sonar)
@@ -232,7 +237,8 @@ if(OPENBATHY_LIBS_TESTS)
   add_executable(test_geo ${_t}/test_geo.cpp)
   target_link_libraries(test_geo PRIVATE bathycore::geo)
   add_test(NAME geo COMMAND test_geo --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_geo)
-  # lecteur SonarLog comparé trame par trame à sllib (T14b) : avec le Python de HydroSim (qui a sllib), dossier
+  # lecteur SonarLog comparé trame par trame à sllib (T14b) et aux lecteurs Humminbird / Garmin de HydroSim
+  # (T19f) : avec le Python de HydroSim (qui a sllib), dossier
   # voisin du dépôt ou OPENBATHY_HYDROSIM ; HydroSim importé, jamais modifié ; essai absent sans HydroSim (CI)
   set(OPENBATHY_HYDROSIM "" CACHE PATH "Dossier de HydroSim (essai sonar_sllib, facultatif)")
   set(_hs "${OPENBATHY_HYDROSIM}")
@@ -255,7 +261,9 @@ if(OPENBATHY_LIBS_TESTS)
     add_test(NAME sonar_sllib
       COMMAND ${_hs_py} -I -B ${OPENBATHY_ROOT}/tools/sonarlog_check.py --exe $<TARGET_FILE:test_sonar>
               --hydrosim ${_hs} --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_sonar_sllib
-              ${_t}/data/sonar/simule_hds_pro.sl2 ${_t}/data/sonar/simule_elite.sl2)
+              ${_t}/data/sonar/simule_hds_pro.sl2 ${_t}/data/sonar/simule_elite.sl2
+              ${OPENBATHY_ROOT}/tests/hydrobridge/data/simule_hum_t19f.DAT
+              ${OPENBATHY_ROOT}/tests/hydrobridge/data/simule_rsd_t19f.RSD)
   else()
     message(STATUS "HydroSim (Python avec sllib) introuvable : essai « sonar_sllib » non lancé")
   endif()

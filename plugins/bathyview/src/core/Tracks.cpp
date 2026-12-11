@@ -22,6 +22,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "bathycore/sonar/SonarLog.h"
 #include "bathycore/util/FileOpen.h"
 #include "Lang.h"
 #include "SideScan.h"
@@ -45,7 +46,8 @@ static std::string LowerExt(const std::string& p) {
 
 bool IsTrackFile(const std::string& path) {
   const std::string e = LowerExt(path);
-  return e == ".gpx" || e == ".sl2" || e == ".sl3";
+  return e == ".gpx" || e == ".sl2" || e == ".sl3" || e == ".rsd" ||
+         (e == ".dat" && bathycore::sonar::IsHumminbirdDat(path));  // journaux Humminbird et Garmin (T19f)
 }
 
 // ------------------------------------------------------------------- GPX

@@ -1746,8 +1746,9 @@ wxSizer* BathyDialog::BuildImageryBox(wxWindow* p) {
   m_imgAdd = new wxButton(ib, wxID_ANY, U8("Importer…"));
   m_imgAdd->SetToolTip(U8("GeoTIFF de réflectivité ou de rétrodiffusion (dB, niveaux de gris 8/16 bits, "
                           "palette) : mosaïques Ifremer, Infomar, EMODnet… Système de coordonnées lu "
-                          "dans le fichier.\nJournaux Lowrance / Simrad / B&G .sl2 / .sl3 : sonar latéral "
-                          "(StructureScan, SideImaging) assemblé en mosaïque."));
+                          "dans le fichier.\nJournaux Lowrance / Simrad / B&G .sl2 / .sl3, Humminbird .DAT (dossier des .SON "
+                          "à côté), Garmin .RSD : sonar latéral (StructureScan, SideImaging, SideVü) assemblé en "
+                          "mosaïque."));
   m_imgVis = new wxButton(ib, wxID_ANY, U8("Afficher / masquer"));
   m_imgZoom = new wxButton(ib, wxID_ANY, U8("Zoom"));
   m_imgDel = new wxButton(ib, wxID_ANY, U8("Retirer"));
@@ -1789,7 +1790,7 @@ wxSizer* BathyDialog::BuildImageryBox(wxWindow* p) {
   m_imgSonarPix = new wxSpinCtrlDouble(ib, wxID_ANY, "", wxDefaultPosition, wxSize(FromDIP(80), -1),
                                        wxSP_ARROW_KEYS, 0, 5, 0, 0.05);
   m_imgSonarPix->SetDigits(2);
-  m_imgSonarPix->SetToolTip(U8("Pas de la mosaïque des journaux .sl2 / .sl3. 0 = automatique (portée / 400, "
+  m_imgSonarPix->SetToolTip(U8("Pas de la mosaïque des journaux de sondeur. 0 = automatique (portée / 400, "
                                "de 0,1 à 1 m). Élargi tout seul si le levé est très étendu (mémoire)."));
   m_imgSonarEq = new wxCheckBox(ib, wxID_ANY, U8("Égaliser"));
   m_imgSonarEq->SetToolTip(U8("Même luminosité moyenne du centre au bord de la fauchée, malgré les changements "
@@ -1870,9 +1871,11 @@ wxSizer* BathyDialog::BuildImageryBox(wxWindow* p) {
       return;
     }
     wxFileDialog dlg(this, U8("Imagerie du fond (GeoTIFF, journaux de sondeur)"), "", "",
-                     U8("Imagerie (*.tif;*.tiff;*.sl2;*.sl3)|*.tif;*.tiff;*.TIF;*.TIFF;*.sl2;*.sl3;*.SL2;*.SL3|"
+                     U8("Imagerie (*.tif;*.tiff;*.sl2;*.sl3;*.dat;*.rsd)|*.tif;*.tiff;*.TIF;*.TIFF;*.sl2;*.sl3;*.SL2;"
+                        "*.SL3;*.dat;*.DAT;*.rsd;*.RSD|"
                         "GeoTIFF (*.tif;*.tiff)|*.tif;*.tiff;*.TIF;*.TIFF|"
-                        "Journaux de sondeur (*.sl2;*.sl3)|*.sl2;*.sl3;*.SL2;*.SL3|Tous les fichiers (*.*)|*.*"),
+                        "Journaux de sondeur (*.sl2;*.sl3;*.dat;*.rsd)|*.sl2;*.sl3;*.SL2;*.SL3;*.dat;*.DAT;*.rsd;*.RSD|"
+                        "Tous les fichiers (*.*)|*.*"),
                      wxFD_OPEN | wxFD_FILE_MUST_EXIST | wxFD_MULTIPLE);
     if (dlg.ShowModal() != wxID_OK) return;
     wxArrayString paths;

@@ -241,8 +241,9 @@ std::string SonarRecipeJson(const CliContext& c, const RawSessionInfo& s, const 
     const fs::path abs = fs::absolute(bathycore::util::U8Path(logPath), ec);
     w.key("path").value(ec ? logPath : abs.lexically_normal().u8string());
   }
-  w.key("size").value(static_cast<int64_t>(log.FileSize()));
-  w.key("sha256").value(bathycore::util::Sha256::OfFile(logPath));
+  // taille et empreinte de tous les fichiers du journal (Humminbird : .DAT, .SON, .IDX ; T19f)
+  w.key("size").value(static_cast<int64_t>(sonar::SonarLogSize(logPath)));
+  w.key("sha256").value(sonar::SonarLogSha256(logPath));
   w.key("format").value(log.Kind()).key("format_version").value(log.Version());
   w.key("channel").value(static_cast<int>(lp.channel)).key("pings").value(static_cast<uint64_t>(lp.pings.size()));
   w.key("date_known").value(lp.dateKnown);
@@ -755,13 +756,16 @@ bool ParseLever(const std::string& text, std::array<double, 3>& out) {
 }
 
 void HelpSonar(const CliContext& c) {
-  c.out(Tr("usage : hydrobridge sonar <dossier de session | brut .hbr.mcap> <journal .sl2 | .sl3>… [--decalage <s>]"));
+  c.out(Tr("usage : hydrobridge sonar <dossier de session | brut .hbr.mcap> <journal .sl2 | .sl3 | .DAT | .RSD>…"));
+  c.out(Tr("        [--decalage <s>]"));
   c.out(Tr("        [--mosaique [--pixel <m>]] [--sondes [--immersion <m>]] [--levier <avant;tribord;bas>] [--ecran <nom>]"));
   c.out(Tr("        [--config <fichier>] [--sortie <dossier>] [--remplacer]"));
   c.out(Tr("  recale l'heure de chaque journal d'écran sur la navigation enregistrée par HydroBridge (profondeurs"));
   c.out(Tr("  envoyées par l'écran sur le NMEA, sinon route, sinon heure du journal) et l'écrit dans une recette"));
   c.out(Tr("  « sonar » ; recalage impossible : navigation du journal, avec un avertissement ; le journal et le brut"));
   c.out(Tr("  ne sont jamais modifiés"));
+  c.out(Tr("  journaux : Lowrance / Simrad / B&G (.sl2, .sl3), Humminbird (fichier .DAT, avec le dossier des .SON du"));
+  c.out(Tr("  même nom à côté), Garmin (.RSD)"));
   c.out(Tr("  --decalage <s>       impose le décalage : heure GNSS = heure du journal + s"));
   c.out(Tr("  --mosaique           mosaïque du sonar latéral placée avec la navigation de HydroBridge (cap compas,"));
   c.out(Tr("                       roulis, bras de levier), écrite en GeoTIFF à côté de la recette ; reprend le"));
@@ -888,7 +892,7 @@ int RunSonar(const SonarCommand& cmd, const CliContext& c) {
     std::string lerr;
     sonar::LogPings lp;
     if (!log.Open(path, lerr) || !log.BuildIndex(lerr) || !sonar::ReadLogPings(log, lp)) {
-      if (lerr.empty()) lerr = Tr("Journal sonar non reconnu (formats SL2 et SL3)");
+      if (lerr.empty()) lerr = Tr("Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD)");
       c.err(Format(Tr("journal {0} : {1}"), {path, lerr}));
       code = kFail;
       continue;
@@ -933,7 +937,7 @@ int RunSonar(const SonarCommand& cmd, const CliContext& c) {
     sonar::TimeAlignResult r;
     sonar::TimeAlignOptions ro = o;
     const bool reuse = product && recipeExists && !cmd.replace;
-    const std::string logSha = bathycore::util::Sha256::OfFile(path);
+    const std::string logSha = sonar::SonarLogSha256(path);
     bathycore::util::Json old;
     if (reuse) {
       std::string rerr;
@@ -1075,11 +1079,11 @@ bool PrepareLiveSonar(const RawSessionInfo& s, const service::ReplayNavigationRe
   sonar::SonarLog log;
   sonar::LogPings lp;
   if (!log.Open(logPath, err) || !log.BuildIndex(err) || !sonar::ReadLogPings(log, lp)) {
-    if (err.empty()) err = Tr("Journal sonar non reconnu (formats SL2 et SL3)");
+    if (err.empty()) err = Tr("Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD)");
     return false;
   }
   const std::string name = bathycore::util::U8Path(logPath).filename().u8string();
-  const std::string logSha = bathycore::util::Sha256::OfFile(logPath);
+  const std::string logSha = sonar::SonarLogSha256(logPath);
   if (logSha.empty()) {
     err = Format(Tr("introuvable : {0}"), {logPath});
     return false;

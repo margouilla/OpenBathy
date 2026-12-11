@@ -1,0 +1,17 @@
+<NumberOfPings=70>
+<TotalTimeMs=1303>
+<PingSizeBytes=986>
+<FirstPingPeriodMs=200>
+<BeamMask=31>
+<Chirp1StartFrequency=200000>
+<Chirp1EndFrequency=200000>
+<Chirp2StartFrequency=455000>
+<Chirp2EndFrequency=455000>
+<Chirp3StartFrequency=455000>
+<Chirp3EndFrequency=455000>
+<SourceDeviceModelId2D=0>
+<SourceDeviceModelIdSI=0>
+<SourceDeviceModelIdDI=0>
+<StartTimeUnix=1795687200>
+<StartUtmE=-500100>
+<StartUtmN=6138470>

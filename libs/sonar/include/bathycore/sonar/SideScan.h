@@ -60,7 +60,7 @@ namespace bathycore::sonar {
 
 class PingNavigation;
 
-bool IsSonarLogFile(const std::string& path);  // .sl2 .sl3
+bool IsSonarLogFile(const std::string& path);  // .sl2 .sl3 .rsd ; .dat Humminbird (lu pour le savoir)
 
 struct SideScanOptions {
   double pixel = 0;      // pas de la mosaïque (m), 0 = automatique (portée / 400, de 0,1 à 1 m) ;

@@ -155,7 +155,8 @@ void HelpGeneral(const CliContext& c) {
   c.out(Tr("  info     décrit un brut (.hbr.mcap), un journal de sondes (.hbj) ou un dossier de session"));
   c.out(Tr("  rejeu    recalcule les sondes d'une session à partir du brut ; --servir : la sert à BathyView"));
   c.out(Tr("  export   écrit les sondes d'un journal en CSV (lisible par BathyView)"));
-  c.out(Tr("  sonar    recale l'heure des journaux sonar d'écran (.sl2, .sl3) sur la navigation d'une session"));
+  c.out(Tr("  sonar    recale l'heure des journaux sonar d'écran (.sl2, .sl3, Humminbird .DAT, Garmin .RSD) sur la"));
+  c.out(Tr("           navigation d'une session"));
   c.out(Tr("           ; --mosaique : mosaïque du sonar latéral en GeoTIFF"));
   c.out(Tr("           ; --sondes : sondes du journal avec les attributs de fond (.hbj)"));
   c.out(Tr("option de toutes les commandes : --langue fr|en|ru"));
@@ -180,8 +181,9 @@ void HelpReplay(const CliContext& c) {
   c.out(Tr("                       à BathyView une fois la session rejouée"));
   c.out(Tr("                       sondes des journaux d'écran (sonar --sondes) envoyées de même"));
   c.out(Tr("  --vitesse <x>        rythme du rejeu servi : 1 = celui d'origine (0,1 à 100)"));
-  c.out(Tr("  --sonar <journal>    relit un journal d'écran (.sl2, .sl3) au rythme du rejeu servi : mosaïque du sonar"));
-  c.out(Tr("                       latéral construite en direct et envoyée en tuiles à BathyView pendant le rejeu ;"));
+  c.out(Tr("  --sonar <journal>    relit un journal d'écran (.sl2, .sl3, Humminbird .DAT, Garmin .RSD) au rythme du"));
+  c.out(Tr("                       rejeu servi : mosaïque du sonar latéral construite en direct et envoyée en tuiles"));
+  c.out(Tr("                       à BathyView pendant le rejeu ;"));
   c.out(Tr("                       provisoire : celle de sonar --mosaique, si elle existe, la remplace à la fin ;"));
   c.out(Tr("                       répétable, un journal à la fois"));
   c.out(Tr("  --pashr <connexion>=<variante>"));

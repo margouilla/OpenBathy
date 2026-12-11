@@ -6,6 +6,10 @@
 *.nc binary
 *.sl2 binary
 *.sl3 binary
+# journaux Humminbird et Garmin (T19f)
+*.SON binary
+*.IDX binary
+*.RSD binary
 # données de référence des essais gardées octet pour octet
 tests/libs/data/** -text
 tests/hydrobridge/data/** -text

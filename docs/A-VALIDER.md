@@ -2705,3 +2705,49 @@ causes, antérieures à T19b, rendent l'essai invisible :
 aux recommandations — a 1 (`rejeu --servir --sonar <journal>` gardé), b 1 (une fois par seconde), c 1 (rien de plus
 dans BathyView), d 1 (état dans la page de HydroBridge en T19d), e 1 (source « Direct » nouvelle en tête : **fait**
 le 2026-12-11), f 1 (carte placée à la main pour l'essai ; `RMC` / `HDT` écrits par HydroBridge à décider avec T19d).
+
+## Q58 — 2026-12-11 — T19f : journaux Humminbird et Garmin, textes et import dans BathyView (§ 6.2, points 1 et 4)
+
+T19f est fait (tâche T19, « T19f ») : `libs/sonar` lit les journaux **Humminbird** (`.DAT` et dossier des `.SON` /
+`.IDX` ; variantes 9xx, Helix, Solix, Onix) et **Garmin `.RSD`** derrière la même interface que les `.sl2` ;
+recalage, sondes, mosaïque, mosaïque en direct, attributs de fond et échogramme marchent sans changement.
+Avec Q56 i (« import direct dans BathyView oui, comme les `.sl2` »), ce qui suit a été **appliqué comme
+prolongement direct de l'existant** (même règle que Q57) ; à confirmer ou à changer :
+- message « Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD) » (au lieu de « (formats SL2 et
+  SL3) ») ; aides de `hydrobridge sonar` et `rejeu --sonar`, phrase de la page « Écrans » ; anglais, russe ;
+- BathyView, imagerie : filtres « Imagerie » et « Journaux de sondeur » étendus à `*.dat` / `*.rsd`, bulle d'aide
+  « Journaux Lowrance / Simrad / B&G .sl2 / .sl3, Humminbird .DAT (dossier des .SON à côté), Garmin .RSD : sonar
+  latéral (StructureScan, SideImaging, SideVü) assemblé en mosaïque », pas de la mosaïque « des journaux de
+  sondeur » ;
+- BathyView, bathymétrie : ces journaux s'importent aussi en **traces** (profondeurs), comme les `.sl2` : filtres
+  « Bathymétrie » et « Traces de sondeur » avec `*.dat` / `*.rsd`, `.rsd` dans « Ajouter un dossier… », bulle
+  « Journaux de sondeur (.sl2, .sl3, Humminbird .DAT, Garmin .RSD) et GPX » du décalage sonde / GPS. Un `.dat` est
+  lu comme journal Humminbird **seulement si son contenu en est un** (entête binaire de 64, 96 ou 100 octets, ou
+  balises Onix) ; un `.dat` de points XYZ reste lu comme avant.
+
+**a) Fichier à désigner pour un journal Humminbird.** L'écran enregistre `R00012.DAT` et un dossier `R00012/`.
+  1. **Le `.DAT`** (dossier à côté), dans HydroBridge comme dans BathyView (appliqué) ; « Ajouter un dossier… » de
+     BathyView prend les `.DAT` Humminbird qu'il trouve.
+  2. Le dossier aussi (choix d'un dossier dans la boîte d'import d'imagerie).
+  Recommandation : 1 (c'est le fichier que les logiciels connus demandent ; le dossier se perd plus facilement).
+
+**b) Journal Humminbird incomplet.** Un bord latéral absent (`B002.SON` ou `B003.SON` effacé) donne une mosaïque
+  d'un seul bord, avec une remarque (`Notes`) que la commande `sonar` n'affiche pas encore ; un `.SON` coupé arrête la
+  lecture du journal entier à cet endroit (comme un `.sl2` coupé).
+  1. **Tel quel**, et la commande `sonar` affiche ces remarques (ligne « remarque : … », texte nouveau).
+  2. Tel quel, sans rien afficher de plus.
+  Recommandation : 1 (petit ajout ; le dire vaut mieux qu'une mosaïque à moitié vide sans explication).
+
+**c) Sommes de contrôle des `.RSD`.** Elles sont vérifiées (règle du dépôt) : un enregistrement abîmé arrête la
+  lecture à cet endroit, avec « enregistrement à l'octet … : somme de contrôle (CRC) des données fausse ». La
+  bibliothèque sait lire sans vérifier.
+  1. **Tel quel** (vérifiées, pas d'option) ; on verra avec un vrai journal abîmé.
+  2. Option `--sans-controle` de `hydrobridge sonar` (texte nouveau).
+  Recommandation : 1.
+
+**d) Journaux réels.** Aucun journal Humminbird ou Garmin réel n'a servi (essais sur ceux de HydroSim, dont les
+  encodeurs ont été validés sur de vrais fichiers). Hypothèses à confirmer sur un vrai journal : pas de 2 cm des
+  échantillons Humminbird, ordre des bords et des faisceaux, champs Solix et Onix, voies Garmin autres que SideVü
+  (ClearVü, Panoptix non lus). Un fichier réel prêté **hors du dépôt** (essai local, rien de publié) suffirait.
+  Recommandation : demander un journal de chaque à un testeur, essayé localement seulement (Q46 e, Q56 i).
+

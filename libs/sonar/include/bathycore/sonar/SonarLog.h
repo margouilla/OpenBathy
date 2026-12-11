@@ -1,4 +1,5 @@
-// OpenBathy - libs/sonar : lecteur unique des journaux sonar Lowrance / Simrad / B&G (.sl2, .sl3), ping par ping
+// OpenBathy - libs/sonar : lecteur unique des journaux sonar (Lowrance / Simrad / B&G .sl2 / .sl3, Humminbird
+// .DAT / .SON / .IDX, Garmin .RSD), ping par ping
 // Copyright (C) 2026 Marcaurelio Franzetti <marcaurelio.franzetti@gmail.com>
 //
 // This program is free software; you can redistribute it and/or modify
@@ -45,6 +46,17 @@
 // Valeurs brutes dans leurs unités d'origine (pieds, nœuds), méthodes en unités SI : les traitements repris de
 // BathyView calculent exactement comme avant. Lecture séquentielle par blocs de 8 Mio (cartes SD), fichiers
 // ouverts par util::OpenUtf8 (chemins UTF-8, positions 64 bits). Messages en français, traduits par util::Tr.
+//
+// T19f : mêmes trames pour les journaux Humminbird et Garmin (détail dans SonarLogHumminbird.cpp et
+// SonarLogGarmin.cpp, hypothèses dans docs/DECISIONS.md) :
+//   - Humminbird : <nom>.DAT (64 ou 96 octets, ou balises texte des Onix) et dossier <nom>/ des B00n.SON (un par
+//     faisceau, entête de ping étiqueté gros-boutien) avec leurs .IDX ; pings des .SON rangés par n° d'enregistrement ;
+//     faisceaux 0 (83 kHz) -> voie 1, 1 (200 kHz) -> voie 0, 4 (DownScan) -> voie 2 ; bâbord (2) et tribord (3)
+//     réunis en une trame de la voie 5 (latéral combiné, comme le SL2 : bâbord du loin vers le centre, puis tribord) ;
+//     position « Mercator Humminbird » ; profondeur, vitesse, cap convertis dans les unités du SL2 ;
+//   - Garmin .RSD : entête à structure variable (CRC), enregistrements (CRC de l'entête, des données et du bloc de
+//     fin, vérifiés par défaut) ; position en demi-cercles ; SideVü -> voie 5, DownVü -> 2, 2D -> 0 ou 1.
+// Les octets d'origine de chaque trame (entêtes, champs inconnus compris) restent lisibles par Header().
 #pragma once
 
 #include <atomic>
@@ -52,6 +64,7 @@
 #include <cstdio>
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -66,6 +79,18 @@ constexpr uint16_t kFlagGpsSpeed = 0x0002, kFlagTemperature = 0x0004, kFlagPosit
                    kFlagWaterSpeed = 0x0040, kFlagTrack = 0x0080, kFlagHeading = 0x0100, kFlagAltitude = 0x0200;
 
 constexpr double kLowranceRadius = 6356752.3142;  // rayon polaire WGS84 (Mercator Lowrance)
+constexpr double kHumminbirdRadius = 6378388.0;   // sphère du « Mercator Humminbird » (PING-Mapper, HydroSim)
+constexpr double kHumminbirdLatFactor = 1.0067642927;  // correction de latitude du Mercator Humminbird
+
+// Formats de journal (SonarLog::Format)
+constexpr int kFormatSl2 = 2, kFormatSl3 = 3, kFormatHumminbird = 10, kFormatRsd = 20;
+
+// Codage de la position d'une trame (SonarFrame::posCode)
+constexpr uint8_t kPosLowrance = 0,    // Mercator sphérique Lowrance (m)
+    kPosHumminbird = 1,                // Mercator Humminbird (m)
+    kPosSemicircles = 2;               // demi-cercles Garmin (2^31 = 180°) : east = longitude, north = latitude
+double PositionLon(uint8_t posCode, int32_t east);   // degrés WGS84
+double PositionLat(uint8_t posCode, int32_t north);
 
 // Code de voie C2 d'un numéro de voie du journal
 uint8_t ChanCode(uint16_t logChannel);
@@ -95,6 +120,17 @@ struct SonarFrame {
   float headingRad = 0;         // cap (radians ; 0 sans compas)
   uint16_t flags = 0;           // drapeaux kFlag…
   int32_t timeMs = 0;           // ms depuis l'ouverture du journal
+  // T19f : autres formats (valeurs par défaut pour les SL2 / SL3)
+  uint8_t posCode = kPosLowrance;  // codage de east / north
+  uint32_t freqHz = 0;          // fréquence donnée par le journal (Hz ; 0 : code Lowrance freqCode)
+  uint8_t file = 0;             // fichier de la trame (Humminbird : n° du .SON dans SonarLog::DataFiles())
+  // Latéral Humminbird : bâbord [0] et tribord [1] lus dans deux .SON (samples = 2 × max des deux, bord le plus
+  // court complété par des 0 ; voir SonarLog::Samples). sideFile = 255 : bord absent.
+  bool split = false;
+  uint8_t sideFile[2] = {255, 255};
+  long long sidePos[2] = {-1, -1};      // entête du ping de chaque bord
+  long long sideData[2] = {-1, -1};     // échantillons de chaque bord
+  uint16_t sideSamples[2] = {0, 0};
 
   bool HasPosition() const { return east != 0 || north != 0; }
   double Lon() const;           // degrés WGS84
@@ -102,10 +138,21 @@ struct SonarFrame {
   double DepthM() const;        // m sous le transducteur ; NaN si fond non trouvé ou invalide
   double UpperM() const { return upperFt * 0.3048; }
   double LowerM() const { return lowerFt * 0.3048; }
-  double FreqKHz() const { return FreqKHzOfCode(freqCode); }
+  double FreqKHz() const { return freqHz ? freqHz / 1000.0 : FreqKHzOfCode(freqCode); }
   double GpsSpeedMs() const { return gpsSpeedKn * (1852.0 / 3600.0); }
   double WaterSpeedMs() const { return waterSpeedKn * (1852.0 / 3600.0); }
 };
+
+// T19f : un journal Humminbird est désigné par son .DAT, ses données sont dans le dossier du même nom.
+// Humminbird ? (.DAT de 64, 96 ou 100 octets commençant par 0xC0 à 0xC3, ou balises « <NumberOfPings=… » des Onix)
+bool IsHumminbirdDat(const std::string& path);
+// Fichiers d'un journal : le journal ; Humminbird : le .DAT puis les .SON et .IDX de son dossier, rangés par nom
+std::vector<std::string> SonarLogFiles(const std::string& path);
+// Empreinte SHA-256 (hexadécimal) : celle du fichier (SL2, SL3, RSD : comme util::Sha256::OfFile) ; Humminbird :
+// celle du texte « <nom>\t<empreinte>\n » de chaque fichier de SonarLogFiles ; vide si un fichier est illisible
+std::string SonarLogSha256(const std::string& path);
+// Taille totale des fichiers du journal (octets ; -1 si le journal est illisible)
+long long SonarLogSize(const std::string& path);
 
 // Raison de la fin de lecture
 enum class LogEnd {
@@ -116,7 +163,12 @@ enum class LogEnd {
   kBadSize,     // taille de trame plus petite que l'entête
   kReadError,   // lecture impossible
   kCancelled,   // index annulé
+  kBadChecksum, // somme de contrôle fausse (Garmin .RSD)
+  kBadRecord,   // enregistrement illisible (marque ou structure inattendue ; Humminbird, Garmin)
 };
+
+struct HumminbirdState;
+struct RsdState;
 
 class SonarLog {
  public:
@@ -128,15 +180,26 @@ class SonarLog {
   SonarLog& operator=(const SonarLog&) = delete;
 
   // Ouvre le journal et lit son entête ; messages « Impossible d'ouvrir <chemin> » ou « Journal sonar non
-  // reconnu (formats SL2 et SL3) » (traduits par util::Tr)
+  // reconnu (formats SL2, SL3, Humminbird, Garmin RSD) » (traduits par util::Tr). Humminbird : chemin du .DAT
+  // (dossier des .SON à côté).
   bool Open(const std::string& path, std::string& err);
   void Close();
-  bool IsOpen() const { return f_ != nullptr; }
-  int Format() const { return format_; }  // 2 = SL2, 3 = SL3
-  const char* Kind() const { return format_ == 3 ? "SL3" : "SL2"; }
-  int Version() const { return version_; }
+  bool IsOpen() const { return format_ != 0; }
+  int Format() const { return format_; }  // kFormat… : 2 = SL2, 3 = SL3, 10 = Humminbird, 20 = Garmin RSD
+  const char* Kind() const;               // « SL2 », « SL3 », « Humminbird », « RSD »
+  // Variante : SL2 / SL3 : vide ; Humminbird : « 9xx », « helix », « solix », « onix » ; RSD : vide
+  const std::string& Variant() const { return variant_; }
+  int Version() const { return version_; }  // SL : version ; Humminbird : taille de l'entête de ping ; RSD : version
   int BlockSize() const { return block_; }
-  long long FileSize() const { return total_; }
+  long long FileSize() const { return total_; }  // octets lus en tout (Humminbird : somme des .SON)
+  // Vérification des sommes de contrôle (Garmin .RSD) : oui par défaut ; à régler avant Open
+  void SetVerifyChecksums(bool on) { verify_ = on; }
+  // Fichiers de données (SL, RSD : le journal ; Humminbird : les .SON, rangés par nom)
+  const std::vector<std::string>& DataFiles() const { return dataFiles_; }
+  // Détail de la fin de lecture ou remarques (fichier, octet ; .SON absent, .IDX différent…), en français traduit ;
+  // vide si rien à signaler
+  const std::string& EndDetail() const { return endDetail_; }
+  const std::vector<std::string>& Notes() const { return notes_; }
 
   // --- lecture ping par ping, dans l'ordre du fichier
   void Rewind();
@@ -144,13 +207,18 @@ class SonarLog {
   // truncated = true, puis la lecture s'arrête.
   bool Next(SonarFrame& fr);
   LogEnd End() const { return end_; }
-  long long Position() const { return pos_; }  // position de la prochaine trame
+  long long Position() const;  // octets lus (SL, RSD : position de la prochaine trame)
 
   // Échantillons d'une trame complète (nullptr si illisibles) ; pointeur valable jusqu'au prochain appel de
   // Next, Samples ou Bytes. Ordre : celui du journal (latéral combiné : bâbord du loin vers le centre, puis
   // tribord du centre vers le loin).
+  // Latéral Humminbird : bâbord retourné (du loin vers le centre) puis tribord, n = samples / 2 par bord.
   const uint8_t* Samples(const SonarFrame& fr);
+  // Octets du fichier du journal (SL2, SL3, RSD ; nullptr pour Humminbird, à plusieurs fichiers)
   const uint8_t* Bytes(long long pos, size_t n);
+  // Octets d'origine de l'entête d'une trame (SL : entête ; Humminbird : entête étiqueté du ping, side 1 : tribord ;
+  // RSD : entête d'enregistrement, CRC et début des données jusqu'aux échantillons) ; nullptr si illisible
+  const uint8_t* Header(const SonarFrame& fr, size_t& n, int side = 0);
 
   // --- index : toutes les trames complètes, accès par voie et par heure
   bool BuildIndex(std::string& err, const ProgressFn& progress = nullptr, const std::atomic<bool>* cancel = nullptr);
@@ -170,8 +238,24 @@ class SonarLog {
  private:
   const uint8_t* At(long long pos, size_t need);
 
+  bool OpenLowrance(const std::string& path, std::string& err);
+  bool NextLowrance(SonarFrame& fr);
+  bool OpenHumminbird(const std::string& path, std::string& err);
+  bool NextHumminbird(SonarFrame& fr);
+  const uint8_t* SamplesHumminbird(const SonarFrame& fr);
+  const uint8_t* HeaderHumminbird(const SonarFrame& fr, size_t& n, int side);
+  bool OpenRsd(const std::string& path, std::string& err);
+  bool NextRsd(SonarFrame& fr);
+  void Stop(LogEnd why, const std::string& detail);
+
   std::FILE* f_ = nullptr;
   int format_ = 0, version_ = 0, block_ = 0;
+  std::string variant_, endDetail_;
+  std::vector<std::string> notes_, dataFiles_;
+  bool verify_ = true;
+  std::unique_ptr<HumminbirdState> hum_;
+  std::unique_ptr<RsdState> rsd_;
+  std::vector<uint8_t> side_;  // latéral Humminbird réuni
   long long total_ = 0;
   std::vector<uint8_t> buf_;
   long long base_ = -1, have_ = 0;  // buf_[0..have_) = fichier[base_..base_+have_)

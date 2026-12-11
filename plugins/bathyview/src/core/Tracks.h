@@ -37,7 +37,8 @@
 
 namespace pd {
 
-bool IsTrackFile(const std::string& path);  // .gpx .sl2 .sl3
+// .gpx .sl2 .sl3 .rsd, et .dat d'un journal Humminbird (reconnu par son contenu : un .dat XYZ ne l'est pas)
+bool IsTrackFile(const std::string& path);
 
 // Sonde d'une trace et résumé de lecture : ceux de libs/sonar (journaux .sl2 / .sl3), repris pour le GPX
 using TrackSample = bathycore::sonar::TrackSample;

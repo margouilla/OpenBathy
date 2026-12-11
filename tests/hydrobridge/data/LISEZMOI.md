@@ -347,3 +347,31 @@ portée oblique de l'écho dans la voie latérale (écart médian −0,01 m). Jo
 $py = "..\HydroSim\.venv\Scripts\python.exe"
 & $py tools\make_t14d_data.py --hydrosim ..\HydroSim            # écrit (--check : vérifie les données rangées)
 ```
+
+## T19f : journaux Humminbird et Garmin du set aux cibles (`set_t19f.json`)
+
+`set_t19f.json` : le set réduit de T14d (`tools/make_t14d_data.py` : même dorsale NMEA 2000, HS75, trajectoire,
+cibles, graine), l'écran HDS écrivant un journal **Humminbird 9xx** (voie latérale seule, 30 m de portée par bord,
+2,5 pings/s, échantillons au pas fixe de 2 cm) et un journal **Garmin `.RSD`** (latéral composite, 40 m) au lieu
+du `.sl2`, de 85 à 250 s (roche_B vue vers l'est puis vers l'ouest, bloc_C et épave_A vers l'ouest). Fait par
+`tools/make_t19f_data.py` avec HydroSim 0.9.5, sans le modifier (encodeurs importés, set copié et réduit en
+mémoire). La vérité de navigation de cette exécution est vérifiée identique, ligne pour ligne, à
+`hydrosim_nav_t14d.tsv` : la capture `hydrosim_n2k_t14d.tsv` sert telle quelle. Données **SIMULÉES** (1,8 Mo).
+
+- `simule_hum_t19f.DAT` et le dossier `simule_hum_t19f/` (`B002.SON`, `B003.SON` et leurs `.IDX`) : 824 pings,
+  412 pings latéraux réunis ;
+- `simule_rsd_t19f.RSD` : 825 enregistrements ;
+- `hydrosim_journaux_t19f.tsv` : `# premier_ping` de chaque journal (heure vraie du premier ping) et
+  `truth_sidescan.csv` des deux journaux (colonne `output` : `hds_hum`, `hds_rsd`).
+
+Essai `hydrobridge_sonar_mosaic` (options `--journaux`, `--log-hum`, `--log-rsd`) : même session que T14d ; commande
+`sonar` puis `sonar --mosaique --levier` sur chaque journal (Humminbird nommé par son `.DAT`), recette (format,
+taille et empreinte de tous les fichiers du journal), GeoTIFF ; recalage comparé à l'heure vraie ; par ping,
+transducteur (navigation de HydroBridge) et début de l'écho dans la voie latérale ; mosaïque de chaque passage
+comparée à celle de la navigation vraie (corrélation). Journaux inchangés. Essai `sonar` (`--t19f`) : mosaïque,
+ping au fil de l'eau, vitesse de lecture.
+
+```powershell
+$py = "..\HydroSim\.venv\Scripts\python.exe"
+& $py tools\make_t19f_data.py --hydrosim ..\HydroSim            # écrit (--check : vérifie les données rangées)
+```

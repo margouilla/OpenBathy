@@ -261,7 +261,7 @@ struct EchogramService::Impl {
         cand.push_back((util::U8Path(dir) / util::U8Path(e.file)).u8string());
       }
       for (const auto& c : cand)
-        if (e.size >= 0 && util::FileSize(c) == e.size) {
+        if (e.size >= 0 && sonar::SonarLogSize(c) == e.size) {  // Humminbird : .DAT et dossier des .SON
           e.path = c;
           break;
         }
@@ -306,7 +306,7 @@ struct EchogramService::Impl {
     }
     auto ol = std::make_shared<OpenLog>();
     std::string lerr;
-    if (!e.sha256.empty() && util::Sha256::OfFile(e.path) != e.sha256) {
+    if (!e.sha256.empty() && sonar::SonarLogSha256(e.path) != e.sha256) {
       code = "failed";
       err = Format(Tr("le journal {0} n'est plus celui de la recette (empreinte différente)"), {e.file});
       return nullptr;

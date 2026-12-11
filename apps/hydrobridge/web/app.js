@@ -628,10 +628,10 @@
       renderSettings();
     } }, '+ ' + T('Ajouter')));
 
-    // écrans (T14g, A-VALIDER Q48 b 2, Q51 i, Q52) : transducteur de l'écran dont on relit les journaux .sl2 / .sl3
+    // écrans (T14g, A-VALIDER Q48 b 2, Q51 i, Q52) : transducteur de l'écran dont on relit les journaux .sl2 / .sl3 / .DAT / .RSD
     if (!Array.isArray(m.displays)) m.displays = [];
     const disp = el('fieldset', null, el('legend', null, T('Écrans')),
-      el('p', { class: 'muted' }, T("Transducteur de l'écran dont on relit les journaux (.sl2, .sl3) avec « hydrobridge sonar » ; case vide : inconnu")));
+      el('p', { class: 'muted' }, T("Transducteur de l'écran dont on relit les journaux (.sl2, .sl3, .DAT, .RSD) avec « hydrobridge sonar » ; case vide : inconnu")));
     if (m.displays.length) {
       const optNum = (obj, key) => {  // nombre facultatif : vide = absent
         const e = el('input', { type: 'text', class: 'n', inputmode: 'decimal', disabled: !canCommand(),

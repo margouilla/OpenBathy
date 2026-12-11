@@ -44,6 +44,8 @@ constexpr int kMaxBins = 1024;          // tranches de 1 m par bord prises en co
 struct Ping {
   long long dataPos = 0;  // position des données dans le fichier (journal)
   int32_t e = 0, n = 0, ms = 0;
+  uint8_t posCode = 0;    // codage de e, n (SonarFrame::posCode)
+  uint32_t frame = 0;     // trame du journal (indice dans la liste des trames latérales de la lecture)
   float depthM = 0;       // profondeur de l'écran (0 : inconnue)
   float rangeM = 0;       // portée par bord
   float cog = 0, head = 0;

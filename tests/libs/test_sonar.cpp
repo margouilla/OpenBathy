@@ -32,6 +32,7 @@
 
 #include "bathycore/sonar/BottomAttributes.h"
 #include "bathycore/sonar/Echogram.h"
+#include "bathycore/sonar/LiveSideScan.h"
 #include "bathycore/sonar/LogDepths.h"
 #include "bathycore/sonar/Navigation.h"
 #include "bathycore/sonar/SideScan.h"
@@ -45,6 +46,7 @@
 #include "sonar_synth.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -141,7 +143,7 @@ std::string Data(const char* name) { return (fs::u8path(BATHYCORE_TEST_DATA) / "
 const char* FakeTr(const char* fr) {
   if (std::strcmp(fr, "Journal sans sonar latéral (canal SideScan / StructureScan absent)") == 0)
     return "EN: no side-scan";
-  if (std::strcmp(fr, "Journal sonar non reconnu (formats SL2 et SL3)") == 0) return "EN: not a sonar log";
+  if (std::strcmp(fr, "Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD)") == 0) return "EN: not a sonar log";
   return fr;
 }
 
@@ -184,6 +186,8 @@ const char* EndName(LogEnd e) {
     case LogEnd::kBadSize: return "taille";
     case LogEnd::kReadError: return "lecture";
     case LogEnd::kCancelled: return "annulé";
+    case LogEnd::kBadChecksum: return "crc";
+    case LogEnd::kBadRecord: return "enregistrement";
   }
   return "?";
 }
@@ -194,8 +198,10 @@ int Dump(const std::string& path) {
   SonarLog log;
   std::string err;
   if (!log.Open(path, err)) { std::printf("erreur\t%s\n", err.c_str()); return 1; }
-  std::printf("journal\t%d\t%d\t%d\t%lld\t%u\n", log.Format(), log.Version(), log.BlockSize(), log.FileSize(),
-              log.StartDate());
+  std::printf("journal\t%d\t%d\t%d\t%lld\t%u\t%s\t%s\n", log.Format(), log.Version(), log.BlockSize(), log.FileSize(),
+              log.StartDate(), log.Kind(), log.Variant().empty() ? "-" : log.Variant().c_str());
+  for (size_t k = 0; k < log.DataFiles().size(); ++k)
+    std::printf("fichier\t%u\t%s\n", (unsigned)k, bathycore::util::U8Path(log.DataFiles()[k]).filename().u8string().c_str());
   SonarFrame f;
   while (log.Next(f)) {
     std::string sha = "-";
@@ -205,13 +211,15 @@ int Dump(const std::string& path) {
       sha = h.hex();
     }
     std::printf("trame\t%lld\t%u\t%u\t%d\t%u\t%u\t%u\t%.9g\t%.9g\t%u\t%u\t%.9g\t%.9g\t%.9g\t%.9g\t%d\t%d\t%.9g\t%.9g\t"
-                "%.9g\t%.9g\t%u\t%d\t%.12f\t%.12f\t%lld\t%lld\t%s\n",
+                "%.9g\t%.9g\t%u\t%d\t%.12f\t%.12f\t%lld\t%lld\t%s\t%u\t%u\t%u\t%d\t%u\t%u\t%.9g\t%.9g\n",
                 f.pos, f.size, (unsigned)f.samples, f.truncated ? 1 : 0, (unsigned)f.channel, (unsigned)f.chan, f.index,
                 f.upperFt, f.lowerFt, (unsigned)f.freqCode, f.date, f.depthFt, f.keelFt, f.gpsSpeedKn, f.tempC, f.east,
                 f.north, f.waterSpeedKn, f.cogRad, f.altitudeFt, f.headingRad, (unsigned)f.flags, f.timeMs, f.Lat(),
-                f.Lon(), f.dataPos, log.UtcUs(f), sha.c_str());
+                f.Lon(), f.dataPos, log.UtcUs(f), sha.c_str(), (unsigned)f.posCode, f.freqHz, (unsigned)f.file,
+                f.split ? 1 : 0, (unsigned)f.sideSamples[0], (unsigned)f.sideSamples[1], f.FreqKHz(), f.DepthM());
   }
-  std::printf("fin\t%s\n", EndName(log.End()));
+  std::printf("fin\t%s\t%s\n", EndName(log.End()), log.EndDetail().c_str());
+  for (const auto& n : log.Notes()) std::printf("note\t%s\n", n.c_str());
   return 0;
 }
 
@@ -838,6 +846,324 @@ int TestEchogram(const fs::path& dir) {
   return 0;
 }
 
+// ------------------------------------------------------------------ T19f : journaux Humminbird et Garmin
+// Journaux SIMULÉS écrits par les encodeurs de HydroSim (tools/make_t19f_data.py) : petits journaux de contrôle
+// (pings synthétiques de tools/sonarlog_check.py : heure 100 k + 3 ms, position, cap aux pings impairs, profondeur
+// absente tous les 13 pings) ; journaux du set aux cibles réduit (g_t19f : mosaïque, recalage) ; copies abîmées.
+std::string g_t19f;  // dossier tests/hydrobridge/data (--t19f), facultatif
+
+bool CopyTree(const fs::path& from, const fs::path& to) {
+  std::error_code ec;
+  fs::remove_all(to, ec);
+  fs::copy(from, to, fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
+  return !ec;
+}
+bool WriteAll(const std::string& path, const std::vector<uint8_t>& v) {
+  FILE* f = bathycore::util::OpenUtf8(path, "wb");
+  if (!f) return false;
+  const bool ok = std::fwrite(v.data(), 1, v.size(), f) == v.size();
+  return std::fclose(f) == 0 && ok;
+}
+bool Has(const std::string& s, const std::string& part) { return s.find(part) != std::string::npos; }
+
+// Champs d'un journal de contrôle comparés aux pings synthétiques (k : n° du ping dans la voie)
+int CheckGenFrames(SonarLog& log, bool humminbird, size_t pings) {
+  CHECK((log.Channels() == std::vector<uint16_t>{0, 1, 2, 5}));
+  const double kKHz[6] = {200, 83, 455, 0, 0, 455};
+  for (uint16_t c : log.Channels()) {
+    const auto& idx = log.ChannelFrames(c);
+    CHECK(idx.size() == pings);
+    for (size_t k = 0; k < idx.size(); ++k) {
+      const SonarFrame& f = log.Frames()[idx[k]];
+      CHECK(f.chan == c && f.index == k && f.timeMs == (int32_t)(100 * k + 3) && f.date == 1795687200u);
+      CHECK(log.UtcUs(f) == 1795687200000000LL + (int64_t)(100 * k + 3) * 1000);
+      CHECK(f.posCode == (humminbird ? kPosHumminbird : kPosSemicircles) && (f.flags & kFlagPosition));
+      const double tol = humminbird ? 1.5e-5 : 1e-7;  // Humminbird : mètre entier ; Garmin : demi-cercles
+      CHECK(std::fabs(f.Lat() - (48.3801 + k * 1e-5)) < tol && std::fabs(f.Lon() - (-4.4923 + k * 2e-5)) < 2 * tol);
+      const double depth = 12.0 + 2.0 * std::sin(k / 7.0);
+      CHECK(k % 13 == 0 ? std::isnan(f.DepthM()) : std::fabs(f.DepthM() - depth) < (humminbird ? 0.051 : 0.0006));
+      CHECK(f.freqCode == 255 && std::fabs(f.FreqKHz() - kKHz[c]) < (humminbird ? 1e-9 : 6));
+      if (humminbird) {
+        CHECK(((f.flags & kFlagHeading) != 0) == (k % 2 == 1));
+        CHECK(k % 2 == 0 || std::fabs(f.headingRad - 1.52) < 0.001);
+        CHECK((f.flags & kFlagGpsSpeed) && std::fabs(f.gpsSpeedKn - (6.0 + 0.01 * k)) < 0.1);
+      } else {
+        CHECK((f.flags & kFlagTemperature) && std::fabs(f.tempC - 13.9) < 1e-5);
+      }
+      const uint8_t* d = log.Samples(f);
+      CHECK(d != nullptr);
+      if (c == 5) {  // latéral : ±4 m, 2 × 100 cases (Garmin) ou 2 × 200 échantillons de 2 cm (Humminbird)
+        CHECK(std::fabs(f.LowerM() - 4.0) < 1e-5 && std::fabs(f.UpperM() + 4.0) < 1e-5);
+        CHECK(f.samples == (humminbird ? 400 : 200) && f.split == humminbird);
+        if (humminbird) CHECK(f.sideSamples[0] == 200 && f.sideSamples[1] == 200 && f.sideFile[0] != f.sideFile[1]);
+      } else {
+        CHECK(f.UpperM() == 0 && f.LowerM() > 6 && !f.split);
+        if (humminbird) CHECK(std::fabs(f.samples * 0.02 - f.LowerM()) < 1e-4);
+        else CHECK(f.samples == 256);
+      }
+      size_t hn = 0;
+      const uint8_t* h = log.Header(f, hn);
+      CHECK(h && hn > 8 && hn < 600);
+      if (humminbird) {  // entête d'origine gardé, champs inconnus compris (0x95, 0x53, 0x56…)
+        CHECK(h[0] == 0xC0 && h[1] == 0xDE && h[2] == 0xAB && h[3] == 0x21 && h[hn - 1] == 0x21 &&
+              (int)hn == log.Version());
+        CHECK(std::find(h, h + hn, (uint8_t)0x95) != h + hn);
+        size_t hn2 = 0;
+        CHECK((log.Header(f, hn2, 1) != nullptr) == (c == 5));
+      }
+    }
+  }
+  return 0;
+}
+
+int TestFormats(const fs::path& dir) {
+  std::string err;
+  // ---- Humminbird : quatre variantes
+  struct Var { const char* name; int head; };
+  for (const Var& v : {Var{"9xx", 67}, Var{"helix", 72}, Var{"solix", 152}, Var{"onix", 72}}) {
+    const std::string dat = Data(("simule_gen_" + std::string(v.name) + ".DAT").c_str());
+    CHECK(IsHumminbirdDat(dat) && IsSonarLogFile(dat));
+    SonarLog log;
+    CHECK(log.Open(dat, err) && log.Format() == kFormatHumminbird && std::string(log.Kind()) == "Humminbird");
+    CHECK(log.Variant() == v.name && log.Version() == v.head && log.StartDate() == 1795687200u);
+    CHECK(log.DataFiles().size() == 5 && log.Notes().empty());
+    CHECK(log.BuildIndex(err) && log.End() == LogEnd::kEnd && log.Notes().empty() && log.Frames().size() == 4 * 14);
+    if (CheckGenFrames(log, true, 14)) return 1;
+    // latéral : bâbord retourné puis tribord, chacun lu dans son .SON
+    const SonarFrame& f = log.Frames()[log.ChannelFrames(5)[3]];
+    const std::vector<uint8_t> port = ReadAll(log.DataFiles()[f.sideFile[0]]);
+    const std::vector<uint8_t> stbd = ReadAll(log.DataFiles()[f.sideFile[1]]);
+    const uint8_t* d = log.Samples(f);
+    CHECK(d);
+    for (size_t j = 0; j < 200; ++j)
+      CHECK(d[199 - j] == port[(size_t)f.sideData[0] + j] && d[200 + j] == stbd[(size_t)f.sideData[1] + j]);
+    // fichiers du journal, empreinte, taille
+    const std::vector<std::string> files = SonarLogFiles(dat);
+    CHECK(files.size() == 11 && files[0] == dat && Has(files[1], "B000.IDX") && Has(files[10], "B004.SON"));
+    long long total = 0;
+    for (const auto& x : files) total += (long long)bathycore::util::FileSize(x);
+    CHECK(SonarLogSize(dat) == total && SonarLogSha256(dat).size() == 64 &&
+          SonarLogSha256(dat) != bathycore::util::Sha256::OfFile(dat));
+  }
+  std::printf("Humminbird : variantes 9xx, helix, solix, onix (voies, heures, positions, latéral réuni) : OK\n");
+  // ---- Garmin .RSD
+  {
+    const std::string rsd = Data("simule_gen.RSD");
+    CHECK(IsSonarLogFile(rsd) && !IsHumminbirdDat(rsd));
+    SonarLog log;
+    CHECK(log.Open(rsd, err) && log.Format() == kFormatRsd && std::string(log.Kind()) == "RSD" && log.Notes().empty());
+    CHECK(log.StartDate() == 1795687200u && log.BuildIndex(err) && log.End() == LogEnd::kEnd);
+    CHECK(log.Frames().size() == 160 && SonarLogSha256(rsd) == bathycore::util::Sha256::OfFile(rsd));
+    if (CheckGenFrames(log, false, 40)) return 1;
+  }
+  std::printf("Garmin .RSD : voies, heures, positions, CRC : OK\n");
+  // ---- .DAT qui n'est pas un journal Humminbird (texte XYZ) : pas un journal sonar
+  {
+    const std::string xyz = (dir / "points.dat").u8string();
+    CHECK(WriteAll(xyz, std::vector<uint8_t>{'1', ' ', '2', ' ', '3', '\n'}));
+    CHECK(!IsHumminbirdDat(xyz) && !IsSonarLogFile(xyz));
+  }
+  // ---- Humminbird abîmé
+  const fs::path src = fs::u8path(Data("simule_gen_9xx"));
+  const fs::path cdir = dir / "hum";
+  fs::create_directories(cdir);
+  const std::string cdat = (cdir / "abime.DAT").u8string();
+  const fs::path cson = cdir / "abime";
+  auto fresh = [&]() {
+    std::error_code ec;
+    fs::copy_file(fs::u8path(Data("simule_gen_9xx.DAT")), fs::u8path(cdat), fs::copy_options::overwrite_existing, ec);
+    return !ec && CopyTree(src, cson);
+  };
+  {  // .SON coupé : dernier ping tribord incomplet -> trame marquée coupée, fin « tronqué », message
+    CHECK(fresh());
+    std::vector<uint8_t> b = ReadAll((cson / "B003.SON").u8string());
+    b.resize(b.size() - 30);
+    CHECK(WriteAll((cson / "B003.SON").u8string(), b));
+    SonarLog log;
+    CHECK(log.Open(cdat, err));
+    SonarFrame fr;
+    size_t n = 0, cut = 0;
+    while (log.Next(fr)) {
+      ++n;
+      cut += fr.truncated;
+    }
+    CHECK(n == 56 && cut == 1 && log.End() == LogEnd::kTruncated && Has(log.EndDetail(), "B003.SON") &&
+          Has(log.EndDetail(), "ping coupé par la fin du fichier"));
+    CHECK(log.BuildIndex(err) && log.Frames().size() == 55 && log.ChannelFrames(5).size() == 13);
+  }
+  {  // en-tête de ping abîmé au milieu de B001.SON : lu jusqu'à l'erreur
+    CHECK(fresh());
+    std::vector<uint8_t> b = ReadAll((cson / "B001.SON").u8string());
+    size_t found = 0, at = 0;
+    for (size_t p = 0; p + 4 <= b.size(); ++p)
+      if (b[p] == 0xC0 && b[p + 1] == 0xDE && b[p + 2] == 0xAB && b[p + 3] == 0x21 && ++found == 6) {
+        at = p;
+        break;
+      }
+    CHECK(at > 0);
+    b[at + 1] = 0x00;
+    CHECK(WriteAll((cson / "B001.SON").u8string(), b));
+    SonarLog log;
+    CHECK(log.Open(cdat, err) && log.BuildIndex(err));
+    CHECK(log.End() == LogEnd::kBadRecord && Has(log.EndDetail(), "B001.SON : début de ping attendu (octet " +
+                                                                      std::to_string(at) + ")"));
+    CHECK(log.ChannelFrames(0).size() == 5 && log.Frames().size() < 56);
+  }
+  {  // .IDX différent : compté, lecture complète
+    CHECK(fresh());
+    std::vector<uint8_t> b = ReadAll((cson / "B000.IDX").u8string());
+    b[8 * 3 + 7] ^= 1;
+    CHECK(WriteAll((cson / "B000.IDX").u8string(), b));
+    SonarLog log;
+    CHECK(log.Open(cdat, err) && log.BuildIndex(err) && log.Frames().size() == 56 && log.End() == LogEnd::kEnd);
+    CHECK(log.Notes().size() == 1 && Has(log.Notes()[0], "1 entrée(s) des index (.IDX)"));
+  }
+  {  // .SON bâbord absent : latéral lu avec un bord vide, remarque
+    CHECK(fresh());
+    fs::remove(cson / "B002.SON");
+    fs::remove(cson / "B002.IDX");
+    SonarLog log;
+    CHECK(log.Open(cdat, err) && log.DataFiles().size() == 4 && log.Notes().size() == 1 &&
+          Has(log.Notes()[0], "bâbord (faisceau 2) absent"));
+    CHECK(log.BuildIndex(err) && log.Frames().size() == 56 && log.End() == LogEnd::kEnd);
+    const SonarFrame& f = log.Frames()[log.ChannelFrames(5)[0]];
+    CHECK(f.split && f.sideFile[0] == 255 && f.sideSamples[0] == 0 && f.samples == 400);
+    const uint8_t* d = log.Samples(f);
+    CHECK(d && std::all_of(d, d + 200, [](uint8_t x) { return x == 0; }));
+    CHECK(log.Notes().size() == 3 && Has(log.Notes()[1], "14 ping(s) sans l'autre bord") &&
+          log.Notes()[2] == "le .DAT annonce 70 pings, 56 lus");
+  }
+  {  // dossier des .SON absent, .SON tous absents : refusé avec un message
+    CHECK(fresh());
+    for (const char* n : {"B000.SON", "B001.SON", "B002.SON", "B003.SON", "B004.SON"}) fs::remove(cson / n);
+    SonarLog log;
+    CHECK(!log.Open(cdat, err) && Has(err, "Aucun fichier de pings (.SON)"));
+    std::error_code ec;
+    fs::remove_all(cson, ec);
+    CHECK(!log.Open(cdat, err) && Has(err, "Dossier des pings Humminbird introuvable"));
+  }
+  std::printf("Humminbird abîmé (.SON coupé, ping abîmé, .IDX différent, .SON absent, dossier absent) : OK\n");
+  // ---- Garmin abîmé
+  {
+    const std::vector<uint8_t> good = ReadAll(Data("simule_gen.RSD"));
+    const std::string bad = (dir / "abime.RSD").u8string();
+    SonarLog ref;
+    CHECK(ref.Open(Data("simule_gen.RSD"), err) && ref.BuildIndex(err));
+    const SonarFrame& r10 = ref.Frames()[10];
+    {  // échantillon changé : CRC des données fausse -> lu jusqu'à l'erreur ; sans vérification : tout est lu
+      std::vector<uint8_t> b = good;
+      b[(size_t)r10.dataPos + 5] ^= 0x40;
+      CHECK(WriteAll(bad, b));
+      SonarLog log;
+      CHECK(log.Open(bad, err) && log.BuildIndex(err) && log.Frames().size() == 10);
+      CHECK(log.End() == LogEnd::kBadChecksum &&
+            log.EndDetail() == "enregistrement à l'octet " + std::to_string(r10.pos) +
+                                   " : somme de contrôle (CRC) des données fausse");
+      SonarLog nv;
+      nv.SetVerifyChecksums(false);
+      CHECK(nv.Open(bad, err) && nv.BuildIndex(err) && nv.Frames().size() == 160 && nv.End() == LogEnd::kEnd);
+    }
+    {  // entête d'enregistrement changé : CRC de l'entête fausse
+      std::vector<uint8_t> b = good;
+      b[(size_t)r10.pos + 3] ^= 0x01;
+      CHECK(WriteAll(bad, b));
+      SonarLog log;
+      CHECK(log.Open(bad, err) && log.BuildIndex(err) && log.Frames().size() == 10 &&
+            (log.End() == LogEnd::kBadChecksum || log.End() == LogEnd::kBadRecord));
+    }
+    {  // fichier coupé au milieu des échantillons du dernier enregistrement
+      std::vector<uint8_t> b = good;
+      b.resize(b.size() - 40);
+      CHECK(WriteAll(bad, b));
+      std::vector<SonarFrame> all;
+      LogEnd end;
+      all = AllFrames(bad, end);
+      CHECK(all.size() == 160 && all.back().truncated && end == LogEnd::kTruncated);
+      SonarLog log;
+      CHECK(log.Open(bad, err) && log.BuildIndex(err) && log.Frames().size() == 159 &&
+            Has(log.EndDetail(), "enregistrement coupé par la fin du fichier"));
+    }
+    {  // entête du fichier abîmé : refusé (CRC), lisible sans vérification
+      std::vector<uint8_t> b = good;
+      b[20] ^= 0x01;
+      CHECK(WriteAll(bad, b));
+      SonarLog log;
+      CHECK(!log.Open(bad, err) && Has(err, "Journal Garmin illisible") && Has(err, "CRC"));
+      SonarLog nv;
+      nv.SetVerifyChecksums(false);
+      CHECK(nv.Open(bad, err));
+    }
+    {  // entête seul (aucun enregistrement) : index refusé avec le message de fin
+      std::vector<uint8_t> b(good.begin(), good.begin() + 0x5000);
+      CHECK(WriteAll(bad, b));
+      SonarLog log;
+      CHECK(log.Open(bad, err) && !log.BuildIndex(err) && log.End() == LogEnd::kEnd);
+    }
+  }
+  std::printf("Garmin .RSD abîmé (CRC des données, de l'entête, du fichier ; fichier coupé) : OK\n");
+  // ---- traitements inchangés sur ces journaux : profondeurs, attributs de fond, échogramme
+  for (const char* name : {"simule_gen_9xx.DAT", "simule_gen.RSD"}) {
+    std::vector<TrackSample> ts;
+    TrackInfo ti;
+    CHECK(ReadSonarLogSamples(Data(name), ts, ti, err) && ti.channel == 0 && ti.pings == (Has(name, "RSD") ? 40 : 14));
+    CHECK(!ts.empty() && std::fabs(ts[0].lat - 48.3801) < 2e-5 && ts[0].hasT);
+    SonarLog log;
+    CHECK(log.Open(Data(name), err) && log.BuildIndex(err));
+    BottomResult br;
+    CHECK(ReadBottomAttributes(log, BottomOptions{}, br) && br.channels.size() == 2);
+    CHECK(br.channels[0].channel == 0 && std::fabs(br.channels[0].fKHz - 200) < 6 && br.channels[0].ok > 0);
+    const std::vector<EchoChannelInfo> chs = EchogramChannels(log);
+    for (const auto& c : chs)
+      std::printf("  %s voie %u : %llu pings, %.1f kHz, %.2f à %.2f m, %u échantillons\n", name, (unsigned)c.channel,
+                  (unsigned long long)c.pings, c.fKHz, c.topM, c.bottomM, (unsigned)c.samples);
+    CHECK(chs.size() == 4 && std::fabs(chs[1].fKHz - 83) < 6 && std::fabs(chs[3].fKHz - 455) < 11);
+    CHECK(std::fabs(chs[3].topM + 4) < 1e-5 && std::fabs(chs[3].bottomM - 4) < 1e-5);
+    EchogramRequest rq;
+    rq.channel = 0;
+    rq.t0Us = chs[0].t0Us;
+    rq.t1Us = chs[0].t1Us + 1;
+    rq.topM = 0;
+    rq.bottomM = 20;
+    rq.width = 40;
+    rq.height = 100;
+    EchogramImage img;
+    CHECK(RenderEchogram(log, rq, img, err));
+    LogPings lp;
+    CHECK(ReadLogPings(log, lp) && lp.channel == 0 && lp.dateKnown);
+  }
+  std::printf("Humminbird, Garmin : profondeurs, attributs de fond, échogramme, pings du recalage : OK\n");
+  // ---- journaux du set aux cibles : mosaïque (navigation du journal), ping au fil de l'eau, temps de lecture
+  if (!g_t19f.empty()) {
+    for (const char* name : {"simule_hum_t19f.DAT", "simule_rsd_t19f.RSD", "simule_hds_t14d.sl2"}) {
+      const std::string path = (fs::u8path(g_t19f) / name).u8string();
+      const auto t0 = std::chrono::steady_clock::now();
+      SonarLog log;
+      CHECK(log.Open(path, err) && log.BuildIndex(err) && log.End() == LogEnd::kEnd);
+      size_t bytes = 0;
+      for (uint32_t k : log.ChannelFrames(5)) {
+        const SonarFrame& f = log.Frames()[k];
+        const uint8_t* d = log.Samples(f);
+        CHECK(d);
+        bytes += f.samples;
+      }
+      const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+      const size_t pings = log.ChannelFrames(5).size();
+      std::printf("  %s : %zu pings latéraux, %.1f Mio d'échantillons lus en %.3f s (%.0f pings/s)\n", name, pings,
+                  bytes / 1048576.0, s, pings / std::max(s, 1e-6));
+      SideScanMosaic m;
+      SideScanInfo info;
+      CHECK(BuildSideScanMosaic(path, SideScanOptions{}, m, info, err));
+      std::printf("    mosaïque (navigation du journal) : %lld pings, portée %.1f m, pas %.2f m, %zu blocs, %.2f km\n",
+                  info.pings, info.rangeM, info.pixel, m.blocks.size(), info.lengthKm);
+      CHECK(info.pings == (long long)pings && !m.blocks.empty());
+      CHECK(std::fabs(info.rangeM - (Has(name, "hum") ? 30.0 : 40.0)) < 0.05);
+      LivePing lp;
+      CHECK(LivePingOf(log, log.Frames()[log.ChannelFrames(5)[0]], lp) && lp.samples > 0 && lp.rangeM > 29);
+    }
+  }
+  return 0;
+}
+
 int Run(const fs::path& dir) {
   std::error_code ec;
   fs::remove_all(dir, ec);
@@ -1112,7 +1438,7 @@ int Run(const fs::path& dir) {
     CHECK(!ReadSonarLogSamples(Tmp("absent.sl2"), ts, ti, err) && err.rfind("Impossible d'ouvrir ", 0) == 0);
     const std::string bad = Tmp("autre.sl2");
     CHECK(sonar_synth::WriteAll(bad, std::vector<uint8_t>(64, 7)));
-    CHECK(!ReadSonarLogSamples(bad, ts, ti, err) && err == "Journal sonar non reconnu (formats SL2 et SL3)");
+    CHECK(!ReadSonarLogSamples(bad, ts, ti, err) && err == "Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD)");
     std::printf("Profondeurs d'un journal SL2 : OK\n");
   }
   {  // Journaux HydroSim (SIMULÉS) : nombre de pings comme `hydrosim sonarlog`
@@ -1241,10 +1567,10 @@ int Run(const fs::path& dir) {
       SonarLog log;
       std::string err;
       CHECK(!log.Open(Tmp("absent.sl3"), err) && err.rfind("Impossible d'ouvrir ", 0) == 0 && !log.IsOpen());
-      CHECK(!log.Open(Tmp("autre.sl2"), err) && err == "Journal sonar non reconnu (formats SL2 et SL3)");
+      CHECK(!log.Open(Tmp("autre.sl2"), err) && err == "Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD)");
       const std::string e = Tmp("entete_seul.sl2");
       CHECK(sonar_synth::WriteAll(e, std::vector<uint8_t>(F.begin(), F.begin() + 8)));
-      CHECK(log.Open(e, err) && !log.BuildIndex(err) && err == "Journal sonar non reconnu (formats SL2 et SL3)");
+      CHECK(log.Open(e, err) && !log.BuildIndex(err) && err == "Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD)");
       SonarFrame fr;
       log.Rewind();
       CHECK(!log.Next(fr) && log.End() == LogEnd::kEnd);
@@ -1324,6 +1650,7 @@ int Run(const fs::path& dir) {
   if (TestTimeAlign()) return 1;
   if (TestBottom(dir)) return 1;
   if (TestEchogram(dir)) return 1;
+  if (TestFormats(dir)) return 1;
   std::printf("Empreintes comparées à celles d'avant le déplacement : %d (famille %d)\n", g_compared, kFamily);
   CHECK(kFamily < 0 || g_compared == (int)(sizeof kRef / sizeof kRef[0]));
   fs::remove_all(dir, ec);
@@ -1342,8 +1669,11 @@ int main(int argc, char** argv) {
       return DumpBottom(argv[i + 1]);
     } else if (std::strcmp(argv[i], "--dir") == 0 && i + 1 < argc) {
       dir = fs::u8path(argv[++i]);
+    } else if (std::strcmp(argv[i], "--t19f") == 0 && i + 1 < argc) {
+      g_t19f = argv[++i];
     } else {
-      std::printf("usage : test_sonar [--dir <dossier temporaire>] | --dump <journal> | --bottom <journal>\n");
+      std::printf("usage : test_sonar [--dir <dossier temporaire>] [--t19f <dossier>] | --dump <journal> | --bottom "
+                  "<journal>\n");
       return 2;
     }
   }

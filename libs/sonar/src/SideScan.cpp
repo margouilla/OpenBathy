@@ -64,6 +64,7 @@ bool SideScanPingOf(const SonarLog& log, const SonarFrame& fr, Ping& p, double& 
   p.dataPos = fr.dataPos;
   p.e = fr.east;
   p.n = fr.north;
+  p.posCode = fr.posCode;
   p.ms = fr.timeMs;
   const float d = fr.depthFt;
   p.depthM = (std::isfinite(d) && d > 0.f && d < 3000.f) ? (float)(d * kFt) : 0.f;
@@ -124,8 +125,7 @@ void RouteHeading(std::vector<Ping>& P) {
 // 1–10 Hz, pings plus fréquents), repère local en mètres autour de (lon0, lat0), route lissée sur ±1,5 s, cap de
 // la route. false si le journal n'a aucune position.
 bool LogTrack(std::vector<Ping>& P, bool smoothTrack, double& lon0, double& lat0, double& lengthKm) {
-  auto lonOf = [](int32_t e) { return e / kLowranceRadius * 180.0 / M_PI; };
-  auto latOf = [](int32_t n) { return (2.0 * std::atan(std::exp(n / kLowranceRadius)) - M_PI / 2) * 180.0 / M_PI; };
+
   std::vector<size_t> fix;  // premier ping de chaque nouvelle position
   for (size_t i = 0; i < P.size(); ++i) {
     if (P[i].e == 0 && P[i].n == 0) continue;
@@ -135,7 +135,7 @@ bool LogTrack(std::vector<Ping>& P, bool smoothTrack, double& lon0, double& lat0
   {
     double la0 = 1e9, la1 = -1e9, lo0 = 1e9, lo1 = -1e9;
     for (size_t k : fix) {
-      const double la = latOf(P[k].n), lo = lonOf(P[k].e);
+      const double la = PositionLat(P[k].posCode, P[k].n), lo = PositionLon(P[k].posCode, P[k].e);
       la0 = std::min(la0, la); la1 = std::max(la1, la);
       lo0 = std::min(lo0, lo); lo1 = std::max(lo1, lo);
     }
@@ -144,8 +144,8 @@ bool LogTrack(std::vector<Ping>& P, bool smoothTrack, double& lon0, double& lat0
   }
   const double kx = kDegM * std::cos(lat0 * M_PI / 180.0);
   auto xyOf = [&](size_t k, double& x, double& y) {
-    x = (lonOf(P[k].e) - lon0) * kx;
-    y = (latOf(P[k].n) - lat0) * kDegM;
+    x = (PositionLon(P[k].posCode, P[k].e) - lon0) * kx;
+    y = (PositionLat(P[k].posCode, P[k].n) - lat0) * kDegM;
   };
   for (size_t a = 0; a < fix.size(); ++a) {
     const size_t i0 = fix[a], i1 = a + 1 < fix.size() ? fix[a + 1] : P.size();
@@ -387,7 +387,7 @@ bool EstimateOffset(Place& place, const std::vector<Ping>& P, double maxR, doubl
 bool IsSonarLogFile(const std::string& path) {
   std::string e = std::filesystem::u8path(path).extension().u8string();
   for (auto& c : e) c = (char)std::tolower((unsigned char)c);
-  return e == ".sl2" || e == ".sl3";
+  return e == ".sl2" || e == ".sl3" || e == ".rsd" || (e == ".dat" && IsHumminbirdDat(path));
 }
 
 // ------------------------------------------------------------------ mosaïque
@@ -447,6 +447,7 @@ bool BuildSideScanMosaic(const std::string& path, const SideScanOptions& o, Side
 
   // 1) pings du sonar latéral : navigation (données lues au passage 2)
   std::vector<Ping> P;
+  std::vector<SonarFrame> F;        // trames des pings (échantillons relus au passage 2)
   std::map<int, long long> ranges;  // portée (dm) -> pings
   SonarFrame fr;
   while (log.Next(fr)) {
@@ -455,6 +456,8 @@ bool BuildSideScanMosaic(const std::string& path, const SideScanOptions& o, Side
     Ping p;
     double R = 0;
     if (SideScanPingOf(log, fr, p, R)) {
+      p.frame = (uint32_t)F.size();
+      F.push_back(fr);
       ++ranges[(int)std::lround(R * 10)];
       if (o.bedpick) {
         const uint8_t* dd = log.Samples(fr);
@@ -560,7 +563,7 @@ bool BuildSideScanMosaic(const std::string& path, const SideScanOptions& o, Side
     for (size_t i = 0; i < N + K && !readFail; ++i) {
       if (i < N && usable(i)) {  // lecture du ping i et de ses moyennes par tranche
         const Ping& p = P[i];
-        const uint8_t* dd = log.Bytes(p.dataPos, p.samples);
+        const uint8_t* dd = log.Samples(F[p.frame]);
         if (!dd) { readFail = true; break; }
         ring[i % (K + 2)].assign(dd, dd + p.samples);
         if (o.equalize) detail::PingBins(dd, p.samples, p.rangeM, p.h, nb, &bins[i * 2 * nb], bs, bn);

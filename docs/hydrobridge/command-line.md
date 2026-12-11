@@ -127,7 +127,7 @@ hydrobridge replay <session folder> --serve --sonar <log.sl2>                 # 
 hydrobridge replay <session folder> --serve --speed 4 --sonar <log.sl2>       # 4 times faster
 ```
 
-`--sonar <log>` rereads a display log (`.sl2`, `.sl3`) **ping by ping at the pace of the served replay** and builds
+`--sonar <log>` rereads a display log (`.sl2`, `.sl3`, Humminbird `.DAT`, Garmin `.RSD`) **ping by ping at the pace of the served replay** and builds
 its side-scan mosaic **live**: BathyView sees it being drawn during the replay, as during a survey. Each ping goes
 out at its GNSS time (log time aligned: the log's "sonar" recipe is reused if `sonar` has already written it,
 otherwise the alignment is computed at start, nothing is written) and is placed with **HydroBridge's navigation**
@@ -169,9 +169,16 @@ point, **X = column 3**, **Y = column 2**, **Z = column 4**, **date = column 1**
 hydrobridge sonar <session folder> D:\surveys\Sonar0001.sl2                 # recipe in <session>\sonar
 hydrobridge sonar <session folder> Sonar0001.sl2 Sonar0002.sl3
 hydrobridge sonar <session folder> Sonar0001.sl2 --offset -3.5              # known offset, imposed
+hydrobridge sonar <session folder> D:\surveys\R00012.DAT                    # Humminbird (folder R00012 next to it)
+hydrobridge sonar <session folder> D:\surveys\Sonar001.RSD                  # Garmin
 ```
 
-The display (Lowrance, Simrad, B&G) records its `.sl2` / `.sl3` logs with **its own** clock; the command measures
+Logs read (T19f): Lowrance, Simrad, B&G (`.sl2`, `.sl3`); **Humminbird** (9xx, Helix, Solix, Onix): give the
+`.DAT` file, the folder of the same name (pings `B000.SON` to `B004.SON` and their `.IDX` indexes) must be next to
+it; **Garmin** `.RSD` (checksums verified). Recipe, mosaic, soundings and echogram are the same for all; the hash
+and size in the recipe of a Humminbird log cover all its files.
+
+The display records its logs with **its own** clock; the command measures
 how far it is from the GNSS time of the session recorded by HydroBridge, so that each ping can later be placed
 with HydroBridge's navigation (side-scan mosaic, T14d). The **log and the raw files are never modified**: the
 result is written to a **« sonar » recipe** `<session>\sonar\<log>.sonar.json` (`…_SIMULATION.sonar.json` for a

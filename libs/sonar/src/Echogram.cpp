@@ -135,7 +135,7 @@ std::vector<EchoChannelInfo> EchogramChannels(const SonarLog& log) {
     c.t0Us = t.front();
     c.t1Us = t.back();
     c.pingS = double(MedianStep(t)) * 1e-6;
-    std::map<uint8_t, uint64_t> freq;
+    std::map<uint64_t, uint64_t> freq;  // code Lowrance (< 256) ou fréquence en Hz × 256 (autres journaux, T19f)
     bool first = true;
     for (uint32_t i : idx) {
       const SonarFrame& f = fr[i];
@@ -148,13 +148,13 @@ std::vector<EchoChannelInfo> EchogramChannels(const SonarLog& log) {
         first = false;
       }
       c.samples = std::max(c.samples, f.samples);
-      ++freq[f.freqCode];
+      ++freq[f.freqHz ? static_cast<uint64_t>(f.freqHz) << 8 : f.freqCode];
     }
     uint64_t best = 0;
     for (const auto& kv : freq)
       if (kv.second > best) {
         best = kv.second;
-        c.fKHz = FreqKHzOfCode(kv.first);
+        c.fKHz = kv.first < 256 ? FreqKHzOfCode(static_cast<uint8_t>(kv.first)) : static_cast<double>(kv.first >> 8) / 1000.0;
       }
     out.push_back(c);
   }

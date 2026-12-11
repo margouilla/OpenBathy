@@ -49,13 +49,14 @@
 using namespace pd;
 
 static const char* kBathyFilter =
-    "Bathymétrie (*.xyz;*.txt;*.csv;*.dat;*.asc;*.xml;*.tif;*.tiff;*.bag;*.gpx;*.sl2;*.sl3)|"
-    "*.xyz;*.XYZ;*.txt;*.csv;*.dat;*.asc;*.xml;*.landxml;*.tif;*.tiff;*.bag;*.gpx;*.GPX;*.sl2;*.SL2;*.sl3;*.SL3|"
-    "Traces de sondeur (*.gpx;*.sl2;*.sl3)|*.gpx;*.GPX;*.sl2;*.SL2;*.sl3;*.SL3|"
+    "Bathymétrie (*.xyz;*.txt;*.csv;*.dat;*.asc;*.xml;*.tif;*.tiff;*.bag;*.gpx;*.sl2;*.sl3;*.rsd)|"
+    "*.xyz;*.XYZ;*.txt;*.csv;*.dat;*.DAT;*.asc;*.xml;*.landxml;*.tif;*.tiff;*.bag;*.gpx;*.GPX;*.sl2;*.SL2;*.sl3;*.SL3;"
+    "*.rsd;*.RSD|"
+    "Traces de sondeur (*.gpx;*.sl2;*.sl3;*.dat;*.rsd)|*.gpx;*.GPX;*.sl2;*.SL2;*.sl3;*.SL3;*.dat;*.DAT;*.rsd;*.RSD|"
     "Journal HydroBridge (*.hbj)|*.hbj;*.HBJ|"
     "Tous les fichiers|*";
 static const char* kBathyExt[] = {"xyz", "txt", "csv", "dat", "asc", "xml", "landxml", "tif", "tiff", "bag",
-                                  "gpx", "sl2", "sl3"};
+                                  "gpx", "sl2", "sl3", "rsd"};
 
 // libellé d'un système du catalogue dans la langue de l'interface
 static wxString CrsLabel(const CrsEntry& e) {
@@ -320,7 +321,7 @@ wxSizer* ImportDialog::BuildFiles(wxWindow* p) {
   auto* addD = new wxButton(sb, wxID_ANY, U8("Ajouter un dossier…"));
   auto* rem = new wxButton(sb, wxID_ANY, U8("Retirer"));
   addD->SetToolTip(U8("Tous les fichiers de bathymétrie du dossier et de ses sous-dossiers "
-                      "(.xyz .txt .csv .dat .asc .xml .tif .bag .gpx .sl2 .sl3)"));
+                      "(.xyz .txt .csv .dat .asc .xml .tif .bag .gpx .sl2 .sl3 .rsd)"));
   m_count = new wxStaticText(sb, wxID_ANY, "");
   r->Add(addF, 0, wxRIGHT, 4);
   r->Add(addD, 0, wxRIGHT, 4);
@@ -733,7 +734,7 @@ wxSizer* ImportDialog::BuildAdvanced(wxWindow* p) {
   m_antAuto = new wxCheckBox(p, wxID_ANY, U8("Traces : décalage sonde / GPS estimé"));
   m_antAuto->SetValue(st.importAntAuto);
   m_antAuto->SetToolTip(
-      U8("Journaux .sl2 / .sl3 et GPX. Estimé sur les lignes parcourues en sens opposés : d'abord sur les "
+      U8("Journaux de sondeur (.sl2, .sl3, Humminbird .DAT, Garmin .RSD) et GPX. Estimé sur les lignes parcourues en sens opposés : d'abord sur les "
          "profondeurs (pente qui varie le long des lignes : cuvette, haut-fond, tombant ; l'écart comprend le "
          "retard de la profondeur du sondeur), sinon sur le sonar latéral du journal s'il y en a un. Le "
          "fichier n'indique jamais si la position est déjà corrigée. Les champs avant / tribord montrent "

@@ -2120,12 +2120,30 @@ int main(int argc, char** argv) {
     static const char* const ru[][2] = {
 #include "../src/core/LangTableRu.inc"
     };
-    const char* const msgs[] = {"Impossible d'ouvrir ", "Journal sonar non reconnu (formats SL2 et SL3)",
+    const char* const msgs[] = {"Impossible d'ouvrir ",
+                                "Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD)",
                                 "Journal sonar sans canal de profondeur (primaire, DownScan, secondaire)",
                                 "lecture du sonar latéral", "assemblage de la mosaïque",
                                 "Journal sans sonar latéral (canal SideScan / StructureScan absent)",
                                 "Journal sans position GPS", "Lecture du journal interrompue",
-                                "Sonar latéral sans position, cap ou hauteur au-dessus du fond utilisables"};
+                                "Sonar latéral sans position, cap ou hauteur au-dessus du fond utilisables",
+                                // journaux Humminbird et Garmin (T19f)
+                                "{0} : {1} (octet {2})", "lecture impossible", "ping coupé par la fin du fichier",
+                                "début de ping attendu", "entête de ping trop long", "nombre d'échantillons inconnu",
+                                "nombre d'échantillons trop grand", "{0} : index (.IDX) absent ou illisible",
+                                "latéral : fichier bâbord (faisceau 2) absent, bord laissé vide",
+                                "latéral : fichier tribord (faisceau 3) absent, bord laissé vide",
+                                "{0} entrée(s) des index (.IDX) différente(s) des pings des .SON (index non utilisé)",
+                                "latéral : {0} ping(s) sans l'autre bord (bord complété par des 0)",
+                                "le .DAT annonce {0} pings, {1} lus", "Dossier des pings Humminbird introuvable : {0}",
+                                "Aucun fichier de pings (.SON) dans {0}", "Journal Garmin illisible : {0}",
+                                "entête coupé", "entête illisible", "somme de contrôle (CRC) de l'entête fausse",
+                                "entête Garmin : voies illisibles (fréquences inconnues)",
+                                "enregistrement à l'octet {0} : {1}", "enregistrement coupé par la fin du fichier",
+                                "entête d'enregistrement illisible", "marque d'enregistrement attendue",
+                                "taille des données invalide", "données illisibles",
+                                "somme de contrôle (CRC) des données fausse", "bloc de fin d'enregistrement faux",
+                                "somme de contrôle (CRC) du bloc de fin fausse", "nombre d'échantillons invalide"};
     for (const char* m : msgs) {
       bool inEn = false, inRu = false;
       for (const auto& x : en) inEn |= std::strcmp(x[0], m) == 0;
@@ -2141,7 +2159,7 @@ int main(int argc, char** argv) {
     pd::SetLanguage(pd::kEnglish);
     const bool r = ReadSonarLogSamples(bad, ts, ti, e);
     pd::SetLanguage(pd::kFrench);
-    CHECK(!r && e == "Sonar log not recognised (SL2 and SL3 formats)");
+    CHECK(!r && e == "Sonar log not recognised (SL2, SL3, Humminbird, Garmin RSD formats)");
     std::printf("Messages de libs/sonar traduits (anglais, russe) : OK\n");
   }
   {  // curseur de l'échogramme de HydroBridge sur la carte (T16) : rayon, étiquette, bandeau, traductions
@@ -2954,7 +2972,25 @@ int main(int argc, char** argv) {
     TrackInfo tsl;
     CHECK(LoadTrack(sl2, lo, pc, err, nullptr, nullptr, &tsl) && tsl.kind == "SL2" && tsl.pings == 5 &&
           pc.size() == 2 && std::fabs(pc.z[0] - (20 * 0.3048f + 0.4f)) < 1e-4 && pc.tMin == 1620821817LL);
-    std::printf("Traces GPX et SL2 : OK\n");
+    // journaux Humminbird (.DAT reconnu par son contenu) et Garmin (.RSD), SIMULÉS (tests/libs/data/sonar, T19f) ;
+    // un .dat de texte (XYZ) n'est pas une trace
+    const std::string sdir = std::string(PD_TEST_DATA) + "/../../libs/data/sonar/";
+    const std::string hum = sdir + "simule_gen_9xx.DAT", rsd = sdir + "simule_gen.RSD";
+    const std::string xyz = Tmp("pd_points.dat");
+    if (FILE* f = std::fopen(xyz.c_str(), "wb")) {
+      std::fputs("-4.49 48.38 12.5\n", f);
+      std::fclose(f);
+    }
+    CHECK(IsTrackFile(hum) && IsTrackFile(rsd) && !IsTrackFile(xyz) && IsTrackFile("a.SL2") && !IsTrackFile("a.xyz"));
+    for (const std::string& j : {hum, rsd}) {
+      pc = PointCloud();
+      TrackInfo tj;
+      CHECK(LoadTrack(j, lo, pc, err, nullptr, nullptr, &tj) && tj.channel == 0 && pc.size() > 5);
+      CHECK(tj.kind == (j == hum ? "Humminbird" : "RSD") && pc.tMin >= 1795687200LL && pc.tMin < 1795687300LL);
+      std::printf("  %s : %s, %lld pings, %zu sondes\n", j == hum ? "Humminbird" : "Garmin", tj.kind.c_str(),
+                  (long long)tj.pings, pc.size());
+    }
+    std::printf("Traces GPX, SL2, Humminbird, Garmin : OK\n");
   }
   {  // Écran tourné (route / cap en haut) : l'échelle ne dépend pas de l'angle
     const double clon = -4.8, clat = 48.37, ppd = 20000.0, W = 1900, H = 980;

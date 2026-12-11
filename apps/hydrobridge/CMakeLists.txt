@@ -392,7 +392,9 @@ if(HB_BUILD_TESTS)
   add_test(NAME hydrobridge_sonar_mosaic COMMAND test_sonar_mosaic --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_sonar_mosaic
     --capture ${_hb_d}/hydrosim_n2k_t14d.tsv --nav ${_hb_d}/hydrosim_nav_t14d.tsv
     --cibles ${_hb_d}/hydrosim_cibles_t14d.tsv --lateral ${_hb_d}/hydrosim_lateral_t14d.tsv
-    --log ${_hb_d}/simule_hds_t14d.sl2)
+    --log ${_hb_d}/simule_hds_t14d.sl2
+    --journaux ${_hb_d}/hydrosim_journaux_t19f.tsv --log-hum ${_hb_d}/simule_hum_t19f.DAT
+    --log-rsd ${_hb_d}/simule_rsd_t19f.RSD)
   set_tests_properties(hydrobridge_sonar_mosaic PROPERTIES TIMEOUT 600)
   # mosaïque servie en tuiles à BathyView (T14e) : rejeu servi, client du direct de libs/c2, tuiles comparées au
   # GeoTIFF relu et découpé par libs/geo, fetch d'une emprise, resume.tiles, débit
@@ -423,7 +425,9 @@ if(HB_BUILD_TESTS)
   add_executable(test_echogram ${OPENBATHY_ROOT}/tests/hydrobridge/test_echogram.cpp)
   target_link_libraries(test_echogram PRIVATE hb_cli)
   add_test(NAME hydrobridge_echogram COMMAND test_echogram --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_echogram
-    --capture ${_hb_d}/hydrosim_n2k_t14f.tsv --log ${_hb_d}/simule_hds_t14f.sl2)
+    --capture ${_hb_d}/hydrosim_n2k_t14f.tsv --log ${_hb_d}/simule_hds_t14f.sl2
+    --autre ${OPENBATHY_ROOT}/tests/libs/data/sonar/simule_gen_9xx.DAT
+    --autre ${OPENBATHY_ROOT}/tests/libs/data/sonar/simule_gen.RSD)
   set_tests_properties(hydrobridge_echogram PROPERTIES TIMEOUT 600)
 
   # page web : syntaxe du JavaScript (Node.js, s'il est là ; présent sur les machines de la CI)

@@ -499,8 +499,250 @@ struct Placement {  // résultat d'un passage pour une navigation
   double score = 0;                // corrélation avec la mosaïque de la navigation vraie
 };
 
+// ---- T19f : journaux Humminbird (.DAT + dossier des .SON) et Garmin (.RSD) du même navire (transducteur du HDS),
+// même session ; recalage, transducteur par ping, portée oblique et mosaïque de chaque passage comparés à la vérité
+struct FormatLog {
+  std::string path;     // journal rangé (tests/hydrobridge/data)
+  const char* key;      // nom dans hydrosim_journaux_t19f.tsv
+  const char* output;   // sortie HydroSim (truth_sidescan.csv)
+  const char* kind;     // SonarLog::Kind()
+};
+
+int TestFormat(const fs::path& sess, const fs::path& logs, const FormatLog& fl, const std::vector<Row>& journalRows,
+               const std::map<std::string, double>& firstPing, const std::vector<sonar::TrackPoint>& pts,
+               const std::vector<sonar::TrackPoint>& truthPts, const double* truthLever) {
+  std::string err;
+  // copie : .DAT et dossier des .SON, ou .RSD
+  const fs::path src = fs::u8path(fl.path);
+  const fs::path dst = logs / src.filename();
+  fs::copy_file(src, dst, fs::copy_options::overwrite_existing);
+  const fs::path srcDir = src.parent_path() / src.stem();
+  if (fs::is_directory(srcDir)) {
+    std::error_code ec;
+    fs::remove_all(logs / src.stem(), ec);
+    fs::copy(srcDir, logs / src.stem(), fs::copy_options::recursive);
+  }
+  const std::string log = dst.u8string();
+  const std::string logSha = sonar::SonarLogSha256(log);
+  const fs::path out = sess / "sonar";
+  const std::string recipe = (out / (dst.stem().u8string() + "_SIMULATION.sonar.json")).u8string();
+  const std::string tifPath = (out / (dst.stem().u8string() + "_SIMULATION.mosaique.tif")).u8string();
+  std::printf("\n== %s (%s)\n", dst.filename().u8string().c_str(), fl.kind);
+
+  const CliRun r0 = Cli({sess.u8string(), log});
+  CHECK(r0.code == 0 && r0.err.empty());
+  const CliRun r = Cli({sess.u8string(), log, "--mosaique", "--levier", "-3,5;-0,4;3,7"});
+  CHECK(r.code == 0 && r.err.empty() && r.out.find("recalage repris de la recette") != std::string::npos);
+  CHECK(r.out.find("AVERTISSEMENT") == std::string::npos);
+  Json j;
+  CHECK(LoadJson(recipe, j) && j.has("mosaic"));
+  CHECK(j["log"]["format"].str() == fl.kind && j["log"]["sha256"].str() == logSha);
+  CHECK(j["log"]["size"].integer() == sonar::SonarLogSize(log) && j["log"]["date_known"].boolean());
+  std::string tif;
+  CHECK(bathycore::util::ReadWholeFile(tifPath, tif) && bathycore::util::Sha256::OfString(tif) ==
+                                                            j["mosaic"]["sha256"].str());
+  const Json& mo = j["mosaic"];
+  std::printf("Recette : %s, voie %lld, %lld pings ; recalage %s, %+.4f s, %+.1f ppm ; mosaïque %lld × %lld pixels "
+              "de %.2f m, %lld pings placés sur %lld\n", j["log"]["format"].str().c_str(),
+              j["log"]["channel"].integer(), j["log"]["pings"].integer(), j["alignment"]["method"].str().c_str(),
+              j["alignment"]["offset_s"].num(), j["alignment"]["drift_ppm"].num(), mo["width"].integer(),
+              mo["height"].integer(), mo["pixel_m"].num(), mo["placed"].integer(), mo["pings"].integer());
+  CHECK(mo["nav_missing"].integer() == 0 && mo["placed"].integer() > 300);
+
+  // ---- recalage comparé à la vérité : heure vraie = heure du journal + delta
+  sonar::SonarLog sl;
+  CHECK(sl.Open(log, err) && sl.BuildIndex(err) && sl.End() == sonar::LogEnd::kEnd);
+  const auto& side = sl.ChannelFrames(5);
+  CHECK(side.size() > 300);
+  const int64_t firstLogUs = sl.UtcUs(sl.Frames()[side.front()]);
+  CHECK(firstPing.count(fl.key));
+  const int64_t delta = kStartNs / 1000 + std::llround(firstPing.at(fl.key) * 1e6) - firstLogUs;
+  const sonar::TimeAlignResult align = AlignOf(j);
+  CHECK(align.hbNavigation);
+  double worst = 0;
+  for (uint32_t k : side) {
+    const int64_t lu = sl.UtcUs(sl.Frames()[k]);
+    worst = std::max(worst, std::fabs(double(align.GnssUs(lu) - (lu + delta)) * 1e-6));
+  }
+  std::printf("Heure vraie = heure du journal %+.3f s ; recalage : écart maximal à l'heure vraie %.4f s (u95 %.4f s)\n",
+              double(delta) * 1e-6, worst, j["alignment"]["u95_s"].num());
+  CHECK(delta >= 0 && delta < 1000000);
+  SOFT(worst < 0.05);
+
+  // ---- échos des cibles du journal (vérité)
+  std::vector<Echo> echoes;
+  for (const auto& row : journalRows) {
+    if (row.at("output") != fl.output) continue;
+    Echo e;
+    e.tUs = static_cast<int64_t>(std::llround(Num(row, "t_us")));
+    e.tSim = Num(row, "t_sim");
+    e.target = row.at("target");
+    e.side = row.at("side");
+    e.sMin = Num(row, "slant_min_m");
+    e.sMax = Num(row, "slant_max_m");
+    e.alt = Num(row, "altitude_m");
+    e.trLat = Num(row, "transducer_lat");
+    e.trLon = Num(row, "transducer_lon");
+    e.hdg = Num(row, "heading_deg");
+    echoes.push_back(e);
+  }
+  CHECK(echoes.size() >= 8);
+  const sonar::TrackNavigation hbNav(pts, align);
+  sonar::TimeAlignResult truthAlign;
+  truthAlign.hbNavigation = true;
+  truthAlign.offsetS = double(delta) * 1e-6;
+  const sonar::TrackNavigation truthNav(truthPts, truthAlign);
+
+  // ---- par ping : transducteur (navigation de HydroBridge) et portée oblique de l'écho dans la voie latérale
+  std::vector<sonar::SideScanPingTrack> tr;
+  {
+    sonar::SideScanOptions o;
+    o.keepTrack = true;
+    o.estimateOnly = true;
+    o.autoOffset = false;
+    o.nav = &hbNav;
+    for (int q = 0; q < 3; ++q) o.lever[q] = kLever[q];
+    sonar::SideScanMosaic m;
+    sonar::SideScanInfo info;
+    CHECK(sonar::BuildSideScanMosaic(log, o, m, info, err));
+    tr = info.track;
+  }
+  double sH = 0, mH = 0;
+  int slantOk = 0;
+  std::vector<double> wreckErr, rockErr;
+  for (const auto& e : echoes) {
+    const int64_t logUs = e.tUs - delta;
+    const auto it = std::min_element(tr.begin(), tr.end(), [&](const sonar::SideScanPingTrack& a,
+                                                                const sonar::SideScanPingTrack& b) {
+      return std::llabs(a.logUs - logUs) < std::llabs(b.logUs - logUs);
+    });
+    CHECK(it != tr.end() && std::llabs(it->logUs - logUs) <= 2000);
+    double de = 0, dn = 0;
+    Local(e.trLat, e.trLon, it->lat, it->lon, de, dn);
+    sH += de * de + dn * dn;
+    mH = std::max(mH, std::hypot(de, dn));
+    const long long fi = sl.Nearest(5, static_cast<int32_t>((logUs - firstLogUs) / 1000 +
+                                                            sl.Frames()[side.front()].timeMs));
+    CHECK(fi >= 0);
+    const sonar::SonarFrame& fr = sl.Frames()[size_t(fi)];
+    CHECK(std::llabs(sl.UtcUs(fr) - logUs) <= 2000);
+    const uint8_t* d = sl.Samples(fr);
+    CHECK(d);
+    const int ns = fr.samples / 2;
+    const double dr = 0.5 * (fr.LowerM() - fr.UpperM()) / ns;
+    // profil du bord lissé sur 0,2 m (pas de 2 cm des Humminbird : le chatoiement d'un échantillon seul ne compte
+    // pas) ; premier point au-dessus de la moitié du maximum autour de l'écho attendu
+    const int w = std::max(1, int(std::lround(0.2 / dr)));
+    const auto raw = [&](int k) { return int(e.side == "port" ? d[ns - 1 - k] : d[ns + k]); };
+    const auto at = [&](int k) {
+      int sum = 0, n = 0;
+      for (int q = k; q < k + w && q < ns; ++q, ++n) sum += raw(q);
+      return n ? double(sum) / n : 0.0;
+    };
+    const int j0 = std::max(0, int((e.sMin - 2.0) / dr)), j1 = std::min(ns - 1, int((e.sMax + 1.0) / dr));
+    double mx = 0;
+    int first = -1;
+    for (int k = j0; k <= j1; ++k) mx = std::max(mx, at(k));
+    for (int k = j0; k <= j1 && first < 0; ++k)
+      if (at(k) >= mx / 2) first = k;
+    if (first >= 0) {
+      const double er = (first + 0.5 * w) * dr - e.sMin;
+      (e.target == "epave_A" ? wreckErr : rockErr).push_back(er);
+      if (e.target == "epave_A" && std::fabs(er) <= 0.3) ++slantOk;
+      if (std::getenv("OB_DEBUG_SLANT"))
+        std::printf("    %s %s %.3f..%.3f : %+.3f (pas %.3f, max %.0f)\n", e.target.c_str(), e.side.c_str(), e.sMin,
+                    e.sMax, er, dr, mx);
+    }
+  }
+  const auto median = [](std::vector<double> v) {
+    std::sort(v.begin(), v.end());
+    return v.empty() ? 99.0 : v[v.size() / 2];
+  };
+  const double med = median(wreckErr), medRock = median(rockErr);
+  const double rms = std::sqrt(sH / double(echoes.size()));
+  std::printf("Par ping (%zu échos de cibles) : transducteur, navigation de HydroBridge %.2f m (max %.2f m)\n",
+              echoes.size(), rms, mH);
+  std::printf("Portée oblique du début de l'écho (profil lissé sur 0,2 m) : épave %zu échos, écart médian %+.3f m, "
+              "%d à moins de 0,3 m ; roche et bloc %zu échos, écart médian %+.3f m\n", wreckErr.size(), med, slantOk,
+              rockErr.size(), medRock);
+  SOFT(rms < 1.0);
+  SOFT(std::fabs(med) < 0.25 && slantOk >= int(0.8 * double(wreckErr.size())) && !wreckErr.empty());
+
+  // ---- mosaïque d'un passage : navigation de HydroBridge comparée à la navigation vraie (corrélation)
+  std::sort(echoes.begin(), echoes.end(), [](const Echo& a, const Echo& b) {
+    return a.target != b.target ? a.target < b.target : a.side != b.side ? a.side < b.side : a.tUs < b.tUs;
+  });
+  std::vector<Pass> passes;
+  for (const auto& e : echoes) {
+    if (passes.empty() || passes.back().target != e.target || passes.back().side != e.side ||
+        e.tUs - passes.back().e.back().tUs > 5000000)
+      passes.push_back(Pass{e.target, e.side, {}, 0, 0, 0, 0});
+    passes.back().e.push_back(e);
+  }
+  int nCrit = 0;
+  double sum = 0;
+  for (auto& p : passes) {
+    double c = 0, sn = 0, la = 0, lo = 0;
+    for (const auto& e : p.e) {
+      c += std::cos(e.hdg * kDeg);
+      sn += std::sin(e.hdg * kDeg);
+      const double sg = e.side == "stbd" ? 1.0 : -1.0;
+      const auto ground = [&](double s) { return std::sqrt(std::max(0.0, s * s - e.alt * e.alt)); };
+      const double g = 0.5 * (ground(e.sMin) + ground(e.sMax)), h = e.hdg * kDeg;
+      la += e.trLat + (-sg * g * std::sin(h)) / kDegM;
+      lo += e.trLon + (sg * g * std::cos(h)) / (kDegM * std::cos(e.trLat * kDeg));
+      p.ground += g;
+    }
+    const double n = double(p.e.size());
+    p.ground /= n;
+    p.hdgDeg = std::fmod(std::atan2(sn, c) / kDeg + 360.0, 360.0);
+    p.expLat = la / n;
+    p.expLon = lo / n;
+    auto build = [&](bool truth, sonar::SideScanMosaic& m) {
+      sonar::SideScanOptions o;
+      const int64_t t0 = p.e.front().tUs - 2000000, t1 = p.e.back().tUs + 2000000;
+      const sonar::TimeAlignResult& al = truth ? truthAlign : align;
+      o.placePing = [&al, t0, t1](int64_t logUs) {
+        const int64_t t = al.GnssUs(logUs);
+        return t >= t0 && t <= t1;
+      };
+      o.autoOffset = false;
+      o.nav = truth ? &truthNav : &hbNav;
+      for (int q = 0; q < 3; ++q) o.lever[q] = truth ? truthLever[q] : kLever[q];
+      sonar::SideScanInfo info;
+      std::string e2;
+      return sonar::BuildSideScanMosaic(log, o, m, info, e2);
+    };
+    sonar::SideScanMosaic mt, mh;
+    CHECK(build(true, mt) && build(false, mh));
+    const LocalGrid ref = Resample(mt, p.expLat, p.expLon, 24.0, 0.25);
+    const LocalGrid g = Resample(mh, p.expLat, p.expLon, 24.0, 0.25);
+    double de = 0, dn = 0, score = 0;
+    if (!Shift(ref, g, 32, 56, de, dn, score)) {
+      std::printf("  %-8s %-5s %-6s %3zu pings : recouvrement insuffisant\n", p.target.c_str(), p.side.c_str(),
+                  p.dir().c_str(), p.e.size());
+      continue;
+    }
+    const double h = p.hdgDeg * kDeg;
+    const double along = de * std::sin(h) + dn * std::cos(h), across = de * std::cos(h) - dn * std::sin(h);
+    std::printf("  %-8s %-5s %-6s %3zu pings : mosaïque HydroBridge − vraie %+.2f m le long, %+.2f m en travers "
+                "(corr. %.2f)\n", p.target.c_str(), p.side.c_str(), p.dir().c_str(), p.e.size(), along, across, score);
+    if (p.target == "bloc_C" || p.ground < 8.0) continue;
+    SOFT(std::hypot(along, across) < 1.5);
+    sum += std::hypot(along, across);
+    ++nCrit;
+  }
+  CHECK(nCrit >= 1);
+  std::printf("Écart moyen de la mosaïque à celle de la navigation vraie (%d passages de côté) : %.2f m\n", nCrit,
+              sum / nCrit);
+  // ---- journal inchangé
+  CHECK(sonar::SonarLogSha256(log) == logSha);
+  return 0;
+}
+
 int Test(const fs::path& base, const std::string& capturePath, const std::string& navPath,
-         const std::string& targetsPath, const std::string& lateralPath, const std::string& logPath) {
+         const std::string& targetsPath, const std::string& lateralPath, const std::string& logPath,
+         const std::string& journauxPath, const std::vector<FormatLog>& formats) {
   std::vector<Line> capture;
   CHECK(LoadCapture(capturePath, capture));
   std::vector<Row> navRows, targetRows, echoRows;
@@ -946,6 +1188,15 @@ int Test(const fs::path& base, const std::string& capturePath, const std::string
     }
   }
 
+  // ---- journaux Humminbird et Garmin (T19f)
+  if (!formats.empty()) {
+    std::vector<Row> journalRows;
+    std::map<std::string, double> firstPings;
+    CHECK(LoadTable(journauxPath, journalRows, &firstPings));
+    for (const FormatLog& fl : formats)
+      if (TestFormat(sess, logs, fl, journalRows, firstPings, pts, truthPts, kTruthLever)) return 1;
+  }
+
   // ---- ni le journal ni le brut ne sont modifiés
   for (const auto& kv : logSha) CHECK(Sha(kv.first) == kv.second);
   for (const auto& kv : rawSha) CHECK(Sha(kv.first) == kv.second);
@@ -954,7 +1205,7 @@ int Test(const fs::path& base, const std::string& capturePath, const std::string
 }
 
 int Run(const std::vector<std::string>& args) {
-  std::string dir, capture, nav, cibles, lateral, logPath;
+  std::string dir, capture, nav, cibles, lateral, logPath, journaux, logHum, logRsd;
   for (size_t i = 1; i + 1 < args.size(); i += 2) {
     if (args[i] == "--dir") dir = args[i + 1];
     else if (args[i] == "--capture") capture = args[i + 1];
@@ -962,9 +1213,16 @@ int Run(const std::vector<std::string>& args) {
     else if (args[i] == "--cibles") cibles = args[i + 1];
     else if (args[i] == "--lateral") lateral = args[i + 1];
     else if (args[i] == "--log") logPath = args[i + 1];
+    else if (args[i] == "--journaux") journaux = args[i + 1];
+    else if (args[i] == "--log-hum") logHum = args[i + 1];
+    else if (args[i] == "--log-rsd") logRsd = args[i + 1];
   }
+  std::vector<FormatLog> formats;  // T19f, facultatif : --journaux et un journal au moins
+  if (!journaux.empty() && !logHum.empty()) formats.push_back({logHum, "hum_t19f.DAT", "hds_hum", "Humminbird"});
+  if (!journaux.empty() && !logRsd.empty()) formats.push_back({logRsd, "rsd_t19f.RSD", "hds_rsd", "RSD"});
   if (dir.empty() || capture.empty() || nav.empty() || cibles.empty() || lateral.empty() || logPath.empty()) {
-    std::printf("usage : test_sonar_mosaic --dir <d> --capture <c> --nav <v> --cibles <c> --lateral <l> --log <j>\n");
+    std::printf("usage : test_sonar_mosaic --dir <d> --capture <c> --nav <v> --cibles <c> --lateral <l> --log <j> "
+                "[--journaux <t> --log-hum <.DAT> --log-rsd <.RSD>]\n");
     return 2;
   }
   bathycore::util::SetTranslator(&app::Translate);
@@ -972,7 +1230,7 @@ int Run(const std::vector<std::string>& args) {
   std::error_code ec;
   fs::remove_all(base, ec);
   fs::create_directories(base);
-  const int r = Test(base, capture, nav, cibles, lateral, logPath);
+  const int r = Test(base, capture, nav, cibles, lateral, logPath, journaux, formats);
   if (r == 0) {
     fs::remove_all(base, ec);
     std::printf("Tous les essais de la mosaïque réussis\n");

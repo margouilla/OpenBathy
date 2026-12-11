@@ -68,3 +68,19 @@ Renommés seulement (`hds_pro.sl2` → `simule_hds_pro.sl2`, `elite.sl2` → `si
 48,3801 N, 4,4923 W (rade de Brest, trajet d'essai de HydroSim) ; rien de personnel. Lus par l'essai `sonar` :
 nombre de trames et de pings comparé au résumé de `hydrosim sonarlog`, empreintes des sondes et de la mosaïque.
 SHA-256 : `simule_hds_pro.sl2` `0977ff1c…71b2df`, `simule_elite.sl2` `6df711b7…6a53`.
+
+## `sonar/` : journaux Humminbird et Garmin de contrôle (T19f, SIMULÉS)
+
+`simule_gen_9xx.DAT`, `simule_gen_helix.DAT`, `simule_gen_solix.DAT`, `simule_gen_onix.DAT` (et les dossiers du
+même nom : `B000.SON` à `B004.SON` et leurs `.IDX`) et `simule_gen.RSD` : écrits directement par les encodeurs
+`HumminbirdLog` et `RsdLog` de HydroSim 0.9.5 (non modifié) avec les pings synthétiques de
+`tools/sonarlog_check.py` (`gen_meta` : heure 100 k + 3 ms, position partant de 48,3801 N, 4,4923 W, profondeur
+absente tous les 13 pings, cap aux pings impairs) : voies primaire (200 kHz), secondaire (83 kHz), DownScan
+(455 kHz) et latérale (±4 m) ; 14 pings par voie (Humminbird, chaque variante) ou 40 (Garmin). Rien de personnel.
+808 Kio en tout avec les `.sl2`. Lus par l'essai `sonar` (champ par champ, copies abîmées) et `hydrobridge_echogram`
+(service de l'échogramme) ; comparés aux lecteurs de HydroSim par `sonar_sllib`.
+
+```powershell
+$py = "..\HydroSim\.venv\Scripts\python.exe"
+& $py tools\make_t19f_data.py --hydrosim ..\HydroSim            # écrit aussi les journaux du set aux cibles
+```

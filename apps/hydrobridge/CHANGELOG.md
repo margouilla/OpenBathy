@@ -2,6 +2,18 @@
 
 ## Non publié
 
+### 2026-12-11 — journaux Humminbird et Garmin (T19f)
+
+- **`hydrobridge sonar`** (avec `--mosaique`, `--sondes`, `--immersion`), l'onglet « Échogramme » et
+  `rejeu --servir --sonar` acceptent les journaux **Humminbird** (on donne le `.DAT`, le dossier des `.SON` du même
+  nom doit être à côté ; 9xx, Helix, Solix, Onix) et **Garmin `.RSD`** (sommes de contrôle vérifiées) ; une recette
+  « sonar » par journal, comme avant. La taille et l'empreinte de la recette d'un journal Humminbird couvrent tous
+  ses fichiers (un `.SON` changé ou déplacé est vu). Message « Journal sonar non reconnu (formats SL2, SL3,
+  Humminbird, Garmin RSD) » ; aides, page des écrans, `ligne-de-commande.md`, `command-line.md` ; anglais, russe.
+  Textes : A-VALIDER **Q58**.
+- Essais sur des journaux **simulés** de HydroSim (set aux cibles de T14d) : recalage à 3 ms près de l'heure vraie,
+  transducteur à 0,4–0,6 m (moyenne quadratique), mosaïque d'un passage à 0,6 m de celle de la navigation vraie.
+
 ### 2026-12-11 — mosaïque du sonar latéral en direct sur relecture d'un journal (T19b)
 
 - **`rejeu --servir --sonar <journal>`** : le journal d'écran (`.sl2`, `.sl3`) est relu ping par ping au rythme du
