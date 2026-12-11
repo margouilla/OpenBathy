@@ -2382,3 +2382,7 @@ d'OpenCPN (opencpn.log) la ligne « BathyView : curseur de l'échogramme, répon
   textes anglais et russes) ; aller-retour vu par BathyView 1,9 à 3,5 ms (PC). Sous Windows, `opencpn.log` est dans
   `C:\ProgramData\opencpn\` et écrit en Windows-1252 : lire avec `Select-String … -Encoding Default`
   (Windows PowerShell 5) ou `-Encoding 1252` (PowerShell 7).
+
+**Réponse de l'auteur (2026-12-11) à Q53** : oui aux recommandations — a 1, b 1, c 1, d 1, e 1, f 1, g 1, h gardé,
+i noté, j session de nuit à part. Rien à changer. k : mesure sur Raspberry Pi reportée (pas de Raspberry Pi sous la
+main pour l'instant).

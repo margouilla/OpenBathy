@@ -407,3 +407,4 @@ architecture (`OpenBathy-archive-ancienne-architecture.md`, Projet Claude Deskto
 | 2026-12-10 | T16 : mesures des délais par une attente active (`WaitFast`) dans `test_echogram` | le sommeil de Windows dure au moins 1 à 15 ms et masquait des délais de l'ordre de la milliseconde |
 | 2026-12-10 | T16 clos : 0 avertissement (MSVC x86 et x64, GCC 14.2 et Clang 19.1 sous WSL Debian), essais verts (WSL : tous sauf `bathyview_symbols`, échec local connu dû au GDAL de Debian) ; CI verte sur les 9 plateformes (run 48578264699) ; Q53 en attente de l'auteur | — |
 | 2026-12-11 | T16 : essai visuel de l'auteur réussi (Windows, OpenCPN, session simulée de `test_echogram --garder`) ; aller-retour vu par BathyView 1,9 à 3,5 ms | essai à l'œil de ce que les essais automatiques ne voient pas (dessin, menu, textes) |
+| 2026-12-11 | A-VALIDER Q53 : recommandations acceptées par l'auteur ; rien à changer ; mesure sur Raspberry Pi (k) reportée | — |

@@ -134,3 +134,4 @@ l'affichage sur PC, estimé sur Raspberry Pi).
   revenu à la reconnexion ; clic droit vers la page (onglet ouvert ou fermé), bandeau « aucun ping », menu retiré à
   l'arrêt de HydroBridge, « Retirer le curseur » ; textes anglais et russes. Délais relevés dans `opencpn.log`
   (aller-retour vu par BathyView, ping trouvé) : **1,9 à 3,5 ms** ; « aucun ping » : 1,0 à 1,3 ms.
+- **2026-12-11** : Q53 acceptée par l'auteur ; mesure sur Raspberry Pi reportée.
