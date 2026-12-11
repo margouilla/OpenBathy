@@ -6,7 +6,7 @@ tâche T14a ([`../hydrobridge/taches/T14-v2-sonar.md`](../hydrobridge/taches/T14
 BathyView (venu de PersonalDepth) repris **à l'identique**, pour servir aussi à HydroBridge en V2 (conception de
 HydroBridge v0.3, § 7.2 à § 7.4).
 
-## Contenu (T14a à T14d, T14f, T14g)
+## Contenu (T14a à T14d, T14f, T14g, T19a)
 
 | En-tête | Fonctions | Ce qu'elles font |
 |---|---|---|
@@ -19,6 +19,7 @@ HydroBridge v0.3, § 7.2 à § 7.4).
 | `bathycore/sonar/Navigation.h` | `LeverArmDown` | composante verticale du bras de levier tourné par l'assiette (T14f, sondes du journal) |
 | `bathycore/sonar/BottomAttributes.h` | `ReadBottomAttributes`, `PingBottom`, `PickStepIndex`, `NormalizeByDepth`, `BottomOptions`, `BottomPing`, `BottomChannel`, `BottomResult` | **attributs de fond** (T14f) des voies primaire et DownScan : fond lu sur l'image et contrôlé par la profondeur de l'écran, `bi`, `e1`, `e2`, normalisation selon la profondeur ; voir ci-dessous |
 | `bathycore/sonar/SideScan.h` | `MosaicToRaster`, `SideScanPingTrack` | image 8 bits de la mosaïque pour un GeoTIFF (`libs/geo`) ; position du transducteur de chaque ping (`keepTrack`) |
+| `bathycore/sonar/LiveSideScan.h` | `LiveSideScan`, `LiveSideScanOptions`, `LivePing`, `LiveSideScanStats`, `LivePingOf` | **mosaïque au fil des pings** (T19a) : pings poussés un par un avec leur navigation, égalisation sur une fenêtre passée, blocs réglés ; même calcul que `BuildSideScanMosaic` (`SideScanCore`) ; voir ci-dessous |
 | `bathycore/sonar/Echogram.h` | `RenderEchogram`, `EchogramRequest`, `EchogramImage`, `EchogramChannels`, `EchoChannelInfo`, `EchoNearestFrame`, `EchoTimeUs`, `EchoPalette`, `EchoPaletteRgb` | **échogramme** (T14g) : image en indices d'un intervalle de temps d'une voie, rééchantillonnée à la taille demandée, fonds en traits fins ; palettes grise, ambre et nuit ; voir ci-dessous |
 
 Formats lus : `.sl2` et `.sl3`, par `SonarLog` seulement (`LogDepths` et `SideScan` s'appuient dessus depuis T14b).
@@ -167,6 +168,39 @@ DownScan 0,84 (`bi`) ; pente selon la profondeur non significative (HydroSim n'a
 Mesures (PC, MSVC x64) : 1600 × 300 pixels d'un journal de 615 pings par voie, 9 ms (journal entier, 615 pings lus)
 ou 2 ms (10 s).
 
+## `LiveSideScan` : mosaïque au fil des pings (T19a)
+
+Version de `BuildSideScanMosaic` pour le direct (conception § 7.3 « mosaïque en direct »). Les étapes du calcul sont
+dans un en-tête interne, `src/SideScanCore.h` (hauteur lue sur l'image `PickBottom`, médiane `MedianAltitude`,
+moyennes par tranche `PingBins`, facteurs d'égalisation et rayures `EqualizeFactors`, empreinte `PingFootprint`,
+rééchantillonnage `PlaceSamples`, étirement `MosaicStretch`), extraites sans changer un calcul : la mosaïque de
+post-traitement les appelle aussi (empreintes T14a, T14d, T14g inchangées).
+
+- **Entrée** : `Push(LivePing)` : heure, portée par bord, profondeur de l'écran, échantillons (bâbord du loin vers le
+  centre, puis tribord), navigation (`NavState` : point de navigation, cap, roulis, tangage). Le bras de levier
+  (`LiveSideScanOptions::lever`) est appliqué comme pour une navigation donnée (T14d). Cap inconnu : direction depuis
+  le point de navigation à plus de 5 m en arrière (plus de 2 m parcourus), sinon le dernier cap. Refus : moins de 8
+  échantillons ou nombre impair, portée hors de ]0,5 ; 2 000[ m. `LivePingOf` fait un ping d'une trame de journal
+  (relecture ping par ping).
+- **Ordonnancement** : hauteur d'un ping quand les 12 suivants sont arrivés (médiane ± 12, comme le post-traitement) ;
+  fenêtre d'égalisation [c − `pastPings`, c + `aheadPings`] ; ping c placé quand c + D est arrivé, D = 12 +
+  max(1, `aheadPings`) (13 par défaut). `Finish` place les derniers (fenêtre tronquée, comme le post-traitement).
+- **Réglages** : `pastPings` 150 (défaut), `aheadPings` 0 (égalisation causale), pas (`pixel` ; 0 : portée du premier
+  ping / 400, de 0,1 à 1 m), repère local (`hasOrigin` ; sinon premier ping placé), `settlePings` 100.
+- **Blocs réglés** : `TakeSettled` rend les blocs (128 × 128 pixels, clés `SideScanMosaic::Key`) qu'aucun ping placé
+  n'a touchés depuis `settlePings` pings ; un bloc retouché (autre ligne) est rendu de nouveau ; `TakeSettled(true)`
+  rend tous les blocs changés. Bloc touché : rectangle englobant la fauchée et l'empreinte du ping.
+- **Mémoire** : seuls les pings récents sont gardés (fenêtre, médiane, voisins, 5 derniers mètres de route ; au plus
+  2 000) : 164 pings avec les réglages par défaut (`LiveSideScanStats::kept`).
+
+Mesures (essai `sonar_live`, journal HydroSim du set T14d : 2 125 pings, ± 40 m, 2 × 1 400 échantillons, 5 pings/s,
+pas 0,10 m, navigation du journal) : avec `pastPings` = `aheadPings` = 150, même repère et même pas, mosaïque
+**identique bit pour bit** au post-traitement ; égalisation causale (150 pings passés) : écart moyen à la mosaïque de
+post-traitement **9,6 niveaux** (sur 255, étirement du post-traitement), médian 6, 95 % < 32, corrélation 0,951 ;
+50 pings : 16,0 ; 300 : 10,1 ; 150 passés + 25 suivants : 7,9 (retard 37 pings). Temps (PC, MSVC x64) : 0,48 ms par
+ping en moyenne, 2,1 ms au plus ; Raspberry Pi estimé 2 à 8 fois plus lent par cœur (non mesuré). Tableau complet :
+tâche T19, « T19a ».
+
 ## Ce qui reste dans BathyView (et pourquoi)
 
 | Fonction | Raison |
@@ -217,6 +251,13 @@ BathyView garde ses noms (`pd::BuildSideScanMosaic`, `pd::TrackSample`…) par d
   par un décodage indépendant (CRC, inflate, filtre « Sub ») ; journal HydroSim, chaque voie (latéral sans trait) ;
   empreintes des images comparées sur les deux familles d'arrondis (identiques). Essai du service avec HydroSim :
   `tests/hydrobridge/test_echogram.cpp`.
+
+`tests/libs/test_sonar_live.cpp` (essai CTest `sonar_live`, T19a) : journaux synthétiques (ligne droite, allers-retours
+avec bras de levier) et journal HydroSim **simulé** du set T14d (`tests/hydrobridge/data/simule_hds_t14d.sl2`) relus
+ping par ping : fenêtre ± 150 identique bit pour bit à `BuildSideScanMosaic` (même navigation présentée comme
+navigation donnée, même repère, même pas) ; écarts chiffrés de l'égalisation causale (couverture, écart moyen, médian,
+95e centile, biais, corrélation ; plusieurs fenêtres) ; blocs réglés (contenu gardé tant qu'ils ne sont pas rendus de
+nouveau, tous rendus à la fin) ; temps par ping ; refus, ping sans navigation, cap tiré de la route.
 
 `tools/sonarlog_check.py` (essai CTest `sonar_sllib`) : `test_sonar --dump` écrit chaque trame lue par `SonarLog` ;
 l'outil compare chaque champ à **sllib** (lecteur Python de `hydrosim sonarlog`) sur les journaux de

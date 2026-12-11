@@ -2515,3 +2515,99 @@ source de marée « Prédictions LINZ (port) » dans l'onglet *Marée* et à l'i
 
 **Réponse de l'auteur (2026-12-11) à Q55** : développement reporté (T18, plus tard) ; a 1 : le paquet `dev.122` part
 tout de suite au testeur, les données LINZ suivront. b à e restent ouverts jusqu'à la reprise de T18.
+
+
+## Q56 — 2026-12-11 — T19 : V3 de HydroBridge (mosaïque en direct, sonars ouverts, contacts, formats, exports) (§ 6.2, points 1, 2, 4 et 5)
+
+Plan et découpage : `docs/hydrobridge/taches/T19-v3.md` (la consigne disait T17 / Q54, numéros déjà pris). Première
+étape faite, sans rien de visible : **T19a**, mosaïque calculée au fil des pings dans `libs/sonar`. Les questions
+ci-dessous décident des étapes suivantes ; rien n'est appliqué tant qu'elles ne sont pas tranchées (T19a n'a ni
+texte ni réglage).
+
+Mesures de T19a (journal HydroSim du set aux cibles, latéral ± 40 m, 5 pings/s, pas 0,10 m) : écart à la mosaïque
+de post-traitement, en niveaux de gris 0 à 255, sur toute sa zone. Avec 150 pings passés et aucun ping suivant :
+écart moyen **9,6**, médian 6, 95 % des pixels à moins de **32** ; corrélation 0,95. Un ping apparaît **13 pings**
+après sa réception (2,6 s à 5 pings/s, environ 1 s à 15 pings/s). Calcul : **0,5 ms par ping** sur PC, estimé
+**2,5 à 4 ms sur un Raspberry Pi 4**, soit moins de 6 % d'un cœur à 15 pings/s. Les écarts se concentrent après les
+demi-tours : la fenêtre passée garde alors la ligne précédente.
+
+**a) Mosaïque en direct : compromis entre retard et fidélité.**
+  1. **Fenêtre passée seulement** (150 pings) : retard de 13 pings, écart moyen 9,6.
+  2. Fenêtre passée + 25 pings suivants : retard de 37 pings (7 s à 5 pings/s, 2,5 s à 15 pings/s), écart moyen 7,9.
+  3. Fenêtre passée + 50 pings suivants : retard de 62 pings, écart moyen 6,7.
+  Dans tous les cas, la mosaïque en direct est **provisoire** : à la fin du levé, `hydrobridge sonar --mosaique`
+  (égalisation symétrique, navigation recalée) la remplace dans BathyView (même produit, `rev` changé).
+  Recommandation : 1 (on voit ce qui passe sous le bateau ; la qualité vient du post-traitement).
+
+**b) Quand les tuiles partent vers BathyView.**
+  1. **Toutes les tuiles changées, au plus une fois par seconde** : la fauchée s'affiche en continu ; une tuile
+     peut être renvoyée plusieurs fois (la dernière remplace la précédente dans la base de BathyView).
+  2. Seulement les tuiles **réglées**, que plus aucun ping ne touche depuis 100 pings (7 à 20 s) : moins
+     d'envois, mais la fauchée apparaît avec ce retard.
+  Recommandation : 1 (le débit reste faible : quelques tuiles par seconde, environ 3 ms de compression par
+  tuile sur PC ; à mesurer sur Raspberry Pi en T19b).
+
+**c) Contraste de la mosaïque en direct.**
+  1. **Étirement calculé sur les 300 premiers pings, puis figé** pour la session : les niveaux d'une tuile envoyée ne
+     changent plus.
+  2. Étirement fixe (niveaux 50 à 150 autour du niveau égalisé 100), sans attendre.
+  3. Étirement recalculé en continu : toute la mosaïque est renvoyée à chaque changement (trop lourd en mer).
+  Recommandation : 1.
+
+**d) Matériel : sonars ouverts.** L'auteur a-t-il, ou compte-t-il acheter, un **Blue Robotics Ping** (sondeur, liaison
+  USB-série) ou un **Cerulean Omniscan 450 SS** (sonar latéral, Ethernet) ? Et un Raspberry Pi (4 ou 5) pour
+  mesurer les temps ?
+  1. **Pas de matériel pour l'instant** : tout se fait sur HydroSim (flux simulé du protocole Ping, demande HS-1) ;
+     essais réels plus tard, chez l'auteur ou un testeur.
+  2. Achat d'un Ping (le moins cher) pour valider le décodeur.
+  3. Achat d'un Omniscan 450 SS (le seul des deux qui donne une mosaïque).
+  Recommandation : 1, puis 2 ou 3 seulement si un testeur n'en a pas.
+
+**e) Ordre des sonars ouverts.**
+  1. **Protocole commun et les deux appareils dans la même étape (T19c)**, mosaïque en direct de l'Omniscan en
+     T19d.
+  2. Ping seul d'abord (sondes en direct), Omniscan ensuite.
+  Recommandation : 1 (même trame ; l'Omniscan est la raison de la mosaïque en direct).
+
+**f) Contacts : où on les repère et qui les valide.**
+  1. **Dans la page de HydroBridge** : clic droit sur l'échogramme (voie latérale) → « Contact ici » (type : épave,
+     roche, structure, autre ; nom ; note) ; taille estimée par l'ombre et vignette tirée de la mosaïque ;
+     envoyés à BathyView (`contacts`), qui les affiche (symbole par type, étiquette) et où l'utilisateur les valide
+     ou les rejette (sa surcouche, D8) ; export GPX.
+  2. Comme 1, plus un repérage depuis la carte de BathyView (clic droit sur la mosaïque → contact demandé à
+     HydroBridge).
+  3. Détection automatique proposée (état « proposé »), validée par l'opérateur.
+  Recommandation : 1 maintenant, 2 ensuite, 3 avec la classification (T19i).
+
+**g) Exports recherche et partage.**
+  1. **Fichiers seulement** : sondes et attributs en CSV (colonnes du `.hbj`), mosaïques en GeoTIFF (existant),
+     contacts en GPX et GeoJSON, recette en JSON ; **CSB de l'OHI** écrit en fichier, jamais envoyé par HydroBridge
+     (l'utilisateur choisit de le transmettre).
+  2. Comme 1, plus le format Parquet (bibliothèque tierce lourde, Apache Arrow, ou écrivain propre).
+  3. Comme 1, plus un envoi direct au DCDB de l'OHI depuis HydroBridge.
+  Recommandation : 1 (aucune donnée ne part sans un geste de l'utilisateur ; Parquet si un chercheur le demande).
+
+**h) Classification des fonds (T19i).**
+  1. **Plus tard**, après les contacts : classes non supervisées tirées de `bi`, `e1`, `e2` et de la texture de la
+     mosaïque, nommées par l'utilisateur ; méthode de PINGMapper (licence MIT) comme référence.
+  2. Classes supervisées apprises sur des prélèvements de l'utilisateur.
+  3. Pas de classification dans OpenBathy (laissée à BathyCleanAI ou à d'autres outils).
+  Recommandation : 1.
+
+**i) Autres journaux.**
+  1. **Humminbird et Garmin (T19f) après les sonars ouverts**, XTF / JSF ensuite (T19g).
+  2. Humminbird et Garmin **avant** les sonars ouverts (beaucoup de plaisanciers les ont ; essais déjà possibles
+     sur HydroSim).
+  Et : l'import direct de ces journaux dans BathyView (sans HydroBridge, comme les `.sl2` aujourd'hui) est-il voulu ?
+  Recommandation : 2 pour l'ordre (aucun matériel ni prérequis HydroSim), import direct dans BathyView oui, comme les
+  `.sl2`. Fichiers d'essai réels dans le dépôt public : non, sauf accord écrit (vie privée), comme en Q46 e.
+
+**j) Demandes pour HydroSim** (faites par l'auteur dans une session à part, sur HydroSim ; rien n'y est changé par
+  OpenBathy) :
+  - **HS-1, avant T19c / T19d** : appareils simulés « Ping » (sondeur : distance et profil) et « Omniscan 450 SS »
+    (deux bords, profils mono, réglages), qui émettent le protocole Ping (trames `BR`, somme de contrôle) au rythme
+    des pings sur série virtuelle, UDP et TCP ; vérité habituelle (`truth_nav`, `truth_depth`, `truth_sidescan`,
+    `truth_targets`) ; enregistrement fichier des octets émis ; un set qui passe sur les cibles de `essai_cibles_sl`.
+  - **HS-2, avant T19g, facultatif** : écrivains XTF et JSF des mêmes pings que le `.sl2` d'un set.
+  - Contacts : **rien à faire** (`truth_targets.csv` et `truth_sidescan.csv` suffisent).
+  Recommandation : HS-1 maintenant si T19c suit T19b ; HS-2 plus tard.

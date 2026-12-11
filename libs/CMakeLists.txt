@@ -142,7 +142,7 @@ add_library(bathycore::c2 ALIAS bathycore_c2)
 #      décalage sonde / antenne ; repris de BathyView à l'identique (T14a) ; lecteur unique SonarLog, ping par
 #      ping (T14b) ; recalage de l'heure d'un journal sur la navigation GNSS, TimeAlign (T14c) ; navigation des pings
 #      par interface (journal ou HydroBridge), bras de levier, image de la mosaïque (T14d) ; attributs de fond (T14f) ;
-#      échogramme en relecture (T14g) ; dépend de util et geo
+#      échogramme en relecture (T14g) ; mosaïque au fil des pings, égalisation causale (T19a) ; dépend de util et geo
 add_library(bathycore_sonar STATIC
   sonar/include/bathycore/sonar/SonarLog.h
   sonar/include/bathycore/sonar/LogDepths.h
@@ -151,13 +151,17 @@ add_library(bathycore_sonar STATIC
   sonar/include/bathycore/sonar/Navigation.h
   sonar/include/bathycore/sonar/BottomAttributes.h
   sonar/include/bathycore/sonar/Echogram.h
+  sonar/include/bathycore/sonar/LiveSideScan.h
+  sonar/src/SideScanCore.h
   sonar/src/SonarLog.cpp
   sonar/src/LogDepths.cpp
   sonar/src/SideScan.cpp
   sonar/src/TimeAlign.cpp
   sonar/src/Navigation.cpp
   sonar/src/BottomAttributes.cpp
-  sonar/src/Echogram.cpp)
+  sonar/src/Echogram.cpp
+  sonar/src/SideScanCore.cpp
+  sonar/src/LiveSideScan.cpp)
 target_include_directories(bathycore_sonar PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/sonar/include)
 target_link_libraries(bathycore_sonar PUBLIC bathycore::util bathycore::geo)
 set_target_properties(bathycore_sonar PROPERTIES POSITION_INDEPENDENT_CODE ON
@@ -216,6 +220,11 @@ if(OPENBATHY_LIBS_TESTS)
   target_link_libraries(test_sonar PRIVATE bathycore::sonar)
   target_compile_definitions(test_sonar PRIVATE BATHYCORE_TEST_DATA="${_t}/data")
   add_test(NAME sonar COMMAND test_sonar --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_sonar)
+  # T19a : mosaïque au fil des pings (journaux synthétiques et journal HydroSim SIMULÉ du set T14d)
+  add_executable(test_sonar_live ${_t}/test_sonar_live.cpp ${_t}/sonar_synth.h)
+  target_link_libraries(test_sonar_live PRIVATE bathycore::sonar)
+  add_test(NAME sonar_live COMMAND test_sonar_live --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_sonar_live
+    --hydrosim ${OPENBATHY_ROOT}/tests/hydrobridge/data/simule_hds_t14d.sl2)
   # geo : tuiles Web Mercator (valeurs de référence), GeoTIFF écrit relu octet par octet (T14d)
   add_executable(test_geo ${_t}/test_geo.cpp)
   target_link_libraries(test_geo PRIVATE bathycore::geo)

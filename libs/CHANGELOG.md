@@ -2,6 +2,16 @@
 
 ## Non publié
 
+### 2026-12-11 — `sonar` : mosaïque au fil des pings (T19a)
+
+- **`sonar` `LiveSideScan`** : mosaïque de sonar latéral calculée ping par ping (`Push`, `Finish`), égalisation sur
+  une fenêtre de pings passés (150 par défaut, retard de 13 pings), blocs réglés (`TakeSettled`), étirement
+  (`Stretch`), mémoire bornée ; `LivePingOf` (ping d'une trame de journal, relecture).
+- **`sonar` `SideScan`** : étapes de `BuildSideScanMosaic` partagées avec `LiveSideScan` (en-tête interne
+  `SideScanCore`), sans changement de résultat (empreintes T14a, T14d, T14g inchangées).
+- Essai `sonar_live` (journaux synthétiques et journal HydroSim simulé : identité avec le post-traitement, écarts de
+  l'égalisation causale, blocs réglés, temps par ping).
+
 ### 2026-12-10 — `c2`, `sonar` : curseur partagé (T16)
 
 - **`c2`** : messages `cursor` (`Cursor`, `WriteCursorFields` : mêmes champs pour la réponse `sonar_cursor` de la

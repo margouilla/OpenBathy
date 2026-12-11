@@ -2,6 +2,12 @@
 
 ## Non publié
 
+### 2026-12-11 — V3 : plan (T19) et mosaïque au fil des pings (T19a)
+
+- Plan et découpage de la V3 (`docs/hydrobridge/taches/T19-v3.md`) ; questions à l'auteur A-VALIDER Q56.
+- `libs/sonar` calcule la mosaïque du sonar latéral au fil des pings (T19a) ; rien de visible dans HydroBridge
+  avant T19b (mosaïque en direct dans le service).
+
 ### 2026-12-10 — curseur partagé entre l'échogramme et la carte de BathyView (T16)
 
 - **Curseur de l'échogramme sur la carte** : un clic dans l'onglet « Échogramme » pousse le curseur (heure GNSS

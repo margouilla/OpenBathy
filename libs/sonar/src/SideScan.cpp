@@ -17,7 +17,8 @@
 // par le lecteur unique SonarLog (T14b), calcul inchangé. T14d : navigation par interface (Navigation.h) — la
 // navigation du journal garde le calcul de BathyView (LogTrack, extrait sans changement), une navigation donnée
 // (HydroBridge) place chaque ping avec son cap compas, son roulis, son tangage et le bras de levier ;
-// LogNavigation ; image 8 bits de la mosaïque (MosaicToRaster).
+// LogNavigation ; image 8 bits de la mosaïque (MosaicToRaster). T19a : étapes du placement extraites dans
+// SideScanCore (même calcul), partagées avec la mosaïque au fil des pings (LiveSideScan).
 #include "bathycore/sonar/SideScan.h"
 
 #include <algorithm>
@@ -28,9 +29,11 @@
 #include <map>
 
 #include "bathycore/sonar/BottomAttributes.h"
+#include "bathycore/sonar/LiveSideScan.h"
 #include "bathycore/sonar/Navigation.h"
 #include "bathycore/sonar/SonarLog.h"
 #include "bathycore/util/Text.h"
+#include "SideScanCore.h"
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -40,27 +43,15 @@ namespace bathycore::sonar {
 
 using util::Tr;
 
+using detail::kDegM;
+using detail::kFt;
+using detail::Ping;
+
 namespace {
 // Champs des trames lus par SonarLog (voir SonarLog.h) ; données sonar = fin de la trame
-constexpr double kFt = 0.3048;
-constexpr double kDegM = 111194.92664;  // mètres par degré (sphère de rayon moyen)
 constexpr int kSideScan = 5;
 constexpr double kMaxPixels = 2.5e7;  // fauchée parcourue, en pixels (≈ 150 Mo)
 constexpr float kWScale = 1024.f;     // poids quantifiés sur 16 bits
-
-struct Ping {
-  long long dataPos;  // position des données dans le fichier
-  int32_t e, n, ms;
-  float depthM;       // profondeur du journal (0 : inconnue)
-  float rangeM;       // portée par bord
-  float cog, head;
-  uint16_t samples;   // échantillons (deux bords)
-  float pick = 0;     // hauteur au-dessus du fond lue sur l'image (premier écho), 0 : non trouvée
-  int64_t utc = 0;    // heure du journal (µs, comme LogPing::tUs : SonarLog::UtcUs, date inconnue : heure relative)
-  // calculés
-  double x = 0, y = 0, hdg = 0, h = 0, s = 0;
-  bool ok = false;
-};
 
 // Ping du sonar latéral d'une trame (voie 5, échantillons et portée plausibles) ; `range` : portée par bord (m, en
 // double comme le calcul de BathyView) ; false sinon
@@ -240,21 +231,6 @@ bool GivenTrack(std::vector<Ping>& P, const PingNavigation& nav, const double le
     P[i].y += dn;
   }
   return true;
-}
-
-// Premier écho du fond sur l'image du ping (bedpick) : la colonne d'eau est
-// sombre, le fond clair ; on cherche le plus fort saut de la moyenne des deux
-// bords autour de la profondeur du journal (0,5 à 1,5 fois), sinon dans la
-// première moitié de la portée. Renvoie la hauteur (m), 0 si aucun saut net.
-float PickBottom(const uint8_t* dd, int n, double range, float depthM) {
-  if (n < 32) return 0.f;
-  const double dr = range / n;
-  std::vector<float> pr(n);
-  for (int j = 0; j < n; ++j) pr[j] = 0.5f * (dd[n - 1 - j] + dd[n + j]);  // depuis la verticale
-  // détection partagée avec les attributs de fond (T14f) : même calcul qu'avant
-  const int bj = PickStepIndex(pr.data(), n, dr, depthM);
-  if (bj < 0) return 0.f;
-  return (float)(bj * dr);
 }
 
 // Décalage antenne GPS / sonde estimé sur les lignes parcourues en sens
@@ -482,7 +458,7 @@ bool BuildSideScanMosaic(const std::string& path, const SideScanOptions& o, Side
       ++ranges[(int)std::lround(R * 10)];
       if (o.bedpick) {
         const uint8_t* dd = log.Samples(fr);
-        if (dd) p.pick = PickBottom(dd, p.samples / 2, R, p.depthM);
+        if (dd) p.pick = detail::PickBottom(dd, p.samples / 2, R, p.depthM);
       }
       P.push_back(p);
     }
@@ -506,23 +482,10 @@ bool BuildSideScanMosaic(const std::string& path, const SideScanOptions& o, Side
   //    l'image (bedpick), sinon de la profondeur du journal
   {
     std::vector<float> w, wp;
-    const size_t K = 12;
-    for (size_t i = 0; i < P.size(); ++i) {
-      w.clear();
-      wp.clear();
-      for (size_t k = i >= K ? i - K : 0; k < std::min(P.size(), i + K + 1); ++k) {
-        if (P[k].depthM > 0) w.push_back(P[k].depthM);
-        if (P[k].pick > 0) wp.push_back(P[k].pick);
-      }
-      if (wp.size() >= 5) {
-        std::nth_element(wp.begin(), wp.begin() + wp.size() / 2, wp.end());
-        P[i].h = wp[wp.size() / 2];
-        ++info.picked;
-      } else if (!w.empty()) {
-        std::nth_element(w.begin(), w.begin() + w.size() / 2, w.end());
-        P[i].h = w[w.size() / 2];
-      }
-    }
+    const size_t K = detail::kAltHalf;
+    auto at = [&P](size_t k) -> const Ping& { return P[k]; };
+    for (size_t i = 0; i < P.size(); ++i)
+      if (detail::MedianAltitude(i >= K ? i - K : 0, std::min(P.size(), i + K + 1), at, w, wp, P[i].h)) ++info.picked;
   }
 
   // 3) positions et 4) cap : navigation du journal (BathyView) ou navigation donnée (T14d)
@@ -569,7 +532,6 @@ bool BuildSideScanMosaic(const std::string& path, const SideScanOptions& o, Side
   info.pixel = m.pixel;
   const double pix = m.pixel;
   constexpr int K = 150;           // demi-fenêtre (pings)
-  constexpr float kTarget = 100.f; // niveau moyen après égalisation
   double maxR = 0;
   for (const auto& p : P) maxR = std::max(maxR, (double)p.rangeM);
   const int nb = (int)std::ceil(maxR) + 1;  // tranches de 1 m par bord
@@ -583,7 +545,8 @@ bool BuildSideScanMosaic(const std::string& path, const SideScanOptions& o, Side
                    double axis, float p0, float p1) -> bool {
     std::vector<double> wSum(2 * nb, 0), wN(2 * nb, 0);
     std::vector<std::vector<uint8_t>> ring(K + 2);  // données des pings c−1..c+K
-    std::vector<double> bs(2 * nb), bn(2 * nb);
+    std::vector<double> bs(2 * nb), bn(2 * nb), cs;
+    detail::EqFactors f;
     auto usable = [&](size_t i) { return P[i].ok && P[i].h > 0; };
     auto window = [&](size_t i, double sg) {
       if (!o.equalize || !usable(i)) return;
@@ -600,23 +563,7 @@ bool BuildSideScanMosaic(const std::string& path, const SideScanOptions& o, Side
         const uint8_t* dd = log.Bytes(p.dataPos, p.samples);
         if (!dd) { readFail = true; break; }
         ring[i % (K + 2)].assign(dd, dd + p.samples);
-        if (o.equalize) {
-          std::fill(bs.begin(), bs.end(), 0.0);
-          std::fill(bn.begin(), bn.end(), 0.0);
-          const int n = p.samples / 2;
-          const double dr = p.rangeM / n, hh = p.h;
-          for (int side = 0; side < 2; ++side)
-            for (int j = 0; j < n; ++j) {
-              const double r = (j + 0.5) * dr;
-              if (r <= hh * 1.02) continue;
-              const int b = std::min(nb - 1, (int)std::sqrt(r * r - hh * hh));
-              bs[side * nb + b] += side == 0 ? dd[n - 1 - j] : dd[n + j];
-              bn[side * nb + b] += 1;
-            }
-          uint8_t* out = &bins[i * 2 * nb];
-          for (int k = 0; k < 2 * nb; ++k)
-            if (bn[k] > 0) out[k] = (uint8_t)std::max(1.0, std::min(255.0, std::round(bs[k] / bn[k])));
-        }
+        if (o.equalize) detail::PingBins(dd, p.samples, p.rangeM, p.h, nb, &bins[i * 2 * nb], bs, bn);
         window(i, 1.0);
       }
       if (i < (size_t)K) continue;
@@ -633,87 +580,14 @@ bool BuildSideScanMosaic(const std::string& path, const SideScanOptions& o, Side
       // sur un seul ping ; médiane de chaque échantillon avec les pings voisins
       const uint8_t* d0 = (c > 0 && usable(c - 1) && P[c - 1].samples == p.samples) ? ring[(c - 1) % (K + 2)].data() : nullptr;
       const uint8_t* d2 = (c + 1 < N && usable(c + 1) && P[c + 1].samples == p.samples) ? ring[(c + 1) % (K + 2)].data() : nullptr;
-      auto sample = [&](int k) -> float {
-        if (!d0 || !d2) return dd[k];
-        const uint8_t a = d0[k], b = dd[k], e = d2[k];
-        return (float)std::max(std::min(a, b), std::min(std::max(a, b), e));
-      };
       ++used;
-      // facteurs d'égalisation et tranches hors de portée
-      float fac[2][1024], wq[2][1024];  // facteur d'égalisation, poids (force du signal)
-      bool on[2][1024];
-      const int nbc = std::min(nb, 1024);
-      for (int side = 0; side < 2; ++side) {
-        // moyennes de la fenêtre ; plancher de bruit = médiane du dernier
-        // cinquième des tranches renseignées (plateau plat hors de portée)
-        double w[1024];
-        int last = -1, bmax = 0;
-        double mx = 0;
-        for (int b = 0; b < nbc; ++b) {
-          w[b] = wN[side * nb + b] > 0 ? wSum[side * nb + b] / wN[side * nb + b] : 0;
-          if (w[b] > 0) last = b;
-          if (w[b] > mx) { mx = w[b]; bmax = b; }
-        }
-        double floorN = 0;
-        bool cut = false;
-        if (o.equalize && last > 10) {
-          std::vector<double> tail;
-          for (int b = last - (last + 1) / 5; b <= last; ++b)
-            if (w[b] > 0) tail.push_back(w[b]);
-          if (!tail.empty()) {
-            std::nth_element(tail.begin(), tail.begin() + tail.size() / 2, tail.end());
-            floorN = tail[tail.size() / 2];
-            cut = mx > 2.5 * floorN;  // signal nettement au-dessus du bruit
-          }
-        }
-        const double limit = floorN + 0.15 * (mx - floorN);
-        bool beyond = false;  // au-delà de la portée utile : le reste du bord est coupé
-        for (int b = 0; b < nbc; ++b) {
-          fac[side][b] = 1.f;
-          wq[side][b] = 1.f;
-          on[side][b] = true;
-          if (!o.equalize) continue;
-          // recouvrements : la partie au signal fort (près de la route)
-          // l'emporte sur les bords faibles et bruités des lignes voisines
-          if (mx > floorN) wq[side][b] = (float)std::min(1.0, std::max(0.03, (w[b] - floorN) / (mx - floorN)));
-          if (cut && b > bmax && w[b] < limit) beyond = true;
-          on[side][b] = !beyond && w[b] >= 2.0;
-          if (on[side][b]) fac[side][b] = (float)std::min(4.0, std::max(0.25, kTarget / w[b]));
-        }
-      }
-      // rayures : gain d'un ping plus fort ou plus faible que ses voisins
-      // (réglage automatique du sondeur, roulis) ; rapport médian entre les
-      // tranches du ping et la moyenne de la fenêtre, ramené à 1
-      if (o.equalize && o.destripe) {
-        const uint8_t* bc = &bins[c * 2 * nb];
-        std::vector<float> rr;
-        for (int side = 0; side < 2; ++side) {
-          rr.clear();
-          for (int b = 0; b < nbc; ++b) {
-            const double w = wN[side * nb + b] > 0 ? wSum[side * nb + b] / wN[side * nb + b] : 0;
-            if (on[side][b] && bc[side * nb + b] && w > 0) rr.push_back((float)(bc[side * nb + b] / w));
-          }
-          if (rr.size() < 5) continue;
-          std::nth_element(rr.begin(), rr.begin() + rr.size() / 2, rr.end());
-          const float g = std::min(2.f, std::max(0.5f, rr[rr.size() / 2]));
-          for (int b = 0; b < nbc; ++b) fac[side][b] /= g;
-        }
-      }
+      detail::EqualizeFactors(wSum.data(), wN.data(), nb, o.equalize,
+                              o.equalize && o.destripe ? &bins[c * 2 * nb] : nullptr, f);
       // empreinte le long de la route : écart au ping suivant (et virage)
       size_t nx = c + 1;
       while (nx < N && !usable(nx)) ++nx;
       double dAlong = 0, dHdg = 0;
-      const Ping* q = nx < N ? &P[nx] : (prevOk != SIZE_MAX ? &P[prevOk] : nullptr);
-      if (q) {
-        dAlong = std::hypot(q->x - p.x, q->y - p.y);
-        dHdg = std::fabs(std::remainder(q->hdg - p.hdg, 2 * M_PI));
-      }
-      dAlong = std::min(dAlong, 4.0);  // saut de position (GPS perdu) : pas de traînée
-      dHdg = std::min(dHdg, 0.2);
-      const double fx = std::sin(p.hdg), fy = std::cos(p.hdg);  // avant
-      const double sx = std::cos(p.hdg), sy = -std::sin(p.hdg);  // tribord
-      // position de la sonde : antenne GPS + décalage (avant, tribord)
-      const double tx = p.x + offF * fx + offS * sx, ty = p.y + offF * fy + offS * sy;
+      detail::PingFootprint(p, nx < N ? &P[nx] : (prevOk != SIZE_MAX ? &P[prevOk] : nullptr), dAlong, dHdg);
       // estimation du décalage : lignes dans le sens de l'axe du levé (A) ou à
       // contre-sens (B), chacune dans sa mosaïque grossière
       SideScanMosaic* cls = nullptr;
@@ -721,58 +595,7 @@ bool BuildSideScanMosaic(const std::string& path, const SideScanOptions& o, Side
         const double ca = std::cos(p.hdg - axis);
         cls = ca > 0.8 ? ga : (ca < -0.8 ? gb : nullptr);
       }
-      const int n = p.samples / 2;
-      const double dr = p.rangeM / n, hh = p.h;
-      // rééchantillonnage au sol : pas de pix / 2 ; chaque pas prend la
-      // moyenne des échantillons obliques qu'il couvre (loin de la verticale,
-      // plusieurs par pas) ou l'interpolation entre les deux plus proches (près
-      // de la verticale, où un échantillon s'étale sur plusieurs pas)
-      const double gs = 0.5 * pix;
-      std::vector<double> cs(n + 1);
-      for (int side = 0; side < 2; ++side) {
-        const double sg = side == 0 ? -1.0 : 1.0;
-        cs[0] = 0;
-        for (int j = 0; j < n; ++j) cs[j + 1] = cs[j] + sample(side == 0 ? n - 1 - j : n + j);
-        // valeur moyenne entre les positions continues u0 < u1 (en échantillons,
-        // l'échantillon j couvrant [j, j + 1[)
-        auto meanAt = [&](double u0, double u1) -> double {
-          u0 = std::max(0.0, u0);
-          u1 = std::min((double)n, u1);
-          if (u1 - u0 < 1.0) {  // moins d'un échantillon : interpolation au centre
-            const double u = 0.5 * (u0 + u1) - 0.5;
-            const int j = std::max(0, std::min(n - 2, (int)std::floor(u)));
-            const double t = std::min(1.0, std::max(0.0, u - j));
-            return (cs[j + 1] - cs[j]) * (1 - t) + (cs[j + 2] - cs[j + 1]) * t;
-          }
-          auto at = [&](double u) {  // somme de 0 à u
-            const int j = std::min(n - 1, (int)u);
-            return cs[j] + (cs[j + 1] - cs[j]) * (u - j);
-          };
-          return (at(u1) - at(u0)) / (u1 - u0);
-        };
-        const double rMin = hh * 1.02, rMax = p.rangeM;
-        if (rMax <= rMin) continue;
-        const double gMax = std::sqrt(rMax * rMax - hh * hh);
-        for (double g = std::sqrt(rMin * rMin - hh * hh) + 0.5 * gs; g < gMax; g += gs) {
-          const int b = std::min(nbc - 1, (int)g);
-          if (!on[side][b]) continue;
-          const double ga = g - 0.5 * gs, gb = g + 0.5 * gs;
-          const double r0 = std::sqrt(ga * ga + hh * hh), r1 = std::sqrt(gb * gb + hh * hh);
-          const float v = (float)meanAt(r0 / dr, r1 / dr) * fac[side][b];
-          const double cx = tx + sg * g * sx, cy = ty + sg * g * sy;
-          // poids : force du signal ; près de la verticale (incidence presque
-          // normale, image peu contrastée) les lignes voisines l'emportent
-          float wk = wq[side][b] * wq[side][b];
-          if (g < 0.7 * hh) wk *= 0.05f;
-          const double along = dAlong + g * dHdg;
-          const int na = std::min(16, std::max(1, (int)std::ceil(along / pix)));
-          for (int a = 0; a < na; ++a) {
-            const double ua = (na > 1 ? (double)a / na : 0.0) * along;
-            if (mm) mm->add(cx + ua * fx, cy + ua * fy, v, wk);
-            if (cls && wk > 0.2f) cls->add(cx + ua * fx, cy + ua * fy, v, 1.f);
-          }
-        }
-      }
+      detail::PlaceSamples(p, dd, d0, d2, pix, f, offF, offS, dAlong, dHdg, mm, cls, cs);
       prevOk = c;
       if ((c & 1023) == 0) {
         if (progress) progress(p0 + (p1 - p0) * (float)c / (float)N, stepMos);
@@ -829,24 +652,7 @@ bool BuildSideScanMosaic(const std::string& path, const SideScanOptions& o, Side
     return false;
   }
   // étirement et emprise
-  std::vector<long long> hist(4096, 0);
-  info.lonMin = info.latMin = 1e9;
-  info.lonMax = info.latMax = -1e9;
-  m.forEach([&](double lon, double lat, float v) {
-    ++info.pixels;
-    ++hist[(size_t)std::min(4095.f, std::max(0.f, v * 8.f))];
-    info.lonMin = std::min(info.lonMin, lon); info.lonMax = std::max(info.lonMax, lon);
-    info.latMin = std::min(info.latMin, lat); info.latMax = std::max(info.latMax, lat);
-  });
-  long long acc = 0;
-  const long long a2 = (long long)(0.02 * info.pixels), a98 = (long long)(0.98 * info.pixels);
-  bool loSet = false;
-  for (size_t k = 0; k < hist.size(); ++k) {
-    acc += hist[k];
-    if (!loSet && acc > a2) { info.lo = k / 8.0; loSet = true; }
-    if (acc > a98) { info.hi = (k + 1) / 8.0; break; }
-  }
-  if (info.hi <= info.lo) info.hi = info.lo + 1;
+  detail::MosaicStretch(m, info);
   return true;
 }
 
@@ -960,6 +766,22 @@ bool MosaicToRaster(const SideScanMosaic& m, const SideScanInfo& info, geo::GeoR
         r.data[(size_t)((j1 - j) * W + (i - i0))] = (uint8_t)std::min(255LL, std::max(1LL, q));
       }
   }
+  return true;
+}
+
+// ------------------------------------------------------------------ ping d'un journal pour la mosaïque au fil des pings (T19a)
+bool LivePingOf(SonarLog& log, const SonarFrame& fr, LivePing& out) {
+  Ping p;
+  double R = 0;
+  if (!SideScanPingOf(log, fr, p, R)) return false;
+  const uint8_t* dd = log.Samples(fr);
+  if (!dd) return false;
+  out = LivePing();
+  out.tUs = p.utc;
+  out.rangeM = R;
+  out.depthM = p.depthM;
+  out.data = dd;
+  out.samples = p.samples;
   return true;
 }
 
