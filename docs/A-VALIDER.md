@@ -2443,8 +2443,10 @@ pointe mesurés.
   2. Blocs de 1 million de sondes en 32 bits : pointe estimée vers 130 Mo (non mesuré), import un peu plus lent.
   Recommandation : 1 ; 2 si la capture du testeur montre un échec pendant la lecture par blocs dans OpenCPN.
 
-**e) Paquet d'essai et phrase pour le testeur** (envoi par vous) : paquet BathyView `dev.<n>` de la CI, numéro rempli à la
-fin de T17. Phrase proposée (anglais) :
+**e) Paquet d'essai et phrase pour le testeur** (envoi par vous) : paquets BathyView **`dev.122`** de la CI verte (run
+48763467788), prêts dans `dist/t17/` (hors dépôt) : Windows `BathyView-0.1.0-dev.122_msvc-wx32-10.tar.gz`, macOS
+`…_darwin-wx32-10-universal.tar.gz`, Debian / Raspberry Pi OS (x86_64, arm64, armhf) ; à choisir selon son système,
+importés par *Options › Plugins › Importer*. Phrase proposée (anglais) :
   « Please try again with this test build: import the same XYZ file into the database (Data management ›
   Import). BathyView now reads files over 200 MB in blocks and should stay around 250 MB of memory whatever the
   size; progress should go to 100 %. If it still fails, please send the exact message, your system and OpenCPN
