@@ -836,3 +836,5 @@
     {"{0} entrée(s) des index (.IDX) différente(s) des pings des .SON (index non utilisé)", "{0} записей индекса (.IDX) не совпадают с пингами .SON (индекс не используется)"},
     {"latéral : {0} ping(s) sans l'autre bord (bord complété par des 0)", "боковой обзор: {0} пингов без другого борта (борт заполнен нулями)"},
     {"le .DAT annonce {0} pings, {1} lus", ".DAT объявляет {0} пингов, прочитано {1}"},
+    {"  remarque : {0}", "  замечание: {0}"},
+    {"  remarque : lecture arrêtée, {0}", "  замечание: чтение остановлено, {0}"},

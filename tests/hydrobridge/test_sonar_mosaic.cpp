@@ -735,6 +735,22 @@ int TestFormat(const fs::path& sess, const fs::path& logs, const FormatLog& fl, 
   CHECK(nCrit >= 1);
   std::printf("Écart moyen de la mosaïque à celle de la navigation vraie (%d passages de côté) : %.2f m\n", nCrit,
               sum / nCrit);
+  // ---- journal Humminbird sans son bord bâbord (B002) : recette faite, remarques affichées (A-VALIDER Q58 b)
+  if (std::string(fl.kind) == "Humminbird") {
+    const fs::path cut = logs / "sans_babord.DAT";
+    fs::copy_file(dst, cut, fs::copy_options::overwrite_existing);
+    std::error_code ec;
+    fs::remove_all(logs / "sans_babord", ec);
+    fs::copy(logs / dst.stem(), logs / "sans_babord", fs::copy_options::recursive);
+    fs::remove(logs / "sans_babord" / "B002.SON");
+    fs::remove(logs / "sans_babord" / "B002.IDX");
+    const CliRun rc = Cli({sess.u8string(), cut.u8string(), "--decalage", "0"});
+    CHECK(rc.code == 0);
+    CHECK(rc.out.find("  remarque : latéral : fichier bâbord (faisceau 2) absent, bord laissé vide") !=
+          std::string::npos);
+    CHECK(rc.out.find("  remarque : latéral : 412 ping(s) sans l'autre bord") != std::string::npos);
+    std::printf("Humminbird sans bord bâbord : remarques affichées par la commande : OK\n");
+  }
   // ---- journal inchangé
   CHECK(sonar::SonarLogSha256(log) == logSha);
   return 0;

@@ -222,7 +222,9 @@ hydrobridge sonar <dossier de session> D:\levés\Sonar001.RSD                # G
 Journaux lus (T19f) : Lowrance, Simrad, B&G (`.sl2`, `.sl3`) ; **Humminbird** (9xx, Helix, Solix, Onix) : on
 donne le fichier `.DAT`, le dossier du même nom (pings `B000.SON` à `B004.SON` et leurs index `.IDX`) doit être
 à côté ; **Garmin** `.RSD` (sommes de contrôle vérifiées). Recette, mosaïque, sondes et échogramme sont les mêmes
-pour tous ; l'empreinte et la taille de la recette d'un journal Humminbird couvrent tous ses fichiers.
+pour tous ; l'empreinte et la taille de la recette d'un journal Humminbird couvrent tous ses fichiers. Un journal
+incomplet est signalé par des lignes « remarque : … » (bord latéral absent, index différent, lecture arrêtée avant
+la fin du fichier et pourquoi).
 
 L'écran enregistre ses journaux avec **sa** montre ; la commande cherche
 de combien elle s'écarte de l'heure GNSS de la session enregistrée par HydroBridge, pour placer plus tard chaque

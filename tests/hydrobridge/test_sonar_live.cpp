@@ -338,7 +338,8 @@ int SameTiles(const Tiles& got, const std::vector<geo::Tile8>& ref, const char* 
 int Reference(const fs::path& sess, const std::string& log, std::vector<geo::Tile8>& tiles, int& level) {
   std::string text, err;
   Json j;
-  CHECK(bathycore::util::ReadWholeFile((sess / "sonar" / "hds_SIMULATION.sonar.json").u8string(), text));
+  const std::string stem = fs::u8path(log).stem().u8string();
+  CHECK(bathycore::util::ReadWholeFile((sess / "sonar" / (stem + "_SIMULATION.sonar.json")).u8string(), text));
   CHECK(Json::Parse(text, j, err));
   sonar::TimeAlignResult r;
   sonar::TimeAlignOptions ro;
@@ -384,12 +385,14 @@ int Reference(const fs::path& sess, const std::string& log, std::vector<geo::Til
 }
 
 // ---- 1. chemin de la commande : rejeu servi avec --sonar, remplacement par la mosaïque de post-traitement
+// (journal .sl2 du HDS, puis journaux Humminbird et Garmin du même navire, T19f : chacun dans sa session)
 int TestCli(const fs::path& base, const fs::path& sess, const std::string& log) {
+  const std::string file = fs::u8path(log).filename().u8string(), stem = fs::u8path(log).stem().u8string();
   {
     const CliRun r = Cli({"sonar", "--langue", "fr", sess.u8string(), log, "--mosaique", "--levier", "-3,5;-0,4;3,7"});
     CHECK(r.code == 0 && r.err.empty());
   }
-  const std::string tif = (sess / "sonar" / "hds_SIMULATION.mosaique.tif").u8string();
+  const std::string tif = (sess / "sonar" / (stem + "_SIMULATION.mosaique.tif")).u8string();
   geo::GeoRaster8 img;
   std::string err;
   CHECK(geo::ReadGeoTiff8(tif, img, err));
@@ -411,12 +414,13 @@ int TestCli(const fs::path& base, const fs::path& sess, const std::string& log) 
   const c2::ClientView v = col.cl.view();
   col.cl.stop();
   CHECK(rs.code == 0 && rs.err.empty());
-  CHECK(rs.out.find("mosaïque en direct du journal hds.sl2, envoyée en tuiles pendant le rejeu") != std::string::npos);
+  CHECK(rs.out.find("mosaïque en direct du journal " + file + ", envoyée en tuiles pendant le rejeu") !=
+        std::string::npos);
   CHECK(rs.out.find("recalage repris de la recette") != std::string::npos);
   CHECK(rs.out.find("bras de levier avant -3.50 m, tribord -0.40 m, bas +3.70 m (recette du journal)") !=
         std::string::npos);
   CHECK(rs.out.find("elle remplacera la mosaïque en direct du même journal") != std::string::npos);
-  CHECK(rs.out.find("mosaïque en direct hds.sl2 : ") != std::string::npos);
+  CHECK(rs.out.find("mosaïque en direct " + file + " : ") != std::string::npos);
   CHECK(v.tilesLost == 0 && v.hasStatus && v.status.products.size() == 1);
   // lots en direct jusqu'au premier `final`, puis ceux de la mosaïque de post-traitement
   size_t cut = 0;
@@ -582,6 +586,7 @@ int TestService(const fs::path& base, const fs::path& sess, const std::string& l
 
 int Run(const std::vector<std::string>& args) {
   std::string dir, capture, logPath;
+  std::vector<std::string> others;  // T19f : --autre <journal .DAT | .RSD>, répétable
   double speed = 0;
   bool keep = false;
   for (const auto& a : args) keep = keep || a == "--garder";
@@ -590,9 +595,10 @@ int Run(const std::vector<std::string>& args) {
     else if (args[i] == "--capture") capture = args[i + 1];
     else if (args[i] == "--log") logPath = args[i + 1];
     else if (args[i] == "--vitesse") speed = std::strtod(args[i + 1].c_str(), nullptr);
+    else if (args[i] == "--autre") others.push_back(args[i + 1]);
   }
   if (dir.empty() || capture.empty() || logPath.empty()) {
-    std::printf("usage : test_sonar_live --dir <d> --capture <c> --log <j> [--vitesse <x>]\n");
+    std::printf("usage : test_sonar_live --dir <d> --capture <c> --log <j> [--vitesse <x>] [--autre <journal>]…\n");
     return 2;
   }
   if (!(speed > 0)) {
@@ -618,6 +624,22 @@ int Run(const std::vector<std::string>& args) {
   fs::copy_file(fs::u8path(logPath), fs::u8path(log), fs::copy_options::overwrite_existing);
   int r = TestCli(base, sess, log);
   if (r == 0) r = TestService(base, sess, log, speed);
+  // journaux Humminbird (.DAT et dossier des .SON) et Garmin (.RSD) : même chemin de la commande, session à part
+  // (un rejeu sert aussi les mosaïques déjà faites de sa session)
+  for (size_t k = 0; r == 0 && k < others.size(); ++k) {
+    const fs::path src = fs::u8path(others[k]);
+    const fs::path sk = base / ("session_" + std::to_string(k + 1));
+    std::vector<std::string> rk;
+    if (MakeRaw(sk, lines, rk)) return 1;
+    fs::copy_file(src, logs / src.filename(), fs::copy_options::overwrite_existing);
+    const fs::path sonDir = src.parent_path() / src.stem();
+    if (fs::is_directory(sonDir)) {
+      fs::remove_all(logs / src.stem(), ec);
+      fs::copy(sonDir, logs / src.stem(), fs::copy_options::recursive);
+    }
+    std::printf("\n== %s\n", src.filename().u8string().c_str());
+    r = TestCli(base, sk, (logs / src.filename()).u8string());
+  }
   if (r == 0) {
     if (!keep) fs::remove_all(base, ec);
     else std::printf("Gardés : %s, %s\n", sess.u8string().c_str(), log.c_str());

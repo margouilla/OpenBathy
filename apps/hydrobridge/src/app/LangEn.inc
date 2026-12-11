@@ -836,3 +836,5 @@
     {"{0} entrée(s) des index (.IDX) différente(s) des pings des .SON (index non utilisé)", "{0} index (.IDX) entry(ies) differ from the .SON pings (index not used)"},
     {"latéral : {0} ping(s) sans l'autre bord (bord complété par des 0)", "side scan: {0} ping(s) without the other side (side filled with 0)"},
     {"le .DAT annonce {0} pings, {1} lus", "the .DAT announces {0} pings, {1} read"},
+    {"  remarque : {0}", "  note: {0}"},
+    {"  remarque : lecture arrêtée, {0}", "  note: reading stopped, {0}"},

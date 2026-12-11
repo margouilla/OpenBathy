@@ -2751,3 +2751,9 @@ prolongement direct de l'existant** (même règle que Q57) ; à confirmer ou à 
   (ClearVü, Panoptix non lus). Un fichier réel prêté **hors du dépôt** (essai local, rien de publié) suffirait.
   Recommandation : demander un journal de chaque à un testeur, essayé localement seulement (Q46 e, Q56 i).
 
+**Réponse de l'auteur (2026-12-11) à Q58** : essais à l'œil des mosaïques `.DAT` et `.RSD` dans BathyView réussis ;
+oui aux recommandations — a 1 (le `.DAT`, déjà appliqué), b 1 (**fait** : `sonar` affiche « remarque : … » pour
+chaque remarque de lecture et pour une lecture arrêtée avant la fin ; anglais, russe), c 1 (CRC toujours vérifiés,
+pas d'option), d (journaux réels prêtés par un testeur, essayés localement, hors du dépôt). Essai de bout en bout de
+`rejeu --servir --sonar` avec ces journaux ajouté (`hydrobridge_sonar_live`). Bande vide sous le bateau (± 0,2 ×
+hauteur d'eau) : gardée telle quelle (comme les `.sl2`).

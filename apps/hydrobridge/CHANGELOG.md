@@ -10,7 +10,9 @@
   « sonar » par journal, comme avant. La taille et l'empreinte de la recette d'un journal Humminbird couvrent tous
   ses fichiers (un `.SON` changé ou déplacé est vu). Message « Journal sonar non reconnu (formats SL2, SL3,
   Humminbird, Garmin RSD) » ; aides, page des écrans, `ligne-de-commande.md`, `command-line.md` ; anglais, russe.
-  Textes : A-VALIDER **Q58**.
+  Textes : A-VALIDER **Q58** (recommandations acceptées).
+- `sonar` signale un journal incomplet : « remarque : … » (bord latéral absent, index différent, nombre de pings du
+  `.DAT`) et « remarque : lecture arrêtée, … » quand la lecture s'est arrêtée avant la fin (anglais, russe).
 - Essais sur des journaux **simulés** de HydroSim (set aux cibles de T14d) : recalage à 3 ms près de l'heure vraie,
   transducteur à 0,4–0,6 m (moyenne quadratique), mosaïque d'un passage à 0,6 m de celle de la navigation vraie.
 

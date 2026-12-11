@@ -176,7 +176,8 @@ hydrobridge sonar <session folder> D:\surveys\Sonar001.RSD                  # Ga
 Logs read (T19f): Lowrance, Simrad, B&G (`.sl2`, `.sl3`); **Humminbird** (9xx, Helix, Solix, Onix): give the
 `.DAT` file, the folder of the same name (pings `B000.SON` to `B004.SON` and their `.IDX` indexes) must be next to
 it; **Garmin** `.RSD` (checksums verified). Recipe, mosaic, soundings and echogram are the same for all; the hash
-and size in the recipe of a Humminbird log cover all its files.
+and size in the recipe of a Humminbird log cover all its files. An incomplete log is reported by « remarque : … »
+lines (missing side-scan side, index mismatch, reading stopped before the end of the file and why).
 
 The display records its logs with **its own** clock; the command measures
 how far it is from the GNSS time of the session recorded by HydroBridge, so that each ping can later be placed

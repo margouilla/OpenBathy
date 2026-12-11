@@ -906,6 +906,11 @@ int RunSonar(const SonarCommand& cmd, const CliContext& c) {
       c.out(Format(Tr("journal {0} : {1}, voie {2}, {3} pings, date inconnue"),
                    {name, log.Kind(), std::to_string(lp.channel), std::to_string(lp.pings.size())}));
     }
+    // journal incomplet (T19f, A-VALIDER Q58 b) : remarques de la lecture (bord latéral absent, index différent…) et
+    // raison de l'arrêt d'une lecture qui n'est pas allée au bout du fichier
+    for (const std::string& n : log.Notes()) c.out(Format(Tr("  remarque : {0}"), {n}));
+    if (log.End() != sonar::LogEnd::kEnd && !log.EndDetail().empty())
+      c.out(Format(Tr("  remarque : lecture arrêtée, {0}"), {log.EndDetail()}));
     // recette « sonar » : <journal sans extension>[_SIMULATION].sonar.json (simulé : comme l'export CSV, Q28) ;
     // mosaïque (T14d) : <journal sans extension>[_SIMULATION].mosaique.tif ; sondes (T14f) :
     // <journal sans extension>[_SIMULATION].sondes.hbj, dans le même dossier

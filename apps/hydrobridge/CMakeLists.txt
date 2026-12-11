@@ -408,7 +408,8 @@ if(HB_BUILD_TESTS)
   add_executable(test_sonar_live_hb ${OPENBATHY_ROOT}/tests/hydrobridge/test_sonar_live.cpp)
   target_link_libraries(test_sonar_live_hb PRIVATE hb_cli)
   add_test(NAME hydrobridge_sonar_live COMMAND test_sonar_live_hb --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_sonar_live
-    --capture ${_hb_d}/hydrosim_n2k_t14d.tsv --log ${_hb_d}/simule_hds_t14d.sl2)
+    --capture ${_hb_d}/hydrosim_n2k_t14d.tsv --log ${_hb_d}/simule_hds_t14d.sl2
+    --autre ${_hb_d}/simule_hum_t19f.DAT --autre ${_hb_d}/simule_rsd_t19f.RSD)
   set_tests_properties(hydrobridge_sonar_live PROPERTIES TIMEOUT 900)
   # sondes d'un journal d'écran avec les attributs de fond (T14f) : set de nature du fond de HydroSim, réduit ;
   # attributs comparés à la dureté vraie ; journal et export CSV copiés pour tools/check_csv.py et tools/hbj.py
