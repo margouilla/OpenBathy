@@ -2512,3 +2512,6 @@ les lectures automatiques pourrait refuser le plugin) ; je l'essaierai dès que 
 **e) Textes et place dans l'interface** : groupe « Nouvelle-Zélande » dans *Données externes* (comme « France »),
 source de marée « Prédictions LINZ (port) » dans l'onglet *Marée* et à l'import ; textes proposés avec T18.
   Recommandation : ainsi.
+
+**Réponse de l'auteur (2026-12-11) à Q55** : développement reporté (T18, plus tard) ; a 1 : le paquet `dev.122` part
+tout de suite au testeur, les données LINZ suivront. b à e restent ouverts jusqu'à la reprise de T18.
