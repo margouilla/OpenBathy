@@ -2457,3 +2457,7 @@ importés par *Options › Plugins › Importer*. Phrase proposée (anglais) :
   le système et la version d'OpenCPN, le format des colonnes et le nombre de points. »
 
 - **Recommandation d'ensemble** : a gardé, b 1, c 1, d 1, e envoi du paquet et de la phrase.
+
+**Réponse de l'auteur (2026-12-11) à Q54** : oui aux recommandations — a gardé, b 1 (600 Mo en 32 bits, 4 Go en 64 bits),
+c 1 (avertissement avec choix, « Non » par défaut), d 1 (blocs inchangés), e envoi des paquets `dev.122` et de la
+phrase au testeur par l'auteur. Rien à changer.
