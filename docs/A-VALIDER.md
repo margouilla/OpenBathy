@@ -2378,3 +2378,7 @@ d'OpenCPN (opencpn.log) la ligne « BathyView : curseur de l'échogramme, répon
 
 - **Recommandation d'ensemble** : a 1, b 1, c 1, d 1, e 1, f 1, g 1, h gardé, i noté, j session de nuit à part,
   k mesure à faire sur le Raspberry Pi.
+- **Essai de l'auteur (2026-12-11, Windows)** : tout fonctionne (marqueur avec et sans OpenGL, clic droit, bandeau,
+  textes anglais et russes) ; aller-retour vu par BathyView 1,9 à 3,5 ms (PC). Sous Windows, `opencpn.log` est dans
+  `C:\ProgramData\opencpn\` et écrit en Windows-1252 : lire avec `Select-String … -Encoding Default`
+  (Windows PowerShell 5) ou `-Encoding 1252` (PowerShell 7).

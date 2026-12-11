@@ -129,3 +129,8 @@ l'affichage sur PC, estimé sur Raspberry Pi).
 - **2026-12-10** : compilation sans avertissement (MSVC x86 et x64 ; GCC 14.2 et Clang 19.1 sous WSL Debian) ;
   essais verts (WSL : 74 sur 75, `bathyview_symbols` en échec local connu, GDAL de Debian) ; empreintes T14a et
   T14g inchangées ; commit `1c26d9f`, **CI verte sur les 9 plateformes** (run 48578264699). T16 clos, Q53 en attente.
+- **2026-12-11** : **essai visuel de l'auteur réussi** (Windows, OpenCPN, session simulée gardée par
+  `test_echogram --garder`) : marqueur et étiquette sur la carte, avec et sans OpenGL, carte immobile, dernier curseur
+  revenu à la reconnexion ; clic droit vers la page (onglet ouvert ou fermé), bandeau « aucun ping », menu retiré à
+  l'arrêt de HydroBridge, « Retirer le curseur » ; textes anglais et russes. Délais relevés dans `opencpn.log`
+  (aller-retour vu par BathyView, ping trouvé) : **1,9 à 3,5 ms** ; « aucun ping » : 1,0 à 1,3 ms.
