@@ -413,11 +413,21 @@ int main(int argc, char** argv) {
     std::mt19937 rng(14);
     std::shuffle(order.begin(), order.end(), rng);
     order.push_back(order[order.size() / 2]);  // une tuile reçue deux fois
+    // mosaïque en direct (T19b) : une version plus ancienne d'une tuile (moitié des pixels, autres niveaux) reçue
+    // d'abord, la dernière version ensuite, dans un autre passage : la dernière remplace la précédente (comblement
+    // des trous compris)
+    const size_t early = order[order.size() / 3];
+    std::vector<uint8_t> earlyPx = tiles[early].px;
+    for (size_t q = 0; q < earlyPx.size(); ++q)
+      if (earlyPx[q]) earlyPx[q] = (q % 256) >= 128 ? 0 : (uint8_t)(earlyPx[q] / 2 + 1);
+    order.push_back(early);  // dernière version, au dernier passage
     size_t passes = 0;
     for (size_t k = 0; k < order.size(); k += 7) {
       std::vector<ImageryTile> batch;
+      if (k == 0) batch.push_back({tiles[early].x, tiles[early].y, earlyPx});
       for (size_t q = k; q < std::min(order.size(), k + 7); ++q) {
         const auto& t = tiles[order[q]];
+        if (k == 0 && order[q] == early) continue;  // dernière version dans un passage suivant
         batch.push_back({t.x, t.y, t.px});
       }
       CHECK(B.updateLiveImagery(mb, gr.midLat, batch, DbPriority::ResolutionDate, err));
@@ -446,8 +456,9 @@ int main(int argc, char** argv) {
         for (uint8_t f : ia) filledPx += (f & 2) != 0;
     }
     CHECK(filledPx > 0);  // trous entre les nœuds comblés aussi par la réception
-    std::printf("Imagerie reçue en tuiles (T14e) = import du GeoTIFF : %zu tuiles en %zu lots, niveau %d, "
-                "%lld pixels comparés (%lld comblés au niveau natif) : OK\n",
+    std::printf("Imagerie reçue en tuiles (T14e ; T19b : une tuile reçue d'abord dans une version plus ancienne) = "
+                "import du GeoTIFF : %zu tuiles en %zu lots, niveau %d, %lld pixels comparés (%lld comblés au niveau "
+                "natif) : OK\n",
                 tiles.size(), passes, sb.level, cmp, filledPx);
   }
   {  // couches d'attributs de fond (T14f) : journal .hbj aux colonnes bi, e1 (sondes d'un journal d'écran), deux

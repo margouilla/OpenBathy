@@ -148,6 +148,20 @@ bool BuildSideScanMosaic(const std::string& path, const SideScanOptions& o, Side
 // (lon0, lat0)) : étirement info.lo – info.hi ramené aux niveaux 1 à 255, 0 = sans donnée. false si vide.
 bool MosaicToRaster(const SideScanMosaic& m, const SideScanInfo& info, geo::GeoRaster8& r);
 
+// T19b : emprise des pixels renseignés de la mosaïque, en indices de pixels du repère local (i vers l'est, j vers le
+// nord ; pixel (i, j) centré en lon0 + (i + 0,5)·dLon, lat0 + (j + 0,5)·dLat) ; false si la mosaïque est vide
+struct MosaicExtent {
+  bool any = false;
+  long long i0 = 0, i1 = -1, j0 = 0, j1 = -1;
+};
+bool MosaicExtentOf(const SideScanMosaic& m, MosaicExtent& e);
+// Pas de la grille de la mosaïque en degrés (ceux de MosaicToRaster)
+void MosaicGridSteps(const SideScanMosaic& m, double& dLon, double& dLat);
+// Image 8 bits du rectangle de pixels [i0, i1] × [j0, j1] : même calcul et même grille que MosaicToRaster (qui
+// l'appelle sur l'emprise des pixels renseignés) ; 0 = sans donnée. false si le rectangle est vide ou trop grand
+bool MosaicRegionToRaster(const SideScanMosaic& m, const SideScanInfo& info, long long i0, long long i1, long long j0,
+                          long long j1, geo::GeoRaster8& r);
+
 // Décalage sonde / antenne estimé sur le sonar latéral d'un journal (lignes en
 // sens opposés) ; false si pas de sonar latéral ou pas d'estimation fiable
 bool EstimateSideScanOffset(const std::string& path, double& offFwd, double& offStbd, double& score,

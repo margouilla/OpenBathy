@@ -99,7 +99,9 @@ add_library(hb_service STATIC
   src/service/SonarRecipe.h
   src/service/SonarRecipe.cpp
   src/service/Echogram.h
-  src/service/Echogram.cpp)
+  src/service/Echogram.cpp
+  src/service/SonarLive.h
+  src/service/SonarLive.cpp)
 target_include_directories(hb_service PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(hb_service PUBLIC hb_io hb_process bathycore::c2 bathycore::geo bathycore::sonar)
 set_target_properties(hb_service PROPERTIES POSITION_INDEPENDENT_CODE ON
@@ -399,6 +401,13 @@ if(HB_BUILD_TESTS)
   add_test(NAME hydrobridge_sonar_tiles COMMAND test_sonar_tiles --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_sonar_tiles
     --capture ${_hb_d}/hydrosim_n2k_t14d.tsv --log ${_hb_d}/simule_hds_t14d.sl2)
   set_tests_properties(hydrobridge_sonar_tiles PROPERTIES TIMEOUT 600)
+  # mosaïque en direct sur relecture d'un journal (T19b) : rejeu servi avec --sonar, tuiles = LiveSideScan, remplacée
+  # par la mosaïque de post-traitement ; service et source dans l'essai : rattrapage, délai, débit, temps
+  add_executable(test_sonar_live_hb ${OPENBATHY_ROOT}/tests/hydrobridge/test_sonar_live.cpp)
+  target_link_libraries(test_sonar_live_hb PRIVATE hb_cli)
+  add_test(NAME hydrobridge_sonar_live COMMAND test_sonar_live_hb --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_sonar_live
+    --capture ${_hb_d}/hydrosim_n2k_t14d.tsv --log ${_hb_d}/simule_hds_t14d.sl2)
+  set_tests_properties(hydrobridge_sonar_live PROPERTIES TIMEOUT 900)
   # sondes d'un journal d'écran avec les attributs de fond (T14f) : set de nature du fond de HydroSim, réduit ;
   # attributs comparés à la dureté vraie ; journal et export CSV copiés pour tools/check_csv.py et tools/hbj.py
   add_executable(test_sonar_soundings ${OPENBATHY_ROOT}/tests/hydrobridge/test_sonar_soundings.cpp)

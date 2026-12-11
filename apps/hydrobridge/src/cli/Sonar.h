@@ -38,7 +38,9 @@
 #pragma once
 
 #include "cli/Cli.h"
+#include "cli/RawSession.h"
 #include "process/DirectRecipe.h"
+#include "service/SonarLive.h"
 
 #include "bathycore/sonar/Navigation.h"
 #include "bathycore/sonar/TimeAlign.h"
@@ -95,5 +97,23 @@ void SonarReferences(const std::vector<process::RecipeNavPoint>& nav,
                      const std::vector<process::RecipeSource>& sources,
                      std::vector<bathycore::sonar::RefNavPoint>& refNav,
                      std::vector<bathycore::sonar::RefDepthSeries>& refDepths);
+
+// Mosaïque en direct sur relecture d'un journal (T19b, `rejeu --servir --sonar`) : recalage repris de la recette
+// « sonar » du journal (dossier `<session>/sonar`) s'il y en a une, sinon calculé comme `sonar` (rien n'est écrit) ;
+// bras de levier de la recette, sinon de l'écran ou du sondeur du registre ; pas de la mosaïque de post-traitement,
+// sinon automatique ; identifiant de la mosaïque de post-traitement du même journal. `setup.session` et `setup.rev`
+// restent à remplir (session servie).
+struct LiveSonarPrep {
+  service::SonarLiveSetup setup;
+  bathycore::sonar::TimeAlignResult alignment;
+  std::string recipe;                      // recette reprise (chemin) ; vide : recalage calculé
+  std::string leverSource, leverKey;       // « recipe », « display », « registry », « none »
+  std::array<double, 3> lever{{0, 0, 0}};  // appliqué
+  std::vector<std::string> warnings;       // traduits
+};
+bool PrepareLiveSonar(const RawSessionInfo& s, const service::ReplayNavigationResult& rn, const std::string& logPath,
+                      const std::string& configPath, LiveSonarPrep& out, std::string& err);
+// Lignes affichées (traduites) : recalage, navigation, bras de levier, avertissements
+std::vector<std::string> LiveSonarLines(const LiveSonarPrep& p);
 
 }  // namespace hb::cli

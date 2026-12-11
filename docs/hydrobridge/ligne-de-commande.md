@@ -138,6 +138,40 @@ tuiles envoyées : 2 messages, 126 tuiles, 3729379 octets compressés
 **Sondes des journaux d'écran** (T14f) : les journaux `.sondes.hbj` écrits par `sonar --sondes` sont servis de même,
 une fois la session rejouée, comme des flux de plus (attributs de fond compris).
 
+### Mosaïque du sonar latéral en direct : `--sonar` (T19b)
+
+```powershell
+hydrobridge rejeu <dossier de session> --servir --sonar <journal.sl2>                 # au rythme d'origine
+hydrobridge rejeu <dossier de session> --servir --vitesse 4 --sonar <journal.sl2>     # 4 fois plus vite
+```
+
+`--sonar <journal>` relit un journal d'écran (`.sl2`, `.sl3`) **ping par ping au rythme du rejeu servi** et construit
+sa mosaïque du sonar latéral **en direct** : BathyView la voit se dessiner pendant le rejeu, comme pendant un levé.
+Chaque ping part à son heure GNSS (heure du journal recalée : recette « sonar » du journal reprise si
+`sonar` l'a déjà écrite, sinon recalage calculé au départ, rien n'est écrit) et il est placé avec la **navigation
+de HydroBridge** (piste tirée du brut, cap, roulis, tangage, bras de levier de la recette, sinon de l'écran ou du
+sondeur du registre). Calcul de `libs/sonar` (A-VALIDER Q56) : égalisation sur les 150 pings passés, un ping apparaît
+13 pings après sa réception ; contraste figé sur les 300 premiers pings (rien n'est envoyé avant : 1 min à 5 pings/s) ;
+tuiles changées envoyées au plus une fois par seconde. La mosaïque en direct est **provisoire** : si `sonar
+--mosaique` a déjà calculé la mosaïque de ce journal, elle est envoyée à la fin et la remplace dans BathyView (même
+produit, autre version). Répétable, un journal à la fois. Rien n'est écrit dans le dossier de la session.
+
+```
+relecture du brut de la session a5075218-… (1 fichiers bruts)…
+rejeu servi de la session a5075218-… (×4) : session servie deb72436-…
+BathyView : HydroBridge sur cette machine, port 10120
+mosaïque servie après le rejeu : hds_SIMULATION.mosaique.tif, 126 tuiles au niveau 20 (3.56 Mio compressés)
+  elle remplacera la mosaïque en direct du même journal
+mosaïque en direct du journal hds.sl2, envoyée en tuiles pendant le rejeu
+  recalage repris de la recette …\session\sonar\hds_SIMULATION.sonar.json
+  recalage : route (positions du journal)
+  heure GNSS = heure du journal +0.195 s, dérive non mesurée
+  mosaïque : navigation de HydroBridge, bras de levier avant -3.50 m, tribord -0.40 m, bas +3.70 m (recette du journal)
+SIMULATION : données simulées (HydroSim)
+…
+mosaïque en direct hds.sl2 : 2125 pings placés sur 2125, 345 messages, 2491 tuiles (58.47 Mio compressés), compression 2.7 ms par tuile
+```
+
 Le service (`hydrobridge` sans commande) fait de même pour la dernière session : une mosaïque ou des sondes
 calculées pendant ou après l'enregistrement sont envoyées dès qu'elles sont écrites (dossier relu toutes les 5 s). Moment de l'envoi, forme
 et nom de la source dans BathyView : A-VALIDER **Q50** (recommandations appliquées en attendant la réponse).

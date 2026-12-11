@@ -28,6 +28,7 @@
 #include "bathycore/util/FileOpen.h"
 #include "bathycore/util/JsonWriter.h"
 #include "bathycore/util/Number.h"
+#include "bathycore/util/Sha256.h"
 #include "bathycore/util/Text.h"
 #include "bathycore/util/Uuid.h"
 
@@ -80,6 +81,7 @@ const std::vector<OptSpec>& Options() {
       {"sondes", false, {"--sondes", "--soundings"}},  // sonar (T14f, A-VALIDER Q51)
       {"immersion", true, {"--immersion", "--draft"}},  // sonar (T14g, A-VALIDER Q51 i, Q52)
       {"ecran", true, {"--ecran", "--écran", "--display"}},  // sonar (T14g, A-VALIDER Q48 b 2, Q52)
+      {"sonar", true, {"--sonar"}},  // rejeu --servir : journal relu en direct (T19b), répétable
   };
   return v;
 }
@@ -98,6 +100,7 @@ struct Parsed {
   std::map<std::string, std::string> opts;
   std::vector<std::string> pashr;  // valeurs de --pashr, dans l'ordre
   std::vector<std::string> latency;  // valeurs de --latence, dans l'ordre
+  std::vector<std::string> sonarLogs;  // valeurs de --sonar, dans l'ordre (T19b)
   std::string bad;  // option inconnue ou sans valeur
   bool has(const char* k) const { return opts.count(k) > 0; }
   std::string get(const char* k) const {
@@ -124,6 +127,7 @@ Parsed Parse(const std::vector<std::string>& args) {
       p.opts[spec->name] = spec->value ? args[++i] : std::string("1");
       if (std::string(spec->name) == "pashr") p.pashr.push_back(p.opts[spec->name]);
       if (std::string(spec->name) == "latence") p.latency.push_back(p.opts[spec->name]);
+      if (std::string(spec->name) == "sonar") p.sonarLogs.push_back(p.opts[spec->name]);
     } else {
       p.positional.push_back(a);
     }
@@ -165,7 +169,7 @@ void HelpInfo(const CliContext& c) {
 
 void HelpReplay(const CliContext& c) {
   c.out(Tr("usage : hydrobridge rejeu <dossier de session | brut .hbr.mcap> [--sortie <dossier>] [--remplacer]"));
-  c.out(Tr("        hydrobridge rejeu <dossier de session | brut .hbr.mcap> --servir [--vitesse <x>] [--config <fichier>]"));
+  c.out(Tr("        hydrobridge rejeu <dossier de session | brut .hbr.mcap> --servir [--vitesse <x>] [--sonar <journal>] [--config <fichier>]"));
   c.out(Tr("  recalcule les sondes avec la recette « direct » et l'immersion des sondeurs enregistrée dans le brut ;"));
   c.out(Tr("  nouveau journal marqué « rejeu » ; le brut n'est jamais modifié"));
   c.out(Tr("  --sortie <dossier>   dossier du nouveau journal (par défaut : <session>/rejeu)"));
@@ -176,6 +180,10 @@ void HelpReplay(const CliContext& c) {
   c.out(Tr("                       à BathyView une fois la session rejouée"));
   c.out(Tr("                       sondes des journaux d'écran (sonar --sondes) envoyées de même"));
   c.out(Tr("  --vitesse <x>        rythme du rejeu servi : 1 = celui d'origine (0,1 à 100)"));
+  c.out(Tr("  --sonar <journal>    relit un journal d'écran (.sl2, .sl3) au rythme du rejeu servi : mosaïque du sonar"));
+  c.out(Tr("                       latéral construite en direct et envoyée en tuiles à BathyView pendant le rejeu ;"));
+  c.out(Tr("                       provisoire : celle de sonar --mosaique, si elle existe, la remplace à la fin ;"));
+  c.out(Tr("                       répétable, un journal à la fois"));
   c.out(Tr("  --pashr <connexion>=<variante>"));
   c.out(Tr("                       variante de $PASHR essayée pour ce rejeu (novatel, sbg, sbg_wassp) au lieu de"));
   c.out(Tr("                       celle enregistrée : sens du pilonnement ; répétable, une connexion à la fois"));
@@ -899,6 +907,10 @@ int CmdReplayServe(const Parsed& p, const CliContext& c, const RawSessionInfo& s
     c.err(Format(Tr("renvoi vers OpenCPN : {0}"), {err}));
     return kFail;
   }
+  const auto cleanup0 = [](const std::string& dir) {
+    std::error_code e0;
+    fs::remove_all(bathycore::util::U8Path(dir), e0);
+  };
   const std::string tmp =
       (fs::temp_directory_path() / bathycore::util::U8Path("hydrobridge-rejeu-" +
                                                             bathycore::util::Uuid::Random().str().substr(0, 8)))
@@ -908,6 +920,33 @@ int CmdReplayServe(const Parsed& p, const CliContext& c, const RawSessionInfo& s
   if (ec) {
     c.err(Format(Tr("dossier impossible à créer : {0}"), {tmp}));
     return kFail;
+  }
+  // mosaïques en direct (T19b, --sonar) : navigation de HydroBridge et recalage préparés avant de servir
+  std::vector<LiveSonarPrep> lives;
+  if (!p.sonarLogs.empty()) {
+    c.out(Format(Tr("relecture du brut de la session {0} ({1} fichiers bruts)…"),
+                 {s.sessionId, std::to_string(s.files.size())}));
+    service::ReplayNavigationResult rn;
+    if (!service::ReplayNavigation(MakeReplayFeed(s, c.stop), s.recipe, s.simulated, kSonarNavStepNs, rn, err)) {
+      c.err(Format(Tr("relecture impossible : {0}"), {err}));
+      cleanup0(tmp);
+      return kFail;
+    }
+    for (const auto& path : p.sonarLogs) {
+      LiveSonarPrep lp;
+      if (!PrepareLiveSonar(s, rn, path, cfgPath, lp, err)) {
+        c.err(Format(Tr("journal {0} : {1}"), {path, err}));
+        cleanup0(tmp);
+        return kFail;
+      }
+      for (const auto& q : lives)
+        if (q.setup.productId == lp.setup.productId) {
+          c.err(Format(Tr("journal donné deux fois : {0}"), {path}));
+          cleanup0(tmp);
+          return kUsage;
+        }
+      lives.push_back(std::move(lp));
+    }
   }
   auto feed = std::make_shared<service::ReplayFeed>(MakeReplayFeed(s, nullptr));
   feed->speed = speed;
@@ -941,7 +980,9 @@ int CmdReplayServe(const Parsed& p, const CliContext& c, const RawSessionInfo& s
   if (fwd.enabled) c.out(Format(Tr("navigation renvoyée vers OpenCPN : UDP {0}"), {fs0.destination}));
   else c.out(Tr("navigation non renvoyée vers OpenCPN (renvoi désactivé dans la configuration)"));
   // mosaïques du sonar latéral de la session (T14e : `sonar --mosaique`, dossier <session>/sonar) : tuiles servies
-  // une fois la session rejouée ; sondes des journaux d'écran (T14f : `sonar --sondes`) de même
+  // une fois la session rejouée ; sondes des journaux d'écran (T14f : `sonar --sondes`) de même. Mosaïque d'un journal
+  // relu en direct (T19b) : servie après le dernier envoi de la mosaïque en direct, qu'elle remplace (rev changé)
+  std::vector<std::shared_ptr<const service::ImageryProduct>> catalogNow, catalogLater, catalogAll;
   {
     service::MosaicCatalog cat;
     std::vector<std::string> notes;
@@ -955,13 +996,37 @@ int CmdReplayServe(const Parsed& p, const CliContext& c, const RawSessionInfo& s
       std::snprintf(mb, sizeof mb, "%.2f", double(pr->bytes) / (1024.0 * 1024.0));
       c.out(Format(Tr("mosaïque servie après le rejeu : {0}, {1} tuiles au niveau {2} ({3} Mio compressés)"),
                    {pr->tifName, std::to_string(pr->info.tiles), std::to_string(pr->info.level), std::string(mb)}));
+      bool replaces = false;
+      for (const auto& lp : lives) replaces = replaces || lp.setup.productId == pr->info.id;
+      if (replaces) c.out(Tr("  elle remplacera la mosaïque en direct du même journal"));
+      (replaces ? catalogLater : catalogNow).push_back(pr);
     }
-    if (!cat.products().empty()) svc.setProducts(svc.session(), cat.products());
+    if (!catalogNow.empty()) svc.setProducts(svc.session(), catalogNow);
     // sondes des journaux d'écran (T14f : `sonar --sondes`) : servies de même, une fois la session rejouée
     for (const auto& set : cat.soundingSets())
       c.out(Format(Tr("sondes d'un journal d'écran servies après le rejeu : {0}, {1} sondes"),
                    {set->file, std::to_string(set->soundings)}));
     if (!cat.soundingSets().empty()) svc.setSoundingSets(svc.session(), cat.soundingSets());
+    catalogAll = cat.products();
+  }
+  // mosaïques en direct (T19b) : un fil par journal, au rythme du rejeu
+  std::vector<std::unique_ptr<service::SonarLive>> runs;
+  for (auto& lp : lives) {
+    lp.setup.session = svc.session();
+    lp.setup.rev = bathycore::util::Sha256::OfString("hydrobridge/live-mosaic/" + svc.session() + "/" +
+                                                     lp.setup.productId).substr(0, 16);
+    c.out(Format(Tr("mosaïque en direct du journal {0}, envoyée en tuiles pendant le rejeu"), {lp.setup.logName}));
+    for (const auto& l : LiveSonarLines(lp)) c.out(l);
+    auto run = std::make_unique<service::SonarLive>(svc);
+    std::string lerr;
+    if (!run->start(lp.setup, lerr)) {
+      c.err(Format(Tr("mosaïque en direct impossible : {0}"), {lerr}));
+      for (auto& r : runs) r->stop();
+      svc.stop();
+      cleanup();
+      return kFail;
+    }
+    runs.push_back(std::move(run));
   }
   if (s.simulated) c.out(Tr("SIMULATION : données simulées (HydroSim)"));
   c.out(Tr("Ctrl+C pour arrêter"));
@@ -972,8 +1037,18 @@ int CmdReplayServe(const Parsed& p, const CliContext& c, const RawSessionInfo& s
       interrupted = true;
       break;
     }
-    if (svc.replayFinished()) break;
+    bool all = svc.replayFinished();
+    for (const auto& r : runs) all = all && r->finished();
+    if (all) break;
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  }
+  for (auto& r : runs) r->stop();
+  // mosaïques de post-traitement des journaux relus en direct : elles remplacent la mosaïque en direct (rev changé)
+  if (!interrupted && !catalogLater.empty()) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));  // dernier lot en direct mis en file au passage suivant
+    while (svc.tilesPending() && !(c.stop && c.stop->load()))
+      std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    svc.setProducts(svc.session(), catalogAll);
   }
   const std::string rerr = svc.replayError();
   // phrases encore en file du renvoi : envoyées avant le bilan (au plus 2 s ; sinon le compte dépendrait de la
@@ -1003,7 +1078,27 @@ int CmdReplayServe(const Parsed& p, const CliContext& c, const RawSessionInfo& s
   if (sst.tileMessages)
     c.out(Format(Tr("tuiles envoyées : {0} messages, {1} tuiles, {2} octets compressés"),
                  {std::to_string(sst.tileMessages), std::to_string(sst.tilesSent), std::to_string(sst.tileBytes)}));
-  return kOk;
+  int code = kOk;
+  for (size_t k = 0; k < runs.size(); ++k) {
+    const service::SonarLiveStats ls = runs[k]->stats();
+    char mb[32], ms[32];
+    std::snprintf(mb, sizeof mb, "%.2f", double(ls.bytes) / (1024.0 * 1024.0));
+    std::snprintf(ms, sizeof ms, "%.1f", ls.tiles > 0 ? 1000.0 * ls.zipS / double(ls.tiles) : 0.0);
+    c.out(Format(Tr("mosaïque en direct {0} : {1} pings placés sur {2}, {3} messages, {4} tuiles ({5} Mio compressés), "
+                    "compression {6} ms par tuile"),
+                 {lives[k].setup.logName, std::to_string(ls.live.placed), std::to_string(ls.live.pings),
+                  std::to_string(ls.messages), std::to_string(ls.tiles), std::string(mb), std::string(ms)}));
+    if (ls.live.navMissing > 0)
+      c.out(Format(Tr("  AVERTISSEMENT : {0}"),
+                   {Format(Tr("{0} pings sans navigation de HydroBridge (hors de la piste ou dans un trou) : écartés"),
+                           {std::to_string(ls.live.navMissing)})}));
+    const std::string e = runs[k]->error();
+    if (!e.empty() && !interrupted) {
+      c.err(Format(Tr("mosaïque en direct de {0} : {1}"), {lives[k].setup.logName, e}));
+      code = kFail;
+    }
+  }
+  return code;
 }
 
 int CmdReplay(const Parsed& p, const CliContext& c) {
@@ -1017,6 +1112,10 @@ int CmdReplay(const Parsed& p, const CliContext& c) {
   }
   if (!p.has("servir") && p.has("vitesse")) {
     c.err(Tr("--vitesse ne s'emploie qu'avec --servir"));
+    return kUsage;
+  }
+  if (!p.has("servir") && p.has("sonar")) {
+    c.err(Tr("--sonar ne s'emploie qu'avec --servir"));
     return kUsage;
   }
   std::vector<std::string> files;
@@ -1040,7 +1139,7 @@ int CmdSonar(const Parsed& p, const CliContext& c) {
     HelpSonar(c);
     return kUsage;
   }
-  for (const char* k : {"json", "rejetees", "servir", "vitesse", "pashr", "latence"})
+  for (const char* k : {"json", "rejetees", "servir", "vitesse", "pashr", "latence", "sonar"})
     if (p.has(k)) {
       c.err(Format(Tr("--{0} ne s'emploie pas avec sonar"), {k}));
       return kUsage;

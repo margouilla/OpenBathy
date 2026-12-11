@@ -292,8 +292,26 @@ struct Service::Impl {
 
   mutable std::mutex recM;  // rec, products ; pris avant m, jamais pendant que m est tenu
   std::unique_ptr<Rec> rec;
-  // produits d'imagerie de la session `rec` (T14e) ; remplacés par setProducts, oubliés à la session suivante
+  // produits d'imagerie de la session `rec` (T14e) ; remplacés par setProducts, oubliés à la session suivante.
+  // `products` = `catalog` (setProducts) plus les mosaïques en direct (`live`, T19b) qu'aucun produit de `catalog` ne
+  // remplace (même identifiant)
   std::vector<std::shared_ptr<const ImageryProduct>> products;
+  std::vector<std::shared_ptr<const ImageryProduct>> catalog;
+  struct Live {
+    std::shared_ptr<ImageryProduct> p;
+    std::map<std::pair<int, int>, int64_t> where;  // tuile (x, y) → seq du lot qui porte sa dernière version
+  };
+  std::vector<Live> live;
+  int64_t liveStatusNs = 0;  // dernier status dû à l'emprise d'une mosaïque en direct (MonoNs)
+
+  void mergeProducts() {
+    products = catalog;
+    for (const auto& l : live) {
+      bool replaced = false;
+      for (const auto& c : catalog) replaced = replaced || c->info.id == l.p->info.id;
+      if (!replaced) products.push_back(l.p);
+    }
+  }
   // sondes des journaux d'écran de la session `rec` (T14f) ; remplacées par setSoundingSets, oubliées de même
   std::vector<std::shared_ptr<const SoundingSet>> sets;
 
@@ -621,13 +639,9 @@ struct Service::Impl {
 
   // Tâches de tuiles (recM tenu) : un message `tiles` et ses binaires d'un seul envoi, tant que la file du client
   // est sous replayHighWater ; rend vrai s'il en reste
+  // En rejeu servi, avant la fin du rejeu des sondes, seules les mosaïques en direct (T19b) partent.
   bool serveTiles() {
-    if (tilesHeld()) {
-      std::lock_guard<std::mutex> lk(m);
-      for (const auto& kv : clients)
-        if (!kv.second.tjobs.empty()) return true;
-      return false;
-    }
+    const bool held = tilesHeld();
     int budget = kTileMessagesPerTick;
     bool more = false;
     std::vector<net::WsServer::ClientId> ids;
@@ -646,7 +660,16 @@ struct Service::Impl {
           std::lock_guard<std::mutex> lk(m);
           auto it = clients.find(c);
           if (it == clients.end() || it->second.tjobs.empty()) break;
-          TileJob& f = it->second.tjobs.front();
+          auto& q = it->second.tjobs;
+          size_t ji = 0;  // tâche servie : la première, sauf tuiles gardées (rejeu servi) : la première en direct
+          if (held)
+            while (ji < q.size()) {
+              const ImageryProduct* lp = q[ji].session == session ? findProduct(q[ji].product) : nullptr;
+              if (lp && lp->live) break;
+              ++ji;
+            }
+          if (ji >= q.size()) break;
+          TileJob& f = q[ji];
           if (f.req >= 0) {  // fetch avec soundings : ses sondes d'abord
             bool waiting = false;
             for (const auto& j : it->second.jobs) waiting = waiting || j.req == f.req;
@@ -658,7 +681,7 @@ struct Service::Impl {
           if (!p || p->info.rev != f.rev || f.next > static_cast<int64_t>(p->batches.size())) {
             done = true;
             job = f;
-            it->second.tjobs.pop_front();
+            q.erase(q.begin() + static_cast<std::ptrdiff_t>(ji));
           } else {
             job = f;
             // lots sans tuile dans l'emprise demandée : sautés
@@ -927,6 +950,8 @@ struct Service::Impl {
     r->startUs = ro.replay ? ro.replay->startUtcNs / 1000 : r->acq.recorder().utcNs(MonoNs()) / 1000;
     rec = std::move(r);
     products.clear();  // produits d'imagerie de la session précédente
+    catalog.clear();
+    live.clear();
     sets.clear();
     lastJournalMsg = 0;
     lastStatus = 0;
@@ -1108,7 +1133,8 @@ bool Service::setProducts(const std::string& session, std::vector<std::shared_pt
   if (!d.rec || d.rec->store.session() != session) return false;
   std::map<std::string, std::string> before;
   for (const auto& p : d.products) before[p->info.id] = p->info.rev;
-  d.products = std::move(list);
+  d.catalog = std::move(list);
+  d.mergeProducts();
   std::vector<std::shared_ptr<const ImageryProduct>> fresh;  // nouveaux ou recalculés
   for (const auto& p : d.products) {
     auto it = before.find(p->info.id);
@@ -1131,6 +1157,110 @@ bool Service::setProducts(const std::string& session, std::vector<std::shared_pt
   }
   d.cv.notify_all();
   return true;
+}
+
+bool Service::updateLiveProduct(const std::string& session, LiveProductUpdate u, LiveProductResult* res) {
+  Impl& d = *d_;
+  if (res) *res = LiveProductResult();
+  std::lock_guard<std::mutex> lk(d.recM);
+  if (!d.rec || d.rec->store.session() != session || u.info.id.empty()) return false;
+  Impl::Live* L = nullptr;
+  for (auto& x : d.live)
+    if (x.p->info.id == u.info.id) L = &x;
+  const bool created = L == nullptr || L->p->info.rev != u.info.rev;
+  if (L && !created && L->p->info.isFinal) return false;
+  if (created) {
+    if (!L) {
+      d.live.emplace_back();
+      L = &d.live.back();
+    }
+    L->p = std::make_shared<ImageryProduct>();
+    L->p->live = true;
+    L->where.clear();
+  }
+  ImageryProduct& p = *L->p;
+  const double oldBox[4] = {p.info.bbox[0], p.info.bbox[1], p.info.bbox[2], p.info.bbox[3]};
+  const bool hadBox = p.info.hasBbox;
+  // tuiles renvoyées : retirées de leur lot précédent (seq gardés : un lot peut devenir vide)
+  for (const auto& t : u.tiles) {
+    auto w = L->where.find({t.x, t.y});
+    if (w == L->where.end()) continue;
+    ImageryProduct::Batch& b = p.batches[static_cast<size_t>(w->second - 1)];
+    for (size_t k = 0; k < b.refs.size(); ++k)
+      if (b.refs[k].x == t.x && b.refs[k].y == t.y) {
+        p.bytes -= b.z[k].size();
+        b.refs.erase(b.refs.begin() + static_cast<std::ptrdiff_t>(k));
+        b.z.erase(b.z.begin() + static_cast<std::ptrdiff_t>(k));
+        break;
+      }
+    for (size_t k = 0; k < b.refs.size(); ++k) b.refs[k].bin = static_cast<int>(k) + 1;
+    if (!b.refs.empty()) BatchBounds(b, p.info.level);
+  }
+  const int64_t first = static_cast<int64_t>(p.batches.size()) + 1;
+  const int level = u.info.level;
+  for (size_t k = 0; k < u.tiles.size(); k += bathycore::c2::kMaxTilesPerMessage) {
+    ImageryProduct::Batch b;
+    const size_t end = std::min(u.tiles.size(), k + bathycore::c2::kMaxTilesPerMessage);
+    const int64_t seq = static_cast<int64_t>(p.batches.size()) + 1;
+    for (size_t t = k; t < end; ++t) {
+      b.refs.push_back({u.tiles[t].x, u.tiles[t].y, static_cast<int>(t - k) + 1});
+      p.bytes += u.tiles[t].z.size();
+      b.z.push_back(std::move(u.tiles[t].z));
+      L->where[{u.tiles[t].x, u.tiles[t].y}] = seq;
+    }
+    BatchBounds(b, level);
+    p.batches.push_back(std::move(b));
+  }
+  if (u.final && (p.batches.empty() || static_cast<int64_t>(p.batches.size()) < first)) {
+    ImageryProduct::Batch b;  // dernier lot sans tuile : porte seulement `final`
+    if (!p.batches.empty()) std::copy(p.batches.back().bbox, p.batches.back().bbox + 4, b.bbox);
+    p.batches.push_back(std::move(b));
+  }
+  const int64_t last = static_cast<int64_t>(p.batches.size());
+  p.info = u.info;
+  p.info.seq = last;
+  p.info.tiles = static_cast<int64_t>(L->where.size());
+  p.info.isFinal = u.final;
+  d.mergeProducts();
+  if (res && last >= first) {
+    res->firstSeq = first;
+    res->lastSeq = last;
+  }
+  const int64_t now = MonoNs();
+  const bool grew = !hadBox || !std::equal(oldBox, oldBox + 4, p.info.bbox);
+  std::lock_guard<std::mutex> lk2(d.m);
+  if (created || u.final || (grew && now - d.liveStatusNs >= d.o.statusMinNs)) {
+    d.statusDirty = true;
+    d.liveStatusNs = now;
+  }
+  if (last >= first) {
+    bool shown = false;  // remplacé par un produit de setProducts : rien à pousser
+    for (const auto& x : d.products) shown = shown || x.get() == L->p.get();
+    const bool replay = d.rec->o.replay != nullptr;
+    for (auto& kv : d.clients) {
+      Impl::Client& cl = kv.second;
+      if (!shown || !cl.hello || cl.needStatus || !cl.subs.count("tiles")) continue;  // needStatus : au status
+      bool pending = false;  // poussée en cours : elle prendra les nouveaux lots
+      for (const auto& t : cl.tjobs)
+        pending = pending || (t.product == p.info.id && t.req < 0 && t.rev == p.info.rev && t.session == session);
+      if (pending) continue;
+      Impl::TileJob t;
+      t.session = session;
+      t.product = p.info.id;
+      t.rev = p.info.rev;
+      t.next = created ? 1 : first;
+      t.replay = replay;
+      cl.tjobs.push_back(t);
+    }
+  }
+  d.cv.notify_all();
+  return true;
+}
+
+int64_t Service::replayClockNs() const {
+  std::lock_guard<std::mutex> lk(d_->recM);
+  const auto& r = d_->rec;
+  return r && r->active && r->o.replay ? r->progress.load() : -1;
 }
 
 std::vector<std::shared_ptr<const ImageryProduct>> Service::products() const {

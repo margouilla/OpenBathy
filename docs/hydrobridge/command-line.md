@@ -120,6 +120,24 @@ have been replayed**, before the end of the session; BathyView stores them in it
 **Display-log soundings** (T14f): the `.sondes.hbj` logs written by `sonar --soundings` are served the same way, once
 the session has been replayed, as extra streams (bottom attributes included).
 
+### Live side-scan mosaic: `--sonar` (T19b)
+
+```powershell
+hydrobridge replay <session folder> --serve --sonar <log.sl2>                 # original pace
+hydrobridge replay <session folder> --serve --speed 4 --sonar <log.sl2>       # 4 times faster
+```
+
+`--sonar <log>` rereads a display log (`.sl2`, `.sl3`) **ping by ping at the pace of the served replay** and builds
+its side-scan mosaic **live**: BathyView sees it being drawn during the replay, as during a survey. Each ping goes
+out at its GNSS time (log time aligned: the log's "sonar" recipe is reused if `sonar` has already written it,
+otherwise the alignment is computed at start, nothing is written) and is placed with **HydroBridge's navigation**
+(track from the raw file, heading, roll, pitch, lever arm from the recipe, otherwise from the display or sounder of
+the registry). Computation by `libs/sonar` (A-VALIDER Q56): equalisation over the last 150 pings, a ping appears 13
+pings after it is received; contrast frozen on the first 300 pings (nothing is sent before: 1 min at 5 pings/s);
+changed tiles sent at most once per second. The live mosaic is **provisional**: if `sonar --mosaic` has already
+computed this log's mosaic, it is sent at the end and replaces it in BathyView (same product, other version).
+Repeatable, one log at a time. Nothing is written in the session folder.
+
 The service (`hydrobridge` with no command) does the same for the last session: a mosaic or soundings computed
 during or after the recording are sent as soon as they are written (folder read every 5 s). When it is sent, form and name of the
 source in BathyView: A-VALIDER **Q50** (recommendations applied pending the answer).

@@ -142,7 +142,8 @@ add_library(bathycore::c2 ALIAS bathycore_c2)
 #      décalage sonde / antenne ; repris de BathyView à l'identique (T14a) ; lecteur unique SonarLog, ping par
 #      ping (T14b) ; recalage de l'heure d'un journal sur la navigation GNSS, TimeAlign (T14c) ; navigation des pings
 #      par interface (journal ou HydroBridge), bras de levier, image de la mosaïque (T14d) ; attributs de fond (T14f) ;
-#      échogramme en relecture (T14g) ; mosaïque au fil des pings, égalisation causale (T19a) ; dépend de util et geo
+#      échogramme en relecture (T14g) ; mosaïque au fil des pings, égalisation causale (T19a) ; tuiles de la
+#      mosaïque en direct (T19b) ; dépend de util et geo
 add_library(bathycore_sonar STATIC
   sonar/include/bathycore/sonar/SonarLog.h
   sonar/include/bathycore/sonar/LogDepths.h
@@ -152,6 +153,7 @@ add_library(bathycore_sonar STATIC
   sonar/include/bathycore/sonar/BottomAttributes.h
   sonar/include/bathycore/sonar/Echogram.h
   sonar/include/bathycore/sonar/LiveSideScan.h
+  sonar/include/bathycore/sonar/LiveTiles.h
   sonar/src/SideScanCore.h
   sonar/src/SonarLog.cpp
   sonar/src/LogDepths.cpp
@@ -161,6 +163,7 @@ add_library(bathycore_sonar STATIC
   sonar/src/BottomAttributes.cpp
   sonar/src/Echogram.cpp
   sonar/src/SideScanCore.cpp
+  sonar/src/LiveTiles.cpp
   sonar/src/LiveSideScan.cpp)
 target_include_directories(bathycore_sonar PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/sonar/include)
 target_link_libraries(bathycore_sonar PUBLIC bathycore::util bathycore::geo)

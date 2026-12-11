@@ -2,6 +2,13 @@
 
 ## Non publié
 
+### 2026-12-11 — `sonar` : tuiles de la mosaïque en direct (T19b)
+
+- **`sonar` `LiveTiles`** : `MosaicBlockTiles` (tuiles Web Mercator touchées par des blocs changés, recalculées en
+  entier), `MosaicGridOf` (grille et niveau natif d'une emprise).
+- **`sonar` `SideScan`** : `MosaicExtentOf`, `MosaicGridSteps`, `MosaicRegionToRaster` (image d'un rectangle de la
+  mosaïque) ; `MosaicToRaster` l'appelle sur l'emprise, sans changement de résultat (empreintes T14a, T14d inchangées).
+
 ### 2026-12-11 — `sonar` : mosaïque au fil des pings (T19a)
 
 - **`sonar` `LiveSideScan`** : mosaïque de sonar latéral calculée ping par ping (`Push`, `Finish`), égalisation sur

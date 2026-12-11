@@ -1,6 +1,6 @@
-# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.20)
+# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.21)
 
-Statut : **v0.20 du 2026-12-10** (curseur partagé entre l'échogramme de HydroBridge et la carte de BathyView, T16).
+Statut : **v0.21 du 2026-12-11** (mosaïque de sonar latéral en direct, T19b).
 Protocole **2.0** (types ajoutés, compatibles) ; les commandes
 de la page web (types ajoutés, `proto` 2.1) sont décrites à part : [`hydrobridge/interface-commande.md`](hydrobridge/interface-commande.md).
 Implémenté :
@@ -9,6 +9,22 @@ Implémenté :
 produits), découpage en tuiles dans `libs/geo`, transport WebSocket dans `libs/net` (CivetWeb 1.16), service dans
 `apps/hydrobridge/src/service/`, client du direct dans BathyView. `contacts` : pas encore (un `fetch` de contacts
 reçoit seulement `fetch_end`).
+
+Changements de la v0.21 depuis la v0.20 (T19b, A-VALIDER Q56 a 1, b 1, c 1 ; règles d'envoi d'un produit qui change,
+aucun champ ni type nouveau, protocole 2.0 inchangé, BathyView inchangé) :
+- **Mosaïque en direct** (§ 4.3, `tiles` et `status.products`) : produit `mosaic` qui se construit pendant le levé
+  (première source : `hydrobridge rejeu --servir --sonar <journal>`, un journal d'écran relu au rythme du rejeu).
+  Même identifiant que la mosaïque de post-traitement du même journal (`sonar --mosaique`) ; `rev` fixe pendant le
+  levé ; étirement des niveaux figé quand les 300 premiers pings sont placés (rien n'est envoyé avant) ; au plus un
+  envoi par seconde et par produit (tuiles changées depuis l'envoi précédent, en lots d'au plus 64 : plusieurs
+  messages de suite si besoin) ; une tuile peut être renvoyée : **la dernière reçue remplace la précédente** ; elle
+  est alors retirée de son lot précédent (un lot peut devenir vide ; un `fetch` ou un `resume` ne ramène jamais une
+  version périmée) ; `final` au dernier envoi. La mosaïque de post-traitement du journal la remplace (`rev` changé).
+- `status.products` d'une mosaïque en direct : `grid` et `bbox` grandissent avec la mosaïque, `level` et `stretch` ne
+  changent pas, `final` faux jusqu'au dernier envoi ; status envoyé au premier envoi, au dernier et, quand l'emprise
+  grandit, au plus toutes les 5 s. `tiles` : tuiles distinctes envoyées jusque-là.
+- Rejeu servi : les tuiles d'une mosaïque en direct partent pendant le rejeu (marquées `replay`) ; celles des
+  mosaïques de post-traitement restent envoyées une fois les sondes rejouées.
 
 Changements de la v0.20 depuis la v0.19 (T16, A-VALIDER Q53 ; ajouts compatibles, formats des sondes et du `.hbj`
 inchangés) :
@@ -725,7 +741,17 @@ hausse de `order_refused`, au plus une fois toutes les 5 s).
 - Lots (v0.18, point 14) : au plus **64 tuiles** par message, rangées par rangée puis colonne ; `bbox` : emprise
   des tuiles du lot ; le dernier lot d'un produit qui ne changera plus porte `final`. Mosaïque calculée après coup
   (commande `sonar --mosaique`) : envoyée d'un trait, aussi vite que la file du client reste sous 1 Mio ;
-  produit qui change en direct (plus tard) : au plus un message par seconde et par produit.
+  produit qui change en direct (v0.21, mosaïque en direct) : au plus un envoi par seconde et par produit, en lots d'au
+  plus 64 tuiles (voir ci-dessous).
+- **Mosaïque en direct** (v0.21, T19b, A-VALIDER Q56 a 1, b 1, c 1) : même identifiant que la mosaïque de
+  post-traitement du même journal, `rev` fixe pendant le levé. Égalisation sur les 150 pings passés (`libs/sonar`
+  `LiveSideScan`) ; étirement des niveaux figé quand 300 pings sont placés (aucune tuile avant) ; à chaque envoi, les
+  tuiles touchées par les blocs de la mosaïque changés depuis l'envoi précédent, **recalculées en entier** (même
+  découpage que la mosaïque entière : à la fin, chaque tuile est celle du GeoTIFF de la mosaïque en direct finale).
+  Une tuile renvoyée remplace la précédente (BathyView : « reçue deux fois : la dernière ») et quitte son lot
+  précédent : un lot redemandé (`fetch`, `resume`) ne porte que des versions à jour, éventuellement aucune tuile.
+  Dernier envoi : `final`. La mosaïque de post-traitement (`sonar --mosaique`) la remplace ensuite (`rev` changé ;
+  `rejeu --servir` l'envoie après le dernier lot en direct).
 - Quand : service autonome, mosaïques de la dernière session dès qu'elles sont écrites (dossier `sonar` relu toutes
   les 5 s) ; `rejeu --servir`, mosaïques de la session une fois les sondes rejouées, avant `session_end`, marquées
   `"replay":true`. Envoyées aux clients abonnés à `tiles` (`hello.subscribe`).

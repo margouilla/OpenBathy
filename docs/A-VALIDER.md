@@ -2620,3 +2620,58 @@ g 1 (fichiers seulement ; CSB jamais envoyé), h 1 (plus tard, non supervisée),
 les sonars ouverts ; import direct dans BathyView oui ; pas de fichiers réels dans le dépôt), j : HS-1 et HS-2 faits
 par l'auteur dans HydroSim ; Claude dit quand les envoyer. Ordre retenu : T19b → T19f → T19c → T19d → T19e → T19g →
 T19h → T19i. **HS-1** à faire avant T19c (dès maintenant, en parallèle de T19b et T19f) ; **HS-2** avant T19g.
+
+**Note (2026-12-11) sur Q56 j — HS-1 fait dans HydroSim** (v0.9.5, session à part de l'auteur ; HydroSim lu sans
+modification) : set `sets/essai_ping_cibles.json` (« Données SIMULÉES », mêmes fond, cibles, trajectoire et graine que
+`essai_cibles_sl`) avec un Ping 1D 115 kHz (`distance` 1212 et `profile` 1300, 10 pings/s, UDP 127.0.0.1:9090, copie
+`ping1d.bin`) et un Omniscan 450 SS (`os_ping_params` 2197 puis `os_mono_profile` 2198, voie 0 bâbord puis voie 1
+tribord, 40 m, 1 000 points, 5 pings/s, TCP 127.0.0.1:51200, copie `omniscan450.bin`), position et cap en NMEA 0183
+(UDP 10110, `$PHBSIM`) ; vérité `truth_nav`, `truth_depth`, `truth_sidescan`, `truth_targets`. Hypothèses de HydroSim
+à garder réglables dans le décodeur (non publiées, à confirmer sur un appareil réel) : `pwr_results` en u16, voie 0 =
+bâbord, `transducer_heading_deg` −90 / +90, pas de `device_information` pour l'Omniscan, ports 9090 et 51200. Le
+`.sl2` du set T14d est inchangé (empreintes de non-régression identiques). **À utiliser en T19c et T19d**, pas en
+T19b. HS-2 reste à faire avant T19g.
+
+## Q57 — 2026-12-11 — T19b : mosaïque en direct sur relecture d'un journal, commande et affichage (§ 6.2, points 1 et 4)
+
+T19b est fait (tâche T19, « T19b ») avec Q56 a 1, b 1, c 1. Pour que la mosaïque en direct puisse s'essayer (essai
+`hydrobridge_sonar_live` et essai à l'œil dans BathyView), il fallait un moyen de lancer la relecture d'un journal :
+**une option a été ajoutée, la plus petite possible**, à la commande qui sert déjà une session rejouée :
+`hydrobridge rejeu <session> --servir [--vitesse <x>] --sonar <journal>` (aide, tables anglaise et russe,
+`ligne-de-commande.md`, `command-line.md`). Rien d'autre n'est visible (ni page web, ni réglage, ni texte dans
+BathyView). Elle peut être retirée ou renommée sans rien casser. Les choix ci-dessous ne sont **pas appliqués**.
+
+Mesures (journal HydroSim du set T14d, ± 40 m, 5 pings/s, pas 0,10 m ; PC, MSVC x64) : un ping apparaît dans
+BathyView **3,2 s en moyenne** après son heure (3,8 s au plus) : 2,6 s de placement (13 pings), 0,5 s d'attente de
+l'envoi suivant, 0,07 s de calcul et de transit ; **5,9 tuiles par seconde, 141 Kio/s** (environ 1,2 Mbit/s) ; chaque
+tuile est envoyée 20 fois en moyenne pendant qu'elle se remplit ; compression 2,7 ms par tuile ; rien n'est envoyé
+pendant la première minute (contraste calculé sur les 300 premiers pings, Q56 c 1).
+
+**a) Forme de la commande.**
+  1. **Garder `rejeu --servir --sonar <journal>`** (un journal par option, répétable) : on choisit ce qu'on relit.
+  2. Sans option : `rejeu --servir` relit en direct tous les journaux de la session qui ont une recette « sonar »
+     (déjà recalés), au lieu d'envoyer leur mosaïque de post-traitement à la fin.
+  3. Les deux : 2 par défaut, `--sonar` pour un journal sans recette.
+  Recommandation : 1 (le cas courant reste la mosaïque de post-traitement, plus fidèle ; la relecture en direct sert
+  surtout à essayer et à montrer).
+
+**b) Débit sur le réseau du bord.** 1,2 Mbit/s par mosaïque en direct à 5 pings/s (davantage à 15 pings/s ou avec un
+  pas plus fin) : sans souci en filaire ou en Wi-Fi local ; lourd pour une liaison lente (radio, 4G partagée).
+  1. **Tel quel** (une fois par seconde, Q56 b 1).
+  2. Cadence réglable (1 à 10 s) dans la configuration, sans page.
+  3. Envoyer seulement les tuiles réglées (Q56 b 2) quand la file d'un client dépasse un seuil (client lent).
+  Recommandation : 1 maintenant ; 2 si un testeur sur liaison lente le demande.
+
+**c) Affichage dans BathyView.** La mosaïque en direct apparaît comme toute mosaïque de la session (source « Direct
+  … mosaïque hds.sl2 », marquée SIMULATION si besoin), puis la mosaïque de post-traitement la remplace sous le même
+  nom.
+  1. **Rien de plus** (le groupe « Direct » dit déjà que la source est provisoire).
+  2. Mention « (en cours) » dans le nom de la source tant que `final` n'est pas reçu (texte nouveau de BathyView, tables
+     anglaise et russe).
+  Recommandation : 1.
+
+**d) Page de HydroBridge.** La page ne montre pas encore la mosaïque en direct (état : pings, tuiles, débit).
+  1. **Plus tard, en T19d** (sonars ouverts : la mosaïque en direct sert alors pendant un vrai levé), une ligne d'état
+     dans l'onglet « Échogramme » ou « État ».
+  2. Maintenant.
+  Recommandation : 1.

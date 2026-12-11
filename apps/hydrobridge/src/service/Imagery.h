@@ -49,7 +49,13 @@ struct ImageryProduct {
   uint64_t bytes = 0;          // octets compressés
   double encodeS = 0;          // durée du découpage et de la compression (s)
   std::string tifName;         // GeoTIFF d'origine (nom du fichier)
+  // Mosaïque en direct (T19b, Service::updateLiveProduct) : lots ajoutés au fil du levé ; une tuile renvoyée est
+  // retirée des lots précédents (une redemande d'un ancien seq ne ramène jamais une version périmée)
+  bool live = false;
 };
+
+// Emprise d'un lot (ouest, sud, est, nord) : union des tuiles de `b.refs` au niveau `level` ; inchangée si vide
+void BatchBounds(ImageryProduct::Batch& b, int level);
 
 // Image → produit (info.id, rev, log, t0, simulated… remplis par l'appelant avant ou après) ; false si vide
 bool BuildMosaicProduct(const bathycore::geo::GeoRaster8& r, ImageryProduct& p, std::string& err);

@@ -6,7 +6,7 @@ tâche T14a ([`../hydrobridge/taches/T14-v2-sonar.md`](../hydrobridge/taches/T14
 BathyView (venu de PersonalDepth) repris **à l'identique**, pour servir aussi à HydroBridge en V2 (conception de
 HydroBridge v0.3, § 7.2 à § 7.4).
 
-## Contenu (T14a à T14d, T14f, T14g, T19a)
+## Contenu (T14a à T14d, T14f, T14g, T19a, T19b)
 
 | En-tête | Fonctions | Ce qu'elles font |
 |---|---|---|
@@ -20,6 +20,8 @@ HydroBridge v0.3, § 7.2 à § 7.4).
 | `bathycore/sonar/BottomAttributes.h` | `ReadBottomAttributes`, `PingBottom`, `PickStepIndex`, `NormalizeByDepth`, `BottomOptions`, `BottomPing`, `BottomChannel`, `BottomResult` | **attributs de fond** (T14f) des voies primaire et DownScan : fond lu sur l'image et contrôlé par la profondeur de l'écran, `bi`, `e1`, `e2`, normalisation selon la profondeur ; voir ci-dessous |
 | `bathycore/sonar/SideScan.h` | `MosaicToRaster`, `SideScanPingTrack` | image 8 bits de la mosaïque pour un GeoTIFF (`libs/geo`) ; position du transducteur de chaque ping (`keepTrack`) |
 | `bathycore/sonar/LiveSideScan.h` | `LiveSideScan`, `LiveSideScanOptions`, `LivePing`, `LiveSideScanStats`, `LivePingOf` | **mosaïque au fil des pings** (T19a) : pings poussés un par un avec leur navigation, égalisation sur une fenêtre passée, blocs réglés ; même calcul que `BuildSideScanMosaic` (`SideScanCore`) ; voir ci-dessous |
+| `bathycore/sonar/SideScan.h` | `MosaicExtentOf`, `MosaicExtent`, `MosaicGridSteps`, `MosaicRegionToRaster` | emprise des pixels renseignés, pas de la grille, image d'un rectangle de pixels de la mosaïque (T19b) ; `MosaicToRaster` = `MosaicRegionToRaster` sur l'emprise (même calcul qu'avant, empreintes inchangées) |
+| `bathycore/sonar/LiveTiles.h` | `MosaicBlockTiles`, `MosaicGridOf`, `MosaicGrid` | **tuiles d'une mosaïque qui se construit** (T19b) : tuiles Web Mercator touchées par des blocs changés, recalculées en entier ; grille et niveau natif d'une emprise ; voir ci-dessous |
 | `bathycore/sonar/Echogram.h` | `RenderEchogram`, `EchogramRequest`, `EchogramImage`, `EchogramChannels`, `EchoChannelInfo`, `EchoNearestFrame`, `EchoTimeUs`, `EchoPalette`, `EchoPaletteRgb` | **échogramme** (T14g) : image en indices d'un intervalle de temps d'une voie, rééchantillonnée à la taille demandée, fonds en traits fins ; palettes grise, ambre et nuit ; voir ci-dessous |
 
 Formats lus : `.sl2` et `.sl3`, par `SonarLog` seulement (`LogDepths` et `SideScan` s'appuient dessus depuis T14b).
@@ -201,6 +203,25 @@ post-traitement **9,6 niveaux** (sur 255, étirement du post-traitement), média
 ping en moyenne, 2,1 ms au plus ; Raspberry Pi estimé 2 à 8 fois plus lent par cœur (non mesuré). Tableau complet :
 tâche T19, « T19a ».
 
+## `LiveTiles` : tuiles de la mosaïque en direct (T19b)
+
+`MosaicBlockTiles(m, étirement, z, blocs, tuiles, emprise)` : tuiles du niveau `z` touchées par des blocs de 128 × 128
+pixels de la mosaïque (clés `SideScanMosaic::Key`, par exemple `LiveSideScan::TakeSettled(true)`), chacune
+**recalculée en entier** : image du rectangle de la mosaïque qui couvre la tuile, deux pixels de marge
+(`MosaicRegionToRaster`, niveaux par l'étirement donné), découpée par `libs/geo` `TileRaster8` (même règle que pour la
+mosaïque entière : point au centre du pixel arrondi au 1e-7°, le plus faible dans un pixel Web Mercator). Une tuile
+renvoyée à chaque changement est donc, à la fin, celle du GeoTIFF de la mosaïque finale avec cet étirement (essai
+`hydrobridge_sonar_live` : 0 pixel différent sur 126 tuiles). `emprise` (facultative) est étendue aux pixels
+renseignés lus : la grille (`MosaicGridOf`) et l'emprise des centres de pixels de `status.products` sans relire toute
+la mosaïque. `MosaicGridOf` : grille de l'image de `MosaicToRaster` sur une emprise et niveau natif (`GroundOf`, règle
+de l'import d'imagerie de BathyView).
+
+Utilisé par HydroBridge (`service::SonarLive`, mosaïque en direct sur relecture d'un journal) : étirement 2–98 % de
+`LiveSideScan::Stretch` figé quand 300 pings sont placés, niveau natif figé au même moment, au plus un envoi par
+seconde. Mesures (journal HydroSim du set T14d, ± 40 m, 5 pings/s, pas 0,10 m, PC, MSVC x64) : 1,1 ms par tuile pour
+le calcul, 2,7 ms pour la compression zlib (HydroBridge) ; 5,9 tuiles envoyées par seconde de levé (chaque tuile
+20 fois en moyenne pendant qu'elle se remplit) ; `LiveSideScan::Push` 0,5 ms par ping.
+
 ## Ce qui reste dans BathyView (et pourquoi)
 
 | Fonction | Raison |
@@ -259,6 +280,10 @@ navigation donnée, même repère, même pas) ; écarts chiffrés de l'égalisat
 95e centile, biais, corrélation ; plusieurs fenêtres) ; blocs réglés (contenu gardé tant qu'ils ne sont pas rendus de
 nouveau, tous rendus à la fin) ; temps par ping ; refus, ping sans navigation, cap tiré de la route.
 
+`tests/hydrobridge/test_sonar_live.cpp` (essai CTest `hydrobridge_sonar_live`, T19b) : `MosaicBlockTiles` et
+`MosaicRegionToRaster` à travers le service : tuiles reçues par le client de `libs/c2` (dernière version) = tuiles de
+`MosaicToRaster` + `TileRaster8` de la mosaïque finale, octet par octet ; mesures de délai et de débit.
+
 `tools/sonarlog_check.py` (essai CTest `sonar_sllib`) : `test_sonar --dump` écrit chaque trame lue par `SonarLog` ;
 l'outil compare chaque champ à **sllib** (lecteur Python de `hydrosim sonarlog`) sur les journaux de
 `tests/libs/data/sonar/` et sur des journaux écrits par les encodeurs de HydroSim (`.sl2` profils HDS et Elite,
@@ -270,4 +295,5 @@ trouvé : variable CMake `OPENBATHY_HYDROSIM`, sinon dossier `HydroSim` voisin d
 Plan et découpage : tâche T14, section « Plan ». En bref : lecteur unique `SonarLog` ping par ping (T14b, fait),
 recalage journal ↔ navigation (T14c, fait), mosaïque avec la navigation de HydroBridge (T14d, fait), tuiles `tiles` vers
 BathyView (T14e, fait), attributs de fond `bi`, `e1`, `e2` (T14f, fait), échogramme (T14g, fait), curseur partagé
-avec la carte de BathyView (T16, fait : `EchoNearestPosition`).
+avec la carte de BathyView (T16, fait : `EchoNearestPosition`). V3 (tâche T19) : mosaïque au fil des pings (T19a,
+fait), tuiles de la mosaïque en direct (T19b, fait : `LiveTiles`), puis Humminbird et Garmin (T19f).

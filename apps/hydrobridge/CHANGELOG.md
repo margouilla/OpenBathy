@@ -2,6 +2,16 @@
 
 ## Non publié
 
+### 2026-12-11 — mosaïque du sonar latéral en direct sur relecture d'un journal (T19b)
+
+- **`rejeu --servir --sonar <journal>`** : le journal d'écran (`.sl2`, `.sl3`) est relu ping par ping au rythme du
+  rejeu servi (`--vitesse` pour aller plus vite), chaque ping à son heure GNSS recalée et placé avec la navigation de
+  HydroBridge ; BathyView voit la mosaïque se construire (tuiles changées au plus une fois par seconde, lots de 64,
+  contraste figé sur les 300 premiers pings), puis la mosaïque de `sonar --mosaique`, si elle existe, la remplace.
+  Choix d'interface : A-VALIDER **Q57** (option appliquée en attendant, rien d'autre de visible).
+- Délai ping → BathyView 3,2 s en moyenne à 5 pings/s ; 5,9 tuiles/s (141 Kio/s) ; contrat C2 v0.21. Messages en
+  anglais et en russe. Essai `hydrobridge_sonar_live`.
+
 ### 2026-12-11 — V3 : plan (T19) et mosaïque au fil des pings (T19a)
 
 - Plan et découpage de la V3 (`docs/hydrobridge/taches/T19-v3.md`) ; questions à l'auteur A-VALIDER Q56.

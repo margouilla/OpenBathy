@@ -67,6 +67,23 @@ std::string StableUuid(const std::string& key) {
   return h.substr(0, 8) + "-" + h.substr(8, 4) + "-" + h.substr(12, 4) + "-" + h.substr(16, 4) + "-" + h.substr(20);
 }
 
+void BatchBounds(ImageryProduct::Batch& b, int level) {
+  bool first = true;
+  for (const auto& r : b.refs) {
+    double w = 0, e = 0, s = 0, n = 0;
+    geo::TileBounds(level, static_cast<int>(r.x), static_cast<int>(r.y), w, e, s, n);
+    if (first) {
+      b.bbox[0] = w, b.bbox[1] = s, b.bbox[2] = e, b.bbox[3] = n;
+      first = false;
+    } else {
+      b.bbox[0] = std::min(b.bbox[0], w);
+      b.bbox[1] = std::min(b.bbox[1], s);
+      b.bbox[2] = std::max(b.bbox[2], e);
+      b.bbox[3] = std::max(b.bbox[3], n);
+    }
+  }
+}
+
 bool BuildMosaicProduct(const geo::GeoRaster8& r, ImageryProduct& p, std::string& err) {
   const auto t0 = std::chrono::steady_clock::now();
   p.batches.clear();
@@ -93,7 +110,6 @@ bool BuildMosaicProduct(const geo::GeoRaster8& r, ImageryProduct& p, std::string
   for (size_t k = 0; k < tiles.size(); k += c2::kMaxTilesPerMessage) {
     ImageryProduct::Batch b;
     const size_t end = std::min(tiles.size(), k + c2::kMaxTilesPerMessage);
-    bool first = true;
     for (size_t t = k; t < end; ++t) {
       std::string z;
       if (!c2::CompressTile(tiles[t].px.data(), z)) {
@@ -103,18 +119,8 @@ bool BuildMosaicProduct(const geo::GeoRaster8& r, ImageryProduct& p, std::string
       p.bytes += z.size();
       b.refs.push_back({tiles[t].x, tiles[t].y, static_cast<int>(t - k) + 1});
       b.z.push_back(std::move(z));
-      double w = 0, e = 0, s = 0, n = 0;
-      geo::TileBounds(g.level, tiles[t].x, tiles[t].y, w, e, s, n);
-      if (first) {
-        b.bbox[0] = w, b.bbox[1] = s, b.bbox[2] = e, b.bbox[3] = n;
-        first = false;
-      } else {
-        b.bbox[0] = std::min(b.bbox[0], w);
-        b.bbox[1] = std::min(b.bbox[1], s);
-        b.bbox[2] = std::max(b.bbox[2], e);
-        b.bbox[3] = std::max(b.bbox[3], n);
-      }
     }
+    BatchBounds(b, g.level);
     p.batches.push_back(std::move(b));
   }
   i.tiles = static_cast<int64_t>(tiles.size());

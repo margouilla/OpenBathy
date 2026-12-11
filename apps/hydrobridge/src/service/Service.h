@@ -98,6 +98,23 @@ struct ServiceOptions {
   std::shared_ptr<const ReplayFeed> replay;
 };
 
+// Tuiles d'une mosaïque en direct (T19b) : dernière version des tuiles changées, compressées (c2::CompressTile)
+struct LiveTileZ {
+  int x = 0, y = 0;
+  std::string z;
+};
+struct LiveProductUpdate {
+  // description (status.products) : id, rev, level, grille, emprise, étirement, journal, t0, t1, simulé… ; seq et
+  // tiles sont tenus par le service
+  bathycore::c2::StatusProduct info;
+  std::vector<LiveTileZ> tiles;  // rangées par rangée puis colonne
+  bool final = false;            // dernier envoi : le produit ne changera plus
+};
+// Lots créés par un envoi : seq du premier et du dernier (0 : aucun)
+struct LiveProductResult {
+  int64_t firstSeq = 0, lastSeq = 0;
+};
+
 struct ServiceStats {
   uint64_t clients = 0;      // connexions WebSocket ouvertes
   uint64_t hellos = 0;
@@ -145,6 +162,14 @@ class Service {
   // nouveaux ou recalculés (`rev`) : tuiles poussées aux clients abonnés à « tiles » ; status envoyé
   bool setProducts(const std::string& session, std::vector<std::shared_ptr<const ImageryProduct>> list);
   std::vector<std::shared_ptr<const ImageryProduct>> products() const;
+  // Mosaïque en direct (T19b, A-VALIDER Q56 a 1, b 1) de la session `session` (celle du service, sinon refusé) :
+  // tuiles changées ajoutées en lots d'au plus c2::kMaxTilesPerMessage (un appel par seconde au plus : à l'appelant),
+  // poussées aussitôt aux clients abonnés à « tiles » (même en rejeu servi), `rev` fixe ; status au premier envoi, au
+  // dernier (`final`) et au plus toutes les statusMinNs quand l'emprise grandit. Un produit de setProducts de même
+  // identifiant (mosaïque de post-traitement) le remplace. false si refusé ou déjà final.
+  bool updateLiveProduct(const std::string& session, LiveProductUpdate u, LiveProductResult* r = nullptr);
+  // Rejeu servi : heure de réception rejouée atteinte (ns UTC) ; -1 sans rejeu servi en cours
+  int64_t replayClockNs() const;
   // Sondes des journaux d'écran de la session `session` (T14f, setSoundingSets ; celle du service, sinon refusé) :
   // remplacent les précédentes ; listées dans `status.streams`, servies par fetch / resume ; flux nouveaux poussés
   // aux clients abonnés à « soundings » (en rejeu servi : une fois la session rejouée) ; status envoyé

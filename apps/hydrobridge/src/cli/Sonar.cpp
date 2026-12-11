@@ -1068,4 +1068,97 @@ int RunSonar(const SonarCommand& cmd, const CliContext& c) {
   return code;
 }
 
+// ---------------------------------------------------------------- mosaïque en direct sur relecture (T19b)
+bool PrepareLiveSonar(const RawSessionInfo& s, const service::ReplayNavigationResult& rn, const std::string& logPath,
+                      const std::string& configPath, LiveSonarPrep& out, std::string& err) {
+  out = LiveSonarPrep();
+  sonar::SonarLog log;
+  sonar::LogPings lp;
+  if (!log.Open(logPath, err) || !log.BuildIndex(err) || !sonar::ReadLogPings(log, lp)) {
+    if (err.empty()) err = Tr("Journal sonar non reconnu (formats SL2 et SL3)");
+    return false;
+  }
+  const std::string name = bathycore::util::U8Path(logPath).filename().u8string();
+  const std::string logSha = bathycore::util::Sha256::OfFile(logPath);
+  if (logSha.empty()) {
+    err = Format(Tr("introuvable : {0}"), {logPath});
+    return false;
+  }
+  // recette « sonar » du journal dans le dossier de la session (celle de `sonar`) : recalage, bras de levier, pas
+  std::string stem = bathycore::util::U8Path(logPath).stem().u8string();
+  if (rn.simulated) stem += "_SIMULATION";
+  const std::string dir = s.files.empty() ? std::string()
+                                          : (bathycore::util::U8Path(s.files.front()).parent_path() / "sonar").u8string();
+  const std::string recipe = dir.empty() ? std::string() : (bathycore::util::U8Path(dir) / (stem + ".sonar.json")).u8string();
+  sonar::TimeAlignResult r;
+  sonar::TimeAlignOptions ro;
+  bathycore::util::Json j;
+  std::string rerr;
+  if (!recipe.empty() && bathycore::util::FileSize(recipe) >= 0 && LoadSonarRecipe(recipe, s.sessionId, logSha, r, ro, j, rerr)) {
+    out.recipe = recipe;
+  } else {
+    std::vector<sonar::RefNavPoint> nav;
+    std::vector<sonar::RefDepthSeries> depths;
+    SonarReferences(rn.nav, rn.soundings, rn.streams, s.sources, nav, depths);
+    r = sonar::AlignLogTime(lp, nav, depths, ro);
+    j = bathycore::util::Json();
+  }
+  out.alignment = r;
+  service::SonarLiveSetup& o = out.setup;
+  o.logPath = logPath;
+  o.logName = name;
+  o.productId = service::StableUuid("hydrobridge/mosaic/" + s.sessionId + "/" + logSha);  // celui de `sonar --mosaique`
+  o.simulated = rn.simulated;
+  o.hbNavigation = r.hbNavigation;
+  o.align = r;
+  if (r.hbNavigation) o.track = TrackOf(rn);
+  else out.warnings.push_back(Tr("recalage impossible : mosaïque placée avec la navigation du journal"));
+  // bras de levier : celui de la recette, sinon écran ou sondeur du registre (comme `sonar`)
+  double lever[3] = {0, 0, 0};
+  std::string source;
+  if (!out.recipe.empty() && service::SonarRecipeLever(j, lever, source)) {
+    out.leverSource = "recipe";
+  } else {
+    SonarCommand cmd;
+    cmd.configPath = configPath;
+    std::string from;
+    const std::vector<app::DisplaySetting> displays = DisplaysOf(cmd, s, from);
+    Transducer td;
+    if (!ChooseTransducer(cmd, s, displays, from, r, td, err)) return false;
+    for (int k = 0; k < 3; ++k) lever[k] = td.lever[static_cast<size_t>(k)];
+    out.leverSource = td.leverSource.empty() ? "none" : td.leverSource;
+    out.leverKey = td.leverKey;
+    if (td.leverSource.empty() && r.hbNavigation)
+      out.warnings.push_back(Tr("bras de levier du transducteur inconnu (--levier) : mosaïque placée au point de "
+                                "position GNSS"));
+  }
+  if (r.hbNavigation)
+    for (int k = 0; k < 3; ++k) o.live.lever[k] = lever[k];
+  for (int k = 0; k < 3; ++k) out.lever[static_cast<size_t>(k)] = o.live.lever[k];
+  // pas : celui de la mosaïque de post-traitement s'il y en a une (mêmes pixels), sinon automatique
+  if (j["mosaic"]["pixel_m"].type() == bathycore::util::Json::Number) o.live.pixel = j["mosaic"]["pixel_m"].num();
+  return true;
+}
+
+std::vector<std::string> LiveSonarLines(const LiveSonarPrep& p) {
+  std::vector<std::string> l;
+  const sonar::TimeAlignResult& r = p.alignment;
+  if (!p.recipe.empty()) l.push_back(Format(Tr("  recalage repris de la recette {0}"), {p.recipe}));
+  l.push_back(Format(Tr("  recalage : {0}"), {MethodText(r)}));
+  if (r.hbNavigation) {
+    if (r.driftKnown)
+      l.push_back(Format(Tr("  heure GNSS = heure du journal {0} s, dérive {1} ppm"),
+                         {Fixed(r.offsetS, "%+.3f"), Fixed(r.driftPpm, "%+.1f")}));
+    else
+      l.push_back(Format(Tr("  heure GNSS = heure du journal {0} s, dérive non mesurée"), {Fixed(r.offsetS, "%+.3f")}));
+    const std::string src = p.leverSource == "recipe" ? Tr("recette du journal") : SourceText(p.leverSource, p.leverKey, "--levier");
+    l.push_back(Format(Tr("  mosaïque : navigation de HydroBridge, bras de levier avant {0} m, tribord {1} m, bas {2} m ({3})"),
+                       {Meters(p.lever[0]), Meters(p.lever[1]), Meters(p.lever[2]), src}));
+  } else {
+    l.push_back(Tr("  mosaïque : navigation du journal"));
+  }
+  for (const auto& w : p.warnings) l.push_back(Format(Tr("  AVERTISSEMENT : {0}"), {w}));
+  return l;
+}
+
 }  // namespace hb::cli

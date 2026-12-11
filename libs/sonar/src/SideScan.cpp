@@ -725,9 +725,8 @@ bool LogNavigation::At(int64_t logUs, NavState& out) const {
 }
 
 // ------------------------------------------------------------------ image 8 bits (GeoTIFF)
-bool MosaicToRaster(const SideScanMosaic& m, const SideScanInfo& info, geo::GeoRaster8& r) {
-  r = geo::GeoRaster8();
-  if (m.blocks.empty() || !(m.pixel > 0)) return false;
+bool MosaicExtentOf(const SideScanMosaic& m, MosaicExtent& e) {
+  e = MosaicExtent();
   // emprise des pixels renseignés
   long long i0 = LLONG_MAX, i1 = LLONG_MIN, j0 = LLONG_MAX, j1 = LLONG_MIN;
   for (const auto& kv : m.blocks) {
@@ -741,32 +740,71 @@ bool MosaicToRaster(const SideScanMosaic& m, const SideScanInfo& info, geo::GeoR
       }
   }
   if (i0 > i1) return false;
+  e.any = true;
+  e.i0 = i0; e.i1 = i1; e.j0 = j0; e.j1 = j1;
+  return true;
+}
+
+void MosaicGridSteps(const SideScanMosaic& m, double& dLon, double& dLat) {
+  const double kx = kDegM * std::cos(m.lat0 * M_PI / 180.0);
+  dLon = m.pixel / kx;
+  dLat = m.pixel / kDegM;
+}
+
+bool MosaicRegionToRaster(const SideScanMosaic& m, const SideScanInfo& info, long long i0, long long i1, long long j0,
+                          long long j1, geo::GeoRaster8& r) {
+  r = geo::GeoRaster8();
+  if (!(m.pixel > 0) || i0 > i1 || j0 > j1) return false;
   const long long W = i1 - i0 + 1, H = j1 - j0 + 1;
   if (W > 200000 || H > 200000 || W * H > 400000000LL) return false;
-  const double kx = kDegM * std::cos(m.lat0 * M_PI / 180.0);
   r.width = (int)W;
   r.height = (int)H;
-  r.dLon = m.pixel / kx;
-  r.dLat = m.pixel / kDegM;
+  MosaicGridSteps(m, r.dLon, r.dLat);
   r.lonWest = m.lon0 + (double)i0 * r.dLon;            // bord ouest du pixel i0
   r.latNorth = m.lat0 + (double)(j1 + 1) * r.dLat;      // bord nord du pixel j1
   r.hasNoData = true;
   r.noData = 0;
   r.data.assign((size_t)(W * H), 0);
   const double lo = info.lo, span = info.hi > info.lo ? info.hi - info.lo : 1.0;
-  for (const auto& kv : m.blocks) {
-    const long long bi = (kv.first >> 32) - (1LL << 30), bj = (kv.first & 0xffffffffLL) - (1LL << 30);
-    for (int rr = 0; rr < SideScanMosaic::kB; ++rr)
+  const auto fill = [&](int64_t key, const SideScanMosaic::Block& b) {
+    const long long bi = (key >> 32) - (1LL << 30), bj = (key & 0xffffffffLL) - (1LL << 30);
+    for (int rr = 0; rr < SideScanMosaic::kB; ++rr) {
+      const long long j = bj * SideScanMosaic::kB + rr;
+      if (j < j0 || j > j1) continue;
       for (int c = 0; c < SideScanMosaic::kB; ++c) {
         const size_t k = (size_t)rr * SideScanMosaic::kB + c;
-        if (!kv.second.w[k]) continue;
-        const long long i = bi * SideScanMosaic::kB + c, j = bj * SideScanMosaic::kB + rr;
-        const double v = kv.second.sum[k] / (float)kv.second.w[k];
+        if (!b.w[k]) continue;
+        const long long i = bi * SideScanMosaic::kB + c;
+        if (i < i0 || i > i1) continue;
+        const double v = b.sum[k] / (float)b.w[k];
         const long long q = std::lround(1.0 + 254.0 * (v - lo) / span);
         r.data[(size_t)((j1 - j) * W + (i - i0))] = (uint8_t)std::min(255LL, std::max(1LL, q));
       }
+    }
+  };
+  const auto blk = [](long long i) {
+    return i >= 0 ? i / SideScanMosaic::kB : -((-i - 1) / SideScanMosaic::kB) - 1;
+  };
+  const long long bi0 = blk(i0), bi1 = blk(i1), bj0 = blk(j0), bj1 = blk(j1);
+  if ((bi1 - bi0 + 1) * (bj1 - bj0 + 1) > (long long)m.blocks.size()) {  // grande emprise : tous les blocs
+    for (const auto& kv : m.blocks) fill(kv.first, kv.second);
+  } else {
+    for (long long bj = bj0; bj <= bj1; ++bj)
+      for (long long bi = bi0; bi <= bi1; ++bi) {
+        const int64_t key = SideScanMosaic::Key(bi, bj);
+        auto it = m.blocks.find(key);
+        if (it != m.blocks.end()) fill(key, it->second);
+      }
   }
   return true;
+}
+
+bool MosaicToRaster(const SideScanMosaic& m, const SideScanInfo& info, geo::GeoRaster8& r) {
+  r = geo::GeoRaster8();
+  if (m.blocks.empty() || !(m.pixel > 0)) return false;
+  MosaicExtent e;
+  if (!MosaicExtentOf(m, e)) return false;
+  return MosaicRegionToRaster(m, info, e.i0, e.i1, e.j0, e.j1, r);
 }
 
 // ------------------------------------------------------------------ ping d'un journal pour la mosaïque au fil des pings (T19a)
