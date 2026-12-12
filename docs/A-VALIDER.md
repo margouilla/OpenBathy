@@ -2804,3 +2804,8 @@ connexion de plus, choisi dans la même liste) ; rien n'est encore fait des ping
   1. **Tel quel** (comme les phrases NMEA, qui portent déjà les identifiants des appareils).
   2. Les retirer à l'export d'une session partagée.
   Recommandation : 1.
+
+**Réponse de l'auteur (2026-12-12) à Q59** : oui aux recommandations — a 1 (noms et textes tels quels, ligne
+« Sonars non renvoyés » comprise), b 1 (transports proposés gardés), c 1 (démarrage de l'appareil plus tard, avec le
+matériel : rien n'est émis vers l'appareil d'ici là), d 1 (hypothèses de HydroSim sans réglage visible), e 1 (octets
+du sonar gardés tels quels dans un brut partagé). Tout était déjà appliqué : rien à changer.
