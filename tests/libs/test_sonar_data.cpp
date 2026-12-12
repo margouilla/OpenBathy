@@ -140,8 +140,8 @@ int TestT19d(const std::string& dir) {
     if (l[0] == '#') continue;
     const auto f = Split(l, '\t');
     CHECK(f.size() == 4 && files.count(f[1]));
-    idx[f[1]].push_back({std::atof(f[0].c_str()), std::strtoull(f[2].c_str(), nullptr, 10),
-                         std::strtoull(f[3].c_str(), nullptr, 10)});
+    idx[f[1]].push_back({std::atof(f[0].c_str()), static_cast<size_t>(std::strtoull(f[2].c_str(), nullptr, 10)),
+                         static_cast<size_t>(std::strtoull(f[3].c_str(), nullptr, 10))});
   }
   for (const auto& f : files) {
     const auto& v = idx[f.first];
