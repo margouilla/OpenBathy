@@ -2884,3 +2884,10 @@ Essais faits dans le cloud sur les seules données préparées du dépôt (`test
      du Ping 1D atteint le 2ᵉ écho et qui a des pings sans fond (à faire avec HydroSim, en local).
   2. Garder les données telles quelles.
   Recommandation : 1 (demande à HydroSim si le set ne permet pas de pings sans fond).
+
+**Réponse de l'auteur (2026-12-12) à Q60** : oui aux recommandations — a 1 (échogramme en direct dans la page tel
+quel), b 1 (32 Mio par connexion, rien d'écrit), c 1 (confiance non utilisée tant qu'un appareil réel n'a pas montré
+de distances fausses), d 1 (attributs bruts, `e2` inconnu hors de portée), e 1 (mosaïque de l'Omniscan telle quelle ;
+post-traitement du brut à décider plus tard), f 1 (`cursor_at` dans les pings en direct plus tard), g 1 (données de
+T19d à refaire avec HydroSim, en local : fenêtre plus longue, portée du Ping 1D qui atteint le 2ᵉ écho, pings sans
+fond). Tout était déjà appliqué : rien à changer dans le code.
