@@ -1,7 +1,7 @@
 # Documents de conception de HydroBridge
 
 Repris de `HydroBridge_pi` le 2026-11-28. La référence commune est désormais
-[`../architecture.md`](../architecture.md) (OpenBathy v0.1) ; ces documents restent valables pour le détail de
+[`../architecture.md`](../architecture.md) (OpenBathy v0.2) ; ces documents restent valables pour le détail de
 HydroBridge sauf là où l'architecture les remplace (application autonome et non plugin, transport réseau des
 sondes, BathyView seul écrivain de la base). L'ancienne architecture générale est dans
 [`../archives/`](../archives/OpenCPN-architecture-generale.md).
