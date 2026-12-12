@@ -761,6 +761,71 @@ int TestEchogram(const fs::path& dir) {
   bad = rq;
   bad.channel = 5;
   CHECK(!RenderEchogram(log, bad, ib, err));
+  // ---- échogramme en direct (T19d) : mêmes pings donnés un par un → même image que le journal (une seule fonction
+  // de rendu, RenderEchogramPings), mêmes voies ; mémoire bornée (plus anciens oubliés), pings plus anciens refusés
+  {
+    LiveEchogram le;
+    for (uint32_t k : log.ChannelFrames(0)) {
+      const SonarFrame& fr = log.Frames()[k];
+      LiveEchoPing p;
+      p.tUs = EchoTimeUs(log, fr);
+      p.chan = fr.chan;
+      p.upperM = fr.UpperM();
+      p.lowerM = fr.LowerM();
+      p.deviceM = fr.DepthM();
+      p.fKHz = fr.FreqKHz();
+      const uint8_t* sp = log.Samples(fr);
+      CHECK(sp);
+      p.samples.assign(sp, sp + fr.samples);
+      CHECK(le.Push(p));
+    }
+    const std::vector<EchoChannelInfo> lc = le.Channels();
+    CHECK(lc.size() == 1 && lc[0].channel == 0 && lc[0].chan == 0 && lc[0].pings == 200);
+    CHECK(lc[0].t0Us == chs[0].t0Us && lc[0].t1Us == chs[0].t1Us && std::fabs(lc[0].pingS - chs[0].pingS) < 1e-9);
+    CHECK(lc[0].topM == chs[0].topM && lc[0].bottomM == chs[0].bottomM && lc[0].samples == chs[0].samples);
+    CHECK(std::fabs(lc[0].fKHz - chs[0].fKHz) < 1e-9 && le.Pings() == 200 && le.Bytes() == 200u * 1024u);
+    EchogramImage li, lz;
+    CHECK(le.Render(rq, li, err) && li.px == im.px && li.columns == im.columns && li.pingsRead == im.pingsRead);
+    CHECK(li.deviceLine == im.deviceLine && li.pickLine == im.pickLine);
+    CHECK(le.Render(z, lz, err) && lz.px == iz.px);
+    const LiveEchoPing* np = le.Nearest(0, chs[0].t0Us + 3 * 300000LL + 100000);
+    CHECK(np && np->tUs == chs[0].t0Us + 3 * 300000LL && !le.Nearest(2, chs[0].t0Us));
+    EchogramRequest b2 = rq;
+    b2.channel = 2;
+    CHECK(!le.Render(b2, li, err) && !err.empty());
+    // ping plus ancien que le dernier, sans échantillon, d'échelle invalide : refusés
+    LiveEchoPing old = *le.Nearest(0, chs[0].t0Us);
+    CHECK(!le.Push(old) && le.Refused() == 1);
+    LiveEchoPing empty;
+    empty.tUs = chs[0].t1Us + 1;
+    CHECK(!le.Push(empty));
+    LiveEchoPing flat = old;
+    flat.tUs = chs[0].t1Us + 1;
+    flat.lowerM = flat.upperM;
+    CHECK(!le.Push(flat) && le.Refused() == 3);
+    // mémoire : 50 pings de 1024 échantillons, plus anciens oubliés ; une deuxième voie garde au moins son ping
+    LiveEchogram small(50 * 1024);
+    for (uint32_t k : log.ChannelFrames(0)) {
+      const SonarFrame& fr = log.Frames()[k];
+      LiveEchoPing p;
+      p.tUs = EchoTimeUs(log, fr);
+      p.upperM = fr.UpperM();
+      p.lowerM = fr.LowerM();
+      p.samples.assign(1024, 100);
+      CHECK(small.Push(p));
+    }
+    CHECK(small.Pings() == 50 && small.Dropped() == 150 && small.Bytes() == 50u * 1024u);
+    CHECK(small.Channels()[0].t0Us == chs[0].t1Us - 49 * 300000LL);
+    LiveEchoPing big;
+    big.tUs = chs[0].t1Us + 1;
+    big.chan = 5;
+    big.upperM = -40;
+    big.lowerM = 40;
+    big.samples.assign(60 * 1024, 50);  // plus grand que la mémoire : gardé seul dans sa voie
+    CHECK(small.Push(big) && small.Channels().size() == 2 && small.Nearest(5, 0) && small.Nearest(0, 0));
+    std::printf("échogramme en direct : image identique au journal, voies, mémoire (%llu pings oubliés) : OK\n",
+                (unsigned long long)small.Dropped());
+  }
   // ping le plus proche
   CHECK(EchoNearestFrame(log, 0, chs[0].t0Us + 3 * 300000LL + 100000) == (long long)log.ChannelFrames(0)[3]);
   CHECK(EchoNearestFrame(log, 0, chs[0].t0Us - 1000000000LL) == (long long)log.ChannelFrames(0)[0]);

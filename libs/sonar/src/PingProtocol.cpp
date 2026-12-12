@@ -569,4 +569,16 @@ void PingStream::Flush(const PingDecoder::Sinks& out, const PingFramer::Sink& pi
   decoder_.Flush(out);
 }
 
+void EchoBottom(const PingEcho& e, const BottomOptions& o, BottomPing& out) {
+  out = BottomPing();
+  if (!e.samples.empty()) {
+    PingBottom(e.samples.data(), static_cast<int>(e.samples.size()), e.upperM, e.lowerM, e.distanceM, false, o, out);
+  } else {
+    out.status = std::isfinite(e.distanceM) && e.distanceM > 0 ? BottomStatus::kNoSamples : BottomStatus::kNoDepth;
+  }
+  out.chan = e.chan;
+  out.fKHz = e.fKHz;
+  out.deviceM = e.distanceM;
+}
+
 }  // namespace bathycore::sonar

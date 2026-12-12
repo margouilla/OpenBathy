@@ -56,6 +56,8 @@
 
 namespace hb::service {
 
+class OpenSonar;
+
 // Phrases d'une session lue dans un brut : connexion (indice dans `sources`), heure de réception (ns UTC), phrase ;
 // `f` rend false pour arrêter
 using ReplaySink = std::function<bool(int conn, int64_t utcNs, std::string_view sentence)>;
@@ -170,6 +172,9 @@ class Service {
   bool updateLiveProduct(const std::string& session, LiveProductUpdate u, LiveProductResult* r = nullptr);
   // Rejeu servi : heure de réception rejouée atteinte (ns UTC) ; -1 sans rejeu servi en cours
   int64_t replayClockNs() const;
+  // Sonars au protocole Ping de la session en cours ou de la dernière (T19d : échogramme et mosaïque en direct) ;
+  // nul si elle n'en a pas
+  std::shared_ptr<OpenSonar> openSonar() const;
   // Sondes des journaux d'écran de la session `session` (T14f, setSoundingSets ; celle du service, sinon refusé) :
   // remplacent les précédentes ; listées dans `status.streams`, servies par fetch / resume ; flux nouveaux poussés
   // aux clients abonnés à « soundings » (en rejeu servi : une fois la session rejouée) ; status envoyé
@@ -210,7 +215,8 @@ class Service {
 // Identifiant de la recette « direct » (empreinte de sa description) et sa description JSON
 // 0.2 : corrections navire (T08) ; 0.3 : NMEA 2000 (T09) ; 0.4 : horloge et latences (T10) ; 0.5 : écart
 // d'interpolation selon la cadence de la source (T10b) ; 0.6 : qualité GNSS et estime (T11a) ; 0.7 : thu (T11b)
-constexpr const char* kDirectRecipeVersion = "0.11";
+// 0.12 : sonars au protocole Ping, sondes du Ping 1D avec bi, e1, e2 (T19d)
+constexpr const char* kDirectRecipeVersion = "0.12";
 std::string DirectRecipeJson(const process::RecipeOptions& o);
 std::string DirectRecipeId(const process::RecipeOptions& o);
 

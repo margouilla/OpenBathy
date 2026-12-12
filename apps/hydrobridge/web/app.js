@@ -968,9 +968,14 @@
   // Curseur partagé avec la carte de BathyView (T16, A-VALIDER Q53) : un curseur demandé depuis la carte (origin
   // « map ») est suivi (journal choisi, vue centrée sur le ping) si l'onglet est ouvert, sinon gardé pour sa prochaine
   // ouverture ; les curseurs posés dans d'autres pages sont ignorés.
+  // Sonars ouverts en direct (T19d, A-VALIDER Q60, provisoire) : journaux « live:<connexion> » de l'enregistrement en
+  // cours, en tête de la liste ; voies relues chaque seconde ; vue des 60 dernières secondes qui suit le dernier ping
+  // tant que son bord droit est au bout (glisser vers le passé arrête le suivi, revenir au bout le reprend).
+  const ECHO_LIVE_SPAN = 60e6;
   const echo = { sessions: [], session: '', logs: [], log: '', info: null, t0: 0, t1: 0, msg: '', loaded: false,
                  pal: load(ECHO_PAL_KEY) === 'gray' ? 'gray' : 'amber', lines: true, cursor: null, bands: [],
-                 timer: null, built: false, opened: false, mapCursor: null, follow: null };
+                 timer: null, built: false, opened: false, mapCursor: null, follow: null,
+                 live: [], liveTimer: null, liveBusy: false };
 
   function echoChanName(c) {
     return { 0: T('Primaire'), 1: T('Secondaire'), 2: T('DownScan'), 3: T('Latéral bâbord'), 4: T('Latéral tribord'),
@@ -979,7 +984,8 @@
   function echoMethod(a) {
     if (!a) return '';
     const m = { depth: F(T('profondeurs du sondeur {0}'), a.source || '?'), track: T('route (positions du journal)'),
-                log_time: T('heure du journal'), forced: T('décalage imposé (--decalage)') }[a.method];
+                log_time: T('heure du journal'), forced: T('décalage imposé (--decalage)'),
+                live: T('en direct (heure GNSS de HydroBridge)') }[a.method];
     return m ? m : T('aucun, navigation du journal');
   }
   // heure GNSS d'une heure du journal (recalage linéaire, bouts donnés par le service) ; null sans recalage
@@ -1017,12 +1023,13 @@
       echo.loaded = true;
       echo.sessions = r.sessions || [];
       echo.session = r.session || '';
-      echo.logs = r.logs || [];
+      echo.live = r.live || [];
+      echo.logs = echo.live.concat(r.logs || []);
       echo.msg = '';
       if (echo.follow && (echo.follow.session !== echo.session || !echo.logs.some((l) => l.id === echo.follow.log && l.found)))
         echo.follow = null;
       const keep = echo.logs.find((l) => l.id === echo.log && l.found);
-      const first = echo.logs.find((l) => l.found);
+      const first = echo.logs.find((l) => l.found);  // sonar en direct d'abord
       if (!keep) echo.info = null;
       echo.built = false;
       echoRender();
@@ -1032,21 +1039,59 @@
   }
   function echoSelect(id, keepView) {
     echo.log = id;
+    clearInterval(echo.liveTimer);
+    echo.liveTimer = null;
     call('sonar_log', { session: echo.session, log: id }).then((r) => {
       if (r.type !== 'sonar_log') { echo.info = null; echo.msg = r.message || ''; echo.built = false; echoRender(); return; }
       const same = keepView && echo.info && echo.info.log === r.log;
       echo.info = r;
       echo.msg = '';
       if (!same) {
-        // vue de départ : tout le journal jusqu'à 5 min, sinon ses 5 premières minutes
-        echo.t0 = r.t0_us;
-        echo.t1 = Math.min(r.t1_us, r.t0_us + 300e6);
+        if (r.live) {  // sonar en direct : 60 dernières secondes
+          echo.t1 = r.t1_us;
+          echo.t0 = r.t1_us - ECHO_LIVE_SPAN;
+        } else {  // vue de départ : tout le journal jusqu'à 5 min, sinon ses 5 premières minutes
+          echo.t0 = r.t0_us;
+          echo.t1 = Math.min(r.t1_us, r.t0_us + 300e6);
+        }
         if (echo.t1 <= echo.t0) echo.t1 = echo.t0 + 1e6;
         echo.cursor = null;
       }
+      if (r.live) echo.liveTimer = setInterval(echoLiveTick, 1000);
       echo.built = false;
       echoRender();
       if (echo.follow && echo.follow.log === r.log) { const f = echo.follow; echo.follow = null; echoApply(f); }
+    });
+  }
+
+  // Sonar en direct : voies relues ; vue décalée jusqu'au dernier ping si son bord droit était au bout
+  function echoLiveTick() {
+    if (tab !== 'echogram' || !connected || !echo.info || !echo.info.live || echo.liveBusy) return;
+    const log = echo.info.log;
+    echo.liveBusy = true;
+    call('sonar_log', { session: echo.session, log }).then((r) => {
+      echo.liveBusy = false;
+      if (!echo.info || echo.info.log !== log) return;
+      if (r.type !== 'sonar_log') {  // enregistrement arrêté : plus de pings en mémoire
+        clearInterval(echo.liveTimer);
+        echo.liveTimer = null;
+        echo.msg = r.message || '';
+        echo.built = false;
+        echoRender();
+        return;
+      }
+      const old = echo.info;
+      const span = echo.t1 - echo.t0;
+      const atEnd = echo.t1 >= old.t1_us - Math.max(span * 0.02, 1e6);
+      const key = (i) => i.channels.map((c) => c.channel + ':' + c.top_m + ':' + c.bottom_m).join(',');
+      const rebuild = key(old) !== key(r);
+      echo.info = r;
+      if (atEnd || !old.channels.length) {
+        echo.t1 = r.t1_us;
+        echo.t0 = r.t1_us - (old.channels.length ? span : ECHO_LIVE_SPAN);
+      }
+      if (rebuild) { echo.built = false; echoRender(); }
+      else { echoInfoText(); echoDraw(false); }
     });
   }
 
@@ -1092,7 +1137,8 @@
     sess.value = echo.session;
     sess.addEventListener('change', () => { echo.session = sess.value; echo.log = ''; echo.info = null; echoOpen(); });
     const logs = el('select', { title: T('Journal') }, echo.logs.map((l) =>
-      el('option', { value: l.id, disabled: !l.found }, l.file + (l.simulated ? ' · ' + T('SIMULATION') : '') +
+      el('option', { value: l.id, disabled: !l.found }, l.file + (l.live ? ' · ' + T('en direct') : '') +
+         (l.simulated ? ' · ' + T('SIMULATION') : '') +
          (l.found ? '' : ' · ' + T('introuvable')))));
     logs.value = echo.log;
     logs.addEventListener('change', () => echoSelect(logs.value, false));
@@ -1108,10 +1154,12 @@
       lbl(T('Palette'), pal), lbl(lines, T("Fonds (écran : trait plein ; lu sur l'image : pointillé)")),
       el('button', { type: 'button', onclick: echoOpen }, T('Actualiser'))));
     if (!echo.loaded) parts.push(el('p', { class: 'muted' }, '…'));
-    else if (!echo.sessions.length)
+    else if (!echo.sessions.length && !echo.live.length)
       parts.push(el('p', { class: 'muted' }, T('Aucun journal relu : lancer « hydrobridge sonar <session> <journal> » sur cette machine.')));
     if (echo.msg) parts.push(el('p', { class: 'errors' }, echo.msg));
     echo.bands = [];
+    if (echo.info && echo.info.live && !echo.info.channels.length)
+      parts.push(el('p', { class: 'muted' }, T('En attente des pings du sonar…')));
     if (echo.info) {
       parts.push(el('p', { id: 'echoAlign', class: 'muted' }));
       const bands = el('div', { class: 'bands' });
@@ -1150,6 +1198,11 @@
     if (al && al.hb_navigation && al.u95_s !== null) t += ' · ± ' + fixedFmt(al.u95_s, 3) + ' s (95 %)';
     if (al && !al.hb_navigation) t += ' · ' + T('heures et positions du journal');
     t += ' · ' + F(T('durée {0}'), durFmt(echo.info.t1_us - echo.info.t0_us));
+    if (echo.info.live) {
+      t += ' · ' + F(T('{0} pings reçus'), echo.info.pings);
+      if (echo.info.no_nav) t += ' · ' + F(T('{0} sans navigation'), echo.info.no_nav);
+      if (echo.info.dropped) t += ' · ' + F(T('{0} oubliés (mémoire)'), echo.info.dropped);
+    }
     a.textContent = t;
   }
 
@@ -1328,7 +1381,7 @@
     const r = c.info;
     if (!r) { box.replaceChildren(el('span', { class: 'muted' }, '…')); return; }
     const rows = [];
-    rows.push([T('Heure'), r.t_gnss_us !== null ? utcFmt(r.t_gnss_us, true) + ' UTC ' + T('(GNSS, recalée)')
+    rows.push([T('Heure'), r.t_gnss_us !== null ? utcFmt(r.t_gnss_us, true) + ' UTC ' + (r.alignment === 'live' ? T('(GNSS)') : T('(GNSS, recalée)'))
       : echoTimeText(r.t_log_us, true)]);
     const p = r.position;
     let pos = '—';
@@ -1348,7 +1401,7 @@
     }
     rows.push([T('Fréquence'), r.f_khz !== null ? numFmt(r.f_khz) + ' ' + T('kHz') : '—']);
     rows.push([T('Portée'), numFmt(r.upper_m, 1) + ' → ' + numFmt(r.lower_m, 1) + ' m · ' + F(T('{0} échantillons'), r.samples)]);
-    rows.push([T('Ping'), echoChanName(r.chan) + ' · n° ' + r.ping]);
+    rows.push([T('Ping'), echoChanName(r.chan) + (r.ping >= 0 ? ' · n° ' + r.ping : '')]);
     if (r.origin === 'map' && r.distance_m !== undefined)
       rows.push([T('Carte'), F(T('ping le plus proche du point choisi dans BathyView, à {0} m'), numFmt(r.distance_m, 1))]);
     const clear = el('button', { type: 'button', onclick: () => {

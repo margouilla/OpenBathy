@@ -2809,3 +2809,85 @@ connexion de plus, choisi dans la même liste) ; rien n'est encore fait des ping
 « Sonars non renvoyés » comprise), b 1 (transports proposés gardés), c 1 (démarrage de l'appareil plus tard, avec le
 matériel : rien n'est émis vers l'appareil d'ici là), d 1 (hypothèses de HydroSim sans réglage visible), e 1 (octets
 du sonar gardés tels quels dans un brut partagé). Tout était déjà appliqué : rien à changer.
+
+## Q60 — 2026-12-12 — T19d : sonars ouverts en direct, page et réglages (§ 6.2, points 1, 2 et 4)
+
+Contexte : T19d fait (branche `t19d`) : sondes du Ping 1D avec attributs, mosaïque en direct de l'Omniscan,
+échogramme en direct dans l'onglet « Échogramme », en direct comme en rejeu servi (recette « direct » 0.12).
+Essais faits dans le cloud sur les seules données préparées du dépôt (`tests/libs/data/sonar/t19d`,
+`hydrobridge_open_sonar`) ; Q59 a reçu sa réponse (a 1 … e 1). Tout ce qui suit est **appliqué en attendant**
+(provisoire) et se change sans toucher au calcul.
+
+**a) Échogramme en direct dans la page.** Liste « Journal » de l'onglet : les sonars de l'enregistrement en cours en
+  tête (« ping1d · en direct », « omniscan · en direct », « · SIMULATION » au besoin), choisis d'office à
+  l'ouverture de l'onglet ; vue des 60 dernières secondes, voies relues chaque seconde ; la vue suit le dernier ping
+  tant que son bord droit est au bout (reculer arrête le suivi, revenir au bout le reprend) ; ligne d'état :
+  « Recalage : en direct (heure GNSS de HydroBridge) · durée … · {n} pings reçus · {n} sans navigation · {n} oubliés
+  (mémoire) » ; « En attente des pings du sonar… » tant qu'aucun ping n'est arrivé ; curseur : « Heure … UTC
+  (GNSS) », position du transducteur, profondeur de l'appareil et fond lu sur l'image (Ping 1D), sans numéro de
+  ping ; le curseur posé est montré sur la carte de BathyView comme celui d'un journal relu (`alignment` « live »,
+  `ping` −1 : contrat C2 v0.22). Les entrées disparaissent à la fin de l'enregistrement.
+  1. **Tel quel.**
+  2. Onglet ou bouton « Direct » à part, journaux relus seuls dans la liste.
+  3. Autre durée de vue (30 s, 2 min) ou pas de suivi automatique.
+  Recommandation : 1 (même écran que les journaux relus ; ce qui n'a pas pu être vu à l'œil dans le cloud : voir
+  « À faire en local » de la demande de fusion).
+
+**b) Mémoire de l'échogramme en direct.** 32 Mio d'échantillons par connexion (Ping 1D : environ 4 h 30 à 10 pings/s
+  et 200 points ; Omniscan : environ 2 h 15 à 5 pings/s et 800 points), les plus anciens oubliés ; rien n'est écrit
+  (le brut garde toutes les trames : un rejeu servi refait l'échogramme) ; perdu à l'arrêt de l'enregistrement.
+  1. **Tel quel.**
+  2. Taille réglable dans `hydrobridge.json`.
+  3. Échogramme du direct relisible après l'arrêt (relecture du brut de la session).
+  Recommandation : 1 (3 plus tard si le besoin apparaît).
+
+**c) Sondes du Ping 1D.** Flux « Sondeur <connexion> (Ping 1D, <transport>) », voie 0, 115 kHz ; immersion, décalage
+  et latence réglés dans « sounders » sous le **nom de la connexion** (clé), comme un sondeur NMEA sous son émetteur ;
+  sonde = distance de l'appareil + immersion (pilonnement non compensé, comme les autres sondeurs) ; distance 0
+  (fond non trouvé) : ni sonde ni attribut ; **confiance de l'appareil non utilisée** (toute distance > 0 gardée,
+  notée « confidence: unused » dans la recette).
+  1. **Tel quel.**
+  2. Seuil de confiance (par exemple 50 % : sonde « douteuse » en dessous), réglable.
+  Recommandation : 1 tant qu'un appareil réel n'a pas montré de distances fausses à confiance faible (les données de
+  HydroSim n'en ont pas : 13 pings aberrants sur 1 550, tous à confiance 100 %).
+
+**d) Attributs du fond en direct.** `bi`, `e1`, `e2` de chaque ping calculés comme en post-traitement (PingBottom,
+  T14f) mais **bruts** : la normalisation de T14f demande toute la voie (pente sur la session), impossible en direct
+  (noté `normalize: false` dans la recette). `e2` (2ᵉ écho, au double de la profondeur) est le plus souvent inconnu :
+  la portée automatique du Ping 1D (24,4 m pour 15 m d'eau dans les données) ne l'atteint pas.
+  1. **Tel quel** (valeurs brutes, `e2` inconnu quand il est hors de portée).
+  2. Normalisation glissante (sur les N derniers pings) : valeurs qui changent au cours du levé.
+  Recommandation : 1.
+
+**e) Mosaïque en direct de l'Omniscan.** Mêmes règles que la mosaïque en direct de T19b (Q56 a 1, b 1 : étirement
+  figé après 300 pings placés, au plus un envoi par seconde, `final` à l'arrêt de l'enregistrement) ; produit
+  `mosaic`, journal = nom de la connexion, voie 5, 450 kHz ; identifiant stable (session + connexion) ; bras de levier
+  = décalage réglé pour la connexion dans « sounders » (une immersion y est exigée par le format, sans usage ici) ;
+  pings sans navigation : échogramme seulement. Aucune mosaïque de post-traitement ne la remplace (pas de journal).
+  1. **Tel quel.**
+  2. Mosaïque de post-traitement du brut (`sonar --mosaique` sur une connexion du brut) : tâche à part.
+  Recommandation : 1 (2 à décider plus tard).
+
+**f) Curseur demandé depuis la carte (`cursor_at`).** Cherché parmi les journaux relus seulement, pas dans les pings
+  en direct.
+  1. **Plus tard**, après l'essai à l'œil de l'échogramme en direct.
+  2. Maintenant (route des pings en direct gardée en mémoire).
+  Recommandation : 1.
+
+**g) Données d'essai manquantes pour juger** (rien n'a été inventé) :
+  - cibles : seule `epave_A` a assez d'échos dans la fenêtre (78) ; `roche_B` (4 pings) et `bloc_C` (2) donnent une
+    tache trop petite : leurs écarts sont affichés, pas jugés ;
+  - `e2` : 2 pings sur 1 550 seulement (portée de l'appareil), valeur non jugée ;
+  - aucun ping « sans fond » (distance 0) ni appareil réel (trames de `device_information`, confiance faible) ;
+  - pas de vérité des attributs (`bi`, `e1`) pour le Ping 1D : présence et calcul seulement.
+  1. **Refaire les données** avec `tools/make_t19d_data.py` sur une fenêtre plus longue et un set dont la portée
+     du Ping 1D atteint le 2ᵉ écho et qui a des pings sans fond (à faire avec HydroSim, en local).
+  2. Garder les données telles quelles.
+  Recommandation : 1 (demande à HydroSim si le set ne permet pas de pings sans fond).
+
+**Réponse de l'auteur (2026-12-12) à Q60** : oui aux recommandations — a 1 (échogramme en direct dans la page tel
+quel), b 1 (32 Mio par connexion, rien d'écrit), c 1 (confiance non utilisée tant qu'un appareil réel n'a pas montré
+de distances fausses), d 1 (attributs bruts, `e2` inconnu hors de portée), e 1 (mosaïque de l'Omniscan telle quelle ;
+post-traitement du brut à décider plus tard), f 1 (`cursor_at` dans les pings en direct plus tard), g 1 (données de
+T19d à refaire avec HydroSim, en local : fenêtre plus longue, portée du Ping 1D qui atteint le 2ᵉ écho, pings sans
+fond). Tout était déjà appliqué : rien à changer dans le code.

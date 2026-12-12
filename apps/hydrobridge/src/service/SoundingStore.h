@@ -96,13 +96,23 @@ class SoundingStore {
   bool writeBatch(int stream, std::vector<bathycore::model::Sounding>& s, int64_t now, std::string& out,
                   std::string& err);
   bool newFile(std::string& err);
+  // Champs des messages d'un flux : fix, thu, tvu ; plus bi, e1, e2, f_khz, chan pour un flux à attributs (Ping 1D)
+  uint32_t maskOf(int stream) const;
+  static constexpr uint32_t kBaseMask =
+      bathycore::model::mask::kFix | bathycore::model::mask::kThu | bathycore::model::mask::kTvu;
+  struct StreamInfo {
+    std::string sensor;
+    uint8_t chan = 255;
+    uint16_t fKHz = 0;
+    bool attributes = false;
+  };
 
   StoreOptions o_;
   bathycore::model::HbjWriter w_;
   std::string base_;  // chemin du premier fichier, sans « .hbj »
   std::vector<std::string> files_;
-  std::map<int, std::string> streamSensor_;  // flux décrits dans l'entête du fichier en cours
-  std::map<int, std::string> known_;         // tous les flux connus (capteur)
+  std::map<int, StreamInfo> streamSensor_;  // flux décrits dans l'entête du fichier en cours
+  std::map<int, StreamInfo> known_;         // tous les flux connus (capteur, voie, fréquence, attributs)
   std::map<int, Open> open_;
   std::map<int, std::vector<Batch>> batches_;  // par flux ; indice = seq − 1
   uint64_t records_ = 0;
