@@ -2809,3 +2809,62 @@ connexion de plus, choisi dans la même liste) ; rien n'est encore fait des ping
 « Sonars non renvoyés » comprise), b 1 (transports proposés gardés), c 1 (démarrage de l'appareil plus tard, avec le
 matériel : rien n'est émis vers l'appareil d'ici là), d 1 (hypothèses de HydroSim sans réglage visible), e 1 (octets
 du sonar gardés tels quels dans un brut partagé). Tout était déjà appliqué : rien à changer.
+
+## Q61 — 2026-12-12 — T19g : journaux XTF et EdgeTech JSF, textes, import dans BathyView, choix de lecture (§ 6.2, points 1 et 4)
+
+T19g est fait dans le cloud (branche `t19g`, tâche T19, « T19g ») : `libs/sonar` lit les journaux **XTF** et
+**EdgeTech JSF** derrière la même interface que les `.sl2` ; `hydrobridge sonar` (recalage par la route,
+`--mosaique`) les accepte sans changement de code. **Rien de visible n'a été changé** en dehors des messages
+nouveaux des journaux abîmés (« Journal XTF illisible : … », « paquet à l'octet … : … », etc., anglais et russe,
+comme en T19f). Effet de bord : dans BathyView, un `.xtf` ou un `.jsf` choisi avec « Tous les fichiers » dans l'import
+d'imagerie s'importe déjà en mosaïque (la bibliothèque le reconnaît).
+
+**a) Textes de HydroBridge.** Le message « Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD) »,
+  l'aide de `hydrobridge sonar` (« <journal .sl2 | .sl3 | .DAT | .RSD> », liste des journaux) et celle de
+  `rejeu --sonar` ne citent pas ces formats. La page « Écrans » parle du transducteur d'un **écran** : un XTF ou un
+  JSF vient d'un sonar de levé, sans écran du registre (bras de levier par `--levier`).
+  1. **Étendre** : « (formats SL2, SL3, Humminbird, Garmin RSD, XTF, EdgeTech JSF) » ; aides « … , Garmin .RSD ;
+     sonar latéral XTF, EdgeTech .JSF » ; page « Écrans » inchangée ; anglais, russe.
+  2. Tel quel (formats lus sans être annoncés).
+  Recommandation : 1.
+
+**b) Import dans BathyView.**
+  1. **Imagerie** : filtres « Imagerie » et « Journaux de sondeur » étendus à `*.xtf;*.jsf`, bulle d'aide « …,
+     sonar latéral XTF et EdgeTech JSF » ; **pas d'import en traces** (bathymétrie) : ces fichiers ne donnent que la
+     hauteur du poisson au-dessus du fond, pas une profondeur.
+  2. Imagerie et traces (la « profondeur » serait la hauteur au-dessus du fond : fausse pour un poisson remorqué).
+  3. Rien (import par « Tous les fichiers » seulement).
+  Recommandation : 1.
+
+**c) Paire latérale montrée en voie 5.** Un XTF ou un JSF peut porter deux fréquences (ex. 300 et 900 kHz). La
+  voie 5 (mosaïque, recalage, échogramme par défaut) prend la paire de **plus basse fréquence** (plus de portée,
+  comme le 455 kHz des écrans) ; l'autre paire est lue en voie 500 (échogramme seulement).
+  1. **Plus basse fréquence** (appliqué).
+  2. Plus haute fréquence (plus fin, moins loin).
+  3. Option `--frequence` de `hydrobridge sonar` (texte nouveau).
+  Recommandation : 1, et 3 le jour où un utilisateur le demande.
+
+**d) Niveaux des échantillons de 2 ou 4 octets.** Ramenés à 8 bits (comme les `.sl2`) par une échelle
+  logarithmique (6 dB = 16 niveaux) et une référence automatique (les 0,5 % d'échos les plus forts des premiers pings
+  à 240). La mosaïque est ensuite égalisée comme toujours.
+  1. **Tel quel**, sans réglage visible (la bibliothèque sait fixer la référence).
+  2. Option de réglage du gain (texte nouveau).
+  Recommandation : 1.
+
+**e) Poisson remorqué.** La position lue est celle du capteur si le fichier la donne (sinon celle du navire) ; le
+  « layback », l'immersion et la longueur de câble ne sont pas utilisés ; avec la navigation de HydroBridge, la
+  mosaïque place le sonar au bras de levier fixe de `--levier`, ce qui est faux pour un poisson qui suit à 30 m.
+  1. **Tel quel** pour le moment (sonar de coque juste ; poisson : prendre la navigation du journal, déjà corrigée par
+     le logiciel d'acquisition) ; une tâche à part si un utilisateur a un poisson.
+  2. Avertissement dans `sonar` quand la position du capteur diffère de celle du navire (texte nouveau).
+  Recommandation : 1, puis 2 avec la tâche à part.
+
+**f) Spécification XTF et fichiers réels.** La spécification de Triton (aujourd'hui Exail) n'a pas pu être lue
+  depuis le cloud (sites refusés) : les champs viennent des structures de pyxtf (MIT). Aucun vrai XTF ni JSF n'a
+  servi. Hypothèses à confirmer : ordre des échantillons bâbord XTF (du loin vers le centre), fréquence en kHz,
+  facteur de poids, voies au-delà de 6, premier paquet au premier multiple de 1 024 octets.
+  1. **L'auteur télécharge la spécification XTF** (PDF de Triton / Exail) sur son poste, et une session locale
+     compare les positions des champs ; **un vrai XTF et un vrai JSF prêtés** (testeur), essayés localement, hors du
+     dépôt (comme Q58 d) ; HS-2 dans HydroSim pour la comparaison des mosaïques.
+  2. Attendre un retour d'utilisateur.
+  Recommandation : 1.

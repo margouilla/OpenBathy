@@ -1,5 +1,5 @@
 // OpenBathy - libs/sonar : lecteur unique des journaux sonar (Lowrance / Simrad / B&G .sl2 / .sl3 ; T19f : aiguillage
-// vers les lecteurs Humminbird et Garmin), ping par ping
+// vers les lecteurs Humminbird et Garmin ; T19g : XTF et JSF, niveaux 8 bits des échantillons), ping par ping
 // Copyright (C) 2026 Marcaurelio Franzetti <marcaurelio.franzetti@gmail.com>
 //
 // This program is free software; you can redistribute it and/or modify
@@ -17,6 +17,8 @@
 #include "bathycore/sonar/SonarLog.h"
 
 #include <algorithm>
+#include <array>
+#include <climits>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -68,6 +70,146 @@ const std::vector<uint32_t> kNoFrames;
 
 }  // namespace
 
+// ------------------------------------------------------------------ niveaux 8 bits (XTF, JSF ; T19g)
+namespace detail {
+
+size_t SampleBytes(SampleKind k) {
+  switch (k) {
+    case SampleKind::kU8: return 1;
+    case SampleKind::kU16: case SampleKind::kI16Abs: return 2;
+    default: return 4;
+  }
+}
+
+namespace {
+// 16·log2(A) arrondi, A de 1 à 65 535 (table construite une fois, sûre entre fils)
+int32_t Level16(uint32_t a) {
+  static const std::array<int16_t, 65536> t = [] {
+    std::array<int16_t, 65536> v{};
+    for (uint32_t i = 1; i < 65536; ++i) v[i] = (int16_t)std::lround(16.0 * std::log2((double)i));
+    return v;
+  }();
+  return a < 65536 ? t[a] : (int32_t)std::lround(16.0 * std::log2((double)a));
+}
+int32_t LevelOf(double v) {
+  if (!(v > 0) || !std::isfinite(v)) return INT32_MIN;
+  return (int32_t)std::lround(16.0 * std::log2(v));
+}
+}  // namespace
+
+int32_t RawLevel(const uint8_t* p, SampleKind k) {
+  switch (k) {
+    case SampleKind::kU8: return p[0] ? Level16(p[0]) : INT32_MIN;
+    case SampleKind::kU16: {
+      const uint16_t a = LeU16(p);
+      return a ? Level16(a) : INT32_MIN;
+    }
+    case SampleKind::kI16Abs: {
+      const int a = std::abs((int)AsI16(LeU16(p)));
+      return a ? Level16((uint32_t)a) : INT32_MIN;
+    }
+    case SampleKind::kU32: {
+      const uint32_t a = LeU32(p);
+      return a ? Level16(a) : INT32_MIN;
+    }
+    case SampleKind::kF32: return LevelOf(AsF32(LeU32(p)));
+    case SampleKind::kIbm32: {  // signe, exposant base 16 excès 64, fraction de 24 bits
+      const uint32_t u = LeU32(p);
+      const uint32_t frac = u & 0xFFFFFFu;
+      if (!frac || (u >> 31)) return INT32_MIN;  // nul ou négatif : amplitude nulle
+      const int e = (int)((u >> 24) & 0x7F) - 64;
+      return LevelOf(std::ldexp((double)frac, 4 * e - 24));
+    }
+    case SampleKind::kI16Complex: {
+      const long long re = AsI16(LeU16(p)), im = AsI16(LeU16(p + 2));
+      const long long q = re * re + im * im;
+      return q ? (int32_t)std::lround(8.0 * std::log2((double)q)) : INT32_MIN;
+    }
+  }
+  return INT32_MIN;
+}
+
+size_t ToLevels(const uint8_t* p, size_t n, SampleKind k, int weight, int off, size_t pad, bool reverse,
+                size_t group, uint8_t* out, size_t outMax) {
+  if (group < 1) group = 1;
+  const size_t total = pad + n, m = std::min(outMax, (total + group - 1) / group);
+  std::memset(out, 0, m);
+  const size_t b = SampleBytes(k);
+  const long long shift = (long long)off - 16LL * weight;
+  for (size_t i = 0; i < n; ++i) {
+    const size_t o = (pad + i) / group;
+    if (o >= m) break;
+    const uint8_t* q = p + (reverse ? n - 1 - i : i) * b;
+    uint8_t v;
+    if (k == SampleKind::kU8) {
+      v = *q;
+    } else {
+      const int32_t r = RawLevel(q, k);
+      v = r == INT32_MIN ? 0 : (uint8_t)std::clamp<long long>((long long)r + shift, 1, 255);
+    }
+    if (v > out[o]) out[o] = v;
+  }
+  return m;
+}
+
+int LevelReference(const std::map<int32_t, long long>& hist) {
+  long long total = 0;
+  for (const auto& kv : hist) total += kv.second;
+  if (total == 0) return 0;
+  const long long want = (total * 995 + 999) / 1000;  // 99,5e centile (rang arrondi au-dessus)
+  long long c = 0;
+  for (const auto& kv : hist) {
+    c += kv.second;
+    if (c >= want) return (int)std::clamp<long long>(kLevelTarget - (long long)kv.first, -100000, 100000);
+  }
+  return kLevelTarget - hist.rbegin()->first;
+}
+
+int32_t Semicircles(double deg) {
+  const double v = std::round(deg * (2147483648.0 / 180.0));
+  return (int32_t)std::clamp(v, -2147483648.0, 2147483647.0);
+}
+
+size_t SideGroup(const SideRec s[2]) {
+  uint64_t t = 0;
+  for (int k = 0; k < 2; ++k)
+    if (s[k].has) t = std::max<uint64_t>(t, s[k].pad + s[k].n);
+  return (size_t)std::max<uint64_t>(1, (t + kMaxSide - 1) / kMaxSide);
+}
+
+void ComposeSide(SonarFrame& fr, const SideRec s[2], bool composite) {
+  const size_t g = SideGroup(s);
+  size_t eff[2] = {0, 0};
+  double R = 0;
+  for (int k = 0; k < 2; ++k) {
+    fr.sideFile[k] = 255;
+    fr.sidePos[k] = fr.sideData[k] = -1;
+    fr.sideSamples[k] = 0;
+    if (!s[k].has || (!composite && k == 1)) continue;
+    eff[k] = (size_t)((s[k].pad + s[k].n + g - 1) / g);
+    fr.sideFile[k] = 0;
+    fr.sidePos[k] = s[k].hdr;
+    fr.sideData[k] = s[k].data;
+    fr.sideSamples[k] = (uint16_t)eff[k];
+    if (std::isfinite(s[k].range) && s[k].range > R) R = s[k].range;
+  }
+  fr.split = composite;
+  const double ft = R / 0.3048;
+  if (composite) {
+    fr.samples = (uint16_t)(2 * std::max(eff[0], eff[1]));
+    fr.upperFt = (float)-ft;
+    fr.lowerFt = (float)ft;
+  } else {
+    fr.samples = (uint16_t)eff[0];
+    fr.upperFt = 0.f;
+    fr.lowerFt = (float)ft;
+  }
+  fr.dataPos = fr.sideData[0] >= 0 ? fr.sideData[0] : fr.sideData[1];
+  if (fr.size < fr.samples) fr.size = fr.samples;
+}
+
+}  // namespace detail
+
 uint8_t ChanCode(uint16_t logChannel) { return logChannel <= 5 ? (uint8_t)logChannel : kChanUnknown; }
 
 double FreqKHzOfCode(uint8_t code) {
@@ -107,6 +249,8 @@ const char* SonarLog::Kind() const {
     case kFormatSl3: return "SL3";
     case kFormatHumminbird: return "Humminbird";
     case kFormatRsd: return "RSD";
+    case kFormatXtf: return "XTF";
+    case kFormatJsf: return "JSF";
     default: return "SL2";
   }
 }
@@ -116,6 +260,9 @@ void SonarLog::Close() {
   f_ = nullptr;
   hum_.reset();
   rsd_.reset();
+  xtf_.reset();
+  jsf_.reset();
+  levelOff_ = 0;
   side_.clear();
   variant_.clear();
   endDetail_.clear();
@@ -148,7 +295,22 @@ bool SonarLog::Open(const std::string& path, std::string& err) {
   std::fclose(f);
   // Garmin .RSD : structure variable dont le premier champ (n° 0, 4 octets) est la marque 0xD9264B7C
   if (got == sizeof h && h[1] == 0x04 && U32(h + 2) == 0xD9264B7Cu) return OpenRsd(path, err);
+  // T19g : JSF (message commençant par la marque 0x1601), XTF (format de fichier 123 = 0x7B)
+  if (got == sizeof h && U16(h) == 0x1601) return OpenJsf(path, err);
+  if (got == sizeof h && h[0] == 0x7B) return OpenXtf(path, err);
   return OpenLowrance(path, err);
+}
+
+bool SonarLog::OpenFileForBlocks(const std::string& path, std::string& err) {
+  f_ = util::OpenUtf8(path, "rb");
+  if (!f_) {
+    err = Tr("Impossible d'ouvrir ") + path;
+    return false;
+  }
+  total_ = (long long)util::FileSize(path);
+  buf_.resize(kBuf);
+  dataFiles_.push_back(path);
+  return true;
 }
 
 bool SonarLog::OpenLowrance(const std::string& path, std::string& err) {
@@ -198,6 +360,24 @@ void SonarLog::Rewind() {
     rsd_->counters.clear();
     return;
   }
+  if (format_ == kFormatXtf && xtf_) {
+    pos_ = xtf_->first;
+    xtf_->ready.clear();
+    xtf_->counters.clear();
+    xtf_->skipped.clear();
+    notes_ = xtf_->openNotes;
+    return;
+  }
+  if (format_ == kFormatJsf && jsf_) {
+    pos_ = jsf_->first;
+    jsf_->ready.clear();
+    jsf_->pending.clear();
+    jsf_->counters.clear();
+    jsf_->skipped.clear();
+    jsf_->unpaired = jsf_->proprietary = jsf_->projected = 0;
+    notes_ = jsf_->openNotes;
+    return;
+  }
   pos_ = 8;
 }
 
@@ -218,6 +398,13 @@ void SonarLog::Stop(LogEnd why, const std::string& detail) {
 const uint8_t* SonarLog::Header(const SonarFrame& fr, size_t& n, int side) {
   n = 0;
   if (format_ == kFormatHumminbird) return HeaderHumminbird(fr, n, side);
+  if (format_ == kFormatXtf || format_ == kFormatJsf) {
+    if (side < 0 || side > 1 || fr.sideFile[side] == 255 || fr.sidePos[side] < 0) return nullptr;
+    const size_t len = format_ == kFormatXtf ? 64 : 16 + 240;
+    const uint8_t* p = Bytes(fr.sidePos[side], len);
+    if (p) n = len;
+    return p;
+  }
   if (fr.dataPos < fr.pos || fr.dataPos - fr.pos > (long long)kBuf) return nullptr;
   const uint8_t* p = Bytes(fr.pos, (size_t)(fr.dataPos - fr.pos));
   if (p) n = (size_t)(fr.dataPos - fr.pos);
@@ -247,10 +434,15 @@ const uint8_t* SonarLog::Bytes(long long pos, size_t n) {
 const uint8_t* SonarLog::Samples(const SonarFrame& fr) {
   if (fr.truncated) return nullptr;
   if (format_ == kFormatHumminbird) return SamplesHumminbird(fr);
+  if (format_ == kFormatXtf) return SamplesXtf(fr);
+  if (format_ == kFormatJsf) return SamplesJsf(fr);
   return Bytes(fr.dataPos, fr.samples);
 }
 
 bool SonarLog::Next(SonarFrame& fr) {
+  // XTF, JSF : trames déjà prêtes rendues même après la fin de lecture (pings réunis avant l'arrêt)
+  if (format_ == kFormatXtf) return NextXtf(fr);
+  if (format_ == kFormatJsf) return NextJsf(fr);
   if (end_ != LogEnd::kNone) return false;
   if (format_ == kFormatHumminbird) return NextHumminbird(fr);
   if (format_ == kFormatRsd) return NextRsd(fr);

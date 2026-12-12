@@ -61,8 +61,9 @@ catalogue d'OpenCPN, annonce) avant ce choix ; le dépôt reste public (code, CI
   développée et essayée sur HydroSim et des journaux synthétiques.
 - **V3 — en cours** (depuis le 2026-12-11, tâche T19) : **faits** T19a mosaïque incrémentale, T19b mosaïque en
   direct, T19f journaux Humminbird et Garmin `.RSD`, T19c protocole Ping (Ping 1D, Omniscan 450 SS : connexion, brut,
-  état) ; **à faire** T19d sonars ouverts en direct (sondes, échogramme, mosaïque), T19e contacts, T19g XTF / JSF,
-  T19h exports recherche, T19i classification des fonds (non supervisée, plus tard).
+  état), T19g journaux XTF et EdgeTech JSF (lecture ; textes et import BathyView en attente, Q61) ; **à faire** T19d
+  sonars ouverts en direct (sondes, échogramme, mosaïque), T19e contacts, T19h exports recherche, T19i classification
+  des fonds (non supervisée, plus tard).
 
 ### 2.2 État de BathyView
 

@@ -1,4 +1,4 @@
-# `libs/sonar` — journaux d'écran Lowrance / Simrad / B&G, Humminbird, Garmin
+# `libs/sonar` — journaux d'écran Lowrance / Simrad / B&G, Humminbird, Garmin ; journaux XTF et EdgeTech JSF
 
 Bibliothèque `bathycore::sonar` (cible `bathycore_sonar`, dépend de `bathycore::util` et, depuis T14d, de
 `bathycore::geo` pour l'image de la mosaïque). Créée le 2026-12-07 par la
@@ -6,11 +6,11 @@ tâche T14a ([`../hydrobridge/taches/T14-v2-sonar.md`](../hydrobridge/taches/T14
 BathyView (venu de PersonalDepth) repris **à l'identique**, pour servir aussi à HydroBridge en V2 (conception de
 HydroBridge v0.3, § 7.2 à § 7.4).
 
-## Contenu (T14a à T14d, T14f, T14g, T19a, T19b, T19c, T19f)
+## Contenu (T14a à T14d, T14f, T14g, T19a, T19b, T19c, T19f, T19g)
 
 | En-tête | Fonctions | Ce qu'elles font |
 |---|---|---|
-| `bathycore/sonar/SonarLog.h` | `SonarLog`, `SonarFrame`, `LogEnd`, `ChanCode`, `FreqKHzOfCode`, `PositionLon`, `PositionLat`, `IsHumminbirdDat`, `SonarLogFiles`, `SonarLogSha256`, `SonarLogSize` | **lecteur unique** des `.sl2` / `.sl3` (T14b), des journaux Humminbird `.DAT` / `.SON` / `.IDX` et Garmin `.RSD` (T19f) : trame par trame (`Next`, `Samples`), index de toutes les trames, par voie et par heure (`BuildIndex`, `ChannelFrames`, `Nearest`), raison de la fin de lecture ; tous les champs connus de chaque trame |
+| `bathycore/sonar/SonarLog.h` | `SonarLog`, `SonarFrame`, `LogEnd`, `ChanCode`, `FreqKHzOfCode`, `PositionLon`, `PositionLat`, `IsHumminbirdDat`, `SonarLogFiles`, `SonarLogSha256`, `SonarLogSize` | **lecteur unique** des `.sl2` / `.sl3` (T14b), des journaux Humminbird `.DAT` / `.SON` / `.IDX` et Garmin `.RSD` (T19f), XTF et EdgeTech JSF (T19g) : trame par trame (`Next`, `Samples`), index de toutes les trames, par voie et par heure (`BuildIndex`, `ChannelFrames`, `Nearest`), raison de la fin de lecture ; tous les champs connus de chaque trame |
 | `bathycore/sonar/LogDepths.h` | `ReadSonarLogSamples`, `TrackSample`, `TrackInfo` | profondeur sous le transducteur de chaque ping (pieds → m), position et heure ; une seule voie gardée (primaire, sinon DownScan, sinon secondaire) ; pings d'une même position GPS réduits à leur médiane |
 | `bathycore/sonar/SideScan.h` | `IsSonarLogFile`, `BuildSideScanMosaic`, `SideScanMosaic`, `SideScanOptions`, `SideScanInfo` | mosaïque de la voie 5 (latéral) : hauteur au-dessus du fond lue sur l'image, correction de portée oblique, position GPS interpolée, route lissée, cap tiré de la route, rayures, parasites, égalisation glissante ±150 pings, empreinte de chaque échantillon, étirement 2–98 % |
 | | `EstimateSideScanOffset` | décalage sonde / antenne (avant, tribord) par corrélation de l'imagerie de lignes de sens opposés |
@@ -25,7 +25,7 @@ HydroBridge v0.3, § 7.2 à § 7.4).
 | `bathycore/sonar/PingProtocol.h` | `PingFramer`, `PingDecoder`, `PingStream`, `PingEcho`, `PingSideScan`, `Read…` des messages, `PingEncodeFrame`, `PingParseFrame` | **protocole Ping** de Blue Robotics (T19c) : trames « BR » découpées dans un flux, messages du Ping 1D et de l'Omniscan 450, pings sous les formes de `PingBottom` et de `LiveSideScan` ; voir ci-dessous |
 | `bathycore/sonar/Echogram.h` | `RenderEchogram`, `EchogramRequest`, `EchogramImage`, `EchogramChannels`, `EchoChannelInfo`, `EchoNearestFrame`, `EchoTimeUs`, `EchoPalette`, `EchoPaletteRgb` | **échogramme** (T14g) : image en indices d'un intervalle de temps d'une voie, rééchantillonnée à la taille demandée, fonds en traits fins ; palettes grise, ambre et nuit ; voir ci-dessous |
 
-Formats lus : `.sl2` et `.sl3`, Humminbird (9xx, Helix, Solix, Onix) et Garmin `.RSD` (T19f), par `SonarLog`
+Formats lus : `.sl2` et `.sl3`, Humminbird (9xx, Helix, Solix, Onix) et Garmin `.RSD` (T19f), XTF et JSF (T19g), par `SonarLog`
 seulement (`LogDepths`, `SideScan`, `TimeAlign`, `BottomAttributes`, `Echogram`, `LiveSideScan` s'appuient dessus).
 
 ## `SonarLog` : champs d'une trame
@@ -95,6 +95,43 @@ triés), taille totale, empreinte (un seul fichier : son SHA-256 ; plusieurs : S
 
 Vitesse de lecture (PC, fichiers en cache, `Next` + `Samples` de la voie latérale) : 131 000 pings/s
 (Humminbird, 412 pings latéraux, 1,2 Mio), 250 000 pings/s (`.RSD`, 825), 700 000 pings/s (`.sl2`, 2 125).
+
+## Journaux XTF et EdgeTech JSF (T19g)
+
+Sonars latéraux remorqués ou de coque des levés professionnels. Même interface : les traitements (recalage par la
+route, mosaïque, mosaïque au fil des pings, échogramme) ne savent pas de quel format vient le journal. Un fichier,
+reconnu par son contenu (`0x7B` en tête : XTF ; marque `0x1601` : JSF) ; `IsSonarLogFile` accepte `.xtf` et `.jsf`.
+
+| | XTF (Triton Imaging, aujourd'hui Exail) | JSF (EdgeTech) |
+|---|---|---|
+| Source | spécification **non lue** (sites refusés depuis le poste de développement) : champs relevés dans les structures de pyxtf 1.5.0 (MIT), aucun code repris | description publique d'EdgeTech « JSF File and Message Descriptions » (0023492, rév. S) |
+| Structure | entête de 1 024 octets (6 voies ; voies suivantes à la suite), paquets `0xFACE` ; paquets sonar (type 0) lus, les autres sautés | messages de 16 octets d'entête (`0x1601`) ; messages 80 (données sonar) lus, les autres sautés |
+| Heure | année, mois, jour, heure, minute, seconde, **centième** de l'entête de ping | secondes depuis 1970 + ms du jour (ms) ; protocoles anciens : année, jour |
+| Position | degrés (`NavUnits` 3) du capteur, sinon du navire → demi-cercles (`kPosSemicircles`) ; coordonnées projetées : non lues, remarque | minutes × 10 000 (unités 2) → demi-cercles ; autres unités : non lues, remarque |
+| Profondeur (`DepthM`) | `SensorPrimaryAltitude` : **hauteur du capteur au-dessus du fond** | altitude (mm) : idem |
+| Voies | paires bâbord / tribord (k-ième voie de type 1 avec la k-ième de type 2) ; voie 5 = la paire de **plus basse fréquence**, les autres 500 + k ; sédiments et autres : 100 + n° de voie | sous-systèmes 20 à 22 (voie 0 bâbord, 1 tribord) : le plus petit → voie 5, les autres 500 + (sous-système − 20) ; autres : 1 000 + 4 × sous-système + voie |
+| Échantillons | formats 8 (1 octet), 3 (2), 2 (4), 5 (flottant), 1 (flottant IBM), 0 ancien (selon le nombre d'octets) ; facteur de poids 2^−N ; zéros de début de fenêtre (`TimeDelay`) ; bâbord rangé du loin vers le centre | 0 enveloppe u16, 1 et 9 complexes (module), 2 brut (valeur absolue) ; facteur de poids 2^−N ; début de fenêtre en échantillons ; bords appariés par n° de ping (dans les deux ordres), bord manquant à 0 |
+| Portée | `SlantRange` | (début + nombre d'échantillons) × intervalle × célérité / 2 (1 500 m/s si absente) |
+| Contrôles | **aucune somme de contrôle** dans le format : marque et taille de chaque paquet, voies et nombres d'échantillons tenant dans le paquet | **aucune somme de contrôle** : marque et taille de chaque message |
+
+Niveaux : les trames rendent des niveaux 8 bits comme les `.sl2`. Un octet : tel quel. Plus d'un octet : niveau =
+16 · log2(amplitude) (1/16 d'octave, 6 dB = 16 niveaux) − 16 · N (poids) + référence, borné 1..255 (0 : amplitude
+nulle). Référence automatique (`kLevelAuto`, par défaut) : 240 − 99,5ᵉ centile des 200 premiers enregistrements
+latéraux, pour que les forts échos tombent vers 240 ; `SetLevelOffset(r)` (avant `Open`) la fixe, `LevelOffset()` la
+donne. Plus de 32 767 échantillons par bord : maximum par groupes (comme les journaux Humminbird).
+
+Fin de lecture : `kTruncated` (« paquet coupé par la fin du fichier »), `kBadRecord` (« marque de paquet attendue
+(0xFACE) »), `kBadSize` (« taille du paquet invalide », « voie inconnue dans un paquet ») ; `EndDetail()` donne
+l'octet (« paquet à l'octet 123456 : … », « message à l'octet … : … »). Les pings JSF en attente de leur autre bord
+sont rendus avant la fin. `Notes()` : voie de format inconnu, coordonnées projetées, pings sans l'autre bord, messages
+de format propriétaire. `Header(fr, n, side)` : entête de voie XTF (64 octets) ou entête et message 80 JSF (256).
+
+Ce que ces formats ne donnent pas ici : pas de voie de profondeur (0, 1, 2) — ni sondes ni attributs de fond tirés
+de ces journaux (le recalage se fait par la route) ; layback, immersion et câble d'un poisson remorqué non utilisés
+(A-VALIDER Q61) ; bathymétrie interférométrique et paquets de navigation ou d'attitude séparés non lus.
+
+Vitesse de lecture (conteneur Linux du cloud, fichiers en cache, `Next` + `Samples` de la voie latérale, 2 × 500
+échantillons) : environ 320 000 pings/s en XTF 8 et 16 bits comme en JSF.
 
 ## `PingProtocol` : sonars au protocole Ping (T19c)
 
@@ -378,6 +415,18 @@ attributs de fond, échogramme, pings du recalage ; journaux du set aux cibles (
 l'eau, vitesse de lecture. Comparaison à la vérité de HydroSim (recalage, transducteur, portée oblique, mosaïque) :
 `tests/hydrobridge/test_sonar_mosaic.cpp` ; service de l'échogramme : `tests/hydrobridge/test_echogram.cpp`.
 
+`tests/libs/test_sonar_xtf.cpp` (essai CTest `sonar_xtf`, T19g, sans HydroSim) : un même jeu de 400 pings latéraux
+connus (fond texturé, cible, aller-retour) écrit par l'essai (`tests/libs/sonar_xtf_synth.h`) en `.sl2` (voie 5), en
+XTF (1 et 2 octets, format ancien, deux paires latérales, sondeur de sédiments, paquets de notes) et en JSF (deux
+sous-systèmes latéraux, sédiments, messages auxiliaires, poids, bords dans les deux ordres, un bord manquant) : champs
+de chaque trame (heure, position, cap, vitesse, hauteur, température, fréquence, portée), voies, échantillons octet
+par octet, référence des niveaux fixée et automatique ; fichiers coupés, marque, taille, nombre d'échantillons, voie
+inconnue, entête abîmé ou coupé, format inconnu, premier paquet introuvable, coordonnées projetées ; mosaïque de la
+même navigation donnée **identique bit pour bit** à celle du `.sl2` (XTF 8 et 16 bits, JSF), mosaïque par la
+navigation du journal proche, échogramme et mosaïque au fil des pings identiques, pings du recalage ; vitesse. Le
+journal simulé de T14d récrit en XTF et en JSF passe aussi par `hydrobridge sonar --mosaique`
+(`tests/hydrobridge/test_sonar_mosaic.cpp`) : même recalage et même mosaïque que le `.sl2`.
+
 `tests/libs/test_sonar_ping.cpp` (essai CTest `sonar_ping`, T19c) : trames écrites puis relues ; découpage identique
 tout d'un coup, octet par octet et par morceaux au hasard ; flux abîmé (parasites, somme fausse, trame coupée au
 milieu et en fin de flux, longueur abîmée cachant 20 trames valides, message inconnu, message connu de taille
@@ -405,5 +454,5 @@ Plan et découpage : tâche T14, section « Plan ». En bref : lecteur unique `S
 recalage journal ↔ navigation (T14c, fait), mosaïque avec la navigation de HydroBridge (T14d, fait), tuiles `tiles` vers
 BathyView (T14e, fait), attributs de fond `bi`, `e1`, `e2` (T14f, fait), échogramme (T14g, fait), curseur partagé
 avec la carte de BathyView (T16, fait : `EchoNearestPosition`). V3 (tâche T19) : mosaïque au fil des pings (T19a,
-fait), tuiles de la mosaïque en direct (T19b, fait : `LiveTiles`), Humminbird et Garmin (T19f, fait), protocole Ping
-(T19c, fait : `PingProtocol`), puis sonars ouverts en direct (T19d).
+fait), tuiles de la mosaïque en direct (T19b, fait : `LiveTiles`), Humminbird et Garmin (T19f, fait), XTF et JSF (T19g, fait),
+protocole Ping (T19c, fait : `PingProtocol`), puis sonars ouverts en direct (T19d).

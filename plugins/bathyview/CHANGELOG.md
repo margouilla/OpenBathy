@@ -124,6 +124,10 @@
   signature). No download address yet in `metadata.xml`: the download arrow of *Options › Plugins* does not
   work, the package is imported by hand.
 
+- **XTF and EdgeTech JSF logs** (task T19g, A-VALIDER Q61): the shared sonar library reads them; file filters and
+  tooltips are **not** changed yet (Q61), but an `.xtf` or `.jsf` file chosen with "All files" in the imagery
+  import is now imported as a side-scan mosaic. New messages for damaged logs (English, Russian).
+
 - **Humminbird and Garmin logs** (task T19f, A-VALIDER Q58): Humminbird logs (`.DAT` with the folder of `.SON`
   files next to it; 9xx, Helix, Solix, Onix) and Garmin `.RSD` logs (checksums verified) are imported like `.sl2`
   logs: side-scan mosaic in *Imagery* (SideImaging, SideVü), depth tracks in the bathymetry import. A `.dat` file is
@@ -795,6 +799,11 @@ crash of OpenCPN when opening the plugin panel.
   défauts) et, sous macOS, `bathyview_macos` (architectures, wxWidgets pris dans OpenCPN.app, signature). Pas
   encore d'adresse de téléchargement dans `metadata.xml` : la flèche de téléchargement d'*Options › Plugins* ne
   marche pas, le paquet s'importe à la main.
+
+- **Journaux XTF et EdgeTech JSF** (tâche T19g, A-VALIDER Q61) : la bibliothèque sonar commune les lit ; filtres de
+  fichiers et bulles d'aide **pas encore** changés (Q61), mais un `.xtf` ou un `.jsf` choisi avec « Tous les
+  fichiers » dans l'import d'imagerie s'importe désormais en mosaïque du sonar latéral. Messages nouveaux pour les
+  journaux abîmés (anglais, russe).
 
 - **Journaux Humminbird et Garmin** (tâche T19f, A-VALIDER Q58) : les journaux Humminbird (`.DAT` avec le dossier
   des `.SON` à côté ; 9xx, Helix, Solix, Onix) et Garmin `.RSD` (sommes de contrôle vérifiées) s'importent comme

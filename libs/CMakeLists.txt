@@ -144,7 +144,8 @@ add_library(bathycore::c2 ALIAS bathycore_c2)
 #      par interface (journal ou HydroBridge), bras de levier, image de la mosaïque (T14d) ; attributs de fond (T14f) ;
 #      échogramme en relecture (T14g) ; mosaïque au fil des pings, égalisation causale (T19a) ; tuiles de la
 #      mosaïque en direct (T19b) ; journaux Humminbird (.DAT / .SON / .IDX) et Garmin (.RSD) derrière le même
-#      lecteur (T19f) ; protocole Ping de Blue Robotics, Ping 1D et Omniscan 450 (T19c) ; dépend de util et geo
+#      lecteur (T19f) ; protocole Ping de Blue Robotics, Ping 1D et Omniscan 450 (T19c) ; XTF et EdgeTech JSF (T19g) ;
+#      dépend de util et geo
 add_library(bathycore_sonar STATIC
   sonar/include/bathycore/sonar/SonarLog.h
   sonar/include/bathycore/sonar/LogDepths.h
@@ -161,6 +162,8 @@ add_library(bathycore_sonar STATIC
   sonar/src/SonarLog.cpp
   sonar/src/SonarLogHumminbird.cpp
   sonar/src/SonarLogGarmin.cpp
+  sonar/src/SonarLogXtf.cpp
+  sonar/src/SonarLogJsf.cpp
   sonar/src/LogDepths.cpp
   sonar/src/SideScan.cpp
   sonar/src/TimeAlign.cpp
@@ -235,6 +238,10 @@ if(OPENBATHY_LIBS_TESTS)
   target_link_libraries(test_sonar_live PRIVATE bathycore::sonar)
   add_test(NAME sonar_live COMMAND test_sonar_live --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_sonar_live
     --hydrosim ${OPENBATHY_ROOT}/tests/hydrobridge/data/simule_hds_t14d.sl2)
+  # T19g : journaux XTF et EdgeTech JSF SIMULÉS écrits par l'essai (champs, abîmés, mosaïque comparée au .sl2)
+  add_executable(test_sonar_xtf ${_t}/test_sonar_xtf.cpp ${_t}/sonar_synth.h ${_t}/sonar_xtf_synth.h)
+  target_link_libraries(test_sonar_xtf PRIVATE bathycore::sonar)
+  add_test(NAME sonar_xtf COMMAND test_sonar_xtf --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_sonar_xtf)
   # T19c : protocole Ping (trames synthétiques abîmées, messages, pings ; copies HydroSim SIMULÉES comparées champ par
   # champ à l'encodeur et à la vérité de HydroSim, tools/make_t19c_data.py ; débit)
   add_executable(test_sonar_ping ${_t}/test_sonar_ping.cpp)

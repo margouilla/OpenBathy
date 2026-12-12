@@ -1,5 +1,5 @@
 // OpenBathy - libs/sonar : lecteur unique des journaux sonar (Lowrance / Simrad / B&G .sl2 / .sl3, Humminbird
-// .DAT / .SON / .IDX, Garmin .RSD), ping par ping
+// .DAT / .SON / .IDX, Garmin .RSD, XTF, EdgeTech JSF), ping par ping
 // Copyright (C) 2026 Marcaurelio Franzetti <marcaurelio.franzetti@gmail.com>
 //
 // This program is free software; you can redistribute it and/or modify
@@ -57,6 +57,19 @@
 //   - Garmin .RSD : entête à structure variable (CRC), enregistrements (CRC de l'entête, des données et du bloc de
 //     fin, vérifiés par défaut) ; position en demi-cercles ; SideVü -> voie 5, DownVü -> 2, 2D -> 0 ou 1.
 // Les octets d'origine de chaque trame (entêtes, champs inconnus compris) restent lisibles par Header().
+//
+// T19g : XTF (Triton Imaging, aujourd'hui EIVA / Exail) et JSF (EdgeTech), sonars remorqués ou fixés à la coque
+// (détail dans SonarLogXtf.cpp et SonarLogJsf.cpp, hypothèses dans docs/DECISIONS.md) :
+//   - un ping latéral (bâbord + tribord) -> une trame de la voie 5 (latéral combiné), paire de la fréquence la plus
+//     basse ; autres paires -> voies 500 + rang ; autres voies (sondeur de sédiments…) -> voies 100 + n° (XTF) ou
+//     1000 + 2 × sous-système + voie (JSF), code C2 255 ;
+//   - échantillons de 16 bits ou plus ramenés à 8 bits sur une échelle logarithmique (1/16 d'octave par niveau,
+//     environ 0,38 dB ; 96 dB en tout) : niveau = 16·log2(amplitude) + référence (SetLevelOffset ; par défaut
+//     choisie à l'ouverture : 99,5e centile des 200 premiers enregistrements du latéral au niveau 240) ; 8 bits :
+//     tels quels ; au-delà de 32 767 échantillons par bord, maximum par groupes ;
+//   - position en degrés (XTF NavUnits 3 ; JSF minutes × 10 000) rangée en demi-cercles (posCode 2) ;
+//     coordonnées projetées non lues (remarque) ; profondeur sous le transducteur = hauteur du capteur au-dessus
+//     du fond ; ni l'un ni l'autre format n'a de somme de contrôle (marques et tailles contrôlées).
 #pragma once
 
 #include <atomic>
@@ -83,7 +96,10 @@ constexpr double kHumminbirdRadius = 6378388.0;   // sphère du « Mercator Humm
 constexpr double kHumminbirdLatFactor = 1.0067642927;  // correction de latitude du Mercator Humminbird
 
 // Formats de journal (SonarLog::Format)
-constexpr int kFormatSl2 = 2, kFormatSl3 = 3, kFormatHumminbird = 10, kFormatRsd = 20;
+constexpr int kFormatSl2 = 2, kFormatSl3 = 3, kFormatHumminbird = 10, kFormatRsd = 20, kFormatXtf = 30,
+              kFormatJsf = 40;
+// Référence des niveaux 8 bits des échantillons XTF / JSF de 16 bits ou plus (SonarLog::SetLevelOffset)
+constexpr int kLevelAuto = -100000;
 
 // Codage de la position d'une trame (SonarFrame::posCode)
 constexpr uint8_t kPosLowrance = 0,    // Mercator sphérique Lowrance (m)
@@ -124,6 +140,10 @@ struct SonarFrame {
   uint8_t posCode = kPosLowrance;  // codage de east / north
   uint32_t freqHz = 0;          // fréquence donnée par le journal (Hz ; 0 : code Lowrance freqCode)
   uint8_t file = 0;             // fichier de la trame (Humminbird : n° du .SON dans SonarLog::DataFiles())
+  // T19g, XTF et JSF (split = true) : sidePos = entête de la voie de chaque bord (XTF : entête de voie de 64
+  // octets ; JSF : message de 16 + 240 octets), sideData = ses échantillons, sideSamples = échantillons rendus par
+  // bord (après décalage de la fenêtre et regroupement) ; sideFile 0 présent, 255 absent. Voie seule (sondeur de
+  // sédiments…) : split = false, bord 0.
   // Latéral Humminbird : bâbord [0] et tribord [1] lus dans deux .SON (samples = 2 × max des deux, bord le plus
   // court complété par des 0 ; voir SonarLog::Samples). sideFile = 255 : bord absent.
   bool split = false;
@@ -164,11 +184,13 @@ enum class LogEnd {
   kReadError,   // lecture impossible
   kCancelled,   // index annulé
   kBadChecksum, // somme de contrôle fausse (Garmin .RSD)
-  kBadRecord,   // enregistrement illisible (marque ou structure inattendue ; Humminbird, Garmin)
+  kBadRecord,   // enregistrement illisible (marque ou structure inattendue ; Humminbird, Garmin, XTF, JSF)
 };
 
 struct HumminbirdState;
 struct RsdState;
+struct XtfState;
+struct JsfState;
 
 class SonarLog {
  public:
@@ -181,19 +203,26 @@ class SonarLog {
 
   // Ouvre le journal et lit son entête ; messages « Impossible d'ouvrir <chemin> » ou « Journal sonar non
   // reconnu (formats SL2, SL3, Humminbird, Garmin RSD) » (traduits par util::Tr). Humminbird : chemin du .DAT
-  // (dossier des .SON à côté).
+  // (dossier des .SON à côté). XTF et JSF reconnus par leur contenu (T19g).
   bool Open(const std::string& path, std::string& err);
   void Close();
   bool IsOpen() const { return format_ != 0; }
-  int Format() const { return format_; }  // kFormat… : 2 = SL2, 3 = SL3, 10 = Humminbird, 20 = Garmin RSD
-  const char* Kind() const;               // « SL2 », « SL3 », « Humminbird », « RSD »
+  int Format() const { return format_; }  // kFormat… : 2 SL2, 3 SL3, 10 Humminbird, 20 Garmin RSD, 30 XTF, 40 JSF
+  const char* Kind() const;               // « SL2 », « SL3 », « Humminbird », « RSD », « XTF », « JSF »
   // Variante : SL2 / SL3 : vide ; Humminbird : « 9xx », « helix », « solix », « onix » ; RSD : vide
   const std::string& Variant() const { return variant_; }
-  int Version() const { return version_; }  // SL : version ; Humminbird : taille de l'entête de ping ; RSD : version
+  // SL : version ; Humminbird : taille de l'entête de ping ; RSD : version ; XTF : format du fichier (123) ; JSF :
+  // version du protocole du premier message
+  int Version() const { return version_; }
   int BlockSize() const { return block_; }
   long long FileSize() const { return total_; }  // octets lus en tout (Humminbird : somme des .SON)
   // Vérification des sommes de contrôle (Garmin .RSD) : oui par défaut ; à régler avant Open
   void SetVerifyChecksums(bool on) { verify_ = on; }
+  // XTF, JSF : référence des niveaux 8 bits des échantillons de 16 bits ou plus (niveau = 16·log2(amplitude) +
+  // référence, borné à 1..255 ; amplitude nulle : 0) ; kLevelAuto (défaut) : choisie à l'ouverture ; à régler avant
+  // Open. LevelOffset() : référence retenue.
+  void SetLevelOffset(int off) { levelWanted_ = off; }
+  int LevelOffset() const { return levelOff_; }
   // Fichiers de données (SL, RSD : le journal ; Humminbird : les .SON, rangés par nom)
   const std::vector<std::string>& DataFiles() const { return dataFiles_; }
   // Détail de la fin de lecture ou remarques (fichier, octet ; .SON absent, .IDX différent…), en français traduit ;
@@ -217,7 +246,9 @@ class SonarLog {
   // Octets du fichier du journal (SL2, SL3, RSD ; nullptr pour Humminbird, à plusieurs fichiers)
   const uint8_t* Bytes(long long pos, size_t n);
   // Octets d'origine de l'entête d'une trame (SL : entête ; Humminbird : entête étiqueté du ping, side 1 : tribord ;
-  // RSD : entête d'enregistrement, CRC et début des données jusqu'aux échantillons) ; nullptr si illisible
+  // RSD : entête d'enregistrement, CRC et début des données jusqu'aux échantillons ; XTF : entête de la voie du
+  // bord (64 octets ; l'entête du ping, 256 octets, est à fr.pos) ; JSF : message du bord, 16 + 240 octets) ;
+  // nullptr si illisible
   const uint8_t* Header(const SonarFrame& fr, size_t& n, int side = 0);
 
   // --- index : toutes les trames complètes, accès par voie et par heure
@@ -246,6 +277,13 @@ class SonarLog {
   const uint8_t* HeaderHumminbird(const SonarFrame& fr, size_t& n, int side);
   bool OpenRsd(const std::string& path, std::string& err);
   bool NextRsd(SonarFrame& fr);
+  bool OpenXtf(const std::string& path, std::string& err);
+  bool NextXtf(SonarFrame& fr);
+  const uint8_t* SamplesXtf(const SonarFrame& fr);
+  bool OpenJsf(const std::string& path, std::string& err);
+  bool NextJsf(SonarFrame& fr);
+  const uint8_t* SamplesJsf(const SonarFrame& fr);
+  bool OpenFileForBlocks(const std::string& path, std::string& err);
   void Stop(LogEnd why, const std::string& detail);
 
   std::FILE* f_ = nullptr;
@@ -255,7 +293,10 @@ class SonarLog {
   bool verify_ = true;
   std::unique_ptr<HumminbirdState> hum_;
   std::unique_ptr<RsdState> rsd_;
-  std::vector<uint8_t> side_;  // latéral Humminbird réuni
+  std::unique_ptr<XtfState> xtf_;
+  std::unique_ptr<JsfState> jsf_;
+  int levelWanted_ = kLevelAuto, levelOff_ = 0;
+  std::vector<uint8_t> side_;  // latéral Humminbird réuni ; XTF, JSF : échantillons ramenés à 8 bits
   long long total_ = 0;
   std::vector<uint8_t> buf_;
   long long base_ = -1, have_ = 0;  // buf_[0..have_) = fichier[base_..base_+have_)

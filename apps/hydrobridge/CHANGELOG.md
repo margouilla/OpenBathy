@@ -2,6 +2,15 @@
 
 ## Non publié
 
+### 2026-12-12 — journaux XTF et EdgeTech JSF (T19g)
+
+- `hydrobridge sonar` (recette, recalage par la route, `--mosaique`) accepte les journaux **XTF** (`.xtf`) et
+  **EdgeTech JSF** (`.jsf`) de sonar latéral, lus par `libs/sonar` ; sondes et attributs de fond : non (pas de voie
+  de profondeur dans ces fichiers). Messages nouveaux pour les journaux abîmés (anglais, russe). Aides, message
+  « Journal sonar non reconnu (formats …) » et page des écrans **non changés** : A-VALIDER **Q61**.
+- Essai `hydrobridge_sonar_mosaic` : le journal simulé de T14d récrit en XTF et en JSF donne le même recalage et une
+  mosaïque de mêmes dimensions, avec les mêmes pings placés, que le `.sl2`.
+
 ### 2026-12-12 — connexion sonar au protocole Ping : Ping 1D et Omniscan 450 SS (T19c)
 
 - Nouveau `format` de connexion **`ping1d`** (Blue Robotics Ping 1D) et **`omniscan450`** (Cerulean Omniscan 450 SS),
