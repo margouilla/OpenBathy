@@ -855,3 +855,4 @@
     {"{0} pings (deux bords) · {1} incomplets · portée {2} m, {3} points par bord", "{0} пингов (оба борта) · {1} неполных · дальность {2} м, {3} точек на борт"},
     {"Messages reçus : {0}", "Получено сообщений: {0}"},
     {"Sonar : jamais renvoyé", "Сонар: никогда не передаётся"},
+    {"Sonars non renvoyés : {0} (OpenCPN ne lit pas le protocole Ping)", "Сонары не передаются: {0} (OpenCPN не читает протокол Ping)"},

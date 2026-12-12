@@ -316,7 +316,12 @@
     }
 
     // connexions NMEA 2000, Signal K, SocketCAN : jamais renvoyées (A-VALIDER Q36 d, Q42 e, Q43 d)
-    const notFwd = st.sources.filter((x) => x.forwarded === false).map((x) => x.name);
+    // sonars au protocole Ping (T19c) à part : OpenCPN ne les lit pas du tout (A-VALIDER Q59 a)
+    const notFwd = st.sources.filter((x) => x.forwarded === false && !x.ping).map((x) => x.name);
+    const sonars = st.sources.filter((x) => x.forwarded === false && x.ping).map((x) => x.name);
+    if (sonars.length)
+      f.append(el('p', { class: 'muted' }, F(T('Sonars non renvoyés : {0} (OpenCPN ne lit pas le protocole Ping)'),
+                                             sonars.join(', '))));
     if (notFwd.length)
       f.append(el('p', { class: 'muted' }, F(T('Non renvoyées : {0} — OpenCPN lit lui-même la passerelle, le serveur Signal K ou le bus CAN'),
                                              notFwd.join(', '))));

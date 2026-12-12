@@ -2769,7 +2769,8 @@ connexion de plus, choisi dans la même liste) ; rien n'est encore fait des ping
   proposé : UDP 9090 (Ping 1D) ou TCP 127.0.0.1:51200 (Omniscan), ports du set de HydroSim. État de la connexion :
   « {n} trames · {n} sommes fausses · {n} octets perdus · {n} resynchronisations · {n} messages inconnus », « simulé »,
   « appareil de type …, logiciel … », « {n} pings · dernière distance : … (confiance … %) » ou « {n} pings (deux bords)
-  · {n} incomplets · portée … m, … points par bord », « Messages reçus : … » ; renvoi : « Sonar : jamais renvoyé ».
+  · {n} incomplets · portée … m, … points par bord », « Messages reçus : … » ; renvoi : « Sonar : jamais renvoyé » (réglages) et « Sonars non renvoyés : … (OpenCPN ne
+  lit pas le protocole Ping) » (état, ajouté après l'essai à l'œil).
   `info` / `rejeu` : « sonar <nom> (Ping 1D) : … trames, … sommes fausses, … octets perdus, … » et lignes des pings.
   1. **Tel quel.**
   2. Autres noms (par exemple `blueping1d`, « Écho-sondeur Ping »).
