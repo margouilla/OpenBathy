@@ -486,6 +486,7 @@ void PingDecoder::Frame(const PingFrameView& f, const Sinks& out) {
       FlushEcho(out);
       EchoFromDistance(m, o_.echoFreqKHz, kPingDistance, echo_);
       echoPending_ = true;
+      echoMm_ = m.distanceMm;
       return;
     }
     case kPingProfile: {
@@ -496,10 +497,8 @@ void PingDecoder::Frame(const PingFrameView& f, const Sinks& out) {
       }
       bool mismatch = false;
       if (echoPending_ && echo_.pingNumber == m.pingNumber) {
-        const PingEcho& d = echo_;
-        const double dist = m.distanceMm ? m.distanceMm / 1000.0 : std::numeric_limits<double>::quiet_NaN();
-        mismatch = !((std::isnan(dist) && std::isnan(d.distanceM)) || dist == d.distanceM) ||
-                   d.confidence != m.confidence;
+        // millimètres reçus comparés tels quels : en x87 (i686), une distance en double peut différer d'elle-même
+        mismatch = echoMm_ != m.distanceMm || echo_.confidence != m.confidence;
         echoPending_ = false;  // remplacé par le profil
       } else {
         FlushEcho(out);

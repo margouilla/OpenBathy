@@ -300,6 +300,7 @@ class PingDecoder {
   PingDecoderOptions o_;
   PingDecoderStats st_;
   bool echoPending_ = false;
+  uint32_t echoMm_ = 0;  // distance du 1212 gardé, en mm reçus (comparée sans virgule flottante)
   PingEcho echo_;
   bool sidePending_[2] = {false, false};
   OsMonoProfileMsg side_[2];
