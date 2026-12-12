@@ -75,6 +75,7 @@ robotique. L'essai de compilation (MSVC x86 avec la `msvcp140.dll` d'OpenCPN, Li
 | `n2k-ocpn` | PGN + source + priorité + charge utile reçus par l'API d'OpenCPN (mode `via = opencpn`) |
 | `signalk-delta` | un message JSON d'un serveur Signal K tel que reçu : delta, ou « hello » du serveur (un à chaque connexion) |
 | `bytes` | octets lus tels quels, sans découpage connu (sondeurs propriétaires, format à décoder plus tard) |
+| `ping-1d`, `ping-omniscan450` | (T19c) sonar au protocole Ping de Blue Robotics (Ping 1D, Omniscan 450 SS) : une trame entière telle que reçue, de `BR` à la somme de contrôle ; **ou** une suite d'octets hors trame (parasites, trame abîmée ou coupée), elle aussi telle que reçue : la suite des messages du canal redonne tout le flux |
 
 On garde le **niveau transport** : les trames N2K ne sont pas réassemblées (fast-packet) dans le brut ; le
 réassemblage est un traitement (L0 → L1). Les décodeurs se branchent sur l'encodage.
@@ -87,7 +88,10 @@ illisible. Les octets hors trame (avant DLE STX, fins de ligne isolées) ne sont
 WebSocket du serveur, tel quel (le `timestamp` des deltas n'est jamais utilisé : l'heure du message est sa
 réception). `n2k-socketcan` : écrit depuis T13 (connexion « socketcan », A-VALIDER Q43) : chaque trame de données
 à identifiant 29 bits lue sur le bus, convertie de la structure du noyau à l'octet près (trames 11 bits, distantes et
-d'erreur filtrées par le noyau, jamais reçues). `n2k-ocpn` : pas encore écrit.
+d'erreur filtrées par le noyau, jamais reçues). `n2k-ocpn` : pas encore écrit. `ping-1d` / `ping-omniscan450` :
+écrits depuis T19c (réglage `format` `ping1d` / `omniscan450`) ; découpage de `libs/sonar` (`PingFramer`, somme de
+contrôle vérifiée) ; le relecteur recompose le flux dans l'ordre des messages et le redécoupe (même résultat qu'en
+direct) ; encodages ajoutés sans changer le reste du format (un lecteur plus ancien ignore ces canaux).
 
 ### 2.3 Temps des messages
 - `log_time` : heure de réception en **ns UTC**, calculée à partir de l'horloge monotone (§ 3) ; elle ne recule

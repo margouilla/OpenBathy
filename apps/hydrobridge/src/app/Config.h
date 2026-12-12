@@ -30,6 +30,7 @@
 //                  série : "kind": "serial", "device": "COM3", "baud": 4800 ; TCP : "kind": "tcp", "address": hôte
 //                  facultatif : "pashr": "novatel" | "sbg" | "sbg_wassp" (variante de $PASHR, A-VALIDER Q34 e)
 //                  facultatif : "format": "nmea0183" (défaut) | "yd_raw" | "actisense_n2k_ascii" | "actisense_ngt1"
+//                  | "ping1d" | "omniscan450" (sonar au protocole Ping, T19c ; série, UDP ou TCP ; jamais renvoyé)
 //                  (passerelle NMEA 2000, A-VALIDER Q36 b ; "pashr" seulement en nmea0183)
 //                  facultatif : "latency_s": 0 à 5 (messages sans heure : cap, assiette, pilonnement ; NMEA 2000 :
 //                  tous ses appareils sauf les sondeurs ; aussi ses repères d'horloge, A-VALIDER Q37 c)

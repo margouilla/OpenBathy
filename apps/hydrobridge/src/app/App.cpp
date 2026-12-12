@@ -35,6 +35,7 @@
 #include <atomic>
 #include <cctype>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <ctime>
 #include <deque>
@@ -446,6 +447,43 @@ struct App::Impl {
           for (const auto& p : kv.second.paths)
             w.beginObject().key("path").value(p.first).key("count").value(p.second).endObject();
           w.endArray().endObject();
+        }
+        w.endArray().endObject();
+      }
+      if (s.ping) {  // T19c : sonar au protocole Ping (découpage, messages, pings)
+        const auto& f = s.pingStats.framer;
+        const auto& d = s.pingStats.decoder;
+        w.key("ping").beginObject().key("frames").value(f.frames).key("bad_checksum").value(f.badChecksum);
+        w.key("bad_length").value(f.badLength).key("lost_bytes").value(f.lostBytes).key("resyncs").value(f.resyncs);
+        w.key("cut").value(f.cutFrames).key("unknown").value(d.unknown).key("unreadable").value(d.unreadable);
+        w.key("echo_pings").value(d.echoPings).key("echo_no_bottom").value(d.echoNoBottom);
+        w.key("side_pings").value(d.sidePings).key("side_incomplete").value(d.sideIncomplete);
+        w.key("simulated").value(d.simulated).key("text").value(d.text).key("device");
+        if (d.hasDeviceInfo) {
+          w.beginObject().key("type").value(static_cast<int>(d.deviceInfo.deviceType));
+          w.key("revision").value(static_cast<int>(d.deviceInfo.revision)).key("firmware").value(
+              std::to_string(d.deviceInfo.major) + "." + std::to_string(d.deviceInfo.minor) + "." +
+              std::to_string(d.deviceInfo.patch));
+          w.endObject();
+        } else {
+          w.null();
+        }
+        w.key("protocol");
+        if (d.hasProtocolVersion)
+          w.value(std::to_string(d.protocolVersion.major) + "." + std::to_string(d.protocolVersion.minor) + "." +
+                  std::to_string(d.protocolVersion.patch));
+        else w.null();
+        w.key("last_distance_m");
+        if (d.echoPings && !std::isnan(d.lastDistanceM)) w.value(d.lastDistanceM);
+        else w.null();
+        w.key("last_confidence").value(d.lastConfidence).key("last_range_m").value(d.lastRangeM);
+        w.key("last_side_samples").value(d.lastSideSamples).key("messages").beginArray();
+        for (const auto& kv : d.byId) {
+          const char* name = bathycore::sonar::PingMessageName(kv.first);
+          w.beginObject().key("id").value(static_cast<int>(kv.first)).key("name");
+          if (name) w.value(name);
+          else w.null();
+          w.key("count").value(kv.second).endObject();
         }
         w.endArray().endObject();
       }

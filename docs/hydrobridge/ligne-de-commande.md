@@ -39,7 +39,11 @@ hydrobridge info …\2026-11-30_1828_213f4876.hbj --json         # un journal, s
   de session, pertes et retours de source, réglages
   changés, notes). Connexion NMEA 2000 (T09) : encodage (`n2k-ydraw`, `n2k-actisense-ascii`, `n2k-actisense-ngt1`),
   messages complets, fast-packets incomplets, unités illisibles, et **appareils vus** (adresse, modèle donné par
-  le PGN 126996, « simulé », PGN reçus et leur nombre).
+  le PGN 126996, « simulé », PGN reçus et leur nombre). Sonar au protocole Ping (T19c, encodages `ping-1d`,
+  `ping-omniscan450`) : flux du canal relu par le décodeur du direct (`sonar ping (Ping 1D) : 243 trames, 0 sommes
+  fausses, 0 octets perdus, 0 resynchronisations, 0 trames coupées, 0 messages inconnus`), pings (`120 pings de
+  sondeur, dont 120 avec profil, 0 sans fond` ou `60 pings latéraux (deux bords), 0 incomplets`), texte annoncé par
+  l'appareil et `SIMULATION : l'appareil annonce des données simulées` (HydroSim).
 - **Journal** : format, référence des profondeurs, recette, nombre de sondes par état (valides, douteuses,
   rejetées, interpolées), à l'estime, rejouées, sondes par flux (sondeur) avec leur période, emprise et
   profondeurs extrêmes.
@@ -58,7 +62,9 @@ Les phrases du brut (NMEA 0183, et NMEA 2000 des passerelles : recette 0.3) pass
 service) avec les **réglages du navire enregistrés dans le brut** (immersion et position des sondeurs, cap,
 assiette, pilonnement, variante de `$PASHR` : corrections navire, recette 0.2) ; un brut enregistré avant ces
 réglages est rejoué sans décalage ni assiette. Le résultat affiche aussi les sondes sans cap, sans assiette ou
-sans pilonnement, les messages NMEA 2000 lus (fast-packets incomplets, illisibles), et prévient si des `$PASHR` sont arrivées d'une connexion sans variante réglée (pilonnement
+sans pilonnement, les messages NMEA 2000 lus (fast-packets incomplets, illisibles), les sonars au protocole Ping relus (T19c : mêmes lignes « sonar … » que `info`,
+mêmes trames, sommes fausses, octets perdus et pings qu'en direct ; leurs pings ne donnent pas encore de sondes,
+T19d), et prévient si des `$PASHR` sont arrivées d'une connexion sans variante réglée (pilonnement
 écarté, phrases gardées dans le brut). Recette 0.4 (T10) : il montre l'**horloge** comme `info`, les **latences**
 enregistrées, et compte les sondes datées à l'heure de l'ordinateur (aucune heure GNSS), les mesures datées à leur
 réception (heure GNSS en désaccord avec l'horloge, pendant un saut) et les mesures écartées (instant antérieur à la

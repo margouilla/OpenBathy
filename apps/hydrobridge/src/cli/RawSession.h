@@ -25,9 +25,13 @@
 #include "process/DirectRecipe.h"
 #include "service/Service.h"
 
+#include "bathycore/sonar/PingProtocol.h"
+
 #include <atomic>
 #include <cstdint>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -50,8 +54,25 @@ struct RawSessionInfo {
 // ou dossier d'une seule session. false et `err` (message traduit) sinon.
 bool FindSessionFiles(const std::string& path, std::vector<std::string>& files, std::string& err);
 bool OpenRawSession(const std::vector<std::string>& files, RawSessionInfo& out, std::string& err);
+// Sonars au protocole Ping relus pendant un rejeu (T19c) : connexion → compteurs (découpage, messages, pings), remplis
+// à la fin de chaque parcours du brut
+struct PingReplay {
+  struct Channel {
+    std::string name;
+    bool omniscan = false;
+    bathycore::sonar::PingStreamStats stats;
+  };
+  mutable std::mutex m;
+  std::vector<Channel> channels;
+};
 // Messages des connexions (phrases NMEA 0183, unités des passerelles NMEA 2000) dans l'ordre de réception ; `stop` (facultatif) arrête la lecture (err « interrompu »)
-service::ReplayFeed MakeReplayFeed(const RawSessionInfo& s, const std::atomic<bool>* stop);
+// `ping` (facultatif) : les canaux du protocole Ping (sonars, T19c) sont relus par libs/sonar (PingStream) et leurs
+// compteurs rangés là ; ils ne passent pas encore par la recette (sondes, mosaïque : T19d)
+service::ReplayFeed MakeReplayFeed(const RawSessionInfo& s, const std::atomic<bool>* stop,
+                                   std::shared_ptr<PingReplay> ping = nullptr);
+// Lignes d'un sonar relu (rejeu, info) : « sonar … : … trames, … »
+std::vector<std::string> PingLines(const std::string& name, bool omniscan, const bathycore::sonar::PingStreamStats& st,
+                                   const std::string& indent);
 
 // Inspection (hydrobridge info)
 struct RawChannelScan {
@@ -63,6 +84,9 @@ struct RawChannelScan {
   bool n2k = false;
   uint64_t n2kMessages = 0, n2kIncomplete = 0, n2kUnreadable = 0;
   std::map<int, std::string> devices;
+  // Sonar au protocole Ping (encodage ping-…, T19c) : flux recomposé et relu par libs/sonar
+  bool ping = false, omniscan = false;
+  bathycore::sonar::PingStreamStats pingStats;
 };
 struct RawEventScan {
   int64_t tNs = 0;

@@ -571,6 +571,8 @@ void PrintRaw(const CliContext& c, const RawSessionInfo& s, const RawScan& sc, c
                     Format(Tr("{0} messages"), {std::to_string(ch.messages)});
     if (ch.firstNs >= 0) l += ", " + TextUtcNs(ch.firstNs) + " → " + TextUtcNs(ch.lastNs);
     c.out(l);
+    if (ch.ping)
+      for (const auto& x : PingLines(ch.topic.substr(5), ch.omniscan, ch.pingStats, "      ")) c.out(x);
     if (!ch.n2k) continue;
     c.out(Format(Tr("      NMEA 2000 ({0}) : {1} messages, {2} fast-packets incomplets, {3} illisibles"),
                  {ch.encoding, std::to_string(ch.n2kMessages), std::to_string(ch.n2kIncomplete),
@@ -631,6 +633,16 @@ void JsonRaw(JsonWriter& w, const RawSessionInfo& s, const RawScan& sc, const pr
     w.beginObject().key("name").value(ch.topic.substr(5)).key("transport").value(ch.transport).key("encoding")
         .value(ch.encoding).key("messages").value(ch.messages).key("first_ns").value(ch.firstNs).key("last_ns")
         .value(ch.lastNs);
+    if (ch.ping) {  // T19c : sonar au protocole Ping
+      const auto& f = ch.pingStats.framer;
+      const auto& d = ch.pingStats.decoder;
+      w.key("ping").beginObject().key("device").value(ch.omniscan ? "omniscan450" : "ping1d");
+      w.key("frames").value(f.frames).key("bad_checksum").value(f.badChecksum).key("lost_bytes").value(f.lostBytes);
+      w.key("resyncs").value(f.resyncs).key("cut").value(f.cutFrames).key("unknown").value(d.unknown);
+      w.key("unreadable").value(d.unreadable).key("echo_pings").value(d.echoPings).key("side_pings").value(d.sidePings);
+      w.key("side_incomplete").value(d.sideIncomplete).key("simulated").value(d.simulated).key("text").value(d.text);
+      w.endObject();
+    }
     if (ch.n2k) {
       w.key("n2k").beginObject().key("messages").value(ch.n2kMessages).key("incomplete").value(ch.n2kIncomplete)
           .key("unreadable").value(ch.n2kUnreadable).key("devices").beginArray();
@@ -826,7 +838,8 @@ int CmdReplayOffline(const Parsed& p, const CliContext& c, const RawSessionInfo&
   service::ReplayJournalResult r;
   std::string err;
   c.out(Format(Tr("rejeu de la session {0} ({1} fichiers bruts)…"), {s.sessionId, std::to_string(s.files.size())}));
-  if (!service::ReplayToJournal(MakeReplayFeed(s, c.stop), ro, so, r, err)) {
+  auto ping = std::make_shared<PingReplay>();
+  if (!service::ReplayToJournal(MakeReplayFeed(s, c.stop, ping), ro, so, r, err)) {
     for (const auto& f : r.files) bathycore::util::RemoveFile(f);  // journal incomplet : pas laissé
     c.err(Format(Tr("rejeu impossible : {0}"), {err}));
     return kFail;
@@ -871,6 +884,11 @@ int CmdReplayOffline(const Parsed& p, const CliContext& c, const RawSessionInfo&
     c.out(Format(Tr("  serveur Signal K : {0} arrêts, {1} valeurs redatées, {2} profondeurs douteuses"),
                  {std::to_string(r.counters.signalKStalls), std::to_string(r.counters.signalKRedated),
                   std::to_string(r.counters.signalKDoubtful)}));
+  {
+    std::lock_guard<std::mutex> lk(ping->m);
+    for (const auto& ch : ping->channels)
+      for (const auto& x : PingLines(ch.name, ch.omniscan, ch.stats, "  ")) c.out(x);
+  }
   for (const auto& f : r.files) c.out(Format(Tr("journal : {0}"), {f}));
   if (r.simulated) c.out(Tr("SIMULATION : données simulées (HydroSim)"));
   return kOk;
@@ -950,7 +968,8 @@ int CmdReplayServe(const Parsed& p, const CliContext& c, const RawSessionInfo& s
       lives.push_back(std::move(lp));
     }
   }
-  auto feed = std::make_shared<service::ReplayFeed>(MakeReplayFeed(s, nullptr));
+  auto pingReplay = std::make_shared<PingReplay>();
+  auto feed = std::make_shared<service::ReplayFeed>(MakeReplayFeed(s, nullptr, pingReplay));
   feed->speed = speed;
   service::ServiceOptions so;
   so.replay = feed;
@@ -1077,6 +1096,11 @@ int CmdReplayServe(const Parsed& p, const CliContext& c, const RawSessionInfo& s
   c.out(Format(interrupted ? Tr("rejeu servi arrêté : {0} sondes, {1} phrases renvoyées vers OpenCPN")
                            : Tr("rejeu servi terminé : {0} sondes, {1} phrases renvoyées vers OpenCPN"),
                {std::to_string(rc.produced), std::to_string(fw.sent)}));
+  {
+    std::lock_guard<std::mutex> lk(pingReplay->m);
+    for (const auto& ch : pingReplay->channels)
+      for (const auto& x : PingLines(ch.name, ch.omniscan, ch.stats, "")) c.out(x);
+  }
   if (sst.tileMessages)
     c.out(Format(Tr("tuiles envoyées : {0} messages, {1} tuiles, {2} octets compressés"),
                  {std::to_string(sst.tileMessages), std::to_string(sst.tilesSent), std::to_string(sst.tileBytes)}));

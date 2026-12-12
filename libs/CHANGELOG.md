@@ -2,6 +2,20 @@
 
 ## Non publié
 
+### 2026-12-12 — `sonar` : protocole Ping de Blue Robotics (T19c)
+
+- **`PingProtocol.h`** : `PingFramer` (découpage d'un flux en trames « BR » : resynchronisation, longueur aberrante,
+  somme de contrôle vérifiée par défaut, octets perdus et trames coupées comptés ; résultat indépendant du découpage
+  en lectures ; chaque octet rendu une fois), lecture des messages (`ascii_text`, `device_information`,
+  `protocol_version`, Ping 1D `distance_simple` 1211, `distance` 1212, `profile` 1300 ; Omniscan 450 `os_ping_params`
+  2197, `os_mono_profile` 2198), `PingDecoder` (pings : `PingEcho` pour le sondeur, forme de `PingBottom` ;
+  `PingSideScan` pour le latéral, bords réunis comme la voie 5 des journaux, `ToLive` → `LivePing`), `PingStream`.
+  Message inconnu : compté, non interprété. Hypothèses de HydroSim réglables (`PingDecoderOptions` : points u16 ou u8,
+  bord par la voie ou par le cap du transducteur).
+- Écrit d'après la description publique du protocole ; rien de `ping-protocol` ni de `ping-cpp` (sans licence).
+- Essais `sonar_ping` (trames abîmées, flux abîmé au hasard : 100 % des trames intactes retrouvées ; copies HydroSim
+  comparées champ par champ ; débit) et `sonar_ping_hydrosim` (avec HydroSim) ; `tools/make_t19c_data.py`.
+
 ### 2026-12-11 — `sonar` : journaux Humminbird et Garmin (T19f)
 
 - **`sonar` `SonarLog`** lit les journaux **Humminbird** (`.DAT` + dossier des `.SON` / `.IDX` ; 9xx, Helix, Solix,

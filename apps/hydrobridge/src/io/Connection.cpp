@@ -57,6 +57,8 @@ const char* FormatName(ConnectionFormat f) {
     case ConnectionFormat::ActisenseAscii: return "actisense_n2k_ascii";
     case ConnectionFormat::Ngt1: return "actisense_ngt1";
     case ConnectionFormat::SignalK: return "signalk";
+    case ConnectionFormat::Ping1d: return "ping1d";
+    case ConnectionFormat::Omniscan450: return "omniscan450";
     case ConnectionFormat::SocketCan: break;
   }
   return "socketcan";
@@ -64,7 +66,7 @@ const char* FormatName(ConnectionFormat f) {
 
 bool ParseFormatName(const std::string& s, ConnectionFormat& f) {
   for (ConnectionFormat x : {ConnectionFormat::Nmea0183, ConnectionFormat::YdRaw, ConnectionFormat::ActisenseAscii,
-                             ConnectionFormat::Ngt1})
+                             ConnectionFormat::Ngt1, ConnectionFormat::Ping1d, ConnectionFormat::Omniscan450})
     if (s == FormatName(x)) {
       f = x;
       return true;
@@ -79,9 +81,30 @@ const char* FormatEncoding(ConnectionFormat f) {
     case ConnectionFormat::ActisenseAscii: return decode::N2kEncoding(decode::N2kFormat::ActisenseAscii);
     case ConnectionFormat::Ngt1: return decode::N2kEncoding(decode::N2kFormat::Ngt1);
     case ConnectionFormat::SocketCan: return decode::N2kEncoding(decode::N2kFormat::SocketCan);
+    case ConnectionFormat::Ping1d: return "ping-1d";
+    case ConnectionFormat::Omniscan450: return "ping-omniscan450";
     case ConnectionFormat::SignalK: break;
   }
   return decode::kSignalKEncoding;
+}
+
+bool IsPingEncoding(const std::string& encoding, bool* omniscan) {
+  const bool o = encoding == FormatEncoding(ConnectionFormat::Omniscan450);
+  if (omniscan) *omniscan = o;
+  return o || encoding == FormatEncoding(ConnectionFormat::Ping1d);
+}
+
+bathycore::sonar::PingFramerOptions PingFramerFor(bool omniscan) {
+  bathycore::sonar::PingFramerOptions o;
+  // Ping 1D : messages de quelques centaines d'octets (profil de 200 points) ; une longueur abîmée au-delà de 4 Kio
+  // est rejetée sans attendre la suite (à 10 pings/s, 4 Kio ≈ 1,5 s de flux)
+  o.maxPayload = omniscan ? bathycore::sonar::kPingMaxPayload : 4096;
+  return o;
+}
+
+bathycore::sonar::PingDecoderOptions PingDecoderFor(bool omniscan) {
+  (void)omniscan;  // hypothèses de HydroSim (voie 0 = bâbord, points u16) : DECISIONS, A-VALIDER Q59
+  return bathycore::sonar::PingDecoderOptions();
 }
 
 bool SocketCanNameOk(const std::string& s) {
@@ -168,6 +191,11 @@ Connection::Connection(RawRecorder& rec, int id, const ConnectionConfig& cfg, Se
     : rec_(rec), id_(id), cfg_(cfg), sink_(std::move(sink)), buf_(65536) {
   st_.name = cfg.name;
   st_.format = FormatName(cfg.format);
+  if (IsPing(cfg.format)) {
+    const bool omni = cfg.format == ConnectionFormat::Omniscan450;
+    ping_ = std::make_unique<bathycore::sonar::PingStream>(PingFramerFor(omni), PingDecoderFor(omni));
+    st_.ping = true;
+  }
   if (IsN2k(cfg.format)) {
     decode::N2kFormat f = decode::N2kFormat::YdRaw;
     decode::N2kFormatOfEncoding(FormatEncoding(cfg.format), f);
@@ -300,6 +328,39 @@ void Connection::emit(const char* data, size_t size) {
   if (!ok) st_.recordError = true;
 }
 
+void Connection::emitPing(const bathycore::sonar::PingFramer::Piece& p) {
+  // même ordre que emit : écriture d'un seul tenant (voir RawRecorder::deliveryMutex)
+  std::lock_guard<std::mutex> order(rec_.deliveryMutex());
+  bool back = false;
+  if (p.frame) {  // seule une trame entière rend la source active (octets perdus : appareil muet ou mal réglé)
+    std::lock_guard<std::mutex> lk(m_);
+    back = st_.state == SourceState::Lost;
+    st_.state = SourceState::Active;
+  }
+  bool ok = true;
+  if (back) ok = rec_.sourceBack(id_);
+  ok = rec_.write(id_, p.data, p.size) && ok;
+  if (p.frame) lastData_ = MonoNs();
+  if (!ok) {
+    std::lock_guard<std::mutex> lk(m_);
+    st_.recordError = true;
+  }
+}
+
+void Connection::pingPush(const char* data, size_t size, bool flush) {
+  const bathycore::sonar::PingDecoder::Sinks none;  // pings : T19d (sondes, échogramme, mosaïque en direct)
+  const auto piece = [this](const bathycore::sonar::PingFramer::Piece& p) { emitPing(p); };
+  if (size) ping_->Push(reinterpret_cast<const uint8_t*>(data), size, none, piece);
+  if (flush) ping_->Flush(none, piece);
+  const bathycore::sonar::PingStreamStats s = ping_->Stats();
+  std::lock_guard<std::mutex> lk(m_);
+  st_.pingStats = s;
+  st_.sentences = s.framer.frames;
+  st_.badChecksum = s.framer.badChecksum;
+  st_.discardedBytes = s.framer.lostBytes;
+  st_.cutSentences = s.framer.cutFrames;
+}
+
 bool Connection::n2k(std::string_view unit, int64_t mono, bool& ok) {
   std::vector<decode::N2kMessage> msgs;
   const bool readable = n2k_->push(unit, msgs);
@@ -399,6 +460,7 @@ void Connection::run() {
   Framer framer(cfg_.format);
   const auto out = [this](const char* d, size_t n) { emit(d, n); };
   const auto counters = [&] {
+    if (ping_) return;  // compteurs du protocole Ping : pingPush
     std::lock_guard<std::mutex> lk(m_);
     st_.discardedBytes = framer.discarded();
     st_.cutSentences = framer.cut();
@@ -429,11 +491,18 @@ void Connection::run() {
         std::lock_guard<std::mutex> lk(m_);
         st_.bytes += static_cast<uint64_t>(n);
       }
-      framer.push(buf_.data(), static_cast<size_t>(n), out);
-      if (t_->datagram()) framer.flush(out);  // une phrase ne déborde pas d'un datagramme
+      // protocole Ping : une trame peut déborder d'un datagramme ou d'une lecture (rien n'est vidé à la fin d'un
+      // datagramme ; une trame perdue en partie est écartée par sa somme de contrôle)
+      if (ping_) {
+        pingPush(buf_.data(), static_cast<size_t>(n), false);
+      } else {
+        framer.push(buf_.data(), static_cast<size_t>(n), out);
+        if (t_->datagram()) framer.flush(out);  // une phrase ne déborde pas d'un datagramme
+      }
       counters();
     } else if (n < 0) {
-      framer.flush(out);
+      if (ping_) pingPush(nullptr, 0, true);  // transport tombé : trame commencée coupée
+      else framer.flush(out);
       counters();
       t_->close();
       opened = false;
@@ -452,7 +521,8 @@ void Connection::run() {
       lose(kSilence, Msg("rien reçu depuis {0} s", {b}));
     }
   }
-  framer.flush(out);
+  if (ping_) pingPush(nullptr, 0, true);
+  else framer.flush(out);
   counters();
   t_->close();
   std::lock_guard<std::mutex> lk(m_);

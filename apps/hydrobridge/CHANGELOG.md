@@ -2,6 +2,22 @@
 
 ## Non publié
 
+### 2026-12-12 — connexion sonar au protocole Ping : Ping 1D et Omniscan 450 SS (T19c)
+
+- Nouveau `format` de connexion **`ping1d`** (Blue Robotics Ping 1D) et **`omniscan450`** (Cerulean Omniscan 450 SS),
+  en série, UDP ou TCP : les trames du protocole Ping sont découpées (resynchronisation sur « BR », somme de contrôle
+  vérifiée) et enregistrées **telles quelles** dans le brut MCAP (encodages `ping-1d`, `ping-omniscan450`), avec les
+  octets hors trame : le brut garde tout le flux. Rien n'est envoyé à l'appareil ; un sonar n'est jamais renvoyé vers
+  OpenCPN.
+- État de la connexion (page, onglet « État ») : trames, sommes fausses, octets perdus, resynchronisations, messages
+  inconnus, appareil (texte annoncé, données simulées), derniers pings (distance et confiance du Ping 1D ; portée et
+  points par bord de l'Omniscan). Réglages : format proposé avec son transport habituel (UDP 9090, TCP 51200, ports du
+  set de HydroSim). Textes et réglages : A-VALIDER **Q59** (appliqués comme prolongement direct de l'existant).
+- `info` et `rejeu` relisent les canaux sonar du brut : mêmes trames, sommes fausses, octets perdus et pings qu'en
+  direct (ligne « sonar … : … trames, … »). Sondes, échogramme et mosaïque en direct de ces sonars : T19d.
+- Correction en passant : le `format` d'une connexion est maintenant réécrit dans `hydrobridge.json` pour un sonar
+  (il ne l'était que pour les passerelles NMEA 2000).
+
 ### 2026-12-11 — journaux Humminbird et Garmin (T19f)
 
 - **`hydrobridge sonar`** (avec `--mosaique`, `--sondes`, `--immersion`), l'onglet « Échogramme » et

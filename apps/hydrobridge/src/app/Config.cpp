@@ -198,7 +198,7 @@ bool ReadConfig(const Json& j, const AppConfig& base, AppConfig& out, std::vecto
           x.str("format", f);
           if (!io::ParseFormatName(f, cc.format))
             errors.push_back(Format(
-                Tr("{0} : « nmea0183 », « yd_raw », « actisense_n2k_ascii » ou « actisense_ngt1 » attendu"),
+                Tr("{0} : « nmea0183 », « yd_raw », « actisense_n2k_ascii », « actisense_ngt1 », « ping1d » ou « omniscan450 » attendu"),
                 {x.sub("format")}));
         }
         std::string kind = "udp";
@@ -617,7 +617,7 @@ std::string ConfigToJson(const AppConfig& c, bool pretty, bool withDataDir, bool
   w.key("connections").beginArray();
   for (const auto& cc : c.connections) {
     w.beginObject().key("name").value(cc.name).key("kind").value(KindText(cc.kind));
-    if (io::IsN2k(cc.format) && cc.kind != io::ConnectionKind::SocketCan)
+    if ((io::IsN2k(cc.format) && cc.kind != io::ConnectionKind::SocketCan) || io::IsPing(cc.format))
       w.key("format").value(io::FormatName(cc.format));
     if (cc.kind == io::ConnectionKind::Serial) w.key("device").value(cc.device).key("baud").value(cc.baud);
     else if (cc.kind == io::ConnectionKind::SocketCan) w.key("interface").value(cc.device);

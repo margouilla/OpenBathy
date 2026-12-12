@@ -2757,3 +2757,49 @@ chaque remarque de lecture et pour une lecture arrêtée avant la fin ; anglais,
 pas d'option), d (journaux réels prêtés par un testeur, essayés localement, hors du dépôt). Essai de bout en bout de
 `rejeu --servir --sonar` avec ces journaux ajouté (`hydrobridge_sonar_live`). Bande vide sous le bateau (± 0,2 ×
 hauteur d'eau) : gardée telle quelle (comme les `.sl2`).
+
+## Q59 — 2026-12-12 — T19c : connexion sonar au protocole Ping, réglages et textes (§ 6.2, points 1 et 2)
+
+Contexte : T19c fait (connexion `ping1d` / `omniscan450`, brut, état, `info`, `rejeu`), sur HydroSim seulement
+(Q56 d 1). Tout ce qui suit est **appliqué en attendant** comme prolongement direct de Q36 b (un `format` de
+connexion de plus, choisi dans la même liste) ; rien n'est encore fait des pings en direct (T19d).
+
+**a) Noms et textes.** Réglage `"format": "ping1d"` ou `"omniscan450"` ; page : « Sonar — Ping 1D (protocole
+  Ping) », « Sonar — Omniscan 450 SS (protocole Ping) » dans la liste des formats ; au choix du format, transport
+  proposé : UDP 9090 (Ping 1D) ou TCP 127.0.0.1:51200 (Omniscan), ports du set de HydroSim. État de la connexion :
+  « {n} trames · {n} sommes fausses · {n} octets perdus · {n} resynchronisations · {n} messages inconnus », « simulé »,
+  « appareil de type …, logiciel … », « {n} pings · dernière distance : … (confiance … %) » ou « {n} pings (deux bords)
+  · {n} incomplets · portée … m, … points par bord », « Messages reçus : … » ; renvoi : « Sonar : jamais renvoyé ».
+  `info` / `rejeu` : « sonar <nom> (Ping 1D) : … trames, … sommes fausses, … octets perdus, … » et lignes des pings.
+  1. **Tel quel.**
+  2. Autres noms (par exemple `blueping1d`, « Écho-sondeur Ping »).
+  Recommandation : 1 (les noms des appareils tels que vendus).
+
+**b) Ports proposés.** Les vrais appareils : Ping 1D en série (115 200 bauds) ou par le pont UDP de BlueOS (port
+  9090 habituel) ; Omniscan 450 en TCP sur son adresse IP (port réel à lire dans la documentation de Cerulean ;
+  51200 est celui de HydroSim). Liaison série de l'Omniscan, s'il y en a une : ≥ 230 400 bauds (20 Kio/s à 5 pings/s).
+  1. **Garder ces propositions** (l'adresse reste à saisir pour l'Omniscan).
+  2. Ne rien proposer.
+  Recommandation : 1.
+
+**c) Démarrage de l'appareil.** HydroBridge n'envoie rien : HydroSim diffuse seul. Un vrai Ping 1D attend
+  `continuous_start` (id 1400) pour diffuser ; un vrai Omniscan attend un `os_ping_params` avec `enable` à 1 (portée,
+  gain, rythme). Ce serait le premier envoi de HydroBridge vers un instrument.
+  1. **Plus tard, avec le matériel** (T19d ou après) : un réglage « démarrer l'appareil » et ses paramètres, essayés
+     sur un appareil prêté.
+  2. Maintenant, sur HydroSim seulement (HydroSim devrait alors attendre la commande : demande HS à part).
+  3. Jamais : l'utilisateur démarre l'appareil avec le logiciel du fabricant (Ping Viewer, SonarView) et HydroBridge
+     écoute (deux logiciels sur le même appareil : possible en UDP seulement).
+  Recommandation : 1 (rien d'utile sans appareil réel ; 3 reste possible en attendant).
+
+**d) Hypothèses de HydroSim.** Points de l'Omniscan en u16, voie 0 = bâbord, cap des transducteurs −90 / +90, pas
+  de `device_information` : réglables dans `libs/sonar`, pas dans `hydrobridge.json`.
+  1. **Pas de réglage visible** tant qu'un appareil réel ne les a pas contredites.
+  2. Réglages avancés dans `hydrobridge.json` (`ping_pwr_bits`, `ping_port_channel`).
+  Recommandation : 1.
+
+**e) Partage.** Le brut garde les octets du sonar tels que reçus (texte annoncé par l'appareil, type et version de
+  logiciel de `device_information`) ; rien n'est envoyé ailleurs. Un brut partagé (Q46) contient donc ces octets.
+  1. **Tel quel** (comme les phrases NMEA, qui portent déjà les identifiants des appareils).
+  2. Les retirer à l'export d'une session partagée.
+  Recommandation : 1.

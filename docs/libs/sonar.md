@@ -6,7 +6,7 @@ tâche T14a ([`../hydrobridge/taches/T14-v2-sonar.md`](../hydrobridge/taches/T14
 BathyView (venu de PersonalDepth) repris **à l'identique**, pour servir aussi à HydroBridge en V2 (conception de
 HydroBridge v0.3, § 7.2 à § 7.4).
 
-## Contenu (T14a à T14d, T14f, T14g, T19a, T19b, T19f)
+## Contenu (T14a à T14d, T14f, T14g, T19a, T19b, T19c, T19f)
 
 | En-tête | Fonctions | Ce qu'elles font |
 |---|---|---|
@@ -22,6 +22,7 @@ HydroBridge v0.3, § 7.2 à § 7.4).
 | `bathycore/sonar/LiveSideScan.h` | `LiveSideScan`, `LiveSideScanOptions`, `LivePing`, `LiveSideScanStats`, `LivePingOf` | **mosaïque au fil des pings** (T19a) : pings poussés un par un avec leur navigation, égalisation sur une fenêtre passée, blocs réglés ; même calcul que `BuildSideScanMosaic` (`SideScanCore`) ; voir ci-dessous |
 | `bathycore/sonar/SideScan.h` | `MosaicExtentOf`, `MosaicExtent`, `MosaicGridSteps`, `MosaicRegionToRaster` | emprise des pixels renseignés, pas de la grille, image d'un rectangle de pixels de la mosaïque (T19b) ; `MosaicToRaster` = `MosaicRegionToRaster` sur l'emprise (même calcul qu'avant, empreintes inchangées) |
 | `bathycore/sonar/LiveTiles.h` | `MosaicBlockTiles`, `MosaicGridOf`, `MosaicGrid` | **tuiles d'une mosaïque qui se construit** (T19b) : tuiles Web Mercator touchées par des blocs changés, recalculées en entier ; grille et niveau natif d'une emprise ; voir ci-dessous |
+| `bathycore/sonar/PingProtocol.h` | `PingFramer`, `PingDecoder`, `PingStream`, `PingEcho`, `PingSideScan`, `Read…` des messages, `PingEncodeFrame`, `PingParseFrame` | **protocole Ping** de Blue Robotics (T19c) : trames « BR » découpées dans un flux, messages du Ping 1D et de l'Omniscan 450, pings sous les formes de `PingBottom` et de `LiveSideScan` ; voir ci-dessous |
 | `bathycore/sonar/Echogram.h` | `RenderEchogram`, `EchogramRequest`, `EchogramImage`, `EchogramChannels`, `EchoChannelInfo`, `EchoNearestFrame`, `EchoTimeUs`, `EchoPalette`, `EchoPaletteRgb` | **échogramme** (T14g) : image en indices d'un intervalle de temps d'une voie, rééchantillonnée à la taille demandée, fonds en traits fins ; palettes grise, ambre et nuit ; voir ci-dessous |
 
 Formats lus : `.sl2` et `.sl3`, Humminbird (9xx, Helix, Solix, Onix) et Garmin `.RSD` (T19f), par `SonarLog`
@@ -94,6 +95,47 @@ triés), taille totale, empreinte (un seul fichier : son SHA-256 ; plusieurs : S
 
 Vitesse de lecture (PC, fichiers en cache, `Next` + `Samples` de la voie latérale) : 131 000 pings/s
 (Humminbird, 412 pings latéraux, 1,2 Mio), 250 000 pings/s (`.RSD`, 825), 700 000 pings/s (`.sl2`, 2 125).
+
+## `PingProtocol` : sonars au protocole Ping (T19c)
+
+Sonars « ouverts » qui diffusent leurs pings : **Blue Robotics Ping 1D** (sondeur 115 kHz, liaison série ou UDP par
+un pont) et **Cerulean Omniscan 450 SS** (sonar latéral, Ethernet). Écrit d'après la description publique du
+protocole (interopérabilité) : rien de `bluerobotics/ping-protocol` ni de `ping-cpp` (aucune licence publiée) ;
+`ping-python` (MIT) seulement en lecture croisée hors du dépôt. Formats des charges vérifiés champ par champ contre
+l'encodeur de HydroSim (HS-1). Table des messages et de leurs champs : tête de `PingProtocol.h`.
+
+- **Trame** (petit-boutienne) : `'B' 'R'`, longueur de la charge (u16), identifiant (u16), source (u8), destination
+  (u8), charge, somme de contrôle (u16, somme des octets qui précèdent modulo 65 536).
+- **`PingFramer`** : un flux d'octets → trames entières et morceaux d'**octets perdus** ; chaque octet est rendu une
+  fois, dans l'ordre ; le résultat ne dépend que des octets, pas du découpage en lectures. Trame rendue seulement
+  entière et à somme juste (**vérifiée par défaut** ; `verifyChecksum = false` la rend marquée). Après une trame à
+  somme fausse, la recherche de « BR » reprend à l'octet qui suit son début : une trame valide cachée dans l'étendue
+  d'une longueur abîmée est retrouvée. Longueur annoncée au-delà de `maxPayload` : rejetée sans attendre la suite
+  (HydroBridge : 4 Kio pour le Ping 1D, 64 Kio pour l'Omniscan). Fin du flux (`Flush`) : trame commencée comptée
+  coupée. Compteurs : octets, trames, sommes fausses (une fausse trame commencée dans une trame déjà fausse n'est pas
+  recomptée), longueurs aberrantes, octets perdus, resynchronisations (suites d'octets perdus), trames coupées.
+- **Messages lus** : `ascii_text` (3 ; « SIMULATED » ⇒ données simulées), `device_information` (4),
+  `protocol_version` (5), Ping 1D `distance_simple` (1211), `distance` (1212), `profile` (1300) ; Omniscan
+  `os_ping_params` (2197), `os_mono_profile` (2198). **Tout autre message** est compté par identifiant, gardé brut
+  (dans le brut MCAP de HydroBridge) et non interprété ; un message connu de taille incohérente est compté illisible.
+- **`PingDecoder`** → pings :
+  - **`PingEcho`** (Ping 1D) : distance sous le transducteur (m ; NaN si 0), confiance, échelle (`upperM`,
+    `lowerM`), profil 8 bits, voie primaire, 115 kHz ; même forme que `PingBottom` (échantillons, échelle,
+    profondeur de l'appareil). Un 1212 est gardé jusqu'au message suivant : le 1300 du même ping le remplace (il
+    contient la distance ; désaccord compté), sinon il est rendu seul (distance sans profil).
+  - **`PingSideScan`** (Omniscan) : profils mono d'un même n° de ping réunis comme la voie 5 des journaux (bâbord du
+    loin vers le centre, puis tribord), points ramenés à 8 bits (`(v + 128) >> 8`, 0 = puissance min, 255 = max),
+    grille commune si les bords n'ont pas la même échelle (pas le plus fin), bord manquant à 0 (rendu au ping
+    suivant) ; `ToLive` → `LivePing` pour `LiveSideScan` (heure et navigation données par l'appelant). Heure de
+    l'appareil (`timestamp_ms`), cap du véhicule et des transducteurs, célérité gardés.
+- **Hypothèses de HydroSim non publiées** (réglables, `PingDecoderOptions`) : points de `os_mono_profile` en u16
+  (`pwrBits` 16, ou 8) ; voie 0 = bâbord (`side = kChannel`, `portChannel`) ou bord tiré du signe du cap du
+  transducteur (−90 bâbord, +90 tribord : `kTransducerHeading`) ; pas de `device_information` pour l'Omniscan.
+- **Mesures** (PC de développement, MSVC x64, copies HydroSim en cache, lectures de 1 460 octets) : **620 000
+  trames/s** (204 000 pings latéraux de 2 × 1 000 points par seconde, 850 Mo/s) pour l'Omniscan, **7 millions de
+  trames/s** pour le Ping 1D ; soit 5 µs par ping latéral et 0,3 µs par ping de sondeur : à 5 et 10 pings/s, moins de
+  0,003 % d'un cœur. Flux abîmé au hasard (3 000 trames, une sur 50, 10 ou 3 avec un octet changé, ajouté ou
+  retiré) : **100 % des trames intactes retrouvées**, aucune fausse trame acceptée.
 
 ## `TimeAlign` : heure du journal → heure GNSS (T14c)
 
@@ -336,10 +378,26 @@ attributs de fond, échogramme, pings du recalage ; journaux du set aux cibles (
 l'eau, vitesse de lecture. Comparaison à la vérité de HydroSim (recalage, transducteur, portée oblique, mosaïque) :
 `tests/hydrobridge/test_sonar_mosaic.cpp` ; service de l'échogramme : `tests/hydrobridge/test_echogram.cpp`.
 
+`tests/libs/test_sonar_ping.cpp` (essai CTest `sonar_ping`, T19c) : trames écrites puis relues ; découpage identique
+tout d'un coup, octet par octet et par morceaux au hasard ; flux abîmé (parasites, somme fausse, trame coupée au
+milieu et en fin de flux, longueur abîmée cachant 20 trames valides, message inconnu, message connu de taille
+fausse) : trames intactes toutes retrouvées, compteurs exacts, vérification coupée ; flux abîmé au hasard ; Ping 1D
+(distance + profil, distance seule, sans fond, désaccord, `distance_simple`, `PingBottom` sur le profil) ; Omniscan
+(bords réunis octet par octet, bord manquant, échelles différentes, points 8 bits, bord par le cap, 8 bits reçus pour
+16 annoncés : illisible ; 400 pings placés par `LiveSideScan`) ; copies **simulées** de HydroSim
+(`tests/libs/data/sonar/simule_ping1d_t19c.bin`, `simule_omniscan450_t19c.bin`) : chaque trame comparée champ par
+champ à `hydrosim_ping_t19c.tsv` (champs relus par l'encodeur de HydroSim, vérité : distance = `measured_m` de
+`truth_depth.csv` au mm près, heure du ping), données marquées simulées, `PingBottom` sur les 120 profils ; débit.
+`tools/make_t19c_data.py` fabrique ces copies (exécution réduite du set `essai_ping_cibles`, 12 s, sorties réseau
+remplacées par des fichiers ; HydroSim non modifié) ; essai CTest `sonar_ping_hydrosim` (inscrit seulement si le
+Python de HydroSim 0.9.5 est trouvé, comme `sonar_sllib`) : données refaites identiques octet pour octet et relues par
+`test_sonar_ping --compare`.
+
 ## Suite (V2)
 
 Plan et découpage : tâche T14, section « Plan ». En bref : lecteur unique `SonarLog` ping par ping (T14b, fait),
 recalage journal ↔ navigation (T14c, fait), mosaïque avec la navigation de HydroBridge (T14d, fait), tuiles `tiles` vers
 BathyView (T14e, fait), attributs de fond `bi`, `e1`, `e2` (T14f, fait), échogramme (T14g, fait), curseur partagé
 avec la carte de BathyView (T16, fait : `EchoNearestPosition`). V3 (tâche T19) : mosaïque au fil des pings (T19a,
-fait), tuiles de la mosaïque en direct (T19b, fait : `LiveTiles`), puis Humminbird et Garmin (T19f).
+fait), tuiles de la mosaïque en direct (T19b, fait : `LiveTiles`), Humminbird et Garmin (T19f, fait), protocole Ping
+(T19c, fait : `PingProtocol`), puis sonars ouverts en direct (T19d).

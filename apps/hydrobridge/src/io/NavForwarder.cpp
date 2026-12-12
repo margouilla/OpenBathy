@@ -119,6 +119,14 @@ bool CheckForwardConfig(const ForwardConfig& f, const std::vector<ConnectionConf
                    {r.connection});
       return false;
     }
+    const bool sonar = std::any_of(conns.begin(), conns.end(), [&](const ConnectionConfig& c) {
+      return c.name == r.connection && IsPing(c.format);
+    });
+    if (sonar) {  // T19c : un sonar au protocole Ping n'est jamais renvoyé
+      err = Format(Tr("renvoi : la connexion sonar « {0} » n'est jamais renvoyée (pas de choix de phrases)"),
+                   {r.connection});
+      return false;
+    }
     for (size_t k = 0; k < i; ++k)
       if (f.filters[k].connection == r.connection) {
         err = Format(Tr("renvoi : choix des phrases en double pour la connexion « {0} »"), {r.connection});

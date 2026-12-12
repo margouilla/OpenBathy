@@ -60,7 +60,7 @@ add_library(hb_io STATIC
   src/io/Message.cpp)
 target_include_directories(hb_io PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_include_directories(hb_io SYSTEM PUBLIC ${HB_MCAP_INCLUDE})
-target_link_libraries(hb_io PUBLIC bathycore::util bathycore::net hb_decode Threads::Threads)
+target_link_libraries(hb_io PUBLIC bathycore::util bathycore::net bathycore::sonar hb_decode Threads::Threads)
 if(WIN32)
   target_link_libraries(hb_io PUBLIC ws2_32 iphlpapi)
 endif()
@@ -233,6 +233,13 @@ if(HB_BUILD_TESTS)
   # NMEA 2000 par passerelle (T09) : lecture (CAN, YD RAW, Actisense ASCII, NGT-1, PGN), valeurs de la capture HydroSim
   # (données simulées) comparées au calcul indépendant (tools/n2k_expected.py), trois passerelles identiques, défauts,
   # découpage, connexions UDP / TCP → brut relu, repères d'horloge, appareils vus
+  # T19c : connexion sonar au protocole Ping (copies HydroSim SIMULÉES envoyées en UDP et en TCP, flux abîmé) : état,
+  # brut relu octet pour octet, info et rejeu
+  add_executable(test_ping ${OPENBATHY_ROOT}/tests/hydrobridge/test_ping.cpp)
+  target_link_libraries(test_ping PRIVATE hb_cli)
+  add_test(NAME hydrobridge_ping COMMAND test_ping --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_ping
+    --data ${OPENBATHY_ROOT}/tests/libs/data/sonar)
+  set_tests_properties(hydrobridge_ping PROPERTIES TIMEOUT 300)
   add_executable(test_n2k ${OPENBATHY_ROOT}/tests/hydrobridge/test_n2k.cpp)
   target_link_libraries(test_n2k PRIVATE hb_io)
   add_test(NAME hydrobridge_n2k COMMAND test_n2k --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_n2k

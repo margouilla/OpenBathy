@@ -25,7 +25,13 @@
 // source_back). Le transport est rouvert périodiquement tant que la connexion tourne.
 // Réglages et valeurs par défaut : A-VALIDER Q11 (débit 4800, 8N1, délai de silence 5 s, nouvel essai toutes les
 // 2 s) et Q12 (UDP : toutes les interfaces par défaut).
+// Sonar au protocole Ping de Blue Robotics (T19c, réglage `format` : « ping1d », « omniscan450 ») : trames découpées par
+// libs/sonar (PingFramer : resynchronisation sur « BR », somme de contrôle vérifiée), écrites telles quelles dans un
+// canal d'encodage `ping-1d` / `ping-omniscan450`, octets hors trame aussi (le brut garde tout le flux) ; messages
+// décodés pour l'état (trames, sommes fausses, octets perdus, pings) ; rien n'est émis vers l'appareil.
 #pragma once
+
+#include "bathycore/sonar/PingProtocol.h"
 
 #include <condition_variable>
 #include <cstdint>
@@ -52,13 +58,20 @@ enum class ConnectionKind { Serial, Udp, Tcp, SignalK, SocketCan };
 // Format reçu (A-VALIDER Q36 b) : NMEA 0183, ou NMEA 2000 par une passerelle
 // Signal K : format imposé par le type de connexion « signalk » (A-VALIDER Q42 a) ; SocketCan : par le type
 // « socketcan » (A-VALIDER Q43 c)
-enum class ConnectionFormat { Nmea0183, YdRaw, ActisenseAscii, Ngt1, SignalK, SocketCan };
+// Ping1d, Omniscan450 : sonar au protocole Ping (T19c)
+enum class ConnectionFormat { Nmea0183, YdRaw, ActisenseAscii, Ngt1, SignalK, SocketCan, Ping1d, Omniscan450 };
 // Nom du réglage (« nmea0183 », « yd_raw », « actisense_n2k_ascii », « actisense_ngt1 ») et l'inverse
 const char* FormatName(ConnectionFormat f);
 bool ParseFormatName(const std::string& s, ConnectionFormat& f);
 // Encodage du canal du brut (note fichiers § 2.2) : nmea0183, n2k-ydraw, n2k-actisense-ascii, n2k-actisense-ngt1,
-// signalk-delta, n2k-socketcan
+// signalk-delta, n2k-socketcan, ping-1d, ping-omniscan450
 const char* FormatEncoding(ConnectionFormat f);
+inline bool IsPing(ConnectionFormat f) { return f == ConnectionFormat::Ping1d || f == ConnectionFormat::Omniscan450; }
+// Encodage d'un canal du protocole Ping (« ping-1d », « ping-omniscan450 ») ; `omniscan` : appareil
+bool IsPingEncoding(const std::string& encoding, bool* omniscan = nullptr);
+// Réglages du découpage et du décodage selon l'appareil (Ping 1D : charge de 4 Kio au plus ; Omniscan : 64 Kio)
+bathycore::sonar::PingFramerOptions PingFramerFor(bool omniscan);
+bathycore::sonar::PingDecoderOptions PingDecoderFor(bool omniscan);
 inline bool IsN2k(ConnectionFormat f) {
   return f == ConnectionFormat::YdRaw || f == ConnectionFormat::ActisenseAscii || f == ConnectionFormat::Ngt1 ||
          f == ConnectionFormat::SocketCan;
@@ -139,6 +152,10 @@ struct ConnectionStatus {
   uint64_t gnssMarks = 0;       // repères GNSS écrits
   int localPort = 0;            // UDP : port réellement écouté
   bool recordError = false;     // l'enregistreur a refusé une écriture (voir RawRecorder::error)
+  // Sonar au protocole Ping (T19c) : découpage et messages ; `sentences` = trames, `badChecksum` = trames à somme
+  // fausse, `discardedBytes` = octets perdus, `cutSentences` = trames coupées
+  bool ping = false;
+  bathycore::sonar::PingStreamStats pingStats;
 };
 
 class Connection {
@@ -160,6 +177,9 @@ class Connection {
   class Framer;
   void run();
   void emit(const char* data, size_t size);
+  // Sonar au protocole Ping : morceau du flux (trame ou octets perdus) écrit dans le brut
+  void emitPing(const bathycore::sonar::PingFramer::Piece& p);
+  void pingPush(const char* data, size_t size, bool flush);
   // NMEA 2000 : messages de l'unité reçue (repères, appareils) ; false : unité illisible
   bool n2k(std::string_view unit, int64_t mono, bool& ok);
   // Signal K : repères (`navigation.datetime`), sources vues
@@ -181,6 +201,7 @@ class Connection {
   std::vector<char> buf_;
   std::unique_ptr<decode::N2kStream> n2k_;  // fil de la connexion seulement
   std::string skSelf_;                      // contexte du navire (hello), fil de la connexion seulement
+  std::unique_ptr<bathycore::sonar::PingStream> ping_;  // sonar au protocole Ping, fil de la connexion seulement
 };
 
 }  // namespace hb::io

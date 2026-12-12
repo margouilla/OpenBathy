@@ -17,6 +17,7 @@
 
 #include "decode/Nmea2000.h"
 #include "decode/SignalK.h"
+#include "io/Connection.h"
 #include "io/RawReader.h"
 
 #include "bathycore/util/FileOpen.h"
@@ -161,19 +162,62 @@ bool OpenRawSession(const std::vector<std::string>& files, RawSessionInfo& out, 
   return true;
 }
 
-service::ReplayFeed MakeReplayFeed(const RawSessionInfo& s, const std::atomic<bool>* stop) {
+std::vector<std::string> PingLines(const std::string& name, bool omniscan, const bathycore::sonar::PingStreamStats& st,
+                                   const std::string& indent) {
+  const auto& f = st.framer;
+  const auto& d = st.decoder;
+  const auto n = [](uint64_t v) { return std::to_string(v); };
+  std::vector<std::string> out;
+  out.push_back(indent + Format(Tr("sonar {0} ({1}) : {2} trames, {3} sommes fausses, {4} octets perdus, {5} "
+                                   "resynchronisations, {6} trames coupées, {7} messages inconnus"),
+                                {name, omniscan ? std::string("Omniscan 450") : std::string("Ping 1D"), n(f.frames),
+                                 n(f.badChecksum), n(f.lostBytes), n(f.resyncs), n(f.cutFrames), n(d.unknown)}));
+  if (omniscan)
+    out.push_back(indent + Format(Tr("  {0} pings latéraux (deux bords), {1} incomplets"),
+                                  {n(d.sidePings), n(d.sideIncomplete)}));
+  else
+    out.push_back(indent + Format(Tr("  {0} pings de sondeur, dont {1} avec profil, {2} sans fond"),
+                                  {n(d.echoPings), n(d.echoProfiles), n(d.echoNoBottom)}));
+  if (!d.text.empty()) out.push_back(indent + Format(Tr("  appareil : « {0} »"), {d.text}));
+  if (d.simulated) out.push_back(indent + Tr("  SIMULATION : l'appareil annonce des données simulées"));
+  return out;
+}
+
+service::ReplayFeed MakeReplayFeed(const RawSessionInfo& s, const std::atomic<bool>* stop,
+                                   std::shared_ptr<PingReplay> ping) {
   service::ReplayFeed f;
   f.sources = s.sources;
   f.startUtcNs = s.firstNs;
   std::map<std::string, int> index;
   for (size_t i = 0; i < s.sources.size(); ++i) index[kRaw + s.sources[i].name] = static_cast<int>(i);
   const std::vector<std::string> files = s.files;
-  f.forEach = [files, index, stop](const service::ReplaySink& sink, std::string& err) {
+  const std::vector<process::RecipeSource> sources = s.sources;
+  f.forEach = [files, index, stop, ping, sources](const service::ReplaySink& sink, std::string& err) {
     io::RawSessionReader rs;
     if (!rs.open(files)) {
       err = Format(Tr("brut illisible : {0}"), {rs.error()});
       return false;
     }
+    // sonars au protocole Ping : flux recomposé dans l'ordre des messages et relu (T19c)
+    std::vector<std::unique_ptr<bathycore::sonar::PingStream>> pings(sources.size());
+    std::vector<bool> omni(sources.size(), false);
+    for (size_t i = 0; i < sources.size(); ++i) {
+      bool o = false;
+      if (!io::IsPingEncoding(sources[i].encoding, &o)) continue;
+      omni[i] = o;
+      pings[i] = std::make_unique<bathycore::sonar::PingStream>(io::PingFramerFor(o), io::PingDecoderFor(o));
+    }
+    const bathycore::sonar::PingDecoder::Sinks none;  // pings : T19d
+    const auto keep = [&] {
+      if (!ping) return;
+      std::lock_guard<std::mutex> lk(ping->m);
+      ping->channels.clear();
+      for (size_t i = 0; i < sources.size(); ++i)
+        if (pings[i]) {
+          pings[i]->Flush(none);
+          ping->channels.push_back({sources[i].name, omni[i], pings[i]->Stats()});
+        }
+    };
     bool stopped = false, ended = false;
     const bool ok = rs.forEach([&](const io::RawMessage& m) {
       if (stop && stop->load()) {
@@ -181,6 +225,10 @@ service::ReplayFeed MakeReplayFeed(const RawSessionInfo& s, const std::atomic<bo
         return false;
       }
       auto it = index.find(m.channel->topic);
+      if (it != index.end() && pings[static_cast<size_t>(it->second)]) {
+        pings[static_cast<size_t>(it->second)]->Push(reinterpret_cast<const uint8_t*>(m.data), static_cast<size_t>(m.size), none);
+        return true;
+      }
       decode::N2kFormat nf = decode::N2kFormat::YdRaw;
       // encodages lus par la recette : NMEA 0183, NMEA 2000, Signal K (T12)
       if (it == index.end() || (m.channel->encoding != "nmea0183" && m.channel->encoding != decode::kSignalKEncoding &&
@@ -193,6 +241,7 @@ service::ReplayFeed MakeReplayFeed(const RawSessionInfo& s, const std::atomic<bo
       }
       return true;
     });
+    keep();
     if (!ok) {
       err = Format(Tr("brut illisible : {0}"), {rs.error()});
       return false;
@@ -215,6 +264,7 @@ bool ScanRawSession(const std::vector<std::string>& files, RawScan& out, std::st
   }
   std::map<std::string, size_t> chan;
   std::vector<std::unique_ptr<decode::N2kStream>> n2k;  // par connexion NMEA 2000
+  std::vector<std::unique_ptr<bathycore::sonar::PingStream>> pings;  // par sonar au protocole Ping (T19c)
   std::vector<decode::N2kMessage> msgs;
   for (size_t i = 0; i < rs.size(); ++i) {
     io::RawReader& r = rs.file(i);
@@ -235,8 +285,12 @@ bool ScanRawSession(const std::vector<std::string>& files, RawScan& out, std::st
         x.encoding = c.encoding;
         decode::N2kFormat nf = decode::N2kFormat::YdRaw;
         x.n2k = decode::N2kFormatOfEncoding(c.encoding, nf);
+        x.ping = io::IsPingEncoding(c.encoding, &x.omniscan);
         out.channels.push_back(x);
         n2k.push_back(x.n2k ? std::make_unique<decode::N2kStream>(nf) : nullptr);
+        pings.push_back(x.ping ? std::make_unique<bathycore::sonar::PingStream>(io::PingFramerFor(x.omniscan),
+                                                                                io::PingDecoderFor(x.omniscan))
+                               : nullptr);
       }
   }
   const bool ok = rs.forEach([&](const io::RawMessage& m) {
@@ -250,6 +304,9 @@ bool ScanRawSession(const std::vector<std::string>& files, RawScan& out, std::st
       ++c.messages;
       if (c.firstNs < 0) c.firstNs = t;
       c.lastNs = t;
+      if (bathycore::sonar::PingStream* ps = pings[it->second].get())
+        ps->Push(reinterpret_cast<const uint8_t*>(m.data), static_cast<size_t>(m.size),
+                 bathycore::sonar::PingDecoder::Sinks());
       if (decode::N2kStream* ns = n2k[it->second].get()) {
         msgs.clear();
         ns->push(std::string_view(reinterpret_cast<const char*>(m.data), static_cast<size_t>(m.size)), msgs);
@@ -303,6 +360,11 @@ bool ScanRawSession(const std::vector<std::string>& files, RawScan& out, std::st
     return false;
   }
   for (size_t i = 0; i < rs.size(); ++i) out.files[i].problems = rs.file(i).problems();
+  for (size_t i = 0; i < pings.size(); ++i)
+    if (pings[i]) {
+      pings[i]->Flush(bathycore::sonar::PingDecoder::Sinks());
+      out.channels[i].pingStats = pings[i]->Stats();
+    }
   return true;
 }
 

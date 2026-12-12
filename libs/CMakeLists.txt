@@ -144,7 +144,7 @@ add_library(bathycore::c2 ALIAS bathycore_c2)
 #      par interface (journal ou HydroBridge), bras de levier, image de la mosaïque (T14d) ; attributs de fond (T14f) ;
 #      échogramme en relecture (T14g) ; mosaïque au fil des pings, égalisation causale (T19a) ; tuiles de la
 #      mosaïque en direct (T19b) ; journaux Humminbird (.DAT / .SON / .IDX) et Garmin (.RSD) derrière le même
-#      lecteur (T19f) ; dépend de util et geo
+#      lecteur (T19f) ; protocole Ping de Blue Robotics, Ping 1D et Omniscan 450 (T19c) ; dépend de util et geo
 add_library(bathycore_sonar STATIC
   sonar/include/bathycore/sonar/SonarLog.h
   sonar/include/bathycore/sonar/LogDepths.h
@@ -155,6 +155,7 @@ add_library(bathycore_sonar STATIC
   sonar/include/bathycore/sonar/Echogram.h
   sonar/include/bathycore/sonar/LiveSideScan.h
   sonar/include/bathycore/sonar/LiveTiles.h
+  sonar/include/bathycore/sonar/PingProtocol.h
   sonar/src/SideScanCore.h
   sonar/src/SonarLogFormats.h
   sonar/src/SonarLog.cpp
@@ -168,7 +169,8 @@ add_library(bathycore_sonar STATIC
   sonar/src/Echogram.cpp
   sonar/src/SideScanCore.cpp
   sonar/src/LiveTiles.cpp
-  sonar/src/LiveSideScan.cpp)
+  sonar/src/LiveSideScan.cpp
+  sonar/src/PingProtocol.cpp)
 target_include_directories(bathycore_sonar PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/sonar/include)
 target_link_libraries(bathycore_sonar PUBLIC bathycore::util bathycore::geo)
 set_target_properties(bathycore_sonar PROPERTIES POSITION_INDEPENDENT_CODE ON
@@ -233,6 +235,12 @@ if(OPENBATHY_LIBS_TESTS)
   target_link_libraries(test_sonar_live PRIVATE bathycore::sonar)
   add_test(NAME sonar_live COMMAND test_sonar_live --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_sonar_live
     --hydrosim ${OPENBATHY_ROOT}/tests/hydrobridge/data/simule_hds_t14d.sl2)
+  # T19c : protocole Ping (trames synthétiques abîmées, messages, pings ; copies HydroSim SIMULÉES comparées champ par
+  # champ à l'encodeur et à la vérité de HydroSim, tools/make_t19c_data.py ; débit)
+  add_executable(test_sonar_ping ${_t}/test_sonar_ping.cpp)
+  target_link_libraries(test_sonar_ping PRIVATE bathycore::sonar)
+  target_compile_definitions(test_sonar_ping PRIVATE BATHYCORE_TEST_DATA="${_t}/data")
+  add_test(NAME sonar_ping COMMAND test_sonar_ping)
   # geo : tuiles Web Mercator (valeurs de référence), GeoTIFF écrit relu octet par octet (T14d)
   add_executable(test_geo ${_t}/test_geo.cpp)
   target_link_libraries(test_geo PRIVATE bathycore::geo)
@@ -266,6 +274,14 @@ if(OPENBATHY_LIBS_TESTS)
               ${OPENBATHY_ROOT}/tests/hydrobridge/data/simule_rsd_t19f.RSD)
   else()
     message(STATUS "HydroSim (Python avec sllib) introuvable : essai « sonar_sllib » non lancé")
+  endif()
+  # T19c : flux du protocole Ping refaits par HydroSim (identiques aux copies rangées) et relus par le décodeur
+  if(_hs_py AND EXISTS "${_hs}/hydrosim/encoders/ping.py")
+    add_test(NAME sonar_ping_hydrosim
+      COMMAND ${_hs_py} -I -B ${OPENBATHY_ROOT}/tools/make_t19c_data.py --hydrosim ${_hs} --check
+              --exe $<TARGET_FILE:test_sonar_ping> --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_sonar_ping)
+  else()
+    message(STATUS "HydroSim 0.9.5 (protocole Ping) introuvable : essai « sonar_ping_hydrosim » non lancé")
   endif()
 
   # lecture croisée avec l'implémentation Python indépendante (tools/hbj.py)

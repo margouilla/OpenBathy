@@ -54,7 +54,9 @@ int64_t SystemNs() {
 const std::set<std::string>& Encodings() {
   static const std::set<std::string> e = {"nmea0183",           "n2k-ydraw",     "n2k-actisense-ascii",
                                           "n2k-actisense-ngt1", "n2k-socketcan", "n2k-ocpn",
-                                          "signalk-delta",      "bytes"};
+                                          "signalk-delta",      "bytes",
+                                          // T19c : sonar au protocole Ping (trames et octets hors trame tels que reçus)
+                                          "ping-1d",            "ping-omniscan450"};
   return e;
 }
 

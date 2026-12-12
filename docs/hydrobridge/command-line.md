@@ -37,7 +37,11 @@ reckoning 10 s`), dead-reckoning periods (`receiver dead reckoning gnss0183/GP: 
 reckoning (from n2k/10): … → … (6 s)`), discarded positions (`1 jump, 1 frozen position`) and receiver changes
 (time, from → to), events. NMEA 2000
 connections (T09): encoding, complete messages, incomplete fast-packets, unreadable units, and **devices seen**
-(address, model from PGN 126996, simulated, PGNs received). Journals: format, depth reference, recipe, soundings by state,
+(address, model from PGN 126996, simulated, PGNs received). Ping-protocol sonars (T19c, encodings `ping-1d`,
+`ping-omniscan450`): channel stream read by the live decoder (`sonar ping (Ping 1D): 243 frames, 0 bad checksums, 0
+lost bytes, 0 resynchronisations, 0 cut frames, 0 unknown messages`), pings (`120 echosounder pings, 120 with
+profile, 0 without bottom` or `60 side-scan pings (both sides), 0 incomplete`), text announced by the device and
+`SIMULATION: the device announces simulated data` (HydroSim). Journals: format, depth reference, recipe, soundings by state,
 dead-reckoned, replayed, soundings per stream, extent. A damaged raw file (wrong checksum) is **refused**; a raw
 file cut by an abrupt stop is read.
 
@@ -53,7 +57,8 @@ Raw sentences (NMEA 0183, and NMEA 2000 from gateways: recipe 0.3) go, at their 
 **vessel settings recorded in the raw files** (sounder depth and position, heading, attitude, heave, `$PASHR`
 variant: vessel corrections, recipe 0.2); raw files recorded before these settings are replayed without offset or
 attitude. The output also counts soundings without heading, attitude or heave, NMEA 2000 messages read (incomplete
-fast-packets, unreadable), and warns when `$PASHR` arrived
+fast-packets, unreadable), the Ping-protocol sonars read again (T19c: same 'sonar …' lines as `info`, same frames, bad
+checksums, lost bytes and pings as live; their pings do not yield soundings yet, T19d), and warns when `$PASHR` arrived
 from a connection with no variant set (heave left out, sentences kept in the raw files). Recipe 0.4 (T10): it
 shows the **clock** as `info` does, the recorded **latencies**, and counts soundings dated with the computer time
 (no GNSS time), measurements dated at reception (GNSS time disagreeing with the clock, during a jump) and

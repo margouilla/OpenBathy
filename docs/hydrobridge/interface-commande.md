@@ -41,7 +41,7 @@ Toute requête peut porter `req` (entier) ; la réponse (ou l'`error`) le repren
 | `get_config` | — | `config` ; `data_dir` seulement pour une connexion autorisée (le chemin contient souvent le nom de l'utilisateur) |
 | `pair` | `code`, `name` (facultatif ; défaut « Appareil n ») | `paired` : `device` (UUID), `name`, `token` |
 | `auth` | `token` | `auth_ok` : `device`, `name` |
-| `set_config` | `config` : objet partiel (clés du fichier `hydrobridge.json` — depuis T09, `connections[].format` : `nmea0183` par défaut, `yd_raw`, `actisense_n2k_ascii`, `actisense_ngt1` ; sondeur NMEA 2000 `sounders[].key` = `<connexion>/<adresse>` (0 à 251, ex. `n2k/35`) ou `<connexion>` (toutes les adresses) —, `format` facultatif ; une clé absente garde sa valeur, une liste donnée remplace l'ancienne) | `config_ok` : `restarted` (nouvelle session ouverte, Q23), `recording`, `network_next_launch` |
+| `set_config` | `config` : objet partiel (clés du fichier `hydrobridge.json` — depuis T09, `connections[].format` : `nmea0183` par défaut, `yd_raw`, `actisense_n2k_ascii`, `actisense_ngt1`, depuis T19c `ping1d`, `omniscan450` ; sondeur NMEA 2000 `sounders[].key` = `<connexion>/<adresse>` (0 à 251, ex. `n2k/35`) ou `<connexion>` (toutes les adresses) —, `format` facultatif ; une clé absente garde sa valeur, une liste donnée remplace l'ancienne) | `config_ok` : `restarted` (nouvelle session ouverte, Q23), `recording`, `network_next_launch` |
 | `record_start` / `record_stop` | — | `record_ok` : `recording`, `session` |
 | `devices` | — | `devices` : `self` (appareil de cette connexion), `devices` : [`id`, `name`, `added` (µs UTC)] |
 | `unpair` | `device` | `unpair_ok` : `device` |
@@ -62,6 +62,12 @@ simulée changés pendant un enregistrement ⇒ session fermée et nouvelle sess
 (sans `data_dir`) aux abonnés de `config`. Refusés aussi (T09, A-VALIDER Q36) : `pashr` sur une connexion NMEA 2000,
 adresse de sondeur NMEA 2000 hors de 0 à 251 (ou écrite autrement qu'en chiffres sans zéro devant), choix de phrases
 du renvoi (`forward.filters`) pour une connexion NMEA 2000 (jamais renvoyée).
+
+Sonar au protocole Ping (T19c, A-VALIDER Q59) : `"format": "ping1d"` (Blue Robotics Ping 1D) ou `"omniscan450"`
+(Cerulean Omniscan 450 SS), `kind` `serial`, `udp` ou `tcp` comme une connexion NMEA 0183 ; pas de `pashr` ; jamais
+renvoyé vers OpenCPN (choix de phrases du renvoi refusé) ; rien n'est émis vers l'appareil (il doit déjà diffuser ses
+pings, comme HydroSim). Page : formats « Sonar — Ping 1D (protocole Ping) » et « Sonar — Omniscan 450 SS (protocole
+Ping) », transport proposé au choix du format : UDP 9090 (Ping 1D), TCP 51200 (Omniscan), ports du set de HydroSim.
 
 Connexion SocketCAN (T13, A-VALIDER Q43 ; **Linux seulement**) : `"kind": "socketcan"`, `interface` (`can0` par
 défaut ; 1 à 15 lettres, chiffres, « _ », « - », « . ») ; pas de `format` (refusé, format imposé : NMEA 2000), ni
@@ -163,7 +169,14 @@ introuvable, empreinte différente de celle de la recette, illisible).
   `emitters` : émetteurs vus (`emitter` : `GP`, `PASHR`… ; `sentences` : [`sentence`, `count`] ; 64 émetteurs et
   32 phrases chacun au plus) ; connexion Signal K (T12), `signalk` : `server` (nom et version du hello),
   `unreadable` (messages illisibles), `sources` : [`source` (`$source`), `origin` (`PGN 128267`, `DPT`… : dernière
-  vue), `paths` : [`path`, `count`]] ; `forwarded` `false` ;
+  vue), `paths` : [`path`, `count`]] ; `forwarded` `false` ; sonar au protocole Ping (T19c), `ping` : `frames`,
+  `bad_checksum`, `bad_length`, `lost_bytes`, `resyncs`, `cut`, `unknown` (messages non interprétés), `unreadable`,
+  `echo_pings`, `echo_no_bottom` (Ping 1D), `side_pings`, `side_incomplete` (Omniscan), `simulated` (l'appareil
+  annonce des données simulées), `text` (dernier `ascii_text`), `device` (`type`, `revision`, `firmware`, ou `null`),
+  `protocol` (version, ou `null`), `last_distance_m` (`null` sans fond), `last_confidence`, `last_range_m`,
+  `last_side_samples`, `messages` : [`id`, `name` (`null` si non interprété), `count`] ; pour ces connexions,
+  `sentences` = trames, `bad_checksum` = trames à somme fausse, `discarded_bytes` = octets perdus, `cut` = trames
+  coupées ; `forwarded` `false` ;
   `forward` : `enabled`, `destination`, `open`, `sent`, `filtered`, `bad_checksum`, `dropped`, `send_errors`,
   `last_error` ; `live` : `clients`, `soundings`, `batches`, `streams` (`id`, `sensor`, `rate_hz`, `simulated`,
   `order_refused`), `journal` (fichier en cours), `nav` (T08, recette 0.2) : `heading`, `attitude`, `heave` —

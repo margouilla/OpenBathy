@@ -293,6 +293,7 @@
                                        (x.detail ? ' (' + x.detail + ')' : ''))));
         if (x.n2k) body.push(el('tr', null, el('td', { colspan: 6, class: 'n2k' }, n2kBlock(x))));
         if (x.signalk) body.push(el('tr', null, el('td', { colspan: 6, class: 'n2k' }, signalKBlock(x))));
+        if (x.ping) body.push(el('tr', null, el('td', { colspan: 6, class: 'n2k' }, pingBlock(x))));
       }
       s.append(el('table', null,
         el('thead', null, el('tr', null, el('th', null, T('Nom')), el('th', null, T('Transport')),
@@ -425,7 +426,33 @@
   function formatText(f) {
     return { nmea0183: T('NMEA 0183'), yd_raw: T('NMEA 2000 — Yacht Devices RAW'),
              actisense_n2k_ascii: T('NMEA 2000 — Actisense ASCII'),
-             actisense_ngt1: T('NMEA 2000 — Actisense NGT-1 (binaire)') }[f] || f;
+             actisense_ngt1: T('NMEA 2000 — Actisense NGT-1 (binaire)'),
+             ping1d: T('Sonar — Ping 1D (protocole Ping)'),
+             omniscan450: T('Sonar — Omniscan 450 SS (protocole Ping)') }[f] || f;
+  }
+  // Sonar au protocole Ping (T19c) : découpage des trames, messages, derniers pings
+  function pingBlock(x) {
+    const p = x.ping;
+    const parts = [el('div', { class: p.bad_checksum || p.lost_bytes || p.cut || p.unreadable ? 'warn' : '' },
+      el('b', null, formatText(x.format)), p.simulated ? ' [' + T('simulé') + ']' : null, ' · ',
+      F(T('{0} trames · {1} sommes fausses · {2} octets perdus · {3} resynchronisations · {4} messages inconnus'),
+        numFmt(p.frames), numFmt(p.bad_checksum), numFmt(p.lost_bytes), numFmt(p.resyncs), numFmt(p.unknown)))];
+    const info = [];
+    if (p.device) info.push(F(T('appareil de type {0}, logiciel {1}'), p.device.type, p.device.firmware));
+    if (p.protocol) info.push(F(T('protocole {0}'), p.protocol));
+    if (p.text) info.push('« ' + p.text + ' »');
+    if (info.length) parts.push(el('p', { class: 'muted' }, info.join(' · ')));
+    if (x.format === 'ping1d')
+      parts.push(el('p', null, F(T('{0} pings · dernière distance : {1} (confiance {2} %)'), numFmt(p.echo_pings),
+        p.last_distance_m === null ? T('pas de fond') : fixedFmt(p.last_distance_m, 2) + ' m',
+        p.last_confidence < 0 ? '—' : String(p.last_confidence))));
+    else
+      parts.push(el('p', null, F(T('{0} pings (deux bords) · {1} incomplets · portée {2} m, {3} points par bord'),
+        numFmt(p.side_pings), numFmt(p.side_incomplete), fixedFmt(p.last_range_m, 1), numFmt(p.last_side_samples))));
+    if (p.messages.length)
+      parts.push(el('p', { class: 'pgns' }, F(T('Messages reçus : {0}'),
+        p.messages.map((m) => (m.name || String(m.id)) + ' ' + numFmt(m.count)).join(', '))));
+    return parts;
   }
   // appareil NMEA 2000 vu sur la dorsale : connexion et adresse (null si inconnu)
   function n2kDevice(conn, address) {
@@ -553,7 +580,11 @@
   }
   // SocketCAN (A-VALIDER Q43) : NMEA 2000 lu sur un bus CAN de Linux, sans format à choisir
   function isCan(c) { return c.kind === 'socketcan'; }
-  function isN2k(c) { return isCan(c) || (c.kind !== 'signalk' && !!c.format && c.format !== 'nmea0183'); }
+  // sonar au protocole Ping (T19c) : jamais renvoyé, ni variante de $PASHR
+  function isPing(c) { return c.kind !== 'signalk' && (c.format === 'ping1d' || c.format === 'omniscan450'); }
+  function isN2k(c) {
+    return isCan(c) || (c.kind !== 'signalk' && !!c.format && c.format !== 'nmea0183' && !isPing(c));
+  }
   function isSk(c) { return c.kind === 'signalk'; }
   function kindText(k) {
     return { serial: T('Série'), udp: T('UDP'), tcp: T('TCP'), signalk: T('Signal K'), socketcan: T('SocketCAN (Linux)') }[k] || k;
@@ -581,7 +612,7 @@
     m.connections.forEach((c, i) => {
       conns.append(el('div', { class: 'row' },
         el('span', { class: 'grow' }, el('b', null, c.name), ' · ', kindText(c.kind), ' · ', connText(c),
-           isN2k(c) ? ' · ' + formatText(c.format) : null),
+           isN2k(c) || isPing(c) ? ' · ' + formatText(c.format) : null),
         el('button', { type: 'button', disabled: !canCommand(), onclick: () => { editing = editing === i ? -1 : i; renderSettings(); } }, T('Modifier')),
         el('button', { type: 'button', class: 'danger', disabled: !canCommand(),
                        onclick: () => { m.connections.splice(i, 1); editing = -1; touch(); renderSettings(); } }, T('Supprimer'))));
@@ -704,6 +735,11 @@
       if (isCan(c)) {  // A-VALIDER Q43 d : jamais renvoyée, pas de choix
         fwd.append(el('div', { class: 'row' }, el('b', null, c.name),
           el('span', { class: 'muted' }, T('SocketCAN : jamais renvoyée (OpenCPN lit lui-même le bus CAN)'))));
+        continue;
+      }
+      if (isPing(c)) {  // T19c : un sonar n'est jamais renvoyé
+        fwd.append(el('div', { class: 'row' }, el('b', null, c.name),
+          el('span', { class: 'muted' }, T('Sonar : jamais renvoyé'))));
         continue;
       }
       if (isN2k(c)) {  // A-VALIDER Q36 d : jamais renvoyée, pas de choix
@@ -843,16 +879,19 @@
       });
       // format (A-VALIDER Q36 b) : choisir une passerelle propose son transport habituel
       const fv = { format: c.format || 'nmea0183' };
-      const format = select(fv, 'format', ['nmea0183', 'yd_raw', 'actisense_n2k_ascii', 'actisense_ngt1'].map(
+      const format = select(fv, 'format', ['nmea0183', 'yd_raw', 'actisense_n2k_ascii', 'actisense_ngt1', 'ping1d',
+                                           'omniscan450'].map(
         (f) => [f, formatText(f)]), () => {
         if (fv.format === 'nmea0183') delete c.format;
         else c.format = fv.format;
-        if (isN2k(c)) {
+        if (isN2k(c) || isPing(c)) {
           delete c.pashr;
           // pas de choix de phrases à renvoyer pour une connexion NMEA 2000
           model.forward.filters = model.forward.filters.filter((x) => x.connection !== c.name);
         }
-        const proposed = { yd_raw: ['udp', 1457], actisense_n2k_ascii: ['tcp', 60002], actisense_ngt1: ['serial', 115200] };
+        // sonars au protocole Ping (T19c) : ports du set de HydroSim (hypothèses, A-VALIDER Q59)
+        const proposed = { yd_raw: ['udp', 1457], actisense_n2k_ascii: ['tcp', 60002], actisense_ngt1: ['serial', 115200],
+                           ping1d: ['udp', 9090], omniscan450: ['tcp', 51200] };
         const p = proposed[fv.format];
         if (p && p[0] === 'serial') {
           c.kind = 'serial'; delete c.address; delete c.port; c.device = c.device || ''; c.baud = p[1];
@@ -882,7 +921,7 @@
       parts.push(lbl(T('Délai de silence (s)'), input(c, 'silence_s', { num: true })),
                  lbl(T('Nouvel essai (s)'), input(c, 'retry_s', { num: true })),
                  lbl(T('Latence (s)'), input(c, 'latency_s', { num: true })));
-      if (!isN2k(c) && !isSk(c))  // variante de $PASHR : NMEA 0183 seulement (Q36 b)
+      if (!isN2k(c) && !isSk(c) && !isPing(c))  // variante de $PASHR : NMEA 0183 seulement (Q36 b)
         parts.push(lbl(T('Variante de $PASHR'), select(pv, 'pashr', [['', T('— non réglée —')],
           ['novatel', T('NovAtel / Trimble (pilonnement vers le haut)')],
           ['sbg', T('SBG Ellipse (pilonnement vers le bas)')],
