@@ -22,7 +22,8 @@
 // 1. Brut fabriqué à partir de la capture (comme test_sonar_cmd) ; piste de navigation (ReplayNavigation).
 // 2. Commande : hydrobridge sonar (recette), puis --mosaique --levier (recalage repris de la recette), GeoTIFF et
 //    recette relus ; copie du journal à l'heure décalée : mosaïque avec recalage au passage ; sans --levier : décalage
-//    estimé ; --pixel ; refus (mosaïque existante, options sans --mosaique) ; journal et brut inchangés.
+//    estimé ; --pixel ; refus (mosaïque existante, options sans --mosaique) ; journal et brut inchangés ; le même
+//    journal récrit en XTF et en JSF (T19g, tests/libs/sonar_xtf_synth.h) : même recalage et même mosaïque.
 // 3. Position des cibles lue sur des mosaïques d'un seul passage (libs/sonar, mêmes réglages que la commande) avec
 //    trois navigations : journal brut (comme ReefMaster), journal avec le décalage estimé par BathyView, HydroBridge
 //    (bras de levier du transducteur) ; écarts le long des lignes et en travers, par cible et par sens, à la position
@@ -49,6 +50,7 @@
 #include "bathycore/util/Json.h"
 #include "bathycore/util/Sha256.h"
 #include "bathycore/util/Text.h"
+#include "../libs/sonar_xtf_synth.h"
 
 #include <algorithm>
 #include <atomic>
@@ -865,6 +867,78 @@ int Test(const fs::path& base, const std::string& capturePath, const std::string
     const Json& mo = k["mosaic"];
     CHECK(mo["lever_arm_source"].str() == "none" && !mo["offset_estimated"].boolean());
     CHECK(mo["lever_arm_m"][size_t(0)].num() == 0 && mo["lever_arm_m"][size_t(1)].num() == 0);
+  }
+  // ---- T19g : le même journal récrit en XTF et en JSF (latéral seul) : recalage par la route et mosaïque proches de
+  // ceux du .sl2 (XTF : heure au centième de seconde ; JSF : positions au 1/10 000 de minute, niveaux sur 16 bits)
+  {
+    struct XPing {
+      int64_t utcMs = 0;
+      double lat = 0, lon = 0, headDeg = 0, speedKn = 0, tempC = 0, altM = 0, rangeM = 0;
+      std::vector<uint8_t> port, stbd;
+    };
+    std::vector<XPing> P;
+    long long noPos = 0;
+    sonar::SonarLog src;
+    CHECK(src.Open(log, err) && src.BuildIndex(err));
+    for (uint32_t k : src.ChannelFrames(5)) {
+      const sonar::SonarFrame& fr = src.Frames()[k];
+      const uint8_t* d = src.Samples(fr);
+      CHECK(d && fr.chan == sonar::kChanSideComposite);  // bâbord du loin vers le centre, puis tribord
+      if (!fr.HasPosition()) {  // pings d'avant la première position : non récrits
+        ++noPos;
+        continue;
+      }
+      XPing x;
+      x.utcMs = src.UtcUs(fr) / 1000;
+      x.lat = fr.Lat();
+      x.lon = fr.Lon();
+      x.headDeg = std::fmod(fr.headingRad * 180 / M_PI + 360, 360);
+      x.speedKn = fr.gpsSpeedKn;
+      x.tempC = fr.tempC;
+      x.altM = fr.DepthM();
+      x.rangeM = fr.LowerM();
+      const int n = fr.samples / 2;
+      for (int i = 0; i < n; ++i) {
+        x.port.push_back(d[n - 1 - i]);
+        x.stbd.push_back(d[n + i]);
+      }
+      P.push_back(x);
+    }
+    std::printf("Copies XTF et JSF : %zu pings latéraux récrits, %lld sans position laissés de côté\n", P.size(), noPos);
+    CHECK(P.size() > 2000 && noPos < 50);
+    sonar_xtf_synth::XtfOpt xo;
+    xo.more = false;
+    sonar_xtf_synth::JsfOpt jo;
+    jo.more = false;
+    const std::string xtf = (logs / "hds_xtf.xtf").u8string(), jsf = (logs / "hds_jsf.jsf").u8string();
+    CHECK(sonar_synth::WriteAll(xtf, sonar_xtf_synth::XtfBytes(P, xo)));
+    CHECK(sonar_synth::WriteAll(jsf, sonar_xtf_synth::JsfBytes(P, jo)));
+    const Json& mo = j["mosaic"];
+    for (const auto& c : {std::make_pair(xtf, "XTF"), std::make_pair(jsf, "JSF")}) {
+      const std::string sha = Sha(c.first);
+      const CliRun r = Cli({sess.u8string(), c.first, "--mosaique", "--levier", "-3,5;-0,4;3,7"});
+      CHECK(r.code == 0 && r.err.empty() && r.out.find("recalage : route (positions du journal)") != std::string::npos);
+      CHECK(r.out.find("AVERTISSEMENT") == std::string::npos);
+      Json k;
+      CHECK(LoadJson(recipeOf(c.first), k) && k.has("mosaic"));
+      CHECK(k["log"]["format"].str() == c.second && k["log"]["channel"].integer() == 5);
+      CHECK(k["log"]["pings"].integer() == (long long)P.size() && k["log"]["date_known"].boolean());
+      std::string tif;
+      CHECK(bathycore::util::ReadWholeFile(tifOf(c.first), tif) &&
+            bathycore::util::Sha256::OfString(tif) == k["mosaic"]["sha256"].str());
+      const Json& km = k["mosaic"];
+      const double dOff = k["alignment"]["offset_s"].num() - j["alignment"]["offset_s"].num();
+      std::printf("Copie %s : recalage %s, %+.4f s (.sl2 %+.4f s) ; mosaïque %lld × %lld (.sl2 %lld × %lld), %lld pings "
+                  "placés (.sl2 %lld)\n", c.second, k["alignment"]["method"].str().c_str(),
+                  k["alignment"]["offset_s"].num(), j["alignment"]["offset_s"].num(), km["width"].integer(),
+                  km["height"].integer(), mo["width"].integer(), mo["height"].integer(), km["placed"].integer(),
+                  mo["placed"].integer());
+      CHECK(k["alignment"]["method"].str() == "track" && std::fabs(dOff) < 0.02);
+      CHECK(std::llabs(km["width"].integer() - mo["width"].integer()) <= 2 &&
+            std::llabs(km["height"].integer() - mo["height"].integer()) <= 2);
+      CHECK(std::llabs(km["placed"].integer() - mo["placed"].integer()) <= noPos + 2 && km["nav_missing"].integer() == 0);
+      CHECK(Sha(c.first) == sha);  // journal inchangé
+    }
   }
   // ---- usage
   {
