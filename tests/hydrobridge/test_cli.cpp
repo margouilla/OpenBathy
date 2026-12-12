@@ -658,7 +658,7 @@ int TestVesselSession(const fs::path& base, const std::vector<Line>& capture) {
   std::string e;
   CHECK(cli::ReadSoundings(live, a, ha, e));
   CHECK(a.size() > 80);
-  CHECK(ha[0].recipe.compare(0, 12, "direct-0.11-") == 0);
+  CHECK(ha[0].recipe.compare(0, 12, "direct-0.12-") == 0);
   Cli c;
   CHECK(c.run({"rejeu", dir.u8string()}) == 0);
   // En direct, chaque connexion a son fil : au tout début, une sonde peut être reçue avant la première mesure de
@@ -707,7 +707,7 @@ int TestVesselSession(const fs::path& base, const std::vector<Line>& capture) {
   for (size_t i = 0; i < b.size(); ++i) CHECK(SameSounding(s1[i], b[i]));
   CHECK(c.run({"replay", dir.u8string(), "--output", other.u8string(), "--pashr", "gnss=novatel"}) == 0);
   CHECK(cli::ReadSoundings(Glob(other, ".hbj"), s2, h2, e) && s2.size() == b.size());
-  CHECK(h2[0].recipe != hb[0].recipe && h2[0].recipe.compare(0, 12, "direct-0.11-") == 0);
+  CHECK(h2[0].recipe != hb[0].recipe && h2[0].recipe.compare(0, 12, "direct-0.12-") == 0);
   size_t heaveChanged = 0;
   for (size_t i = 0; i < b.size(); ++i) {
     CHECK(s2[i].t_us == b[i].t_us && s2[i].lat == b[i].lat && s2[i].lon == b[i].lon);
@@ -822,7 +822,7 @@ int TestN2kSession(const fs::path& base, const std::vector<Line>& capture, const
   std::vector<cli::JournalFile> ha, hb;
   std::string e;
   CHECK(cli::ReadSoundings(live, a, ha, e));
-  CHECK(ha[0].recipe.compare(0, 12, "direct-0.11-") == 0);
+  CHECK(ha[0].recipe.compare(0, 12, "direct-0.12-") == 0);
   CHECK(a.size() > (t10 ? 120u : 700u));  // T09 : ≈ 600 sondes PGN 128267 + 240 DPT ; T10 : 20 s
   if (t10) {  // heure GNSS : première mesure à ≈ 0,25 s (horloge du HS75) ; heure du PC : ≥ 2 s
     const int64_t first = std::min_element(a.begin(), a.end(), [](const model::Sounding& x, const model::Sounding& y) {

@@ -1339,6 +1339,7 @@ bool App::start(const AppOptions& o, std::vector<std::string>& errors) {
   so.recordAtStart = false;
   d.echo = std::make_unique<service::EchogramService>(o.echoNav);
   Impl* p = &d;
+  d.echo->setLive([p] { return p->svc.openSonar(); });  // sonars ouverts en direct (T19d)
   so.http = [p](const bathycore::net::HttpRequest& rq, bathycore::net::HttpResponse& rs) { p->http(rq, rs); };
   so.commands = [p](uint64_t c, const bathycore::net::WsPeer& peer, const std::string& type, const Json& j) {
     p->onCommand(c, peer, type, j);

@@ -84,7 +84,7 @@ add_library(hb_process STATIC
   src/process/PathOffset.h
   src/process/PathOffset.cpp)
 target_include_directories(hb_process PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(hb_process PUBLIC bathycore::model hb_decode)
+target_link_libraries(hb_process PUBLIC bathycore::model bathycore::sonar hb_decode)
 set_target_properties(hb_process PROPERTIES POSITION_INDEPENDENT_CODE ON
   CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 
@@ -101,7 +101,9 @@ add_library(hb_service STATIC
   src/service/Echogram.h
   src/service/Echogram.cpp
   src/service/SonarLive.h
-  src/service/SonarLive.cpp)
+  src/service/SonarLive.cpp
+  src/service/OpenSonar.h
+  src/service/OpenSonar.cpp)
 target_include_directories(hb_service PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(hb_service PUBLIC hb_io hb_process bathycore::c2 bathycore::geo bathycore::sonar)
 set_target_properties(hb_service PROPERTIES POSITION_INDEPENDENT_CODE ON
@@ -418,6 +420,14 @@ if(HB_BUILD_TESTS)
     --capture ${_hb_d}/hydrosim_n2k_t14d.tsv --log ${_hb_d}/simule_hds_t14d.sl2
     --autre ${_hb_d}/simule_hum_t19f.DAT --autre ${_hb_d}/simule_rsd_t19f.RSD)
   set_tests_properties(hydrobridge_sonar_live PROPERTIES TIMEOUT 900)
+  # sonars au protocole Ping ouverts en direct (T19d) : données préparées de tests/libs/data/sonar/t19d (brut
+  # fabriqué, rejeu servi) ; sondes du Ping 1D comparées à truth_depth, cibles retrouvées sur la mosaïque en direct
+  # de l'Omniscan, échogramme en direct de la page
+  add_executable(test_open_sonar ${OPENBATHY_ROOT}/tests/hydrobridge/test_open_sonar.cpp)
+  target_link_libraries(test_open_sonar PRIVATE hb_cli)
+  add_test(NAME hydrobridge_open_sonar COMMAND test_open_sonar --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_open_sonar
+    --data ${OPENBATHY_ROOT}/tests/libs/data/sonar/t19d)
+  set_tests_properties(hydrobridge_open_sonar PROPERTIES TIMEOUT 900)
   # sondes d'un journal d'écran avec les attributs de fond (T14f) : set de nature du fond de HydroSim, réduit ;
   # attributs comparés à la dureté vraie ; journal et export CSV copiés pour tools/check_csv.py et tools/hbj.py
   add_executable(test_sonar_soundings ${OPENBATHY_ROOT}/tests/hydrobridge/test_sonar_soundings.cpp)

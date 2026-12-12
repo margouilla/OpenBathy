@@ -49,11 +49,138 @@ double Q(double deg) { return std::llround(deg / geo::kPointQuantumDeg) * geo::k
 
 }  // namespace
 
+LiveMosaicSender::LiveMosaicSender(const LiveMosaicSetup& s)
+    : s_(s), live_(std::make_unique<sonar::LiveSideScan>(s.live)) {}
+
+void LiveMosaicSender::finish() { live_->Finish(); }
+
+bool LiveMosaicSender::push(const sonar::LivePing& p, int64_t wallNs) {
+  if (!live_->Push(p)) return false;
+  if (t0Us_ < 0) t0Us_ = p.tUs;
+  recent_.push_back({accepted_, p.tUs, wallNs});
+  if (recent_.size() > 5000) recent_.pop_front();
+  ++accepted_;
+  freeze(false);
+  return true;
+}
+
+// Étirement figé (A-VALIDER Q56 c 1) : dès que `stretchPings` pings sont placés (vérifié après chaque ping : le
+// résultat ne dépend pas de la vitesse du rejeu), sinon à la fin ; 2–98 % des pixels placés jusque-là. Niveau natif
+// et étirement d'affichage des niveaux figés en même temps. false si rien n'est encore placé
+bool LiveMosaicSender::freeze(bool final) {
+  if (frozen_) return true;
+  if (!final && live_->Stats().placed < s_.stretchPings) return false;
+  sonar::MosaicExtent e;
+  sonar::MosaicGrid g;
+  if (!sonar::MosaicExtentOf(live_->Mosaic(), e) || !sonar::MosaicGridOf(live_->Mosaic(), e, g)) return false;
+  live_->Stretch(stretch_);
+  level_ = g.level;
+  geo::GeoRaster8 r;
+  if (sonar::MosaicToRaster(live_->Mosaic(), stretch_, r)) hasDisp_ = geo::RasterStretch(r, dispLo_, dispHi_);
+  frozen_ = true;
+  return true;
+}
+
+int LiveMosaicSender::send(bool final, const LiveProductSink& sink, SonarLiveSend& h, double& zipMax,
+                           std::string& err) {
+  h = SonarLiveSend();
+  zipMax = 0;
+  const int64_t now = WallNs();
+  if (!final && now - lastSendWall_ < s_.periodNs) return 0;
+  const sonar::LiveSideScanStats ls = live_->Stats();
+  if (!freeze(final)) {
+    if (!final) return 0;
+    err = Tr("mosaïque vide");
+    return -1;
+  }
+  lastSendWall_ = now;
+  const std::vector<int64_t> blocks = live_->TakeSettled(true);
+  const auto a = std::chrono::steady_clock::now();
+  std::vector<geo::Tile8> tiles;
+  sonar::MosaicBlockTiles(live_->Mosaic(), stretch_, level_, blocks, tiles, &filled_);
+  const auto b = std::chrono::steady_clock::now();
+  LiveProductUpdate u;
+  u.final = final;
+  u.tiles.reserve(tiles.size());
+  uint64_t bytes = 0;
+  for (const auto& t : tiles) {
+    const auto z0 = std::chrono::steady_clock::now();
+    LiveTileZ z;
+    z.x = t.x;
+    z.y = t.y;
+    if (!c2::CompressTile(t.px.data(), z.z)) {
+      err = Tr("compression d'une tuile impossible");
+      return -1;
+    }
+    zipMax = std::max(zipMax, std::chrono::duration<double>(std::chrono::steady_clock::now() - z0).count());
+    bytes += z.z.size();
+    u.tiles.push_back(std::move(z));
+  }
+  const auto c = std::chrono::steady_clock::now();
+  if (u.tiles.empty() && !final) return 0;
+  // description du produit (contrat C2 § 4.3) : grille et emprise des pixels renseignés envoyés jusqu'ici
+  c2::StatusProduct& i = u.info;
+  i.id = s_.productId;
+  i.rev = s_.rev;
+  i.kind = "mosaic";
+  i.unit = "niveau";
+  i.simulated = s_.simulated;
+  i.chan = s_.chan;
+  if (s_.fKHz > 0) i.fkhz = s_.fKHz;
+  i.pixelM = live_->Stats().pixel;
+  i.level = level_;
+  i.log = s_.logName;
+  i.t0 = t0Us_;
+  sonar::MosaicGrid g;
+  if (sonar::MosaicGridOf(live_->Mosaic(), filled_, g)) {
+    i.hasGrid = true;
+    i.lonWest = g.lonWest;
+    i.latNorth = g.latNorth;
+    i.dLon = g.dLon;
+    i.dLat = g.dLat;
+    i.width = g.width;
+    i.height = g.height;
+    // centres des pixels extrêmes, arrondis comme les points (RasterDataBounds de l'image finale)
+    i.hasBbox = true;
+    i.bbox[0] = Q(g.lonWest + 0.5 * g.dLon);
+    i.bbox[2] = Q(g.lonWest + (g.width - 1 + 0.5) * g.dLon);
+    i.bbox[3] = Q(g.latNorth - 0.5 * g.dLat);
+    i.bbox[1] = Q(g.latNorth - (g.height - 1 + 0.5) * g.dLat);
+  }
+  i.hasStretch = hasDisp_;
+  i.lo = dispLo_;
+  i.hi = dispHi_;
+  // dernier ping placé : retard D (tous à la fin)
+  const long long placedIdx = final ? accepted_ - 1 : accepted_ - 1 - ls.delayPings;
+  for (const auto& x : recent_)
+    if (x.index == placedIdx) {
+      h.pingWallNs = x.wallNs;
+      i.t1 = x.tUs;
+    }
+  if (final && !recent_.empty()) i.t1 = recent_.back().tUs;
+  LiveProductResult res;
+  if (!sink(std::move(u), &res)) {
+    err = Tr("mosaïque en direct refusée par le service");
+    return -1;
+  }
+  h.firstSeq = res.firstSeq;
+  h.lastSeq = res.lastSeq;
+  h.tiles = tiles.size();
+  h.bytes = bytes;
+  h.startNs = now;
+  h.wallNs = WallNs();
+  h.lagPings = accepted_ - 1 - std::max(-1LL, placedIdx);
+  h.tilesS = std::chrono::duration<double>(b - a).count();
+  h.zipS = std::chrono::duration<double>(c - b).count();
+  h.final = final;
+  return 1;
+}
+
 struct SonarLive::Impl {
   Service& svc;
   SonarLiveSetup s;
   std::unique_ptr<sonar::PingNavigation> nav;
-  std::unique_ptr<sonar::LiveSideScan> live;
+  std::unique_ptr<LiveMosaicSender> live;
   sonar::SonarLog log;
   std::thread th;
   std::mutex m;  // st, err, cv
@@ -62,21 +189,6 @@ struct SonarLive::Impl {
   std::atomic<bool> done{false};
   std::string err;
   SonarLiveStats st;
-  // calcul (fil de relecture seulement)
-  sonar::SideScanInfo stretch;  // lo, hi figés
-  bool frozen = false;
-  int level = -1;
-  double dispLo = 0, dispHi = 0;  // étirement d'affichage des niveaux (status.products.stretch)
-  bool hasDisp = false;
-  sonar::MosaicExtent filled;
-  int64_t lastSendWall = 0;
-  int64_t t0Us = -1;
-  long long accepted = 0;  // pings acceptés par LiveSideScan
-  struct Recent {
-    long long index = 0;
-    int64_t tUs = 0, wallNs = 0;
-  };
-  std::deque<Recent> recent;
 
   explicit Impl(Service& v) : svc(v) {}
 
@@ -89,124 +201,36 @@ struct SonarLive::Impl {
     if (err.empty()) err = e;
   }
 
-  // Étirement figé (A-VALIDER Q56 c 1) : dès que `stretchPings` pings sont placés (vérifié après chaque ping : le
-  // résultat ne dépend pas de la vitesse du rejeu), sinon à la fin ; 2–98 % des pixels placés jusque-là. Niveau natif
-  // et étirement d'affichage des niveaux figés en même temps. false si rien n'est encore placé
-  bool freeze(bool final) {
-    if (frozen) return true;
-    if (!final && live->Stats().placed < s.stretchPings) return false;
-    sonar::MosaicExtent e;
-    sonar::MosaicGrid g;
-    if (!sonar::MosaicExtentOf(live->Mosaic(), e) || !sonar::MosaicGridOf(live->Mosaic(), e, g)) return false;
-    live->Stretch(stretch);
-    level = g.level;
-    geo::GeoRaster8 r;
-    if (sonar::MosaicToRaster(live->Mosaic(), stretch, r)) hasDisp = geo::RasterStretch(r, dispLo, dispHi);
-    frozen = true;
-    std::lock_guard<std::mutex> lk(m);
-    st.frozen = true;
-    st.lo = stretch.lo;
-    st.hi = stretch.hi;
-    st.level = level;
-    return true;
-  }
-
   // Un envoi : rien avant l'étirement figé ; `final` : fin du journal
   bool send(bool final) {
-    const int64_t now = WallNs();
-    if (!final && now - lastSendWall < s.periodNs) return true;
-    const sonar::LiveSideScanStats ls = live->Stats();
-    if (!freeze(final)) {
-      if (!final) return true;
-      fail(Tr("mosaïque vide"));
-      return false;
-    }
-    lastSendWall = now;
-    const std::vector<int64_t> blocks = live->TakeSettled(true);
-    const auto a = std::chrono::steady_clock::now();
-    std::vector<geo::Tile8> tiles;
-    sonar::MosaicBlockTiles(live->Mosaic(), stretch, level, blocks, tiles, &filled);
-    const auto b = std::chrono::steady_clock::now();
-    LiveProductUpdate u;
-    u.final = final;
-    u.tiles.reserve(tiles.size());
-    double zipMax = 0;
-    uint64_t bytes = 0;
-    for (const auto& t : tiles) {
-      const auto z0 = std::chrono::steady_clock::now();
-      LiveTileZ z;
-      z.x = t.x;
-      z.y = t.y;
-      if (!c2::CompressTile(t.px.data(), z.z)) {
-        fail(Tr("compression d'une tuile impossible"));
-        return false;
-      }
-      zipMax = std::max(zipMax, std::chrono::duration<double>(std::chrono::steady_clock::now() - z0).count());
-      bytes += z.z.size();
-      u.tiles.push_back(std::move(z));
-    }
-    const auto c = std::chrono::steady_clock::now();
-    if (u.tiles.empty() && !final) return true;
-    // description du produit (contrat C2 § 4.3) : grille et emprise des pixels renseignés envoyés jusqu'ici
-    c2::StatusProduct& i = u.info;
-    i.id = s.productId;
-    i.rev = s.rev;
-    i.kind = "mosaic";
-    i.unit = "niveau";
-    i.simulated = s.simulated;
-    i.chan = 5;
-    i.pixelM = live->Stats().pixel;
-    i.level = level;
-    i.log = s.logName;
-    i.t0 = t0Us;
-    sonar::MosaicGrid g;
-    if (sonar::MosaicGridOf(live->Mosaic(), filled, g)) {
-      i.hasGrid = true;
-      i.lonWest = g.lonWest;
-      i.latNorth = g.latNorth;
-      i.dLon = g.dLon;
-      i.dLat = g.dLat;
-      i.width = g.width;
-      i.height = g.height;
-      // centres des pixels extrêmes, arrondis comme les points (RasterDataBounds de l'image finale)
-      i.hasBbox = true;
-      i.bbox[0] = Q(g.lonWest + 0.5 * g.dLon);
-      i.bbox[2] = Q(g.lonWest + (g.width - 1 + 0.5) * g.dLon);
-      i.bbox[3] = Q(g.latNorth - 0.5 * g.dLat);
-      i.bbox[1] = Q(g.latNorth - (g.height - 1 + 0.5) * g.dLat);
-    }
-    i.hasStretch = hasDisp;
-    i.lo = dispLo;
-    i.hi = dispHi;
-    // dernier ping placé : retard D (tous à la fin)
-    const long long placedIdx = final ? accepted - 1 : accepted - 1 - ls.delayPings;
     SonarLiveSend h;
-    for (const auto& x : recent)
-      if (x.index == placedIdx) {
-        h.pingWallNs = x.wallNs;
-        i.t1 = x.tUs;
+    double zipMax = 0;
+    std::string e;
+    const std::string session = s.session;
+    const int r = live->send(
+        final, [this, &session](LiveProductUpdate u, LiveProductResult* res) {
+          return svc.updateLiveProduct(session, std::move(u), res);
+        },
+        h, zipMax, e);
+    {
+      std::lock_guard<std::mutex> lk(m);
+      if (live->frozen() && !st.frozen) {
+        st.frozen = true;
+        st.lo = live->stretch().lo;
+        st.hi = live->stretch().hi;
+        st.level = live->level();
       }
-    if (final && !recent.empty()) i.t1 = recent.back().tUs;
-    LiveProductResult res;
-    if (!svc.updateLiveProduct(s.session, std::move(u), &res)) {
-      fail(Tr("mosaïque en direct refusée par le service"));
+    }
+    if (r < 0) {
+      fail(e);
       return false;
     }
-    h.firstSeq = res.firstSeq;
-    h.lastSeq = res.lastSeq;
-    h.tiles = tiles.size();
-    h.bytes = bytes;
-    h.startNs = now;
-    h.wallNs = WallNs();
-    h.lagPings = accepted - 1 - std::max(-1LL, placedIdx);
-    h.tilesS = std::chrono::duration<double>(b - a).count();
-    h.zipS = std::chrono::duration<double>(c - b).count();
-    h.final = final;
+    if (r == 0) return true;
     std::lock_guard<std::mutex> lk(m);
     ++st.sends;
-    st.messages += res.lastSeq >= res.firstSeq && res.firstSeq > 0 ? res.lastSeq - res.firstSeq + 1 : 0;
-    st.tiles += static_cast<long long>(tiles.size());
-    st.bytes += bytes;
+    st.messages += h.lastSeq >= h.firstSeq && h.firstSeq > 0 ? h.lastSeq - h.firstSeq + 1 : 0;
+    st.tiles += static_cast<long long>(h.tiles);
+    st.bytes += h.bytes;
     st.tilesS += h.tilesS;
     st.zipS += h.zipS;
     st.zipMaxS = std::max(st.zipMaxS, zipMax);
@@ -237,34 +261,27 @@ struct SonarLive::Impl {
       p.navOk = nav->At(logUs, p.nav);
       p.tUs = tUs;
       const auto a = std::chrono::steady_clock::now();
-      const bool ok = live->Push(p);
+      live->push(p, WallNs());
       const double dt = std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count();
-      if (ok) {
-        if (t0Us < 0) t0Us = tUs;
-        recent.push_back({accepted, tUs, WallNs()});
-        if (recent.size() > 5000) recent.pop_front();
-        ++accepted;
-        freeze(false);
-      }
       {
         std::lock_guard<std::mutex> lk(m);
         st.pushS += dt;
         st.pushMaxS = std::max(st.pushMaxS, dt);
-        st.live = live->Stats();
+        st.live = live->live().Stats();
       }
       if (!send(false)) return finish(false);
     }
     if (stopping()) return;
     if (log.End() != sonar::LogEnd::kEnd && log.End() != sonar::LogEnd::kTruncated)
       fail(Format(Tr("journal {0} : lecture interrompue"), {s.logName}));
-    live->Finish();
+    live->finish();
     finish(true);
   }
 
   void finish(bool sendFinal) {
     if (sendFinal) send(true);
     std::lock_guard<std::mutex> lk(m);
-    st.live = live->Stats();
+    st.live = live->live().Stats();
     done = true;
   }
 };
@@ -292,7 +309,16 @@ bool SonarLive::start(const SonarLiveSetup& s, std::string& err) {
     if (!ln->Build(s.logPath, true, err)) return false;
     d.nav = std::move(ln);
   }
-  d.live = std::make_unique<sonar::LiveSideScan>(s.live);
+  LiveMosaicSetup ms;
+  ms.session = s.session;
+  ms.productId = s.productId;
+  ms.rev = s.rev;
+  ms.logName = s.logName;
+  ms.simulated = s.simulated;
+  ms.live = s.live;
+  ms.stretchPings = s.stretchPings;
+  ms.periodNs = s.periodNs;
+  d.live = std::make_unique<LiveMosaicSender>(ms);
   d.th = std::thread([&d] { d.run(); });
   return true;
 }
@@ -319,8 +345,8 @@ SonarLiveStats SonarLive::stats() const {
   return d_->st;
 }
 
-const sonar::SideScanMosaic& SonarLive::mosaic() const { return d_->live->Mosaic(); }
+const sonar::SideScanMosaic& SonarLive::mosaic() const { return d_->live->live().Mosaic(); }
 
-sonar::SideScanInfo SonarLive::frozenStretch() const { return d_->stretch; }
+sonar::SideScanInfo SonarLive::frozenStretch() const { return d_->live->stretch(); }
 
 }  // namespace hb::service

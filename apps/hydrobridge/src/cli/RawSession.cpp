@@ -207,7 +207,7 @@ service::ReplayFeed MakeReplayFeed(const RawSessionInfo& s, const std::atomic<bo
       omni[i] = o;
       pings[i] = std::make_unique<bathycore::sonar::PingStream>(io::PingFramerFor(o), io::PingDecoderFor(o));
     }
-    const bathycore::sonar::PingDecoder::Sinks none;  // pings : T19d
+    const bathycore::sonar::PingDecoder::Sinks none;  // compteurs ; pings : recette (T19d)
     const auto keep = [&] {
       if (!ping) return;
       std::lock_guard<std::mutex> lk(ping->m);
@@ -227,6 +227,12 @@ service::ReplayFeed MakeReplayFeed(const RawSessionInfo& s, const std::atomic<bo
       auto it = index.find(m.channel->topic);
       if (it != index.end() && pings[static_cast<size_t>(it->second)]) {
         pings[static_cast<size_t>(it->second)]->Push(reinterpret_cast<const uint8_t*>(m.data), static_cast<size_t>(m.size), none);
+        // T19d : morceau du flux donné à la recette comme en direct (sondes du Ping 1D, pings de l'échogramme)
+        const std::string_view bytes(reinterpret_cast<const char*>(m.data), static_cast<size_t>(m.size));
+        if (!sink(it->second, static_cast<int64_t>(m.logTime), bytes)) {
+          ended = true;
+          return false;
+        }
         return true;
       }
       decode::N2kFormat nf = decode::N2kFormat::YdRaw;

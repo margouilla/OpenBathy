@@ -82,8 +82,11 @@ bool SoundingStore::newFile(std::string& err) {
   const std::string path =
       files_.empty() ? base_ + ".hbj" : base_ + "_" + std::to_string(files_.size() + 1) + ".hbj";
   model::HbjHeader h;
-  // thu : recette 0.7 (C2 v0.13) ; tvu : recette 0.9 (C2 v0.15)
-  h.fieldMask = model::mask::kFix | model::mask::kThu | model::mask::kTvu;
+  // thu : recette 0.7 (C2 v0.13) ; tvu : recette 0.9 (C2 v0.15) ; bi, e1, e2, f_khz, chan : sondeur Ping 1D (recette
+  // 0.12) dans le fichier
+  h.fieldMask = kBaseMask;
+  for (const auto& kv : known_)
+    if (kv.second.attributes) h.fieldMask |= model::mask::kExtension;
   h.simulated = o_.simulated;
   h.zrefDatum = false;
   bathycore::util::Uuid u;
@@ -94,9 +97,13 @@ bool SoundingStore::newFile(std::string& err) {
   j.key("recipe").value(o_.recipe).key("hydrosim_session");
   if (o_.hydrosimSession.empty()) j.null(); else j.value(o_.hydrosimSession);
   j.key("created_us").value(SystemUs()).key("streams").beginArray();
-  for (const auto& kv : known_)
-    j.beginObject().key("id").value(kv.first).key("sensor").value(kv.second).key("chan").null().key("f_khz").null()
-        .key("zref").value("surface").endObject();
+  for (const auto& kv : known_) {
+    j.beginObject().key("id").value(kv.first).key("sensor").value(kv.second.sensor).key("chan");
+    if (kv.second.chan != 255) j.value(kv.second.chan); else j.null();
+    j.key("f_khz");
+    if (kv.second.fKHz) j.value(kv.second.fKHz); else j.null();
+    j.key("zref").value("surface").endObject();
+  }
   j.endArray().endObject();
   h.json = j.str();
   if (!w_.create(path, h, err)) return false;
@@ -108,7 +115,7 @@ bool SoundingStore::newFile(std::string& err) {
 
 void SoundingStore::add(const std::vector<Sounding>& s, const std::vector<process::RecipeStream>& streams,
                         int64_t nowMono) {
-  for (const auto& rs : streams) known_[rs.id] = rs.sensor;
+  for (const auto& rs : streams) known_[rs.id] = {rs.sensor, rs.chan, rs.fKHz, rs.attributes};
   for (const auto& x : s) {
     auto it = open_.find(x.stream);
     if (it == open_.end() || it->second.s.empty()) {
@@ -140,7 +147,7 @@ bool SoundingStore::writeBatch(int stream, std::vector<Sounding>& s, int64_t now
   if (!w_.append(s, err)) return false;  // ordre G5 contrôlé par l'écrivain (déjà garanti par la recette)
   records_ += s.size();
   auto m = std::make_unique<c2::Soundings>();
-  c2::FromSoundings(s.data(), s.size(), model::mask::kFix | model::mask::kThu | model::mask::kTvu, *m);
+  c2::FromSoundings(s.data(), s.size(), maskOf(stream), *m);
   m->session = o_.session;
   m->stream = stream;
   m->seq = b.seq;
@@ -241,7 +248,7 @@ std::string SoundingStore::replayText(int stream, int64_t seq, int64_t req, std:
     if (r->count() < b.recStart + b.n) r->refresh();
     std::vector<Sounding> s;
     if (!r->read(b.recStart, b.n, s, err) || s.size() != b.n) return std::string();
-    c2::FromSoundings(s.data(), s.size(), model::mask::kFix | model::mask::kThu | model::mask::kTvu, m);
+    c2::FromSoundings(s.data(), s.size(), maskOf(stream), m);
     m.session = o_.session;
     m.stream = stream;
     m.seq = seq;
@@ -251,6 +258,11 @@ std::string SoundingStore::replayText(int stream, int64_t seq, int64_t req, std:
   m.replay = true;
   m.req = req;
   return c2::Encode(m);
+}
+
+uint32_t SoundingStore::maskOf(int stream) const {
+  const auto it = known_.find(stream);
+  return it != known_.end() && it->second.attributes ? kBaseMask | model::mask::kExtension : kBaseMask;
 }
 
 std::string SoundingStore::journalName() const {
