@@ -2,6 +2,14 @@
 
 ## Non publié
 
+### 2026-12-12 — données d'essai de T19d et T19e (préparation du cloud)
+
+- Données **SIMULÉES** rangées : `tests/libs/data/sonar/t19d/` (flux Ping 1D, Omniscan 450 SS et NMEA 0183 du set
+  `essai_ping_cibles` réduit, heure de chaque écriture, vérité) et `t19e/` (journal `.sl2` latéral du set de T14d,
+  cibles et échos vrais) ; LISEZMOI avec version de HydroSim et empreintes SHA-256 ; outils
+  `tools/make_t19d_data.py`, `tools/make_t19e_data.py`.
+- Essais `sonar_data_t19d`, `sonar_data_t19e` : données relues et comparées à leur vérité, sans HydroSim.
+
 ### 2026-12-12 — `sonar` : protocole Ping de Blue Robotics (T19c)
 
 - **`PingProtocol.h`** : `PingFramer` (découpage d'un flux en trames « BR » : resynchronisation, longueur aberrante,

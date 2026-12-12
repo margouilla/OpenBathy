@@ -393,6 +393,12 @@ remplacées par des fichiers ; HydroSim non modifié) ; essai CTest `sonar_ping_
 Python de HydroSim 0.9.5 est trouvé, comme `sonar_sllib`) : données refaites identiques octet pour octet et relues par
 `test_sonar_ping --compare`.
 
+`tests/libs/test_sonar_data.cpp` (essais CTest `sonar_data_t19d`, `sonar_data_t19e`, sans HydroSim) : contrôle des
+données d'essai rangées pour T19d et T19e (`tests/libs/data/sonar/t19d/`, `t19e/`, voir leur LISEZMOI) : flux Ping 1D,
+Omniscan et NMEA relus (trames justes, données simulées, un ping par ligne de vérité, distance = `measured_m` au mm,
+heure des pings = vérité, cibles vues à leur portée oblique vraie) ; journal `.sl2` (pings, durée, heure du premier
+ping, position de l'écran, épave, roche et bloc vus avec leur ombre).
+
 ## Suite (V2)
 
 Plan et découpage : tâche T14, section « Plan ». En bref : lecteur unique `SonarLog` ping par ping (T14b, fait),

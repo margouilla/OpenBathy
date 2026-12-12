@@ -1,0 +1,4 @@
+id,type,lat,lon,north_m,east_m,length_m,width_m,height_m,heading_deg,seabed_class,bs45_db,bed_below_datum_m,top_below_datum_m
+epave_A,wreck,48.379580400,-4.490690000,-60.002,120.002,20.000,5.000,3.000,60.00,metal,-8.0,12.953,9.953
+roche_B,rock,48.379985100,-4.488260100,-15.001,299.998,2.500,2.000,2.000,20.00,rock,-12.0,11.295,9.295
+bloc_C,wreck,48.379715300,-4.489610100,-45.002,199.996,1.000,1.000,1.000,0.00,metal,-8.0,12.196,11.196
