@@ -130,7 +130,7 @@ de format propriétaire. `Header(fr, n, side)` : entête de voie XTF (64 octets)
 
 Ce que ces formats ne donnent pas ici : pas de voie de profondeur (0, 1, 2) — ni sondes ni attributs de fond tirés
 de ces journaux (le recalage se fait par la route) ; layback, immersion et câble d'un poisson remorqué non utilisés
-(A-VALIDER Q62) ; bathymétrie interférométrique et paquets de navigation ou d'attitude séparés non lus.
+(A-VALIDER Q61) ; bathymétrie interférométrique et paquets de navigation ou d'attitude séparés non lus.
 
 Vitesse de lecture (conteneur Linux du cloud, fichiers en cache, `Next` + `Samples` de la voie latérale, 2 × 500
 échantillons) : environ 320 000 pings/s en XTF 8 et 16 bits comme en JSF.

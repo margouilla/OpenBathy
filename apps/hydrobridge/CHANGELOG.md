@@ -8,7 +8,7 @@
   **EdgeTech JSF** (`.jsf`) de sonar latéral, lus par `libs/sonar` ; sondes et attributs de fond : non (pas de voie
   de profondeur dans ces fichiers). Messages nouveaux pour les journaux abîmés (anglais, russe). Aides de `sonar` et
   de `rejeu --sonar`, message « Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD, XTF, EdgeTech
-  JSF) » et documentation de la ligne de commande étendus à ces formats (A-VALIDER **Q62** a) ; page des écrans
+  JSF) » et documentation de la ligne de commande étendus à ces formats (A-VALIDER **Q61** a) ; page des écrans
   inchangée.
 - Essai `hydrobridge_sonar_mosaic` : le journal simulé de T14d récrit en XTF et en JSF donne le même recalage et une
   mosaïque de mêmes dimensions, avec les mêmes pings placés, que le `.sl2`.

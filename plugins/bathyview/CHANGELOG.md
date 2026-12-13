@@ -124,7 +124,7 @@
   signature). No download address yet in `metadata.xml`: the download arrow of *Options › Plugins* does not
   work, the package is imported by hand.
 
-- **XTF and EdgeTech JSF logs** (task T19g, A-VALIDER Q62): survey side-scan sonar logs (`.xtf`, `.jsf`) are
+- **XTF and EdgeTech JSF logs** (task T19g, A-VALIDER Q61): survey side-scan sonar logs (`.xtf`, `.jsf`) are
   imported as side-scan mosaics in *Imagery*; file filters and tooltip name them (English, Russian). Not imported as
   depth tracks (they give the towfish height above the bottom, not a depth). New messages for damaged logs.
 
@@ -800,7 +800,7 @@ crash of OpenCPN when opening the plugin panel.
   encore d'adresse de téléchargement dans `metadata.xml` : la flèche de téléchargement d'*Options › Plugins* ne
   marche pas, le paquet s'importe à la main.
 
-- **Journaux XTF et EdgeTech JSF** (tâche T19g, A-VALIDER Q62) : les journaux de sonar latéral de levé (`.xtf`,
+- **Journaux XTF et EdgeTech JSF** (tâche T19g, A-VALIDER Q61) : les journaux de sonar latéral de levé (`.xtf`,
   `.jsf`) s'importent en mosaïque dans *Imagerie* ; filtres de fichiers et bulle d'aide les citent (anglais, russe).
   Pas d'import en traces (ils donnent la hauteur du poisson au-dessus du fond, pas une profondeur). Messages nouveaux
   pour les journaux abîmés.

@@ -2933,11 +2933,8 @@ portée vue** dans tout le journal (capture du Ping 1D : bande jusqu'à 48,8 m p
   2. Après T19i (fin du plan T19).
   Recommandation : 1 (petite, dans l'écran utilisé à chaque essai ; le zoom et la mise en page se jugent à l'œil, en
   local, comme T19d).
-## Q62 — 2026-12-12 — T19g : journaux XTF et EdgeTech JSF, textes, import dans BathyView, choix de lecture (§ 6.2, points 1 et 4)
 
-*Numérotée Q61 dans la consigne de T19g et sur la branche `t19g` (demande de fusion #2, réponse de l'auteur du
-2026-12-13 « Q61 => oui aux recommandations ») ; renumérotée **Q62** à la mise à jour avec `main`, où Q61 est la
-question sur l'affichage de l'échogramme (T19d).*
+## Q61 — 2026-12-12 — T19g : journaux XTF et EdgeTech JSF, textes, import dans BathyView, choix de lecture (§ 6.2, points 1 et 4)
 
 T19g est fait dans le cloud (branche `t19g`, tâche T19, « T19g ») : `libs/sonar` lit les journaux **XTF** et
 **EdgeTech JSF** derrière la même interface que les `.sl2` ; `hydrobridge sonar` (recalage par la route,
@@ -2996,7 +2993,7 @@ d'imagerie s'importe déjà en mosaïque (la bibliothèque le reconnaît).
   2. Attendre un retour d'utilisateur.
   Recommandation : 1.
 
-**Réponse de l'auteur (2026-12-13) à Q62** : oui aux recommandations. **Appliqué** : a 1 (message « Journal sonar non
+**Réponse de l'auteur (2026-12-13) à Q61** : oui aux recommandations. **Appliqué** : a 1 (message « Journal sonar non
 reconnu (formats SL2, SL3, Humminbird, Garmin RSD, XTF, EdgeTech JSF) » ; aides de `sonar` et de `rejeu --sonar` ;
 `docs/hydrobridge/ligne-de-commande.md` et `command-line.md` ; page « Écrans » inchangée ; anglais, russe) ; b 1
 (BathyView : filtres « Imagerie » et « Journaux de sondeur » avec `*.xtf;*.jsf`, bulle d'aide « …, Garmin .RSD,
