@@ -91,6 +91,17 @@ Ces adresses n'ont pas pu être vérifiées depuis le cloud. Garder les fichiers
   plausible (poisson : 5 à 20 m) ;
 - « référence des niveaux » : un nombre (le niveau moyen des pings, dans le CSV, autour de 80 à 180).
 
+Pour un JSF, la sortie commence par un **relevé brut** : nombre de messages par type, sous-système et voie ; pour les
+messages 80 (données sonar), les drapeaux de validité vus dans tout le fichier, le nombre de positions non nulles et
+les champs bruts du premier ping (unités des coordonnées, longitude et latitude brutes, cap, altitude) ; début des
+autres messages quand il est lisible en texte (trames NMEA par exemple). Il dit si une position « nan » vient du fichier
+(drapeau de position jamais levé, coordonnées nulles) ou du lecteur.
+
+Premier essai (2026-12-13, auteur) : XTF NBP0505 (Marine Geoscience Data System) lu jusqu'au bout, deux paires
+(120 et 410 kHz), 2 790 pings, **identique à pyxtf** (heure 0 ms, position 4·10⁻⁸ °, hauteur 0,5 mm) ; JSF MBARI
+(Arctique, 2022, 125 kHz et sédiments 3 kHz) lu jusqu'au bout, **sans position, cap ni hauteur** : à expliquer avec le
+relevé brut (sonar d'un engin sous-marin dont la navigation est souvent rangée dans d'autres fichiers).
+
 ### B2. XTF : contrôle croisé avec pyxtf (MIT, installé à part, jamais copié dans le dépôt)
 
 ```powershell

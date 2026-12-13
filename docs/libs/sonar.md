@@ -440,7 +440,8 @@ navigation du journal proche, échogramme et mosaïque au fil des pings identiqu
 journal simulé de T14d récrit en XTF et en JSF passe aussi par `hydrobridge sonar --mosaique`
 (`tests/hydrobridge/test_sonar_mosaic.cpp`) : même recalage et même mosaïque que le `.sl2`. Aides aux essais en
 local (vrais fichiers, HS-2 ; guide `docs/hydrobridge/taches/T19g-essais-locaux.md`) : `test_sonar_xtf --decrire
-<journal> [--csv <fichier>]` (ce qu'OpenBathy lit d'un journal), `--comparer <A> <B>` (deux journaux d'un même levé :
+<journal> [--csv <fichier>]` (ce qu'OpenBathy lit d'un journal ; pour un JSF, en plus, relevé brut des messages et
+des champs de navigation), `--comparer <A> <B>` (deux journaux d'un même levé :
 pings appariés par l'heure, mosaïques sur une grille commune), `tools/xtf_check.py` (XTF lu par pyxtf, installé à
 part, comparé ping par ping).
 

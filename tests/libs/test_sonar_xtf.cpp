@@ -52,6 +52,13 @@
 #include "sonar_synth.h"
 #include "sonar_xtf_synth.h"
 
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
 #endif
@@ -570,6 +577,87 @@ int Run() {
   return 0;
 }
 
+// Relevé brut d'un JSF (aide aux essais en local) : messages par type, sous-système et voie ; pour les messages 80,
+// drapeaux de validité vus et champs bruts de navigation du premier ping de chaque sous-système (positions
+// relevées dans SonarLogJsf.cpp, document EdgeTech 0023492 rév. S). Début des messages d'autres types s'il est
+// lisible en texte (sans rien supposer de leur contenu).
+void JsfCensus(const std::string& path) {
+  FILE* in = bathycore::util::OpenUtf8(path, "rb");
+  if (!in) return;
+  struct Key {
+    int type, sub, chan;
+    bool operator<(const Key& o) const {
+      return type != o.type ? type < o.type : sub != o.sub ? sub < o.sub : chan < o.chan;
+    }
+  };
+  std::map<Key, long long> count;
+  std::map<int, uint16_t> validOr;   // sous-système -> OU des drapeaux de validité
+  std::map<int, long long> nonZeroPos;
+  std::map<int, std::string> first;  // sous-système -> champs du premier ping
+  std::map<int, std::string> text;   // type -> début lisible
+  std::vector<uint8_t> body;
+  uint8_t h[16];
+  long long msgs = 0;
+  auto u16 = [](const uint8_t* b) { return (unsigned)b[0] | (unsigned)b[1] << 8; };
+  auto i16 = [&](const uint8_t* b) { return (int)(int16_t)u16(b); };
+  auto u32 = [](const uint8_t* b) {
+    return (uint32_t)b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24;
+  };
+  auto i32 = [&](const uint8_t* b) { return (long long)(int32_t)u32(b); };
+  while (std::fread(h, 1, 16, in) == 16) {
+    if (u16(h) != 0x1601) {
+      std::printf("relevé JSF : marque absente au message %lld, relevé arrêté\n", msgs);
+      break;
+    }
+    const int type = (int)u16(h + 4), sub = h[7], chan = h[8];
+    const long long size = i32(h + 12);
+    if (size < 0 || size > (1 << 28)) break;
+    ++count[{type, sub, chan}];
+    ++msgs;
+    body.resize((size_t)size);
+    if (size > 0 && std::fread(body.data(), 1, (size_t)size, in) != (size_t)size) break;
+    const uint8_t* b = body.data();
+    if (type == 80 && size >= 240) {
+      const uint16_t v = (uint16_t)u16(b + 30);
+      validOr[sub] |= v;
+      if (i32(b + 80) != 0 || i32(b + 84) != 0) ++nonZeroPos[sub];
+      if (!first.count(sub)) {
+        char t[400];
+        std::snprintf(t, sizeof t,
+                      "validité 0x%04X, unités %d, longitude brute %lld, latitude brute %lld, cap brut %u, "
+                      "route brute %d, vitesse brute %d, altitude brute %lld mm, année %d, jour %d",
+                      v, i16(b + 88), i32(b + 80), i32(b + 84), u16(b + 172), i16(b + 192), i16(b + 194),
+                      i32(b + 144), i16(b + 156), i16(b + 158));
+        first[sub] = t;
+      }
+    } else if (type != 80 && !text.count(type) && size > 0) {
+      std::string t;
+      size_t printable = 0;
+      for (long long k = 0; k < size && t.size() < 80; ++k) {
+        const uint8_t c = b[k];
+        if (c >= 32 && c < 127) {
+          t += (char)c;
+          ++printable;
+        } else if (c == 0 && !t.empty()) {
+          break;
+        } else {
+          t += '.';
+        }
+      }
+      text[type] = printable * 4 >= t.size() * 3 ? t : std::string();
+    }
+  }
+  std::fclose(in);
+  std::printf("relevé JSF : %lld messages\n", msgs);
+  for (const auto& [k, n] : count)
+    std::printf("  type %d, sous-système %d, voie %d : %lld\n", k.type, k.sub, k.chan, n);
+  for (const auto& [sub, v] : validOr)
+    std::printf("  messages 80, sous-système %d : drapeaux de validité vus 0x%04X, positions non nulles %lld ; "
+                "premier : %s\n", sub, v, nonZeroPos[sub], first[sub].c_str());
+  for (const auto& [type, t] : text)
+    if (!t.empty()) std::printf("  type %d, début en texte : %s\n", type, t.c_str());
+}
+
 // ------------------------------------------------------------------ aides aux essais en local
 int Describe(const std::string& path, const std::string& csv) {
   SonarLog log;
@@ -585,6 +673,7 @@ int Describe(const std::string& path, const std::string& csv) {
               full && log.End() == LogEnd::kEnd ? "jusqu'au bout" : "arrêtée", log.EndDetail().empty() ? "" : " : ",
               log.EndDetail().c_str());
   for (const auto& n : log.Notes()) std::printf("remarque : %s\n", n.c_str());
+  if (std::strcmp(log.Kind(), "JSF") == 0) JsfCensus(path);
   for (uint16_t c : log.Channels()) {
     const auto& v = log.ChannelFrames(c);
     if (v.empty()) continue;
@@ -696,7 +785,7 @@ int Compare(const std::string& a, const std::string& b) {
 
 }  // namespace
 
-int main(int argc, char** argv) {
+static int Main(int argc, char** argv) {
   bool keep = false;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
@@ -725,3 +814,17 @@ int main(int argc, char** argv) {
   if (r == 0) std::printf("Tous les essais XTF / JSF réussis\n");
   return r;
 }
+
+#if defined(_WIN32)
+// Arguments en UTF-8 (chemins accentués) et sortie de la console en UTF-8.
+int wmain(int argc, wchar_t** argv) {
+  SetConsoleOutputCP(CP_UTF8);
+  std::vector<std::string> a;
+  for (int i = 0; i < argc; ++i) a.push_back(fs::path(argv[i]).u8string());
+  std::vector<char*> p;
+  for (auto& x : a) p.push_back(x.data());
+  return Main(argc, p.data());
+}
+#else
+int main(int argc, char** argv) { return Main(argc, argv); }
+#endif

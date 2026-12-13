@@ -21,6 +21,8 @@
   RSD, XTF, EdgeTech JSF) » (A-VALIDER Q61 a).
 - Aides aux essais en local : `test_sonar_xtf --decrire` / `--comparer`, `tools/xtf_check.py` (lecture croisée avec
   pyxtf, installé à part) ; guide `docs/hydrobridge/taches/T19g-essais-locaux.md`.
+- Premiers vrais fichiers (2026-12-13, en local) : un XTF lu comme par pyxtf ; un JSF lu jusqu'au bout mais sans
+  navigation. `--decrire` donne pour un JSF un relevé brut des messages ; sous Windows, accents justes dans la console.
 
 ### 2026-12-12 — données d'essai de T19d et T19e (préparation du cloud)
 
