@@ -6,7 +6,7 @@ tâche T14a ([`../hydrobridge/taches/T14-v2-sonar.md`](../hydrobridge/taches/T14
 BathyView (venu de PersonalDepth) repris **à l'identique**, pour servir aussi à HydroBridge en V2 (conception de
 HydroBridge v0.3, § 7.2 à § 7.4).
 
-## Contenu (T14a à T14d, T14f, T14g, T19a, T19b, T19c, T19f)
+## Contenu (T14a à T14d, T14f, T14g, T19a, T19b, T19c, T19d, T19f)
 
 | En-tête | Fonctions | Ce qu'elles font |
 |---|---|---|
@@ -23,6 +23,8 @@ HydroBridge v0.3, § 7.2 à § 7.4).
 | `bathycore/sonar/SideScan.h` | `MosaicExtentOf`, `MosaicExtent`, `MosaicGridSteps`, `MosaicRegionToRaster` | emprise des pixels renseignés, pas de la grille, image d'un rectangle de pixels de la mosaïque (T19b) ; `MosaicToRaster` = `MosaicRegionToRaster` sur l'emprise (même calcul qu'avant, empreintes inchangées) |
 | `bathycore/sonar/LiveTiles.h` | `MosaicBlockTiles`, `MosaicGridOf`, `MosaicGrid` | **tuiles d'une mosaïque qui se construit** (T19b) : tuiles Web Mercator touchées par des blocs changés, recalculées en entier ; grille et niveau natif d'une emprise ; voir ci-dessous |
 | `bathycore/sonar/PingProtocol.h` | `PingFramer`, `PingDecoder`, `PingStream`, `PingEcho`, `PingSideScan`, `Read…` des messages, `PingEncodeFrame`, `PingParseFrame` | **protocole Ping** de Blue Robotics (T19c) : trames « BR » découpées dans un flux, messages du Ping 1D et de l'Omniscan 450, pings sous les formes de `PingBottom` et de `LiveSideScan` ; voir ci-dessous |
+| `bathycore/sonar/PingProtocol.h` | `EchoBottom` | attributs `bi`, `e1`, `e2` d'un ping du Ping 1D (`PingBottom` sur son profil ; T19d, sondes en direct) |
+| `bathycore/sonar/Echogram.h` | `RenderEchogramPings`, `EchoPing`, `LiveEchogram`, `LiveEchoPing` | **cœur du rendu** d'un échogramme sur une suite de pings quelconque (journal relu ou pings en direct) ; **échogramme en direct** (T19d) : derniers pings de chaque voie en mémoire bornée ; voir ci-dessous |
 | `bathycore/sonar/Echogram.h` | `RenderEchogram`, `EchogramRequest`, `EchogramImage`, `EchogramChannels`, `EchoChannelInfo`, `EchoNearestFrame`, `EchoTimeUs`, `EchoPalette`, `EchoPaletteRgb` | **échogramme** (T14g) : image en indices d'un intervalle de temps d'une voie, rééchantillonnée à la taille demandée, fonds en traits fins ; palettes grise, ambre et nuit ; voir ci-dessous |
 
 Formats lus : `.sl2` et `.sl3`, Humminbird (9xx, Helix, Solix, Onix) et Garmin `.RSD` (T19f), par `SonarLog`
@@ -244,6 +246,17 @@ DownScan 0,84 (`bi`) ; pente selon la profondeur non significative (HydroSim n'a
 Mesures (PC, MSVC x64) : 1600 × 300 pixels d'un journal de 615 pings par voie, 9 ms (journal entier, 615 pings lus)
 ou 2 ms (10 s).
 
+**Pings quelconques et direct (T19d).** `RenderEchogramPings(heures, voie, lire, demande, image, err)` fait tout le
+calcul ci-dessus sur une suite de pings donnée par leurs heures croissantes et une fonction qui rend le ping `k`
+(`EchoPing` : échantillons, échelle, profondeur de l'appareil) ; `RenderEchogram` l'appelle sur les trames d'une voie
+du journal (empreintes de T14g inchangées). **`LiveEchogram`** garde les derniers pings de chaque voie
+(`LiveEchoPing` : heure GNSS, voie C2, échelle, profondeur de l'appareil, fréquence, échantillons, position du
+transducteur si la navigation est connue), au plus `maxBytes` d'échantillons en tout (32 Mio par défaut ; les plus
+anciens oubliés d'abord, toutes voies confondues, au moins un ping gardé par voie) ; ping plus ancien que le dernier
+de sa voie, sans échantillon ou d'échelle invalide : refusé (compté). `Channels` (mêmes champs que
+`EchogramChannels`, voie désignée par son code C2), `Render` (même image qu'un journal qui aurait les mêmes pings :
+vérifié octet pour octet), `Nearest` (curseur). Pas de verrou : l'appelant en met un (HydroBridge : `OpenSonar`).
+
 ## `LiveSideScan` : mosaïque au fil des pings (T19a)
 
 Version de `BuildSideScanMosaic` pour le direct (conception § 7.3 « mosaïque en direct »). Les étapes du calcul sont
@@ -399,6 +412,12 @@ Omniscan et NMEA relus (trames justes, données simulées, un ping par ligne de 
 heure des pings = vérité, cibles vues à leur portée oblique vraie) ; journal `.sl2` (pings, durée, heure du premier
 ping, position de l'écran, épave, roche et bloc vus avec leur ombre).
 
+T19d (`tests/libs/test_sonar.cpp`, `TestEchogram`) : les 200 pings du journal synthétique donnés un par un à
+`LiveEchogram` → mêmes voies et **même image** que `RenderEchogram` (vue entière et zoom) ; ping plus ancien, vide,
+d'échelle nulle refusés ; mémoire de 50 pings : 150 oubliés, une deuxième voie plus grande que la mémoire garde son
+ping. Essai de bout en bout dans HydroBridge : `hydrobridge_open_sonar` (données de `t19d`, voir
+`docs/hydrobridge/taches/T19-v3.md`).
+
 ## Suite (V2)
 
 Plan et découpage : tâche T14, section « Plan ». En bref : lecteur unique `SonarLog` ping par ping (T14b, fait),
@@ -406,4 +425,5 @@ recalage journal ↔ navigation (T14c, fait), mosaïque avec la navigation de Hy
 BathyView (T14e, fait), attributs de fond `bi`, `e1`, `e2` (T14f, fait), échogramme (T14g, fait), curseur partagé
 avec la carte de BathyView (T16, fait : `EchoNearestPosition`). V3 (tâche T19) : mosaïque au fil des pings (T19a,
 fait), tuiles de la mosaïque en direct (T19b, fait : `LiveTiles`), Humminbird et Garmin (T19f, fait), protocole Ping
-(T19c, fait : `PingProtocol`), puis sonars ouverts en direct (T19d).
+(T19c, fait : `PingProtocol`), sonars ouverts en direct (T19d, fait : `EchoBottom`, `RenderEchogramPings`,
+`LiveEchogram` ; le reste est dans HydroBridge : recette « direct » 0.12, `OpenSonar`).

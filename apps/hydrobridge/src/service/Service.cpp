@@ -15,6 +15,7 @@
 
 #include "service/Service.h"
 
+#include "service/OpenSonar.h"
 #include "service/SoundingStore.h"
 
 #include "bathycore/c2/Messages.h"
@@ -170,6 +171,14 @@ std::string DirectRecipeJson(const process::RecipeOptions& o) {
   j.key("paths").beginArray();
   for (size_t i = 0; i < decode::kSignalKPathCount; ++i) j.value(decode::kSignalKPaths[i]);
   j.endArray().endObject();
+  // recette 0.12 (T19d) : sonars au protocole Ping ; sondes du Ping 1D, attributs bruts du fond lu sur le profil
+  j.key("ping").beginObject().key("sounder").value("ping1d").key("path").value("Ping 1D").key("chan").value(0);
+  j.key("f_khz").value(115).key("time").value("reception - sounder latency").key("confidence").value("unused");
+  j.key("attributes").beginObject().key("method").value("PingBottom").key("normalize").value(false);
+  j.key("bi_window_m").value(o.bottom.biWindowM).key("e1_window_m").value(o.bottom.e1WindowM);
+  j.key("e2_window_m").value(o.bottom.e2WindowM).key("e2_lead_m").value(o.bottom.e2LeadM);
+  j.key("e2_base_m").value(o.bottom.e2BaseM).key("pick_tol_m").value(o.bottom.pickTolM);
+  j.key("pick_tol_frac").value(o.bottom.pickTolFrac).endObject().endObject();
   j.key("ignored").beginObject();
   for (const auto& kv : o.ignoredSources) {
     j.key(kv.first).beginArray();
@@ -240,8 +249,13 @@ struct Service::Impl {
     std::string feedErr;    // feedM
     std::atomic<bool> feedDone{false};
     std::atomic<int64_t> progress{0};  // heure de réception (ns UTC) jusqu'où les phrases ont été données
+    // sonars au protocole Ping (T19d) : échogramme et mosaïque en direct ; gardé après la fin (échogramme lisible)
+    std::shared_ptr<OpenSonar> sonar;
 
-    ~Rec() { stopFeeder(); }
+    ~Rec() {
+      stopFeeder();
+      if (sonar) sonar->stop();  // son fil lit la recette
+    }
     // Heure de la recette et des lots : monotone en direct, heure de réception rejouée en rejeu
     int64_t clock() const { return o.replay ? progress.load() : MonoNs(); }
     void stopFeeder() {
@@ -273,7 +287,9 @@ struct Service::Impl {
               std::lock_guard<std::mutex> lk(feedM);
               if (feedStop) return false;
             }
-            if (o.forward.enabled) fwd.offer(conn, sentence);
+            // sonars au protocole Ping : jamais renvoyés vers OpenCPN (octets binaires, T19c)
+            if (o.forward.enabled && !io::IsPingEncoding(f.sources[static_cast<size_t>(conn)].encoding))
+              fwd.offer(conn, sentence);
             recipe->onSentence(conn, utc, sentence);
             if (utc > progress.load()) progress.store(utc);
             return true;
@@ -304,6 +320,7 @@ struct Service::Impl {
   std::vector<Live> live;
   int64_t liveStatusNs = 0;  // dernier status dû à l'emprise d'une mosaïque en direct (MonoNs)
 
+  bool updateLive(const std::string& session, LiveProductUpdate u, LiveProductResult* res);
   void mergeProducts() {
     products = catalog;
     for (const auto& l : live) {
@@ -491,6 +508,8 @@ struct Service::Impl {
       x.rateHz = rs.rateHz;
       x.simulated = rs.simulated;
       x.orderRefused = rs.orderRefused;
+      if (rs.chan != 255) x.chan = rs.chan;  // recette 0.12 : sondeur Ping 1D
+      if (rs.fKHz) x.fkhz = rs.fKHz;
       s.streams.push_back(x);
     }
     const process::RecipeNav nv = r.recipe->nav();
@@ -887,6 +906,13 @@ struct Service::Impl {
     auto r = std::make_unique<Rec>();
     r->o = ro;
     r->o.recipe.sessionSimulated = ro.raw.simulated;
+    bool pingSonar = false;  // T19d : pings des sonars au protocole Ping lus par OpenSonar
+    if (ro.replay) {
+      for (const auto& src : ro.replay->sources) pingSonar = pingSonar || io::IsPingEncoding(src.encoding);
+    } else {
+      for (const auto& c : ro.connections) pingSonar = pingSonar || io::IsPing(c.format);
+    }
+    r->o.recipe.sonarPings = pingSonar;
     r->recipeId = DirectRecipeId(r->o.recipe);
     if (ro.replay) {
       r->sources = ro.replay->sources;
@@ -929,6 +955,21 @@ struct Service::Impl {
         r->acq.stop();
       }
     }
+    if (e.empty() && pingSonar) {
+      Rec* rr = r.get();
+      r->sonar = std::make_shared<OpenSonar>(
+          *r->recipe, [rr] { return rr->clock(); },
+          [this, sid](LiveProductUpdate u, LiveProductResult* res) {
+            std::lock_guard<std::mutex> lk(recM);
+            return updateLive(sid, std::move(u), res);
+          });
+      OpenSonarSetup os;
+      os.session = sid;
+      os.simulated = ro.raw.simulated;
+      os.sources = r->sources;
+      os.recipe = r->o.recipe;
+      r->sonar->start(os);
+    }
     if (e.empty() && ro.replay) {
       std::vector<io::ConnectionConfig> names;  // filtres du renvoi : connexions du brut
       for (const auto& src : r->sources) {
@@ -962,7 +1003,17 @@ struct Service::Impl {
     return true;
   }
 
-  // recM tenu
+  // Fil des sonars ouverts arrêté **avant** de prendre recM (ses envois le prennent) : appelé avant closeRecording
+  void haltSonar() {
+    std::shared_ptr<OpenSonar> sn;
+    {
+      std::lock_guard<std::mutex> lk(recM);
+      if (rec && rec->active) sn = rec->sonar;
+    }
+    if (sn) sn->stop();
+  }
+
+  // recM tenu ; haltSonar appelé avant
   bool closeRecording() {
     if (!rec || !rec->active) return true;
     Rec& r = *rec;
@@ -971,6 +1022,12 @@ struct Service::Impl {
     r.stopFeeder();
     r.fwd.stop();
     const bool acqOk = r.o.replay ? true : r.acq.stop(&r.files);
+    if (r.sonar) {  // derniers pings, mosaïques en direct finies (recM tenu : forme interne de l'envoi)
+      const std::string sid = r.store.session();
+      r.sonar->finish([this, sid](LiveProductUpdate u, LiveProductResult* res) {
+        return updateLive(sid, std::move(u), res);
+      });
+    }
     step(true);
     r.active = false;
     for (int i = 0; i < 100 && serveJobs(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -1024,6 +1081,7 @@ bool Service::start(const ServiceOptions& o) {
   }
   std::string e;
   if (!d.ws.start(wo, h, e)) {
+    d.haltSonar();
     {
       std::lock_guard<std::mutex> lk(d.recM);
       d.closeRecording();
@@ -1067,6 +1125,7 @@ bool Service::startRecording(const ServiceOptions* o) {
 
 bool Service::stopRecording() {
   Impl& d = *d_;
+  d.haltSonar();
   std::lock_guard<std::mutex> lk(d.recM);
   return d.closeRecording();
 }
@@ -1097,6 +1156,7 @@ bool Service::stop() {
   }
   d.cv.notify_all();
   if (d.th.joinable()) d.th.join();
+  d.haltSonar();
   {
     std::lock_guard<std::mutex> lk(d.recM);
     d.closeRecording();
@@ -1160,9 +1220,14 @@ bool Service::setProducts(const std::string& session, std::vector<std::shared_pt
 }
 
 bool Service::updateLiveProduct(const std::string& session, LiveProductUpdate u, LiveProductResult* res) {
-  Impl& d = *d_;
+  std::lock_guard<std::mutex> lk(d_->recM);
+  return d_->updateLive(session, std::move(u), res);
+}
+
+// recM tenu
+bool Service::Impl::updateLive(const std::string& session, LiveProductUpdate u, LiveProductResult* res) {
+  Impl& d = *this;
   if (res) *res = LiveProductResult();
-  std::lock_guard<std::mutex> lk(d.recM);
   if (!d.rec || d.rec->store.session() != session || u.info.id.empty()) return false;
   Impl::Live* L = nullptr;
   for (auto& x : d.live)
@@ -1255,6 +1320,11 @@ bool Service::updateLiveProduct(const std::string& session, LiveProductUpdate u,
   }
   d.cv.notify_all();
   return true;
+}
+
+std::shared_ptr<OpenSonar> Service::openSonar() const {
+  std::lock_guard<std::mutex> lk(d_->recM);
+  return d_->rec ? d_->rec->sonar : nullptr;
 }
 
 int64_t Service::replayClockNs() const {

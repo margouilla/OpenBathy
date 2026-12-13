@@ -15,6 +15,7 @@
 
 #include "service/Echogram.h"
 
+#include "service/OpenSonar.h"
 #include "service/SonarRecipe.h"
 
 #include "bathycore/sonar/BottomAttributes.h"
@@ -129,6 +130,16 @@ struct EchogramService::Impl {
   EchoNavLoader navLoader;
   mutable std::mutex m;  // lieux, journaux ouverts, cache, navigation, statistiques
   std::string dataDir, currentDir;
+  OpenSonarGetter live;  // sonars ouverts en direct (T19d)
+
+  std::shared_ptr<OpenSonar> liveSonar() const {
+    OpenSonarGetter g;
+    {
+      std::lock_guard<std::mutex> lk(m);
+      g = live;
+    }
+    return g ? g() : nullptr;
+  }
 
   struct OpenLog {
     std::mutex lm;  // lecture du journal (un seul tampon)
@@ -378,6 +389,38 @@ void EchogramService::setPlaces(const std::string& dataDir, const std::string& c
   d_->currentDir = currentSessionDir;
 }
 
+void EchogramService::setLive(OpenSonarGetter get) {
+  std::lock_guard<std::mutex> lk(d_->m);
+  d_->live = std::move(get);
+}
+
+namespace {
+
+bool IsLiveLog(const std::string& id) { return id.rfind(kLiveLogPrefix, 0) == 0; }
+
+// Connexion d'un journal en direct ; false : pas d'enregistrement ou connexion inconnue
+bool FindLive(const std::shared_ptr<OpenSonar>& os, const std::string& id, OpenSonarSource& out) {
+  if (!os || !IsLiveLog(id)) return false;
+  const std::string name = id.substr(std::string(kLiveLogPrefix).size());
+  for (auto& x : os->sources())
+    if (x.name == name) {
+      out = std::move(x);
+      return true;
+    }
+  return false;
+}
+
+// Recalage d'un journal en direct : pings datés à l'heure GNSS par la recette « direct »
+void WriteLiveAlignment(JsonWriter& w) {
+  w.key("alignment").beginObject().key("method").value("live").key("hb_navigation").value(true);
+  w.key("offset_s").value(0.0).key("drift_ppm").value(0.0).key("drift_known").value(true);
+  w.key("u95_s").null().key("warnings").value(static_cast<uint64_t>(0)).endObject();
+}
+
+const char* LiveFormat(const OpenSonarSource& x) { return x.omniscan ? "ping-omniscan450" : "ping-1d"; }
+
+}  // namespace
+
 namespace {
 
 void WriteAlignment(JsonWriter& w, const Json& j) {
@@ -396,6 +439,20 @@ void WriteAlignment(JsonWriter& w, const Json& j) {
 }  // namespace
 
 void EchogramService::writeLogs(JsonWriter& w, const std::string& session) {
+  // sonars ouverts de l'enregistrement en cours (T19d), quelle que soit la session choisie
+  const std::shared_ptr<OpenSonar> os = d_->liveSonar();
+  w.key("live_session");
+  if (os) w.value(os->session());
+  else w.null();
+  w.key("live").beginArray();
+  if (os)
+    for (const auto& x : os->sources()) {
+      w.beginObject().key("id").value(kLiveLogPrefix + x.name).key("file").value(x.name).key("found").value(true);
+      w.key("live").value(true).key("format").value(LiveFormat(x)).key("simulated").value(x.simulated);
+      w.key("pings").value(x.pings).key("no_nav").value(x.noNav).key("dropped").value(x.dropped);
+      w.key("mosaic").value(!x.productId.empty()).endObject();
+    }
+  w.endArray();
   const std::map<std::string, std::string> all = d_->sessions();
   std::string chosen, dir;
   const bool found = d_->sessionDir(session, chosen, dir);
@@ -425,6 +482,38 @@ void EchogramService::writeLogs(JsonWriter& w, const std::string& session) {
 
 bool EchogramService::writeLog(JsonWriter& w, const std::string& session, const std::string& log, std::string& code,
                                std::string& err) {
+  if (IsLiveLog(log)) {  // sonar ouvert (T19d) : voies des pings gardés ; heures GNSS
+    const std::shared_ptr<OpenSonar> os = d_->liveSonar();
+    OpenSonarSource x;
+    if (!FindLive(os, log, x)) {
+      code = "invalid";
+      err = Format(Tr("journal inconnu : {0}"), {log});
+      return false;
+    }
+    w.key("session").value(os->session()).key("log").value(log).key("file").value(x.name);
+    w.key("format").value(LiveFormat(x)).key("simulated").value(x.simulated).key("live").value(true);
+    w.key("date_known").value(true);
+    WriteLiveAlignment(w);
+    w.key("pings").value(x.pings).key("no_nav").value(x.noNav).key("dropped").value(x.dropped);
+    int64_t t0 = 0, t1 = 0;
+    bool first = true;
+    w.key("channels").beginArray();
+    for (const auto& c : x.channels) {
+      w.beginObject().key("channel").value(static_cast<int>(c.channel)).key("chan").value(static_cast<int>(c.chan));
+      w.key("pings").value(c.pings).key("t0_us").value(c.t0Us).key("t1_us").value(c.t1Us);
+      w.key("top_m").value(c.topM).key("bottom_m").value(c.bottomM);
+      w.key("f_khz");
+      if (std::isfinite(c.fKHz)) w.value(c.fKHz);
+      else w.null();
+      w.key("samples").value(static_cast<int>(c.samples)).key("ping_s").value(c.pingS).endObject();
+      t0 = first ? c.t0Us : std::min(t0, c.t0Us);
+      t1 = first ? c.t1Us : std::max(t1, c.t1Us);
+      first = false;
+    }
+    w.endArray();
+    w.key("t0_us").value(t0).key("t1_us").value(t1).key("gnss_t0_us").value(t0).key("gnss_t1_us").value(t1);
+    return true;
+  }
   std::string dir;
   LogEntry e;
   if (!d_->findLog(session, log, dir, e, code, err)) return false;
@@ -543,6 +632,51 @@ struct EchogramService::CursorWork {
 
 bool EchogramService::cursor(const std::string& session, const std::string& log, int channel, int64_t tUs,
                              c2::Cursor& out, std::string& code, std::string& err) {
+  if (IsLiveLog(log)) {  // sonar ouvert (T19d) : ping gardé le plus proche
+    const std::shared_ptr<OpenSonar> os = d_->liveSonar();
+    OpenSonarSource x;
+    sonar::LiveEchoPing p;
+    if (!FindLive(os, log, x)) {
+      code = "invalid";
+      err = Format(Tr("journal inconnu : {0}"), {log});
+      return false;
+    }
+    if (channel < 0 || channel > 255 || !os->nearest(x.name, static_cast<uint8_t>(channel), tUs, p)) {
+      code = "invalid";
+      err = Tr("voie absente du journal");
+      return false;
+    }
+    out = c2::Cursor();
+    out.session = os->session();
+    out.log = log;
+    out.file = x.name;
+    out.channel = channel;
+    out.chan = static_cast<int>(p.chan);
+    out.ping = -1;  // pas de numéro de trame en direct
+    out.tLogUs = p.tUs;
+    out.tGnssUs = p.tUs;
+    out.alignment = "live";
+    out.positionSource = p.navOk ? "hydrobridge" : "none";
+    if (p.navOk) {
+      out.lat = p.lat;
+      out.lon = p.lon;
+      out.transducer = p.transducer;
+    }
+    out.depthM = p.deviceM;
+    if (p.chan <= sonar::kChanDownScan && std::isfinite(p.deviceM) && !p.samples.empty()) {
+      sonar::BottomPing bp;
+      sonar::PingBottom(p.samples.data(), static_cast<uint16_t>(std::min<size_t>(p.samples.size(), 65535)),
+                        p.upperM, p.lowerM, p.deviceM, p.chan == sonar::kChanDownScan, sonar::BottomOptions(), bp);
+      out.pickM = bp.pickM;
+    }
+    out.fKHz = p.fKHz;
+    out.upperM = p.upperM;
+    out.lowerM = p.lowerM;
+    out.samples = static_cast<int>(p.samples.size());
+    out.hasSimulated = true;
+    out.simulated = x.simulated;
+    return true;
+  }
   std::string dir;
   LogEntry e;
   if (!d_->findLog(session, log, dir, e, code, err)) return false;
@@ -720,7 +854,7 @@ int EchogramService::image(const std::string& query, std::string& contentType, s
   sonar::EchoPalette pal = sonar::EchoPalette::kGray;
   const std::string session = QueryValue(query, "session"), log = QueryValue(query, "log");
   const std::string lines = QueryValue(query, "lines");
-  if (session.empty() || log.empty() || !ParseI64(QueryValue(query, "ch"), ch) || ch < 0 || ch > 65535 ||
+  if ((session.empty() && !IsLiveLog(log)) || log.empty() || !ParseI64(QueryValue(query, "ch"), ch) || ch < 0 || ch > 65535 ||
       !ParseI64(QueryValue(query, "t0"), rq.t0Us) || !ParseI64(QueryValue(query, "t1"), rq.t1Us) ||
       !ParseI64(QueryValue(query, "w"), w) || !ParseI64(QueryValue(query, "h"), h) || w < 1 || w > 4096 || h < 1 ||
       h > 4096 || !ParseDouble(QueryValue(query, "top"), rq.topM) ||
@@ -740,6 +874,41 @@ int EchogramService::image(const std::string& query, std::string& contentType, s
                 static_cast<long long>(rq.t0Us), static_cast<long long>(rq.t1Us), static_cast<long long>(w),
                 static_cast<long long>(h), rq.topM, rq.bottomM, sonar::EchoPaletteKey(pal), rq.lines ? 1 : 0);
   std::string dir, code, err;
+  if (IsLiveLog(log)) {  // sonar ouvert (T19d) : rendu à chaque demande (les pings changent), jamais en cache
+    const std::shared_ptr<OpenSonar> os = d_->liveSonar();
+    OpenSonarSource x;
+    if (!FindLive(os, log, x)) {
+      body = Format(Tr("journal inconnu : {0}"), {log});
+      return 404;
+    }
+    sonar::EchogramImage img;
+    const auto t0 = std::chrono::steady_clock::now();
+    if (!os->render(x.name, rq, img, err)) {
+      body = err;
+      return 400;
+    }
+    const auto t1 = std::chrono::steady_clock::now();
+    uint8_t rgb[sonar::kEchoColors * 3];
+    sonar::EchoPaletteRgb(pal, rgb);
+    std::string png;
+    if (!util::EncodePngIndexed(img.width, img.height, img.px.data(), rgb, sonar::kEchoColors, png, 1)) {
+      body = Tr("image impossible à écrire");
+      return 500;
+    }
+    const auto t2 = std::chrono::steady_clock::now();
+    {
+      std::lock_guard<std::mutex> lk(d_->m);
+      ++d_->st.images;
+      ++d_->st.liveImages;
+      d_->st.lastRenderS = std::chrono::duration<double>(t1 - t0).count();
+      d_->st.lastEncodeS = std::chrono::duration<double>(t2 - t1).count();
+      d_->st.lastBytes = png.size();
+      d_->st.lastPings = img.pingsRead;
+    }
+    contentType = "image/png";
+    body = std::move(png);
+    return 200;
+  }
   LogEntry e;
   if (!d_->findLog(session, log, dir, e, code, err)) {
     body = err;

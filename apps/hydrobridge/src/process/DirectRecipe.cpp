@@ -157,6 +157,13 @@ DirectRecipe::DirectRecipe(const RecipeOptions& o, std::vector<RecipeSource> sou
     SkConn c;
     c.sk = sc.encoding == decode::kSignalKEncoding;
     sk_.push_back(c);
+    // recette 0.12 : sonars au protocole Ping, découpés et décodés comme par la connexion (mêmes réglages)
+    bool omni = false;
+    const bool ping = sc.encoding == "ping-1d" || (omni = sc.encoding == "ping-omniscan450");
+    bathycore::sonar::PingFramerOptions fo;
+    fo.maxPayload = omni ? bathycore::sonar::kPingMaxPayload : 4096;  // comme io::PingFramerFor
+    ping_.push_back(ping ? std::make_unique<bathycore::sonar::PingStream>(fo, bathycore::sonar::PingDecoderOptions())
+                         : nullptr);
   }
 }
 
@@ -407,11 +414,19 @@ int DirectRecipe::heading(int64_t t, int64_t now, const Fix* a, const Fix* b, do
 void DirectRecipe::addStream(Sounder& s, int path) {
   RecipeStream r;
   r.id = static_cast<int>(streams_.size()) + 1;
-  r.path = path == 1 ? "DPT" : path == 2 ? "DBT" : "PGN 128267";
+  r.path = path == 1 ? "DPT" : path == 2 ? "DBT" : path == 3 ? "PGN 128267" : "Ping 1D";
   r.source = s.source;
   r.talker = s.talker;
   const std::string tr = s.source < static_cast<int>(src_.size()) ? src_[s.source].transport : std::string();
-  r.sensor = "Sondeur " + s.talker + " (" + r.path + ", " + tr + ")";
+  if (path == 4) {  // recette 0.12 : sondeur Ping 1D, désigné par sa connexion
+    const std::string name = s.source < static_cast<int>(src_.size()) ? src_[s.source].name : std::string();
+    r.sensor = "Sondeur " + name + " (" + r.path + ", " + tr + ")";
+    r.chan = 0;
+    r.fKHz = 115;
+    r.attributes = true;
+  } else {
+    r.sensor = "Sondeur " + s.talker + " (" + r.path + ", " + tr + ")";
+  }
   streams_.push_back(r);
   pending_.emplace_back();
   lastT_.push_back(kNoTime);
@@ -800,8 +815,16 @@ void DirectRecipe::onDepth(int source, const std::string& talker, int path, int6
     p.z = below;
     p.doubtful = true;  // sous le transducteur : immersion inconnue (A-VALIDER Q16 b)
   }
-  if (path == 3) {  // sondeur NMEA 2000 : un seul chemin
-    if (sd.path != 3) addStream(sd, 3);
+  if (pingAttr_) {  // recette 0.12 : attributs du ping du Ping 1D
+    p.attrs = true;
+    p.bi = pingAttr_->bi;
+    p.e1 = pingAttr_->e1;
+    p.e2 = pingAttr_->e2;
+    p.chan = pingAttr_->chan;
+    p.fKhz = pingAttr_->fKhz;
+  }
+  if (path == 3 || path == 4) {  // sondeur NMEA 2000, Ping 1D : un seul chemin
+    if (sd.path != path) addStream(sd, path);
     pending_[sd.stream].push_back(p);
     keepDepth(sd, mono, below);
   } else if (path == 1) {
@@ -1031,6 +1054,19 @@ void DirectRecipe::onSentence(int source, int64_t mono, std::string_view s) {
   }
   if (sk_[static_cast<size_t>(source)].sk) {
     onSignalK(source, mono, s);
+    return;
+  }
+  if (bathycore::sonar::PingStream* ps = ping_[static_cast<size_t>(source)].get()) {  // recette 0.12
+    bathycore::sonar::PingDecoder::Sinks sk;
+    sk.echo = [&](const bathycore::sonar::PingEcho& e) { onPingEcho(source, mono, e); };
+    sk.side = [&](const bathycore::sonar::PingSideScan& p) { onPingSide(source, mono, p); };
+    ps->Push(reinterpret_cast<const uint8_t*>(s.data()), s.size(), sk);
+    // Ping 1D : un 1212 attend le message suivant ; le flux d'un appareil réel envoie 1212 et 1300 d'un même ping à
+    // la suite : rien n'est retardé au-delà du message suivant (le dernier ping d'une session est rendu à sa fin)
+    if (ps->Stats().decoder.simulated && !simSource_[static_cast<size_t>(source)]) {
+      simSource_[static_cast<size_t>(source)] = true;
+      changed_ = true;
+    }
     return;
   }
   if (s.size() > 8 && s.compare(0, 8, "$PHBSIM,") == 0 && decode::NmeaChecksumOk(s)) {
@@ -1661,9 +1697,93 @@ bool DirectRecipe::resolve(const Pending& p, int64_t now, Sounding& out, bool& w
     out.tvu = static_cast<float>(u);
   }
   out.t_us = tUtc / 1000;
+  if (p.attrs) {  // recette 0.12 : sonde d'un ping du Ping 1D
+    out.bi = p.bi;
+    out.e1 = p.e1;
+    out.e2 = p.e2;
+    out.chan = p.chan;
+    out.f_khz = p.fKhz;
+  }
   const bool gnssSim = primary_.first >= 0 && simSource_[primary_.first];
   out.simulated = o_.sessionSimulated || gnssSim || a->fix == 8 || b->fix == 8;
   return true;
+}
+
+void DirectRecipe::onPingEcho(int source, int64_t mono, const bathycore::sonar::PingEcho& e) {
+  ++cnt_.pingEchoes;
+  if (o_.sonarPings) {
+    SonarItem it;
+    it.source = source;
+    it.p.mono = mono - sounderLatency(source, std::string());
+    it.p.recv = mono;
+    it.echo = std::make_shared<const bathycore::sonar::PingEcho>(e);
+    queueSonar(std::move(it));
+  }
+  if (!(std::isfinite(e.distanceM) && e.distanceM > 0)) {
+    ++cnt_.pingNoBottom;  // fond non trouvé par l'appareil : ni sonde ni attribut
+    return;
+  }
+  bathycore::sonar::BottomPing bp;
+  bathycore::sonar::EchoBottom(e, o_.bottom, bp);
+  Pending a;
+  a.chan = e.chan;
+  a.fKhz = static_cast<uint16_t>(std::lround(e.fKHz));
+  if (bp.status == bathycore::sonar::BottomStatus::kOk) {
+    ++cnt_.pingAttributes;
+    a.bi = bp.biRaw;
+    a.e1 = bp.e1Raw;
+    a.e2 = bp.e2Raw;
+  }
+  pingAttr_ = &a;
+  onDepth(source, std::string(), 4, mono, e.distanceM, false, 0);
+  pingAttr_ = nullptr;
+}
+
+void DirectRecipe::onPingSide(int source, int64_t mono, const bathycore::sonar::PingSideScan& p) {
+  ++cnt_.pingSide;
+  if (!o_.sonarPings) return;
+  SonarItem it;
+  it.source = source;
+  it.p.mono = mono - sounderLatency(source, std::string());
+  it.p.recv = mono;
+  it.side = std::make_shared<const bathycore::sonar::PingSideScan>(p);
+  queueSonar(std::move(it));
+}
+
+void DirectRecipe::queueSonar(SonarItem it) {
+  sonarQ_.push_back(std::move(it));
+  while (sonarQ_.size() > std::max<size_t>(1, o_.sonarQueueMax)) {
+    sonarQ_.pop_front();
+    ++cnt_.sonarDropped;
+  }
+}
+
+void DirectRecipe::pollSonar(int64_t now, std::vector<RecipeSonarPing>& out) {
+  std::lock_guard<std::mutex> lk(m_);
+  while (!sonarQ_.empty()) {
+    SonarItem& it = sonarQ_.front();
+    Sounding s;
+    RecipeSonarPing r;
+    bool wait = false, system = false;
+    if (resolve(it.p, now, s, wait, system, &r.nav)) {
+      r.hasNav = true;
+      r.utcNs = r.nav.utcNs;
+      r.systemTime = r.nav.systemTime;
+    } else if (wait) {
+      break;
+    } else {  // sans position : rendu sans navigation, à son heure
+      int64_t utc = 0;
+      if (soundingTime(it.p, now, utc, system) == 0) break;
+      r.utcNs = utc;
+      r.systemTime = system;
+    }
+    r.source = it.source;
+    r.simulated = o_.sessionSimulated || simSource_[static_cast<size_t>(it.source)] || (r.hasNav && r.nav.simulated);
+    r.echo = std::move(it.echo);
+    r.side = std::move(it.side);
+    out.push_back(std::move(r));
+    sonarQ_.pop_front();
+  }
 }
 
 void DirectRecipe::pollNav(int64_t now, std::vector<RecipeNavPoint>& out) {

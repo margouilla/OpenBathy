@@ -35,7 +35,11 @@
 #include "bathycore/sonar/Navigation.h"
 #include "bathycore/sonar/TimeAlign.h"
 
+#include "bathycore/sonar/LiveTiles.h"
+
 #include <cstdint>
+#include <deque>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -85,6 +89,57 @@ struct SonarLiveStats {
   double lo = 0, hi = 0;         // étirement de la mosaïque (niveaux égalisés)
   int level = -1;                // niveau natif des tuiles
   std::vector<SonarLiveSend> history;
+};
+
+// Mosaïque en direct et ses envois (T19b ; partagée depuis T19d par la relecture d'un journal et par les sonars au
+// protocole Ping) : LiveSideScan, étirement figé après `stretchPings` pings placés, au plus un envoi toutes les
+// `periodNs` (tuiles des blocs changés recalculées, compressées, données à `sink`), `final` au dernier.
+struct LiveMosaicSetup {
+  std::string session, productId, rev;
+  std::string logName;     // status.products.log : journal relu, ou connexion du sonar
+  bool simulated = false;
+  bathycore::sonar::LiveSideScanOptions live;
+  int stretchPings = 300;
+  int64_t periodNs = 1000000000LL;
+  int chan = 5;            // code de voie du produit
+  int fKHz = -1;           // fréquence (status.products.f_khz) ; -1 : absente
+};
+// Envoi des tuiles au service (Service::updateLiveProduct, ou sa forme interne quand le verrou est déjà pris)
+using LiveProductSink = std::function<bool(LiveProductUpdate u, LiveProductResult* r)>;
+
+class LiveMosaicSender {
+ public:
+  explicit LiveMosaicSender(const LiveMosaicSetup& s);
+  // Ping donné à LiveSideScan (`tUs` : heure du ping) ; false : refusé. Étirement figé dès qu'il le peut
+  bool push(const bathycore::sonar::LivePing& p, int64_t wallNs);
+  void finish();  // LiveSideScan::Finish
+  // Un envoi : rien avant l'étirement figé, ni avant `periodNs` depuis le précédent (sauf `final`). 1 : envoyé (`h`,
+  // `zipMax` remplis), 0 : rien à envoyer, -1 : erreur (`err`)
+  int send(bool final, const LiveProductSink& sink, SonarLiveSend& h, double& zipMax, std::string& err);
+  const bathycore::sonar::LiveSideScan& live() const { return *live_; }
+  bool frozen() const { return frozen_; }
+  const bathycore::sonar::SideScanInfo& stretch() const { return stretch_; }
+  int level() const { return level_; }
+  long long accepted() const { return accepted_; }
+
+ private:
+  bool freeze(bool final);
+  LiveMosaicSetup s_;
+  std::unique_ptr<bathycore::sonar::LiveSideScan> live_;
+  bathycore::sonar::SideScanInfo stretch_;  // lo, hi figés
+  bool frozen_ = false;
+  int level_ = -1;
+  double dispLo_ = 0, dispHi_ = 0;  // étirement d'affichage des niveaux (status.products.stretch)
+  bool hasDisp_ = false;
+  bathycore::sonar::MosaicExtent filled_;
+  int64_t lastSendWall_ = 0;
+  int64_t t0Us_ = -1;
+  long long accepted_ = 0;
+  struct Recent {
+    long long index = 0;
+    int64_t tUs = 0, wallNs = 0;
+  };
+  std::deque<Recent> recent_;
 };
 
 class SonarLive {

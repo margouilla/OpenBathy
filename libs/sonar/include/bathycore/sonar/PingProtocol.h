@@ -51,6 +51,7 @@
 #include <string>
 #include <vector>
 
+#include "bathycore/sonar/BottomAttributes.h"
 #include "bathycore/sonar/LiveSideScan.h"
 
 namespace bathycore::sonar {
@@ -215,6 +216,12 @@ struct PingEcho {
   uint8_t chan = 0;               // code de voie C2 : primaire
   bool distanceMismatch = false;  // 1212 et 1300 du même ping en désaccord (le profil l'emporte)
 };
+
+// Fond et attributs d'un ping de sondeur reçu en direct (T19d) : même calcul que les journaux (PingBottom de
+// BottomAttributes : fond lu sur le profil, contrôlé par la distance de l'appareil ; bi, e1, e2 de la voie primaire),
+// valeurs brutes (bi = biRaw…, sans normalisation selon la profondeur, qui demande toute la voie). Sans profil :
+// status kNoSamples ; sans fond (distance 0) : kNoDepth. `chan`, `fKHz`, `deviceM` du ping recopiés.
+void EchoBottom(const PingEcho& e, const BottomOptions& o, BottomPing& out);
 
 // Ping de sonar latéral (Omniscan 450) : bords réunis comme la voie 5 des journaux (bâbord du loin vers le centre,
 // puis tribord du centre vers le loin), forme prise par LiveSideScan (ToLive)

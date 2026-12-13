@@ -1,6 +1,6 @@
-# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.21)
+# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.22)
 
-Statut : **v0.21 du 2026-12-11** (mosaïque de sonar latéral en direct, T19b).
+Statut : **v0.22 du 2026-12-12** (sonars au protocole Ping ouverts en direct, T19d).
 Protocole **2.0** (types ajoutés, compatibles) ; les commandes
 de la page web (types ajoutés, `proto` 2.1) sont décrites à part : [`hydrobridge/interface-commande.md`](hydrobridge/interface-commande.md).
 Implémenté :
@@ -9,6 +9,20 @@ Implémenté :
 produits), découpage en tuiles dans `libs/geo`, transport WebSocket dans `libs/net` (CivetWeb 1.16), service dans
 `apps/hydrobridge/src/service/`, client du direct dans BathyView. `contacts` : pas encore (un `fetch` de contacts
 reçoit seulement `fetch_end`).
+
+Changements de la v0.22 depuis la v0.21 (T19d, A-VALIDER Q60 ; aucun type nouveau, valeurs et sources ajoutées,
+protocole 2.0 inchangé, BathyView inchangé) :
+- **Sondes du direct avec attributs** (§ 2, § 4.3, § 6) : le flux d'un sondeur **Ping 1D** (connexion `ping1d`,
+  capteur « Sondeur <connexion> (Ping 1D, <transport>) ») remplit les colonnes `bi`, `e1`, `e2` (valeurs brutes, non
+  normalisées ; `e2` absent (null) quand le 2ᵉ écho est hors de la portée de l'appareil) ; `chan` 0 et `f_khz` 115
+  dans `status.streams` ; `.hbj` avec le masque d'extension pour ce flux seulement.
+- **Mosaïque en direct d'un sonar ouvert** (`tiles`, `status.products`) : l'Omniscan 450 d'une connexion
+  `omniscan450` donne un produit `mosaic` en direct (règles de la v0.21), `log` = nom de la connexion, `chan` 5,
+  `f_khz` 450 ; identifiant stable (session + connexion) ; jamais remplacé par une mosaïque de post-traitement.
+- **`cursor`** d'un ping en direct (échogramme en direct de la page) : `log` « live:<connexion> », `alignment`
+  **`live`** (heure GNSS de HydroBridge : `t_gnss_us` = `t_log_us`), `ping` **−1** (pas de numéro de trame),
+  `position.source` `hydrobridge` (point de navigation au ping ; `transducer` : décalage de la connexion appliqué)
+  ou `none`. `cursor_at` ne cherche pas dans les pings en direct.
 
 Changements de la v0.21 depuis la v0.20 (T19b, A-VALIDER Q56 a 1, b 1, c 1 ; règles d'envoi d'un produit qui change,
 aucun champ ni type nouveau, protocole 2.0 inchangé, BathyView inchangé) :
@@ -799,7 +813,7 @@ plus `origin`, `file`, `simulated` et, en réponse à `cursor_at`, `distance_m` 
  "session":"2026-11-26_1000","log":"hds_SIMULATION",           // dossier de session, journal (recette sans .sonar.json)
  "file":"hds.sl2","channel":0,"chan":0,"ping":312,             // voie du journal, code de voie (§ 2), n° de trame
  "t_log_us":1795687305120000,"t_gnss_us":1795687305318000,     // heure du journal ; heure GNSS recalée (null sans)
- "alignment":"depth",                                          // méthode du recalage (sonar_logs)
+ "alignment":"depth",                                          // méthode du recalage (sonar_logs ; live : v0.22)
  "position":{"source":"hydrobridge","lat":48.380123456,"lon":-4.492314567,"transducer":true},
  "depth_m":12.432,"pick_m":12.38,"f_khz":200,"upper_m":0,"lower_m":30.5,"samples":1500,
  "simulated":true}

@@ -29,12 +29,17 @@
 //  - image en indices : niveaux 0 à kEchoLevels − 1, puis « sans donnée » et les deux traits ; trois palettes
 //    (grise, ambre proche des écrans, nuit rouge sur noir) donnent les couleurs (PNG indexé de libs/util).
 // Lecture par SonarLog (index fait) ; ni wxWidgets ni fichier écrit ; messages en français traduits par util::Tr.
+// T19d : le même rendu sert aux pings reçus en direct (LiveEchogram : derniers pings de chaque voie gardés en mémoire,
+// sonars au protocole Ping) ; RenderEchogramPings est le seul calcul de l'image, appelé par les deux.
 #pragma once
 
 #include "bathycore/sonar/BottomAttributes.h"
 
 #include <cstdint>
+#include <deque>
+#include <functional>
 #include <limits>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -95,6 +100,63 @@ struct EchogramImage {
 
 // Image d'une voie ; false et `err` (traduit) si la demande est invalide ou la voie absente
 bool RenderEchogram(SonarLog& log, const EchogramRequest& rq, EchogramImage& out, std::string& err);
+
+// Ping d'une voie pour le rendu (journal ou direct) : échantillons du haut `upperM` au bas `lowerM` de son image (m ;
+// latéral combiné : −portée, +portée), fond de l'appareil `deviceM` (NaN : inconnu)
+struct EchoPing {
+  const uint8_t* samples = nullptr;
+  int n = 0;
+  double upperM = 0, lowerM = 0;
+  double deviceM = std::numeric_limits<double>::quiet_NaN();
+};
+// Ping k de la voie (k : rang dans `times`) ; false : ping inutilisable (sauté)
+using EchoPingFn = std::function<bool(size_t k, EchoPing& p)>;
+// Calcul de l'image (seule implémentation, RenderEchogram et LiveEchogram) : `times` croissantes (µs), `chan` code C2
+// de la voie (traits des voies 0, 1, 2 ; voie 3 en distance négative) ; `rq.channel` n'est pas lu. false et `err` :
+// demande invalide, voie vide
+bool RenderEchogramPings(const std::vector<int64_t>& times, uint8_t chan, const EchoPingFn& pingAt,
+                         const EchogramRequest& rq, EchogramImage& out, std::string& err);
+
+// Ping reçu en direct (T19d) : heure (µs UTC), voie (code C2 : 0 sondeur, 5 latéral réuni), échelle des échantillons,
+// fond de l'appareil, fréquence ; position du point de navigation si elle est connue (curseur)
+struct LiveEchoPing {
+  int64_t tUs = 0;
+  uint8_t chan = 0;
+  double upperM = 0, lowerM = 0;
+  double deviceM = std::numeric_limits<double>::quiet_NaN();
+  double fKHz = std::numeric_limits<double>::quiet_NaN();
+  std::vector<uint8_t> samples;
+  bool navOk = false;
+  double lat = 0, lon = 0;   // position du ping (degrés)
+  bool transducer = false;   // position du transducteur (bras de levier appliqué), sinon du point de navigation
+};
+
+// Échogramme en direct : derniers pings de chaque voie, au plus `maxBytes` d'échantillons en tout (les plus anciens
+// oubliés d'abord, toutes voies confondues) ; rendu par RenderEchogramPings comme un journal. Voie désignée par son
+// code C2 (`EchogramRequest::channel`, `EchoChannelInfo::channel` = `chan`). Pas de verrou (l'appelant en met un).
+class LiveEchogram {
+ public:
+  explicit LiveEchogram(size_t maxBytes = size_t(32) << 20) : maxBytes_(maxBytes) {}
+  // Ping ajouté ; écarté (false) s'il est plus ancien que le dernier de sa voie, sans échantillon ou d'échelle invalide
+  bool Push(LiveEchoPing p);
+  std::vector<EchoChannelInfo> Channels() const;
+  bool Render(const EchogramRequest& rq, EchogramImage& out, std::string& err) const;
+  // Ping de la voie le plus proche de t (nullptr : voie vide)
+  const LiveEchoPing* Nearest(uint8_t chan, int64_t tUs) const;
+  uint64_t Pings() const;    // pings gardés
+  size_t Bytes() const { return bytes_; }
+  uint64_t Dropped() const { return dropped_; }  // pings oubliés (mémoire)
+  uint64_t Refused() const { return refused_; }  // pings écartés (heure, échelle)
+
+ private:
+  struct Channel {
+    std::deque<LiveEchoPing> pings;
+  };
+  std::map<uint8_t, Channel> ch_;
+  size_t maxBytes_;
+  size_t bytes_ = 0;
+  uint64_t dropped_ = 0, refused_ = 0;
+};
 
 // Ping de la voie le plus proche de l'heure t (EchoTimeUs) : indice dans log.Frames(), -1 si la voie est absente
 long long EchoNearestFrame(const SonarLog& log, uint16_t channel, int64_t tUs);
