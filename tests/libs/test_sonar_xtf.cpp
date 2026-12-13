@@ -24,6 +24,12 @@
 //    16 bits, JSF), navigation du journal comparée, échogramme identique, mosaïque au fil des pings, recalage
 //    (pings du journal) ; vitesse de lecture.
 // Usage : test_sonar_xtf --dir <dossier de travail> [--garder]
+// Aides aux essais en local (vrais fichiers, HS-2 ; rien n'est écrit à côté des journaux) :
+//   test_sonar_xtf --decrire <journal> [--csv <fichier>] : ce qu'OpenBathy lit d'un journal (format, voies, remarques,
+//     fin de lecture, référence des niveaux, premiers pings) ; --csv : un ping latéral (voie 5) par ligne
+//   test_sonar_xtf --comparer <journal A> <journal B> : deux journaux d'un même levé (ex. .sl2 et .xtf de HS-2) :
+//     pings latéraux appariés par l'heure (écarts d'heure, de position, de hauteur, de portée) et mosaïques par la
+//     navigation de chaque journal sur une grille commune (recouvrement, corrélation des niveaux)
 
 #include <algorithm>
 #include <chrono>
@@ -32,6 +38,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -563,16 +570,151 @@ int Run() {
   return 0;
 }
 
+// ------------------------------------------------------------------ aides aux essais en local
+int Describe(const std::string& path, const std::string& csv) {
+  SonarLog log;
+  std::string err;
+  if (!log.Open(path, err)) {
+    std::printf("illisible : %s\n", err.c_str());
+    return 1;
+  }
+  const bool full = log.BuildIndex(err);
+  std::printf("journal : %s\nformat : %s, version %d ; date du premier ping %u (s depuis 1970)\n", path.c_str(),
+              log.Kind(), log.Version(), log.StartDate());
+  std::printf("référence des niveaux : %+d ; lecture : %s%s%s\n", log.LevelOffset(),
+              full && log.End() == LogEnd::kEnd ? "jusqu'au bout" : "arrêtée", log.EndDetail().empty() ? "" : " : ",
+              log.EndDetail().c_str());
+  for (const auto& n : log.Notes()) std::printf("remarque : %s\n", n.c_str());
+  for (uint16_t c : log.Channels()) {
+    const auto& v = log.ChannelFrames(c);
+    if (v.empty()) continue;
+    const SonarFrame& f = log.Frames()[v.front()];
+    const SonarFrame& l = log.Frames()[v.back()];
+    std::printf("voie %u : %zu pings, %.1f kHz, %u échantillons, de %.1f à %.1f m, %.1f s\n", (unsigned)c, v.size(),
+                f.FreqKHz(), (unsigned)f.samples, f.UpperM(), f.LowerM(), double(log.UtcUs(l) - log.UtcUs(f)) * 1e-6);
+  }
+  const auto& side = log.ChannelFrames(5);
+  FILE* o = csv.empty() ? nullptr : bathycore::util::OpenUtf8(csv, "wb");
+  if (!csv.empty() && !o) {
+    std::printf("impossible d'écrire %s\n", csv.c_str());
+    return 1;
+  }
+  if (o) std::fprintf(o, "index;utc_us;lat;lon;cap_deg;vitesse_kn;hauteur_m;portee_m;echantillons;niveau_moyen\n");
+  for (size_t k = 0; k < side.size(); ++k) {
+    const SonarFrame& f = log.Frames()[side[k]];
+    const uint8_t* d = log.Samples(f);
+    double mean = 0;
+    for (int j = 0; d && j < f.samples; ++j) mean += d[j];
+    if (f.samples) mean /= f.samples;
+    const double hd = (f.flags & kFlagHeading) ? f.headingRad * 180 / M_PI : NAN;
+    const double lat = f.HasPosition() ? f.Lat() : NAN, lon = f.HasPosition() ? f.Lon() : NAN;
+    if (k < 5)
+      std::printf("ping %zu : %lld µs, %.8f %.8f, cap %.2f°, %.2f nœuds, hauteur %.2f m, portée %.2f m, niveau moyen "
+                  "%.1f\n", k, (long long)log.UtcUs(f), lat, lon, hd, f.gpsSpeedKn, f.DepthM(), f.LowerM(), mean);
+    if (o)
+      std::fprintf(o, "%u;%lld;%.9f;%.9f;%.3f;%.3f;%.3f;%.3f;%u;%.2f\n", (unsigned)f.index, (long long)log.UtcUs(f),
+                   lat, lon, hd, f.gpsSpeedKn, f.DepthM(), f.LowerM(), (unsigned)f.samples, mean);
+  }
+  if (o) std::fclose(o);
+  return 0;
+}
+
+int Compare(const std::string& a, const std::string& b) {
+  SonarLog la, lb;
+  std::string err;
+  if (!la.Open(a, err) || !la.BuildIndex(err) || !lb.Open(b, err) || !lb.BuildIndex(err)) {
+    std::printf("illisible : %s\n", err.c_str());
+    return 1;
+  }
+  // pings latéraux appariés par l'heure (au plus 50 ms)
+  std::map<int64_t, uint32_t> tb;
+  for (uint32_t k : lb.ChannelFrames(5)) tb[lb.UtcUs(lb.Frames()[k])] = k;
+  size_t matched = 0;
+  double dt = 0, dpos = 0, dalt = 0, drange = 0;
+  for (uint32_t k : la.ChannelFrames(5)) {
+    const SonarFrame& fa = la.Frames()[k];
+    const int64_t t = la.UtcUs(fa);
+    auto it = tb.lower_bound(t - 50000);
+    if (it == tb.end() || it->first > t + 50000) continue;
+    const SonarFrame& fb = lb.Frames()[it->second];
+    ++matched;
+    dt = std::max(dt, std::fabs(double(it->first - t)) * 1e-3);
+    if (fa.HasPosition() && fb.HasPosition()) {
+      const double e = (fb.Lon() - fa.Lon()) * sonar_synth::kDegM * std::cos(fa.Lat() * M_PI / 180);
+      const double n = (fb.Lat() - fa.Lat()) * sonar_synth::kDegM;
+      dpos = std::max(dpos, std::hypot(e, n));
+    }
+    if (std::isfinite(fa.DepthM()) && std::isfinite(fb.DepthM()))
+      dalt = std::max(dalt, std::fabs(fa.DepthM() - fb.DepthM()));
+    drange = std::max(drange, std::fabs(fa.LowerM() - fb.LowerM()));
+  }
+  std::printf("pings latéraux : A %zu, B %zu, appariés %zu ; écarts maximaux : heure %.3f ms, position %.2f m, "
+              "hauteur %.3f m, portée %.3f m\n", la.ChannelFrames(5).size(), lb.ChannelFrames(5).size(), matched, dt,
+              dpos, dalt, drange);
+  // mosaïques par la navigation de chaque journal, ramenées sur une grille commune (pas de A)
+  SideScanOptions o;
+  o.autoOffset = false;
+  SideScanMosaic ma, mb;
+  SideScanInfo ia, ib;
+  if (!BuildSideScanMosaic(a, o, ma, ia, err)) {
+    std::printf("mosaïque A : %s\n", err.c_str());
+    return 1;
+  }
+  o.pixel = ia.pixel;
+  if (!BuildSideScanMosaic(b, o, mb, ib, err)) {
+    std::printf("mosaïque B : %s\n", err.c_str());
+    return 1;
+  }
+  const double kx = sonar_synth::kDegM * std::cos(ma.lat0 * M_PI / 180), px = ia.pixel;
+  auto key = [&](double lon, double lat) {
+    return SideScanMosaic::Key(std::llround(lon * kx / px), std::llround(lat * sonar_synth::kDegM / px));
+  };
+  std::map<int64_t, float> ga;
+  ma.forEach([&](double lon, double lat, float v) { ga[key(lon, lat)] = v; });
+  std::map<int64_t, float> gb;
+  mb.forEach([&](double lon, double lat, float v) { gb[key(lon, lat)] = v; });
+  size_t both = 0;
+  double sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0;
+  for (const auto& kv : gb) {
+    auto it = ga.find(kv.first);
+    if (it == ga.end()) continue;
+    ++both;
+    const double x = it->second, y = kv.second;
+    sa += x;
+    sb += y;
+    saa += x * x;
+    sbb += y * y;
+    sab += x * y;
+  }
+  const double n = double(std::max<size_t>(both, 1));
+  const double cov = sab / n - sa / n * sb / n, va = saa / n - sa / n * sa / n, vb = sbb / n - sb / n * sb / n;
+  const double r = va > 0 && vb > 0 ? cov / std::sqrt(va * vb) : 0;
+  std::printf("mosaïques (pas %.2f m) : A %lld pings placés, B %lld ; pixels communs %zu, propres à A %zu, à B %zu ; "
+              "corrélation des niveaux %.3f\n", px, ia.used, ib.used, both, ga.size() - both, gb.size() - both, r);
+  return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
   bool keep = false;
   for (int i = 1; i < argc; ++i) {
+    const std::string a = argv[i];
+    if (a == "--decrire" && i + 1 < argc) {
+      std::string csv;
+      for (int j = i + 2; j + 1 < argc; ++j)
+        if (std::string(argv[j]) == "--csv") csv = argv[j + 1];
+      return Describe(argv[i + 1], csv);
+    }
+    if (a == "--comparer" && i + 2 < argc) return Compare(argv[i + 1], argv[i + 2]);
+  }
+  for (int i = 1; i < argc; ++i) {
     if (std::string(argv[i]) == "--dir" && i + 1 < argc) gDir = argv[++i];
     else if (std::string(argv[i]) == "--garder") keep = true;
   }
   if (gDir.empty()) {
-    std::printf("usage : test_sonar_xtf --dir <dossier> [--garder]\n");
+    std::printf("usage : test_sonar_xtf --dir <dossier> [--garder] | --decrire <journal> [--csv <fichier>] | "
+                "--comparer <journal A> <journal B>\n");
     return 2;
   }
   std::error_code ec;

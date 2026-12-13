@@ -143,7 +143,7 @@ std::string Data(const char* name) { return (fs::u8path(BATHYCORE_TEST_DATA) / "
 const char* FakeTr(const char* fr) {
   if (std::strcmp(fr, "Journal sans sonar latéral (canal SideScan / StructureScan absent)") == 0)
     return "EN: no side-scan";
-  if (std::strcmp(fr, "Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD)") == 0) return "EN: not a sonar log";
+  if (std::strcmp(fr, "Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD, XTF, EdgeTech JSF)") == 0) return "EN: not a sonar log";
   return fr;
 }
 
@@ -1438,7 +1438,7 @@ int Run(const fs::path& dir) {
     CHECK(!ReadSonarLogSamples(Tmp("absent.sl2"), ts, ti, err) && err.rfind("Impossible d'ouvrir ", 0) == 0);
     const std::string bad = Tmp("autre.sl2");
     CHECK(sonar_synth::WriteAll(bad, std::vector<uint8_t>(64, 7)));
-    CHECK(!ReadSonarLogSamples(bad, ts, ti, err) && err == "Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD)");
+    CHECK(!ReadSonarLogSamples(bad, ts, ti, err) && err == "Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD, XTF, EdgeTech JSF)");
     std::printf("Profondeurs d'un journal SL2 : OK\n");
   }
   {  // Journaux HydroSim (SIMULÉS) : nombre de pings comme `hydrosim sonarlog`
@@ -1567,10 +1567,10 @@ int Run(const fs::path& dir) {
       SonarLog log;
       std::string err;
       CHECK(!log.Open(Tmp("absent.sl3"), err) && err.rfind("Impossible d'ouvrir ", 0) == 0 && !log.IsOpen());
-      CHECK(!log.Open(Tmp("autre.sl2"), err) && err == "Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD)");
+      CHECK(!log.Open(Tmp("autre.sl2"), err) && err == "Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD, XTF, EdgeTech JSF)");
       const std::string e = Tmp("entete_seul.sl2");
       CHECK(sonar_synth::WriteAll(e, std::vector<uint8_t>(F.begin(), F.begin() + 8)));
-      CHECK(log.Open(e, err) && !log.BuildIndex(err) && err == "Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD)");
+      CHECK(log.Open(e, err) && !log.BuildIndex(err) && err == "Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD, XTF, EdgeTech JSF)");
       SonarFrame fr;
       log.Rewind();
       CHECK(!log.Next(fr) && log.End() == LogEnd::kEnd);

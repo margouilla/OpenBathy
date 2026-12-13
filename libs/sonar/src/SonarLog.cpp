@@ -323,7 +323,7 @@ bool SonarLog::OpenLowrance(const std::string& path, std::string& err) {
   uint8_t fh[8];
   if (std::fread(fh, 1, 8, f_) != 8 || (U16(fh) != 2 && U16(fh) != 3)) {
     Close();
-    err = Tr("Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD)");
+    err = Tr("Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD, XTF, EdgeTech JSF)");
     return false;
   }
   dataFiles_.push_back(path);
@@ -506,7 +506,7 @@ bool SonarLog::BuildIndex(std::string& err, const ProgressFn& progress, const st
   frames_.clear();
   byChannel_.clear();
   if (!IsOpen()) {
-    err = Tr("Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD)");
+    err = Tr("Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD, XTF, EdgeTech JSF)");
     return false;
   }
   Rewind();
@@ -525,7 +525,7 @@ bool SonarLog::BuildIndex(std::string& err, const ProgressFn& progress, const st
     }
   }
   if (frames_.empty()) {
-    err = !endDetail_.empty() ? endDetail_ : std::string(Tr("Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD)"));
+    err = !endDetail_.empty() ? endDetail_ : std::string(Tr("Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD, XTF, EdgeTech JSF)"));
     return false;
   }
   return true;

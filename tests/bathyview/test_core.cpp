@@ -2121,7 +2121,7 @@ int main(int argc, char** argv) {
 #include "../src/core/LangTableRu.inc"
     };
     const char* const msgs[] = {"Impossible d'ouvrir ",
-                                "Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD)",
+                                "Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD, XTF, EdgeTech JSF)",
                                 "Journal sonar sans canal de profondeur (primaire, DownScan, secondaire)",
                                 "lecture du sonar latéral", "assemblage de la mosaïque",
                                 "Journal sans sonar latéral (canal SideScan / StructureScan absent)",
@@ -2175,7 +2175,7 @@ int main(int argc, char** argv) {
     pd::SetLanguage(pd::kEnglish);
     const bool r = ReadSonarLogSamples(bad, ts, ti, e);
     pd::SetLanguage(pd::kFrench);
-    CHECK(!r && e == "Sonar log not recognised (SL2, SL3, Humminbird, Garmin RSD formats)");
+    CHECK(!r && e == "Sonar log not recognised (SL2, SL3, Humminbird, Garmin RSD, XTF, EdgeTech JSF formats)");
     std::printf("Messages de libs/sonar traduits (anglais, russe) : OK\n");
   }
   {  // curseur de l'échogramme de HydroBridge sur la carte (T16) : rayon, étiquette, bandeau, traductions

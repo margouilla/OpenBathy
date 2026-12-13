@@ -202,7 +202,8 @@ class SonarLog {
   SonarLog& operator=(const SonarLog&) = delete;
 
   // Ouvre le journal et lit son entête ; messages « Impossible d'ouvrir <chemin> » ou « Journal sonar non
-  // reconnu (formats SL2, SL3, Humminbird, Garmin RSD) » (traduits par util::Tr). Humminbird : chemin du .DAT
+  // reconnu (formats SL2, SL3, Humminbird, Garmin RSD, XTF,
+  // EdgeTech JSF) » (traduits par util::Tr). Humminbird : chemin du .DAT
   // (dossier des .SON à côté). XTF et JSF reconnus par leur contenu (T19g).
   bool Open(const std::string& path, std::string& err);
   void Close();

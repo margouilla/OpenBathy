@@ -425,7 +425,11 @@ inconnue, entête abîmé ou coupé, format inconnu, premier paquet introuvable,
 même navigation donnée **identique bit pour bit** à celle du `.sl2` (XTF 8 et 16 bits, JSF), mosaïque par la
 navigation du journal proche, échogramme et mosaïque au fil des pings identiques, pings du recalage ; vitesse. Le
 journal simulé de T14d récrit en XTF et en JSF passe aussi par `hydrobridge sonar --mosaique`
-(`tests/hydrobridge/test_sonar_mosaic.cpp`) : même recalage et même mosaïque que le `.sl2`.
+(`tests/hydrobridge/test_sonar_mosaic.cpp`) : même recalage et même mosaïque que le `.sl2`. Aides aux essais en
+local (vrais fichiers, HS-2 ; guide `docs/hydrobridge/taches/T19g-essais-locaux.md`) : `test_sonar_xtf --decrire
+<journal> [--csv <fichier>]` (ce qu'OpenBathy lit d'un journal), `--comparer <A> <B>` (deux journaux d'un même levé :
+pings appariés par l'heure, mosaïques sur une grille commune), `tools/xtf_check.py` (XTF lu par pyxtf, installé à
+part, comparé ping par ping).
 
 `tests/libs/test_sonar_ping.cpp` (essai CTest `sonar_ping`, T19c) : trames écrites puis relues ; découpage identique
 tout d'un coup, octet par octet et par morceaux au hasard ; flux abîmé (parasites, somme fausse, trame coupée au

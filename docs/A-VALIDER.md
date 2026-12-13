@@ -2868,3 +2868,12 @@ d'imagerie s'importe déjà en mosaïque (la bibliothèque le reconnaît).
      dépôt (comme Q58 d) ; HS-2 dans HydroSim pour la comparaison des mosaïques.
   2. Attendre un retour d'utilisateur.
   Recommandation : 1.
+
+**Réponse de l'auteur (2026-12-13) à Q61** : oui aux recommandations. **Appliqué** : a 1 (message « Journal sonar non
+reconnu (formats SL2, SL3, Humminbird, Garmin RSD, XTF, EdgeTech JSF) » ; aides de `sonar` et de `rejeu --sonar` ;
+`docs/hydrobridge/ligne-de-commande.md` et `command-line.md` ; page « Écrans » inchangée ; anglais, russe) ; b 1
+(BathyView : filtres « Imagerie » et « Journaux de sondeur » avec `*.xtf;*.jsf`, bulle d'aide « …, Garmin .RSD,
+journaux XTF et EdgeTech .JSF : sonar latéral (…, sonars de levé) » ; pas d'import en traces) ; c 1, d 1, e 1 : déjà
+en place, rien à changer. f 1 : instructions des essais en local dans `docs/hydrobridge/taches/T19g-essais-locaux.md`
+(aides `test_sonar_xtf --decrire` / `--comparer`, contrôle croisé `tools/xtf_check.py` avec pyxtf, message proposé
+pour HS-2 dans HydroSim).

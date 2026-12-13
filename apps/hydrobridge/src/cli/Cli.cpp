@@ -157,6 +157,7 @@ void HelpGeneral(const CliContext& c) {
   c.out(Tr("  export   écrit les sondes d'un journal en CSV (lisible par BathyView)"));
   c.out(Tr("  sonar    recale l'heure des journaux sonar d'écran (.sl2, .sl3, Humminbird .DAT, Garmin .RSD) sur la"));
   c.out(Tr("           navigation d'une session"));
+  c.out(Tr("           (et journaux de sonar latéral XTF, EdgeTech JSF)"));
   c.out(Tr("           ; --mosaique : mosaïque du sonar latéral en GeoTIFF"));
   c.out(Tr("           ; --sondes : sondes du journal avec les attributs de fond (.hbj)"));
   c.out(Tr("option de toutes les commandes : --langue fr|en|ru"));
@@ -184,6 +185,7 @@ void HelpReplay(const CliContext& c) {
   c.out(Tr("  --sonar <journal>    relit un journal d'écran (.sl2, .sl3, Humminbird .DAT, Garmin .RSD) au rythme du"));
   c.out(Tr("                       rejeu servi : mosaïque du sonar latéral construite en direct et envoyée en tuiles"));
   c.out(Tr("                       à BathyView pendant le rejeu ;"));
+  c.out(Tr("                       journaux de sonar latéral XTF et EdgeTech JSF aussi ;"));
   c.out(Tr("                       provisoire : celle de sonar --mosaique, si elle existe, la remplace à la fin ;"));
   c.out(Tr("                       répétable, un journal à la fois"));
   c.out(Tr("  --pashr <connexion>=<variante>"));
