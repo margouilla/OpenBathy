@@ -38,7 +38,7 @@ Get-ChildItem "$env:TEMP\t19g"
 `essai.sl2`, `essai8.xtf`, `essai16.xtf`, `ancien.xtf`, `essai.jsf`, `poids.jsf`, `ordre.jsf` : mêmes pings ;
 `coupe.xtf`, `marque.jsf`… : fichiers abîmés.
 
-## A. Import dans BathyView sous OpenCPN (Q61 b)
+## A. Import dans BathyView sous OpenCPN (Q62 b)
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File build.ps1 -Cible bathyview -Installer
@@ -55,12 +55,12 @@ OpenCPN fermé pendant l'installation, puis lancé. Dans BathyView, onglet **Don
 4. Importer `coupe.xtf` : la mosaïque des 3 premiers pings, ou un message clair ; `entete.xtf` : message « Journal XTF
    illisible : entête illisible ».
 5. Import de **bathymétrie** (Importer… du cadre Bathymétrie) : `*.xtf` et `*.jsf` n'apparaissent pas dans les filtres
-   (pas de traces : Q61 b) ; avec « Tous les fichiers », un `.xtf` ne doit donner aucune trace (noter le message).
+   (pas de traces : Q62 b) ; avec « Tous les fichiers », un `.xtf` ne doit donner aucune trace (noter le message).
 6. Langue d'OpenCPN en anglais puis en russe : bulle et filtres traduits.
 
 Rapporter : captures de 3 et de la bulle d'aide ; tout message inattendu.
 
-Textes de HydroBridge (Q61 a) :
+Textes de HydroBridge (Q62 a) :
 
 ```powershell
 & $hb sonar --aide --langue fr
@@ -71,7 +71,7 @@ Textes de HydroBridge (Q61 a) :
 
 Attendu : « .xtf | .jsf » dans l'usage, ligne « sonar latéral XTF (.xtf) et EdgeTech JSF (.jsf) ».
 
-## B. Vrais fichiers XTF et JSF (Q61 f)
+## B. Vrais fichiers XTF et JSF (Q62 f)
 
 Où les trouver : un fichier **prêté** (testeur, collègue) ou un jeu **public** (par exemple les levés au sonar latéral
 publiés par l'USGS sur sciencebase.gov ou par la NOAA sur ncei.noaa.gov, souvent en XTF ou en JSF ; domaine public).
@@ -107,7 +107,7 @@ Importer le fichier dans BathyView (comme en A3). Sur la mosaïque :
 - la **colonne d'eau** (bande sombre) est **au centre**, sous la route, des deux côtés ; si elle apparaît au bord
   **extérieur** de la fauchée bâbord, l'ordre des échantillons bâbord XTF est inversé (hypothèse de `DECISIONS`, T19g) ;
 - les **ombres** partent des objets vers l'extérieur ; un objet connu (quai, épave cartographiée) est du **bon côté** ;
-- avec plusieurs fréquences, la mosaïque est faite avec la plus basse (Q61 c).
+- avec plusieurs fréquences, la mosaïque est faite avec la plus basse (Q62 c).
 
 Si possible, comparer à l'image du logiciel d'acquisition (SonarWiz, Discover d'EdgeTech, etc.) sur la même ligne.
 
@@ -119,7 +119,7 @@ Si possible, comparer à l'image du logiciel d'acquisition (SonarWiz, Discover d
 
 Rapporter : la sortie (recalage, nombre de pings placés, remarques) et la mosaïque `<session>\sonar\ligne.mosaique.tif`
 ouverte dans BathyView. Poisson remorqué : la mosaïque par la navigation de HydroBridge est décalée du « layback »
-(Q61 e) ; la mosaïque de l'import BathyView (navigation du journal) ne l'est pas.
+(Q62 e) ; la mosaïque de l'import BathyView (navigation du journal) ne l'est pas.
 
 À rapporter pour B : les sorties texte de B1, B2 et B4, des captures de B3, le modèle du sonar et le logiciel
 d'acquisition (les fichiers eux-mêmes restent chez toi).

@@ -149,12 +149,26 @@
 //    Source irrégulière : ses profondeurs reçues dans la rafale (moins de la durée de l'arrêt après `stallAt`) sont
 //    douteuses. Sonde redatée : ses attentes (position, cap, assiette, pilonnement suivants) comptent depuis sa
 //    réception, pas depuis son instant redaté (les mesures suivantes arrivent dans la même rafale). Instants redatés : aussi ceux des positions, caps, assiettes, pilonnements et repères d'horloge.
+// Recette 0.12 (T19d) : sonars au protocole Ping (encodages `ping-1d`, `ping-omniscan450`). Les morceaux du flux
+//    enregistrés dans le brut (trames et octets hors trame) sont redécoupés et décodés par libs/sonar (PingStream,
+//    un par connexion : rejeu = direct) :
+//  - Ping 1D : un sondeur par connexion (clé des réglages : nom de la connexion), chemin unique « Ping 1D » ; une
+//    sonde par ping dont la distance est trouvée (distance 0 : aucune ; confiance non utilisée), instant = réception −
+//    latence du sondeur, profondeur sous la surface par l'immersion réglée (sinon sous le transducteur, « douteux »),
+//    mêmes corrections, position, qualité, thu, tvu que les autres sondeurs ; `chan` 0 (primaire), `f_khz` 115 et,
+//    quand le fond lu sur le profil s'accorde avec la distance (libs/sonar EchoBottom, PingBottom des journaux), `bi`,
+//    `e1`, `e2` **bruts** (sans normalisation selon la profondeur, qui demande toute la voie) ;
+//  - Omniscan 450 : aucune sonde ; ses pings latéraux, comme ceux du Ping 1D, sont rendus par pollSonar (option
+//    `sonarPings`, service : échogramme et mosaïque en direct) avec leur heure GNSS et le point de navigation à leur
+//    instant (mêmes règles que la piste de pollNav ; sans position : rendus sans navigation) ;
+//  - ascii_text « SIMULATED » sur la connexion : source simulée (comme $PHBSIM).
 // Phrases à somme fausse ou absente, unités N2K illisibles : jamais utilisées (elles sont dans le brut).
 // onSentence : fils des connexions ; poll et lectures d'état : fil du service. Toutes les méthodes sont sûres entre
 // fils.
 #pragma once
 
 #include "bathycore/model/Hbj.h"
+#include "bathycore/sonar/PingProtocol.h"
 
 #include "decode/Nmea2000.h"
 #include "decode/SignalK.h"
@@ -246,6 +260,12 @@ struct RecipeOptions {
   // piste de navigation (T14c, post-traitement sonar) : un point toutes les `navTrackNs` (heure de la recette), lu par
   // pollNav ; 0 : aucune (direct). Sans effet sur les sondes ; pas dans la description de la recette.
   int64_t navTrackNs = 0;
+  // recette 0.12 (T19d) : pings des sonars au protocole Ping rendus par pollSonar (service : échogramme et mosaïque en
+  // direct) ; sans effet sur les sondes ; pas dans la description de la recette. File bornée à `sonarQueueMax`
+  // pings (les plus anciens écartés, comptés) si personne ne les lit.
+  bool sonarPings = false;
+  size_t sonarQueueMax = 20000;
+  bathycore::sonar::BottomOptions bottom;  // fond et attributs des pings du Ping 1D
 };
 
 // Variante de $PASHR connue ; `heaveDown` : pilonnement de la phrase positif vers le bas
@@ -261,7 +281,7 @@ struct RecipeSource {
 struct RecipeStream {
   int id = 0;           // flux C2 (à partir de 1)
   std::string sensor;   // « Sondeur SD (DPT, UDP:0.0.0.0:10110) »
-  std::string path;     // « DPT » | « DBT » | « PGN 128267 »
+  std::string path;     // « DPT » | « DBT » | « PGN 128267 » | « Ping 1D »
   int source = 0;       // indice de la connexion
   std::string talker;   // émetteur 0183 (« SD ») ou adresse N2K en décimal (« 35 »)
   bool simulated = false;
@@ -269,6 +289,10 @@ struct RecipeStream {
   uint64_t soundings = 0;
   uint64_t orderRefused = 0;
   double rateHz = 0;    // sur les 10 dernières secondes
+  // recette 0.12 : voie (code C2, 255 inconnue), fréquence (kHz, 0 inconnue), attributs de fond (bi, e1, e2) possibles
+  uint8_t chan = 255;
+  uint16_t fKHz = 0;
+  bool attributes = false;
 };
 
 struct RecipeGnss {
@@ -369,6 +393,26 @@ struct RecipeCounters {
   uint64_t signalKStalls = 0;      // arrêts du serveur Signal K reconnus
   uint64_t signalKRedated = 0;     // valeurs redatées à la cadence de leur source
   uint64_t signalKDoubtful = 0;    // profondeurs d'une source irrégulière reçues dans une rafale : douteuses
+  // recette 0.12 (T19d) : sonars au protocole Ping
+  uint64_t pingEchoes = 0;         // pings du Ping 1D reçus
+  uint64_t pingNoBottom = 0;       // … sans fond (distance 0) : pas de sonde
+  uint64_t pingAttributes = 0;     // … avec bi, e1, e2 (fond lu sur le profil en accord avec la distance)
+  uint64_t pingSide = 0;           // pings latéraux de l'Omniscan reçus
+  uint64_t sonarDropped = 0;       // pings écartés de la file de pollSonar (personne ne les lit)
+};
+
+// Ping d'un sonar au protocole Ping (recette 0.12, pollSonar) : heure GNSS de son instant (réception − latence du
+// sondeur ; heure du PC sans repère : `systemTime`), point de navigation à cet instant s'il est connu (mêmes règles que
+// la piste de pollNav : position du point de référence, cap, assiette), données du ping
+struct RecipeSonarPing {
+  int source = 0;
+  int64_t utcNs = 0;
+  bool systemTime = false;
+  bool hasNav = false;
+  RecipeNavPoint nav;
+  bool simulated = false;  // session simulée ou source simulée (ascii_text « SIMULATED »)
+  std::shared_ptr<const bathycore::sonar::PingEcho> echo;      // sondeur (Ping 1D)
+  std::shared_ptr<const bathycore::sonar::PingSideScan> side;  // latéral (Omniscan 450)
 };
 
 // Horloge de la recette (état visible, info, rejeu)
@@ -410,6 +454,9 @@ class DirectRecipe {
   // Piste de navigation (options.navTrackNs > 0) : points prêts jusqu'à `nowMono`, ajoutés à `out` dans l'ordre ;
   // points sans position (aucune, ou trop ancienne) écartés
   void pollNav(int64_t nowMono, std::vector<RecipeNavPoint>& out);
+  // Pings des sonars au protocole Ping (options.sonarPings) prêts jusqu'à `nowMono` (position suivante reçue ou attente
+  // dépassée), dans l'ordre de réception
+  void pollSonar(int64_t nowMono, std::vector<RecipeSonarPing>& out);
 
   std::vector<RecipeStream> streams() const;
   RecipeGnss gnss() const;
@@ -493,6 +540,11 @@ class DirectRecipe {
     int64_t shift = 0;      // réception − instant redaté : attentes comptées depuis la réception (recette 0.11)
     std::array<double, 3> offset{{0, 0, 0}};
     TvuParams tvu;  // réglages d'incertitude verticale du sondeur (recette 0.9)
+    // recette 0.12 : attributs de fond d'un ping du Ping 1D (champs de la sonde)
+    bool attrs = false;
+    float bi = bathycore::model::kNoValue, e1 = bathycore::model::kNoValue, e2 = bathycore::model::kNoValue;
+    uint8_t chan = bathycore::model::kChanUnknown;
+    uint16_t fKhz = bathycore::model::kFkhzUnknown;
   };
   // Grandeur mesurée par une source (cap, assiette, pilonnement)
   struct Sample {
@@ -515,14 +567,14 @@ class DirectRecipe {
     int source = 0;
     std::string talker;
     int64_t firstMono = 0;
-    int path = 0;  // 0 pas encore choisi, 1 DPT, 2 DBT, 3 PGN 128267
+    int path = 0;  // 0 pas encore choisi, 1 DPT, 2 DBT, 3 PGN 128267, 4 Ping 1D
     std::vector<std::pair<int64_t, Pending>> dbtWait;  // DBT reçues avant le choix
     int stream = -1;  // indice dans streams_
     std::vector<DepthSample> series;  // profondeurs reçues du chemin retenu (écart entre chemins)
   };
 
   void addStream(Sounder& s, int path);
-  // Profondeur reçue d'un sondeur ; `path` : 1 DPT, 2 DBT, 3 PGN 128267
+  // Profondeur reçue d'un sondeur ; `path` : 1 DPT, 2 DBT, 3 PGN 128267, 4 Ping 1D (attributs : pingAttr_)
   void onDepth(int source, const std::string& talker, int path, int64_t mono, double below, bool hasOffset,
                double offset);
   void onN2k(int source, int64_t mono, const decode::N2kMessage& m);
@@ -657,6 +709,20 @@ class DirectRecipe {
   bool skDepthDoubtful_ = false;
   int64_t skDepthShift_ = 0;
   std::vector<SkConn> sk_;
+  // recette 0.12 : sonars au protocole Ping (par source ; nul sinon), attributs de la sonde du Ping 1D en cours
+  // (onPingEcho → onDepth), file des pings de pollSonar
+  std::vector<std::unique_ptr<bathycore::sonar::PingStream>> ping_;
+  void onPingEcho(int source, int64_t mono, const bathycore::sonar::PingEcho& e);
+  void onPingSide(int source, int64_t mono, const bathycore::sonar::PingSideScan& p);
+  const Pending* pingAttr_ = nullptr;
+  struct SonarItem {
+    int source = 0;
+    Pending p;
+    std::shared_ptr<const bathycore::sonar::PingEcho> echo;
+    std::shared_ptr<const bathycore::sonar::PingSideScan> side;
+  };
+  std::deque<SonarItem> sonarQ_;
+  void queueSonar(SonarItem it);
   RecipeCounters cnt_;
   std::map<ProviderKey, Provider> providers_;
   ProviderKey sel_[kQuantities] = {{-1, std::string()}, {-1, std::string()}, {-1, std::string()}};

@@ -16,7 +16,7 @@
 """Compare, ping par ping, ce que lit OpenBathy d'un vrai journal XTF (« test_sonar_xtf --decrire … --csv ») à ce que
 lit pyxtf (licence MIT, installé à part : « pip install pyxtf » ; importé, rien n'en est copié dans le dépôt).
 
-Essai en local de T19g (A-VALIDER Q61 f) ; rien n'est écrit à côté du journal.
+Essai en local de T19g (A-VALIDER Q62 f) ; rien n'est écrit à côté du journal.
 
 Usage : python xtf_check.py --exe <test_sonar_xtf> --xtf <journal.xtf> [--csv <fichier temporaire>]
 

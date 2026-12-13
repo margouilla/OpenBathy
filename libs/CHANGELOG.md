@@ -18,7 +18,7 @@
 - Essai `sonar_xtf` (journaux **simulés** écrits par l'essai, `tests/libs/sonar_xtf_synth.h`) : champs, voies,
   échantillons, fichiers abîmés ; mosaïque identique bit pour bit à celle du même jeu de pings écrit en `.sl2`.
 - Tables anglaise et russe des nouveaux messages ; « Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin
-  RSD, XTF, EdgeTech JSF) » (A-VALIDER Q61 a).
+  RSD, XTF, EdgeTech JSF) » (A-VALIDER Q62 a).
 - Aides aux essais en local : `test_sonar_xtf --decrire` / `--comparer`, `tools/xtf_check.py` (lecture croisée avec
   pyxtf, installé à part) ; guide `docs/hydrobridge/taches/T19g-essais-locaux.md`.
 

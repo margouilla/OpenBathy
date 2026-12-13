@@ -339,7 +339,10 @@ void Connection::emitPing(const bathycore::sonar::PingFramer::Piece& p) {
   }
   bool ok = true;
   if (back) ok = rec_.sourceBack(id_);
-  ok = rec_.write(id_, p.data, p.size) && ok;
+  int64_t mono = 0;
+  ok = rec_.write(id_, p.data, p.size, &mono) && ok;
+  // T19d : morceau livré à la recette tel qu'enregistré (trame ou octets perdus) : elle le redécoupe comme le rejeu
+  if (sink_) sink_(id_, mono, std::string_view(reinterpret_cast<const char*>(p.data), p.size));
   if (p.frame) lastData_ = MonoNs();
   if (!ok) {
     std::lock_guard<std::mutex> lk(m_);
@@ -348,7 +351,7 @@ void Connection::emitPing(const bathycore::sonar::PingFramer::Piece& p) {
 }
 
 void Connection::pingPush(const char* data, size_t size, bool flush) {
-  const bathycore::sonar::PingDecoder::Sinks none;  // pings : T19d (sondes, échogramme, mosaïque en direct)
+  const bathycore::sonar::PingDecoder::Sinks none;  // pings : état seulement (sondes, échogramme, mosaïque : recette)
   const auto piece = [this](const bathycore::sonar::PingFramer::Piece& p) { emitPing(p); };
   if (size) ping_->Push(reinterpret_cast<const uint8_t*>(data), size, none, piece);
   if (flush) ping_->Flush(none, piece);

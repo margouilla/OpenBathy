@@ -192,27 +192,24 @@ long long EchoNearestPosition(const std::vector<EchoRoutePoint>& route, double l
   return best;
 }
 
-bool RenderEchogram(SonarLog& log, const EchogramRequest& rq, EchogramImage& out, std::string& err) {
+bool RenderEchogramPings(const std::vector<int64_t>& times, uint8_t chan, const EchoPingFn& pingAt,
+                         const EchogramRequest& rq, EchogramImage& out, std::string& err) {
   out = EchogramImage();
   if (rq.width < 1 || rq.width > 4096 || rq.height < 1 || rq.height > 4096 || !(rq.t1Us > rq.t0Us) ||
       !(rq.bottomM > rq.topM) || !std::isfinite(rq.topM) || !std::isfinite(rq.bottomM) || rq.maxPingsPerColumn < 1) {
     err = Tr("demande d'échogramme invalide");
     return false;
   }
-  const std::vector<uint32_t>& idx = log.ChannelFrames(rq.channel);
-  if (idx.empty()) {
+  if (times.empty()) {
     err = Tr("voie absente du journal");
     return false;
   }
-  const std::vector<SonarFrame>& frames = log.Frames();
-  const std::vector<int64_t> times = ChannelTimes(log, idx);
   const int64_t step = MedianStep(times);
   const int64_t tol = step > 0 ? step + step / 2 : 0;  // ping étiré jusqu'à 1,5 intervalle médian
   const int W = rq.width, H = rq.height;
   out.width = W;
   out.height = H;
   out.px.assign(static_cast<size_t>(W) * static_cast<size_t>(H), kEchoNoData);
-  const uint8_t chan = frames[idx.front()].chan;
   const bool bottom = rq.lines && HasBottom(chan);
   const double sign = chan == kChanSideLeft ? -1.0 : 1.0;  // voie 3 : distance négative (bâbord, vers le haut)
   const double span = rq.bottomM - rq.topM;
@@ -254,13 +251,13 @@ bool RenderEchogram(SonarLog& log, const EchogramRequest& rq, EchogramImage& out
     std::fill(col.begin(), col.end(), kEchoNoData);
     bool any = false;
     for (size_t k : pick) {
-      const SonarFrame& f = frames[idx[k]];
-      const double up = f.UpperM(), dr = (f.LowerM() - up) / std::max<int>(1, f.samples);
-      if (f.samples < 1 || !(dr > 0) || !std::isfinite(up)) continue;
-      const uint8_t* s = log.Samples(f);
-      if (!s) continue;
+      EchoPing f;
+      if (!pingAt(k, f)) continue;
+      const double up = f.upperM, dr = (f.lowerM - up) / std::max<int>(1, f.n);
+      if (f.n < 1 || !(dr > 0) || !std::isfinite(up) || !f.samples) continue;
+      const uint8_t* s = f.samples;
       ++out.pingsRead;
-      const int n = f.samples;
+      const int n = f.n;
       for (int r = 0; r < H; ++r) {
         // tranche d'ordonnée de la ligne → échantillons (voie 3 : distance comptée vers le haut)
         double o0 = rq.topM + span * r / H, o1 = rq.topM + span * (r + 1) / H;
@@ -283,12 +280,12 @@ bool RenderEchogram(SonarLog& log, const EchogramRequest& rq, EchogramImage& out
         any = true;
       }
       if (bottom && k == ref) {
-        const double dev = f.DepthM();
+        const double dev = f.deviceM;
         if (std::isfinite(dev)) {
           const int r = static_cast<int>(std::floor((dev - rq.topM) / span * H));
           if (r >= 0 && r < H) devRow[static_cast<size_t>(c)] = r;
           BottomPing bp;
-          PingBottom(s, n, up, f.LowerM(), dev, chan == kChanDownScan, rq.bottom, bp);
+          PingBottom(s, n, up, f.lowerM, dev, chan == kChanDownScan, rq.bottom, bp);
           if (std::isfinite(bp.pickM)) {
             const int rp = static_cast<int>(std::floor((bp.pickM - rq.topM) / span * H));
             if (rp >= 0 && rp < H) pickRow[static_cast<size_t>(c)] = rp;
@@ -314,6 +311,130 @@ bool RenderEchogram(SonarLog& log, const EchogramRequest& rq, EchogramImage& out
     }
   }
   return true;
+}
+
+bool RenderEchogram(SonarLog& log, const EchogramRequest& rq, EchogramImage& out, std::string& err) {
+  const std::vector<uint32_t>& idx = log.ChannelFrames(rq.channel);
+  const std::vector<SonarFrame>& frames = log.Frames();
+  const std::vector<int64_t> times = ChannelTimes(log, idx);
+  const uint8_t chan = idx.empty() ? uint8_t(255) : frames[idx.front()].chan;
+  return RenderEchogramPings(
+      times, chan,
+      [&](size_t k, EchoPing& p) {
+        const SonarFrame& f = frames[idx[k]];
+        p.n = f.samples;
+        p.upperM = f.UpperM();
+        p.lowerM = f.LowerM();
+        p.deviceM = f.DepthM();
+        // échantillons lus seulement pour un ping utilisable (comme avant : rien n'est lu sinon)
+        const double dr = (p.lowerM - p.upperM) / std::max<int>(1, f.samples);
+        if (f.samples < 1 || !(dr > 0) || !std::isfinite(p.upperM)) return false;
+        p.samples = log.Samples(f);
+        return p.samples != nullptr;
+      },
+      rq, out, err);
+}
+
+// ---- échogramme en direct (T19d) -----------------------------------------------------------------------------------
+
+bool LiveEchogram::Push(LiveEchoPing p) {
+  if (p.samples.empty() || !std::isfinite(p.upperM) || !std::isfinite(p.lowerM) || !(p.lowerM > p.upperM)) {
+    ++refused_;
+    return false;
+  }
+  Channel& c = ch_[p.chan];
+  if (!c.pings.empty() && p.tUs < c.pings.back().tUs) {  // heures croissantes par voie (recherche par dichotomie)
+    ++refused_;
+    return false;
+  }
+  bytes_ += p.samples.size();
+  c.pings.push_back(std::move(p));
+  // mémoire bornée : le ping le plus ancien de toutes les voies d'abord (au moins le dernier de chaque voie gardé)
+  while (bytes_ > maxBytes_) {
+    Channel* oldest = nullptr;
+    for (auto& kv : ch_)
+      if (kv.second.pings.size() > 1 && (!oldest || kv.second.pings.front().tUs < oldest->pings.front().tUs))
+        oldest = &kv.second;
+    if (!oldest) break;
+    bytes_ -= oldest->pings.front().samples.size();
+    oldest->pings.pop_front();
+    ++dropped_;
+  }
+  return true;
+}
+
+uint64_t LiveEchogram::Pings() const {
+  uint64_t n = 0;
+  for (const auto& kv : ch_) n += kv.second.pings.size();
+  return n;
+}
+
+std::vector<EchoChannelInfo> LiveEchogram::Channels() const {
+  std::vector<EchoChannelInfo> out;
+  for (const auto& kv : ch_) {
+    const std::deque<LiveEchoPing>& v = kv.second.pings;
+    if (v.empty()) continue;
+    EchoChannelInfo c;
+    c.channel = kv.first;
+    c.chan = kv.first;
+    c.pings = v.size();
+    c.t0Us = v.front().tUs;
+    c.t1Us = v.back().tUs;
+    std::vector<int64_t> t;
+    t.reserve(v.size());
+    std::map<long long, uint64_t> freq;  // fréquence en Hz
+    bool first = true;
+    for (const LiveEchoPing& p : v) {
+      t.push_back(p.tUs);
+      const double a = c.chan == kChanSideLeft ? -p.lowerM : p.upperM, b = c.chan == kChanSideLeft ? -p.upperM : p.lowerM;
+      c.topM = first ? a : std::min(c.topM, a);
+      c.bottomM = first ? b : std::max(c.bottomM, b);
+      first = false;
+      c.samples = std::max<uint16_t>(c.samples, static_cast<uint16_t>(std::min<size_t>(p.samples.size(), 65535)));
+      if (std::isfinite(p.fKHz)) ++freq[std::llround(p.fKHz * 1000.0)];
+    }
+    c.pingS = double(MedianStep(t)) * 1e-6;
+    uint64_t best = 0;
+    for (const auto& f : freq)
+      if (f.second > best) {
+        best = f.second;
+        c.fKHz = double(f.first) / 1000.0;
+      }
+    out.push_back(c);
+  }
+  return out;
+}
+
+bool LiveEchogram::Render(const EchogramRequest& rq, EchogramImage& out, std::string& err) const {
+  static const std::deque<LiveEchoPing> kEmpty;
+  const auto it = ch_.find(static_cast<uint8_t>(std::min<uint16_t>(rq.channel, 255)));
+  const std::deque<LiveEchoPing>& v = (rq.channel <= 255 && it != ch_.end()) ? it->second.pings : kEmpty;
+  std::vector<int64_t> times;
+  times.reserve(v.size());
+  for (const LiveEchoPing& p : v) times.push_back(p.tUs);
+  return RenderEchogramPings(
+      times, static_cast<uint8_t>(std::min<uint16_t>(rq.channel, 255)),
+      [&](size_t k, EchoPing& e) {
+        const LiveEchoPing& p = v[k];
+        e.samples = p.samples.data();
+        e.n = static_cast<int>(p.samples.size());
+        e.upperM = p.upperM;
+        e.lowerM = p.lowerM;
+        e.deviceM = p.deviceM;
+        return true;
+      },
+      rq, out, err);
+}
+
+const LiveEchoPing* LiveEchogram::Nearest(uint8_t chan, int64_t tUs) const {
+  const auto it = ch_.find(chan);
+  if (it == ch_.end() || it->second.pings.empty()) return nullptr;
+  const std::deque<LiveEchoPing>& v = it->second.pings;
+  const auto lb = std::lower_bound(v.begin(), v.end(), tUs, [](const LiveEchoPing& p, int64_t t) { return p.tUs < t; });
+  if (lb == v.begin()) return &v.front();
+  if (lb == v.end()) return &v.back();
+  const auto pr = std::prev(lb);
+  return (tUs - pr->tUs <= lb->tUs - tUs) ? &*pr : &*lb;
 }
 
 }  // namespace bathycore::sonar

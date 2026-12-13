@@ -30,7 +30,10 @@
 //    de la carte, parmi les journaux relus d'une session) rendent le même curseur (libs/c2 `Cursor`) ; position d'un
 //    ping par une seule fonction (navigation de HydroBridge à l'heure recalée et bras de levier de la recette, sinon
 //    position du journal) ; route de chaque journal (voie de référence : primaire, sinon secondaire, DownScan,
-//    latéral) gardée en mémoire, refaite quand la navigation de la session devient prête.
+//    latéral) gardée en mémoire, refaite quand la navigation de la session devient prête ;
+//  - sonars ouverts en direct (T19d) : journaux « live:<connexion> » de l'enregistrement en cours (OpenSonar, pings
+//    gardés en mémoire) ; heure GNSS de la recette « direct » (recalage « live »), position du point de navigation
+//    au ping (transducteur si le décalage de la connexion est réglé) ; images jamais gardées en cache.
 #pragma once
 
 #include "bathycore/c2/Messages.h"
@@ -46,6 +49,12 @@
 
 namespace hb::service {
 
+class OpenSonar;
+// Sonars ouverts de l'enregistrement en cours (nul : aucun)
+using OpenSonarGetter = std::function<std::shared_ptr<OpenSonar>()>;
+// Préfixe des journaux en direct (« live:<connexion> »)
+constexpr const char* kLiveLogPrefix = "live:";
+
 // Piste de navigation de HydroBridge d'une session (points à l'heure GNSS) ; `stop` interrompt la relecture
 using EchoNavLoader = std::function<bool(const std::string& sessionDir, std::vector<bathycore::sonar::TrackPoint>& track,
                                          const std::atomic<bool>* stop, std::string& err)>;
@@ -58,6 +67,7 @@ struct EchoStats {
   double lastEncodeS = 0;   // compression PNG de la dernière image (s)
   uint64_t lastBytes = 0;   // taille de la dernière image (octets)
   uint64_t lastPings = 0;   // pings lus pour la dernière image
+  uint64_t liveImages = 0;  // images des sonars ouverts en direct (T19d)
   // curseur partagé (T16)
   uint64_t routes = 0;            // routes de journal calculées
   uint64_t lastRoutePoints = 0;   // points de la dernière route
@@ -74,6 +84,8 @@ class EchogramService {
 
   // Dossier des données et dossier de la session du service (vide : aucun)
   void setPlaces(const std::string& dataDir, const std::string& currentSessionDir);
+  // Sonars ouverts en direct (T19d) ; appelé une fois, avant les demandes
+  void setLive(OpenSonarGetter get);
 
   // Réponse « sonar_logs » (clés écrites dans l'objet ouvert) : sessions qui ont des journaux relus, session choisie
   // (`session` vide : celle du service si elle en a, sinon la plus récente), ses journaux (recalage, fichier trouvé)

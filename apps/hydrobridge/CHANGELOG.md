@@ -8,10 +8,31 @@
   **EdgeTech JSF** (`.jsf`) de sonar latéral, lus par `libs/sonar` ; sondes et attributs de fond : non (pas de voie
   de profondeur dans ces fichiers). Messages nouveaux pour les journaux abîmés (anglais, russe). Aides de `sonar` et
   de `rejeu --sonar`, message « Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD, XTF, EdgeTech
-  JSF) » et documentation de la ligne de commande étendus à ces formats (A-VALIDER **Q61** a) ; page des écrans
+  JSF) » et documentation de la ligne de commande étendus à ces formats (A-VALIDER **Q62** a) ; page des écrans
   inchangée.
 - Essai `hydrobridge_sonar_mosaic` : le journal simulé de T14d récrit en XTF et en JSF donne le même recalage et une
   mosaïque de mêmes dimensions, avec les mêmes pings placés, que le `.sl2`.
+
+### 2026-12-12 — sonars au protocole Ping ouverts en direct (T19d)
+
+- **Sondes du Ping 1D** : chaque ping donne une sonde (distance de l'appareil + immersion réglée dans « sounders »
+  sous le nom de la connexion ; décalage et latence de même), flux « Sondeur <connexion> (Ping 1D, <transport>) »,
+  voie 0, 115 kHz, avec les **attributs du fond** `bi`, `e1`, `e2` du ping (calcul de T14f sur le profil, valeurs
+  brutes : pas de normalisation en direct ; `e2` inconnu quand le 2ᵉ écho est hors de la portée de l'appareil).
+  Distance 0 (fond non trouvé) : ni sonde ni attribut. Recette « direct » **0.12** (bloc `ping` décrit).
+- **Mosaïque en direct de l'Omniscan 450** : pings placés avec la navigation de HydroBridge (décalage réglé pour la
+  connexion) et envoyés à BathyView comme la mosaïque en direct de T19b (produit `mosaic`, au plus un envoi par
+  seconde, `final` à l'arrêt de l'enregistrement).
+- **Échogramme en direct** dans l'onglet « Échogramme » : les sonars de l'enregistrement en cours en tête de la liste
+  (« · en direct »), vue des 60 dernières secondes qui suit le dernier ping, curseur (heure GNSS, position du
+  transducteur, profondeur), partagé avec la carte de BathyView ; 32 Mio de pings gardés par connexion. Anglais,
+  russe. Page, textes et réglages provisoires : A-VALIDER **Q60**.
+- Même chose en **rejeu servi** d'un brut qui a des connexions sonar : la recette redécoupe les trames du brut
+  comme en direct (mêmes sondes, mêmes pings).
+- Essais sur les données simulées du dépôt (`hydrobridge_open_sonar`) : sondes du Ping 1D à −0,03 m de la mesure de
+  l'appareil (95 % à 0,32 m), position à 0,6 m du transducteur vrai (médiane, bruit du GNSS du set) ; épave retrouvée
+  sur la mosaïque en direct à 0,44 m de la mosaïque à navigation vraie ; vrai direct de 20 s et rejeu de son brut
+  identiques.
 
 ### 2026-12-12 — connexion sonar au protocole Ping : Ping 1D et Omniscan 450 SS (T19c)
 
