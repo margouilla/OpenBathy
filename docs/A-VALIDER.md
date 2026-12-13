@@ -2891,3 +2891,45 @@ de distances fausses), d 1 (attributs bruts, `e2` inconnu hors de portée), e 1 
 post-traitement du brut à décider plus tard), f 1 (`cursor_at` dans les pings en direct plus tard), g 1 (données de
 T19d à refaire avec HydroSim, en local : fenêtre plus longue, portée du Ping 1D qui atteint le 2ᵉ écho, pings sans
 fond). Tout était déjà appliqué : rien à changer dans le code.
+
+## Q61 — 2026-12-13 — Affichage de l'échogramme dans la page de HydroBridge (§ 6.2, point 1)
+
+Contexte : demande de l'auteur après l'essai à l'œil de T19d (2026-12-13) : « on ne peut que zoomer en horizontal
+mais pas en vertical ; pouvoir augmenter ou diminuer la taille de la fenêtre qui affiche l'échogramme ; idéalement
+afficher ensemble les échogrammes existants (par exemple l'imagerie latérale de l'Omniscan et le sondeur du Ping 1D),
+l'utilisateur choisissant les fenêtres affichées, leur disposition et leur ordre ». État actuel (onglet
+« Échogramme ») : un seul journal à la fois ; bandes de hauteur fixe (sondeur 180 px, voies 3 et 4 140 px,
+latéral 240 px) ; molette = zoom du temps seulement ; l'axe vertical va du haut de la voie à la **plus grande
+portée vue** dans tout le journal (capture du Ping 1D : bande jusqu'à 48,8 m pour 14 m d'eau et une portée de
+21,3 m dans la vue). Rien n'est encore fait : la question porte sur ce qu'il faut faire.
+
+**a) Zoom vertical.**
+  1. **Molette avec Maj (ou geste à deux doigts vertical)** : zoom de la profondeur autour du pointeur ; glisser
+     vertical avec Maj : déplacer ; double-clic : retour à la bande entière ; zoom propre à chaque bande.
+  2. Deux champs « de … à … m » par bande.
+  3. En plus de 1 ou 2 : **échelle automatique** : la bande s'arrête à la plus grande portée **de la vue** (et non
+     du journal), recalculée à chaque déplacement.
+  Recommandation : 1 + 3 (3 par défaut, 1 pour aller plus près ; 2 se fait mal sur tablette).
+
+**b) Hauteur des bandes.**
+  1. **Poignée sous chaque bande** (tirer pour agrandir ou réduire), hauteur gardée par le navigateur.
+  2. Taille commune « petite / moyenne / grande ».
+  Recommandation : 1.
+
+**c) Plusieurs échogrammes à la fois.**
+  1. **Plusieurs journaux (et sonars en direct) cochés dans une liste**, leurs bandes **empilées sur un même axe du
+     temps** (heure GNSS) : un seul zoom horizontal, un seul curseur montré dans toutes les bandes ; chaque bande
+     (journal × voie) peut être cachée et déplacée (ordre par glisser ou flèches) ; la disposition est gardée par
+     le navigateur (rien dans `hydrobridge.json`).
+  2. Comme 1, avec en plus une **disposition en colonnes** (par exemple latéral à gauche, sondeur à droite).
+  3. Fenêtres séparées (un onglet du navigateur par échogramme), sans lien entre elles.
+  Recommandation : 1 d'abord (le temps commun est ce qui sert pour comparer deux appareils) ; 2 si le besoin reste
+  après l'essai.
+
+**d) Quand.**
+  1. **Tâche à part « T19j : affichage de l'échogramme »**, page seulement (aucun matériel, aucune donnée nouvelle :
+     essais sur `tests/libs/data/sonar/t19d` et les journaux de T14), faite **juste après la fusion de T19d**,
+     avant T19e.
+  2. Après T19i (fin du plan T19).
+  Recommandation : 1 (petite, dans l'écran utilisé à chaque essai ; le zoom et la mise en page se jugent à l'œil, en
+  local, comme T19d).
