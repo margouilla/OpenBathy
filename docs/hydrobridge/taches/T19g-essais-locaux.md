@@ -101,6 +101,10 @@ Premier essai (2026-12-13, auteur) : XTF NBP0505 (Marine Geoscience Data System)
 (120 et 410 kHz), 2 790 pings, **identique à pyxtf** (heure 0 ms, position 4·10⁻⁸ °, hauteur 0,5 mm) ; JSF MBARI
 (Arctique, 2022, 125 kHz et sédiments 3 kHz) lu jusqu'au bout, **sans position, cap ni hauteur** : à expliquer avec le
 relevé brut (sonar d'un engin sous-marin dont la navigation est souvent rangée dans d'autres fichiers).
+Relevé brut du JSF MBARI : 5 693 messages ; messages 80 du latéral (sous-système 20) et des sédiments (0) avec
+validité 0x0000, unités 0, coordonnées, cap, route, vitesse et altitude **tous nuls** ; aucun message NMEA ; autres
+types (40, 182, 426, 428, 1065, 2043) non lus. Le fichier **n'a pas de navigation** : rien à corriger dans le lecteur.
+Mosaïque impossible avec ce seul fichier (message « Journal sans position GPS »), échogramme possible.
 
 ### B2. XTF : contrôle croisé avec pyxtf (MIT, installé à part, jamais copié dans le dépôt)
 
