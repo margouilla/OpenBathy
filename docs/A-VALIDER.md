@@ -2892,7 +2892,7 @@ post-traitement du brut à décider plus tard), f 1 (`cursor_at` dans les pings 
 T19d à refaire avec HydroSim, en local : fenêtre plus longue, portée du Ping 1D qui atteint le 2ᵉ écho, pings sans
 fond). Tout était déjà appliqué : rien à changer dans le code.
 
-## Q61 — 2026-12-13 — Affichage de l'échogramme dans la page de HydroBridge (§ 6.2, point 1)
+## Q62 — 2026-12-13 — Affichage de l'échogramme dans la page de HydroBridge (§ 6.2, point 1)
 
 Contexte : demande de l'auteur après l'essai à l'œil de T19d (2026-12-13) : « on ne peut que zoomer en horizontal
 mais pas en vertical ; pouvoir augmenter ou diminuer la taille de la fenêtre qui affiche l'échogramme ; idéalement
@@ -2933,3 +2933,13 @@ portée vue** dans tout le journal (capture du Ping 1D : bande jusqu'à 48,8 m p
   2. Après T19i (fin du plan T19).
   Recommandation : 1 (petite, dans l'écran utilisé à chaque essai ; le zoom et la mise en page se jugent à l'œil, en
   local, comme T19d).
+
+Note : question écrite d'abord sous le numéro Q61, déjà pris par la session de T19g (Q61 du 2026-12-12, branche
+`t19g`) ; renumérotée Q62 le 2026-12-13.
+
+**Réponse de l'auteur (2026-12-13) à Q62** : oui aux recommandations — a 1 + 3 (molette avec Maj pour zoomer la
+profondeur, double-clic pour revenir à la bande entière, échelle automatique sur la plus grande portée de la vue par
+défaut), b 1 (poignée sous chaque bande, hauteur gardée par le navigateur), c 1 (plusieurs journaux et sonars en
+direct cochés, bandes empilées sur un même axe du temps GNSS, un zoom et un curseur communs, bandes cachables et
+déplaçables, disposition gardée par le navigateur ; colonnes plus tard si besoin), d 1 (tâche **T19j**, page
+seulement, juste après la fusion de T19d, avant T19e).
