@@ -657,7 +657,7 @@
     {"           ; --sondes : sondes du journal avec les attributs de fond (.hbj)", "           ; --soundings: log soundings with bottom attributes (.hbj)"},
     {"                       sondes des journaux d'écran (sonar --sondes) envoyées de même", "                       display log soundings (sonar --soundings) sent likewise"},
     {"sondes d'un journal d'écran servies après le rejeu : {0}, {1} sondes", "soundings of a display log served after the replay: {0}, {1} soundings"},
-    {"--levier s'emploie seulement avec --mosaique ou --sondes", "--lever-arm is only used with --mosaic or --soundings"},
+    {"positions du capteur : recalage décalé du bras de levier ; donner --levier", "sensor positions: alignment offset by the lever arm; give --lever-arm"},
     {"le journal n'a ni voie primaire ni voie DownScan", "the log has neither a primary nor a DownScan channel"},
     {"bras de levier du transducteur inconnu (--levier) : sondes placées au point de position GNSS", "transducer lever arm unknown (--lever-arm): soundings placed at the GNSS position point"},
     {"recalage impossible : sondes placées avec la position du journal", "alignment impossible: soundings placed with the log position"},

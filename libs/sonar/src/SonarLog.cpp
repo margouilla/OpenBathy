@@ -237,6 +237,8 @@ double PositionLat(uint8_t posCode, int32_t north) {
 
 double SonarFrame::Lon() const { return PositionLon(posCode, east); }
 double SonarFrame::Lat() const { return PositionLat(posCode, north); }
+double SonarFrame::ShipLon() const { return PositionLon(posCode, shipEast); }
+double SonarFrame::ShipLat() const { return PositionLat(posCode, shipNorth); }
 double SonarFrame::DepthM() const {
   return std::isfinite(depthFt) && depthFt > 0.f && depthFt < 40000.f ? depthFt * 0.3048 : NAN;
 }

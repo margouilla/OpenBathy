@@ -275,7 +275,17 @@ std::string SonarRecipeJson(const CliContext& c, const RawSessionInfo& s, const 
   else w.key("forced_offset_s").null();
   w.key("search_s").value(o.searchS).key("window_s").value(o.windowS).key("max_u95_s").value(o.maxU95S);
   w.key("max_scatter_s").value(o.maxScatterS).key("log_time_check_m").value(o.logTimeCheckM);
-  w.key("min_window_pings").value(o.minWindowPings).key("max_gap_s").value(o.maxGapS).endObject();
+  w.key("min_window_pings").value(o.minWindowPings).key("max_gap_s").value(o.maxGapS);
+  // T19g (A-VALIDER Q63 b) : positions du capteur comparées à la piste portée au transducteur par ce bras de levier
+  w.key("sensor_positions").value(lp.sensorPings > 0);
+  if (o.sensorLever) {
+    w.key("sensor_lever_arm_m").beginArray();
+    for (double v : o.sensorLeverM) w.value(v);
+    w.endArray();
+  } else {
+    w.key("sensor_lever_arm_m").null();
+  }
+  w.endObject();
   w.key("display");  // écran du registre (T14g)
   if (td.display) {
     w.beginObject().key("name").value(td.display->name).key("from").value(td.displayFrom);
@@ -952,6 +962,28 @@ int RunSonar(const SonarCommand& cmd, const CliContext& c) {
         continue;
       }
       c.out(Format(Tr("  recalage repris de la recette {0}"), {out}));
+    } else if (lp.sensorPings > 0 && !ro.forced) {
+      // T19g (A-VALIDER Q63 b) : positions du capteur (XTF, JSF sans position du navire) comparées à la piste portée
+      // au transducteur par le bras de levier (--levier, sinon écran du registre) ; inconnu : avertissement
+      Transducer lt;
+      std::string terr;
+      sonar::TimeAlignResult none;
+      none.method = sonar::AlignMethod::kTrack;
+      if (!ChooseTransducer(cmd, s, displays, displaysFrom, none, lt, terr)) {
+        c.err(terr);
+        code = kFail;
+        continue;
+      }
+      if (!lt.leverSource.empty()) {
+        const double lv[3] = {lt.lever[0], lt.lever[1], lt.lever[2]};
+        r = sonar::AlignLogTime(lp, sonar::LeverTrack(TrackOf(rn), lv), depths, ro);
+        ro.sensorLever = true;
+        for (int k = 0; k < 3; ++k) ro.sensorLeverM[k] = lv[k];
+      } else {
+        r = sonar::AlignLogTime(lp, nav, depths, ro);
+        if (r.method == sonar::AlignMethod::kTrack || r.method == sonar::AlignMethod::kLogTime)
+          r.notes.push_back({sonar::AlignNoteCode::kSensorNoLever, 0, sonar::AlignIssue::kNone});
+      }
     } else {
       r = sonar::AlignLogTime(lp, nav, depths, ro);
     }

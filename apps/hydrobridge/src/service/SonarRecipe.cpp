@@ -100,6 +100,11 @@ bool ParseSonarAlignment(const bathycore::util::Json& j, sonar::TimeAlignResult&
   o.logTimeCheckM = op["log_time_check_m"].num(o.logTimeCheckM);
   o.minWindowPings = static_cast<int>(op["min_window_pings"].integer(o.minWindowPings));
   o.maxGapS = op["max_gap_s"].num(o.maxGapS);
+  const auto& sl = op["sensor_lever_arm_m"];  // T19g (A-VALIDER Q63 b)
+  if (sl.isArray() && sl.size() == 3) {
+    o.sensorLever = true;
+    for (size_t i = 0; i < 3; ++i) o.sensorLeverM[i] = sl[i].num();
+  }
   return ok;
 }
 

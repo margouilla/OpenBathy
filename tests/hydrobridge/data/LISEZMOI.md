@@ -399,9 +399,11 @@ Données **SIMULÉES** (1,9 Mo) ; HydroSim exige « SIMULATED » dans le nom des
 Essai `hydrobridge_sonar_mosaic` (options `--journaux-xtf`, `--log-xtf`, `--log-jsf`) : comme les journaux de T19f
 (recette, GeoTIFF, transducteur par ping, portée oblique de l'écho, mosaïque de chaque passage comparée à celle de la
 navigation vraie), plus **mêmes pings que le `.sl2`** : niveau lu = fonction croissante de l'octet du `.sl2`, bord par
-bord (0 échantillon contraire). Écarts connus, affichés par l'essai (A-VALIDER **Q63**) : bord bâbord XTF lu dans
-l'ordre inverse de celui de HydroSim ; recalage par la route décalé de −1,12 s (positions du capteur, à 3,5 m en
-arrière de l'antenne : l'essai le mesure, puis impose le décalage vrai par `--decalage`). Essai `sonar_sllib` :
+bord (0 échantillon contraire). Recalage (A-VALIDER **Q63 b**) : XTF par la position du navire (à 0,4 ms de l'heure
+vraie) ; JSF (position du capteur, drapeau « position interpolée ») sans bras de levier : décalé de −1,12 s (3,5 m en
+arrière de l'antenne) et avertissement, puis avec `--levier` : piste portée au transducteur, à 1 ms de l'heure vraie.
+Écart connu, affiché par l'essai (Q63 a, en attente d'un vrai fichier) : bord bâbord XTF lu dans l'ordre inverse de
+celui de HydroSim. Essai `sonar_sllib` :
 lecture croisée champ par champ avec `read_xtf` et `read_jsf` de HydroSim.
 
 ```powershell

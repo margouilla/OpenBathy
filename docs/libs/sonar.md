@@ -109,7 +109,7 @@ reconnu par son contenu (`0x7B` en tête : XTF ; marque `0x1601` : JSF) ; `IsSon
 | Source | spécification **non lue** (sites refusés depuis le poste de développement) : champs relevés dans les structures de pyxtf 1.5.0 (MIT), aucun code repris | description publique d'EdgeTech « JSF File and Message Descriptions » (0023492, rév. S) |
 | Structure | entête de 1 024 octets (6 voies ; voies suivantes à la suite), paquets `0xFACE` ; paquets sonar (type 0) lus, les autres sautés | messages de 16 octets d'entête (`0x1601`) ; messages 80 (données sonar) lus, les autres sautés |
 | Heure | année, mois, jour, heure, minute, seconde, **centième** de l'entête de ping | secondes depuis 1970 + ms du jour (ms) ; protocoles anciens : année, jour |
-| Position | degrés (`NavUnits` 3) du capteur, sinon du navire → demi-cercles (`kPosSemicircles`) ; coordonnées projetées : non lues, remarque | minutes × 10 000 (unités 2) → demi-cercles ; autres unités : non lues, remarque |
+| Position | degrés (`NavUnits` 3) du capteur (`sensorPos`), sinon du navire → demi-cercles (`kPosSemicircles`) ; position du navire gardée en plus (`shipEast`, `shipNorth`) pour le recalage (Q63 b) ; coordonnées projetées : non lues, remarque | minutes × 10 000 (unités 2) → demi-cercles ; position du sonar (`sensorPos`) seulement avec le drapeau 13 « position interpolée », sinon dernière position de navigation reçue (description d'EdgeTech) ; autres unités : non lues, remarque |
 | Profondeur (`DepthM`) | `SensorPrimaryAltitude` : **hauteur du capteur au-dessus du fond** | altitude (mm) : idem |
 | Voies | paires bâbord / tribord (k-ième voie de type 1 avec la k-ième de type 2) ; voie 5 = la paire de **plus basse fréquence**, les autres 500 + k ; sédiments et autres : 100 + n° de voie | sous-systèmes 20 à 22 (voie 0 bâbord, 1 tribord) : le plus petit → voie 5, les autres 500 + (sous-système − 20) ; autres : 1 000 + 4 × sous-système + voie |
 | Échantillons | formats 8 (1 octet), 3 (2), 2 (4), 5 (flottant), 1 (flottant IBM), 0 ancien (selon le nombre d'octets) ; facteur de poids 2^−N ; zéros de début de fenêtre (`TimeDelay`) ; bâbord rangé du loin vers le centre | 0 enveloppe u16, 1 et 9 complexes (module), 2 brut (valeur absolue) ; facteur de poids 2^−N ; début de fenêtre en échantillons ; bords appariés par n° de ping (dans les deux ordres), bord manquant à 0 |
@@ -182,7 +182,9 @@ L'écran date ses trames avec sa propre montre : **heure GNSS = heure du journal
 journal − origine)**, origine = premier ping. La date d'un journal est **tronquée à la seconde** (date de la 1re
 trame + heure relative en ms depuis le premier ping) : même un écran à l'heure peut paraître décalé de 0 à 1 s.
 
-- **Entrées** : pings du journal (`ReadLogPings` : une voie, primaire sinon DownScan sinon secondaire ; heure,
+- **Entrées** : pings du journal (`ReadLogPings` : une voie, primaire sinon DownScan sinon secondaire ; position du
+  navire si la trame l'a, sinon celle de la trame, `sensorPings` comptant les positions du capteur à comparer à la
+  piste portée au transducteur par `LeverTrack` (Navigation.h ; A-VALIDER Q63 b) ; heure,
   profondeur sous le transducteur, position) ; navigation de référence (heure GNSS, latitude, longitude : la piste
   de HydroBridge) ; séries de profondeurs de référence (une par sondeur, une constante près).
 - **Méthodes**, essayées toutes et choisies dans cet ordre : *profondeurs* (meilleure série retenue), *route*

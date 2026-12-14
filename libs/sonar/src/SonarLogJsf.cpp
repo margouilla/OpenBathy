@@ -30,7 +30,8 @@
 //   156 année i16   158 jour i16      168 facteur de poids N i16 (échantillon × 2^-N)
 //   172 cap (1/100 °) u16            192 route (°) i16   194 vitesse (1/10 nœud) i16
 //   200 ms depuis minuit u32         226 température (1/10 °C) i16
-// Validité : bit 0 position, 1 route, 2 vitesse, 3 cap, 6 altitude, 8 température, 14 célérité.
+// Validité : bit 0 position, 1 route, 2 vitesse, 3 cap, 6 altitude, 8 température, 13 position interpolée
+// (position du sonar ; sinon dernière position de navigation reçue), 14 célérité.
 // Sous-systèmes 20, 21, 22 : latéral (voie 0 bâbord, 1 tribord) ; autres (0 sédiments, 40… bathymétrie) : voies seules.
 
 #include <algorithm>
@@ -221,6 +222,10 @@ bool SonarLog::NextJsf(SonarFrame& fr) {
             f.east = detail::Semicircles(lon);
             f.north = detail::Semicircles(lat);
             f.flags |= kFlagPosition;
+            // A-VALIDER Q63 b : position du sonar seulement avec le drapeau 13 « Position Interpolated » ; sinon
+            // dernière position de navigation reçue par Discover, layback non appliqué (EdgeTech 0023492 rév. S,
+            // message 80, octets 80-87)
+            f.sensorPos = (m.valid & (1u << 13)) != 0;
           }
         } else {
           ++st.projected;

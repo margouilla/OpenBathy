@@ -189,7 +189,13 @@ Survey side-scan sonar logs (T19g): **XTF** (`.xtf`) and **EdgeTech JSF** (`.jsf
 mosaic as for displays; no soundings or bottom attributes (these files give the height of the towfish above the
 bottom, not a depth). The lowest-frequency side-scan pair makes the mosaic. Towed fish: the layback is not applied;
 the mosaic with HydroBridge's navigation places the sonar at the fixed lever arm of `--levier` (right for a hull-mounted
-sonar).
+sonar). These files give the **sensor** position (A-VALIDER Q63 b): track alignment uses the **ship** position when the
+file has it (XTF; JSF without the "position interpolated" flag, whose position is the last one received by the
+acquisition software); otherwise (JSF with that flag, XTF without ship position) it compares the sensor position with HydroBridge's track
+carried to the transducer by the lever arm (`--levier`, otherwise the display of the registry; `--levier` is therefore
+also accepted without `--mosaique`); with no known lever arm, alignment is done and the command warns "sensor
+positions: alignment offset by the lever arm; give --lever-arm". The alignment lever arm is kept in the recipe
+(`options.sensor_lever_arm_m`).
 
 The display records its logs with **its own** clock; the command measures
 how far it is from the GNSS time of the session recorded by HydroBridge, so that each ping can later be placed

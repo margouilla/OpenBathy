@@ -337,6 +337,11 @@ bool SonarLog::NextXtf(SonarFrame& fr) {
         base.east = detail::Semicircles(sensor ? sx : shx);
         base.north = detail::Semicircles(sensor ? sy : shy);
         base.flags |= kFlagPosition;
+        base.sensorPos = sensor;
+      }
+      if (sensor && okPos(shx, shy)) {  // position du navire gardée pour le recalage (A-VALIDER Q63 b)
+        base.shipEast = detail::Semicircles(shx);
+        base.shipNorth = detail::Semicircles(shy);
       }
     }
     float head = AsF32(LeU32(p + 212));

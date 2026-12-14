@@ -151,8 +151,15 @@ struct SonarFrame {
   long long sidePos[2] = {-1, -1};      // entête du ping de chaque bord
   long long sideData[2] = {-1, -1};     // échantillons de chaque bord
   uint16_t sideSamples[2] = {0, 0};
+  // T19g (A-VALIDER Q63 b) : east / north = position du **capteur** (XTF, JSF ; poisson ou transducteur), pas celle
+  // du GPS de l'écran ; XTF : position du navire en plus (même codage ; 0, 0 : absente), prise par le recalage
+  bool sensorPos = false;
+  int32_t shipEast = 0, shipNorth = 0;
 
   bool HasPosition() const { return east != 0 || north != 0; }
+  bool HasShipPosition() const { return shipEast != 0 || shipNorth != 0; }
+  double ShipLon() const;
+  double ShipLat() const;
   double Lon() const;           // degrés WGS84
   double Lat() const;
   double DepthM() const;        // m sous le transducteur ; NaN si fond non trouvé ou invalide

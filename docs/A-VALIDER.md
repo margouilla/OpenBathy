@@ -3058,3 +3058,14 @@ fréquence, échantillons ; `DECISIONS`, 2026-12-14). Trois écarts ; **rien n'a
   2. Extension dans le nom des produits quand le radical est déjà pris (`ligne.jsf_SIMULATION.sonar.json`).
   3. Extension toujours dans le nom (change le nom des recettes existantes).
   Recommandation : 1, puis 2 si un testeur le rencontre.
+
+**Réponse de l'auteur (2026-12-14) à Q63** : oui aux recommandations. **Appliqué** : b 1 — le recalage par la route
+prend la position du navire quand le journal la donne (XTF ; JSF sans le drapeau « position interpolée » : d'après la
+description d'EdgeTech, sa position est alors la dernière reçue par Discover, pas celle du sonar) ; sinon il compare la
+position du capteur à la piste de HydroBridge portée au transducteur par le bras de levier (`--levier`, désormais
+accepté sans `--mosaique`, sinon l'écran du registre) ; sans bras de levier : recalage fait et avertissement
+« positions du capteur : recalage décalé du bras de levier ; donner --levier » (anglais, russe). Mesuré sur HydroSim :
+XTF à 0,4 ms de l'heure vraie, JSF avec `--levier` à 1 ms (−1,12 s avant). c 1 : tel quel. **Reste a 1** : essai de
+l'auteur sur un vrai XTF (NBP0505, guide `T19g-essais-locaux.md`, B3 : colonne d'eau au centre ou au bord extérieur de
+la fauchée bâbord) ; selon le résultat, correction du lecteur (une ligne de `SonarLogXtf.cpp` et l'essai) ou de
+HydroSim.

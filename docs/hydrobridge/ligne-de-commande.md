@@ -237,7 +237,13 @@ Journaux de sonar latéral de levé (T19g) : **XTF** (`.xtf`) et **EdgeTech JSF*
 mosaïque comme pour les écrans ; ni sondes ni attributs de fond (ces fichiers donnent la hauteur du poisson
 au-dessus du fond, pas une profondeur). La paire latérale de plus basse fréquence fait la mosaïque. Poisson remorqué :
 le « layback » n'est pas appliqué ; la mosaïque par la navigation de HydroBridge place le sonar au bras de levier fixe
-de `--levier` (juste pour un sonar de coque).
+de `--levier` (juste pour un sonar de coque). Ces fichiers donnent la position du **capteur** (A-VALIDER Q63 b) : le
+recalage par la route prend la position du **navire** quand le fichier la donne (XTF ; JSF sans le drapeau « position
+interpolée », dont la position est la dernière reçue par le logiciel d'acquisition) ; sinon (JSF avec ce drapeau, XTF
+sans position du navire), il compare la position du capteur à la piste de HydroBridge portée au transducteur par le bras de levier
+(`--levier`, sinon l'écran du registre ; `--levier` s'emploie donc aussi sans `--mosaique`) ; sans bras de levier connu,
+le recalage est fait et la commande avertit « positions du capteur : recalage décalé du bras de levier ; donner
+--levier ». Le bras de levier du recalage est gardé dans la recette (`options.sensor_lever_arm_m`).
 
 L'écran enregistre ses journaux avec **sa** montre ; la commande cherche
 de combien elle s'écarte de l'heure GNSS de la session enregistrée par HydroBridge, pour placer plus tard chaque
@@ -322,8 +328,8 @@ pas, pings placés, emprise).
   recette : …\sonar\Sonar0001.sonar.json
 ```
 
-Une mosaïque existante n'est remplacée qu'avec `--remplacer` ; `--levier` et `--pixel` ne s'emploient qu'avec
-`--mosaique`. Forme de la commande, réglage du bras de levier, pas et noms de fichiers : A-VALIDER **Q48**
+Une mosaïque existante n'est remplacée qu'avec `--remplacer` ; `--pixel` ne s'emploie qu'avec `--mosaique` ;
+`--levier` sert à la mosaïque, aux sondes et au recalage des journaux XTF et JSF. Forme de la commande, réglage du bras de levier, pas et noms de fichiers : A-VALIDER **Q48**
 (recommandations appliquées en attendant la réponse).
 
 ### Sondes et attributs de fond : `--sondes` (T14f)

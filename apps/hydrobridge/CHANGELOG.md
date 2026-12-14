@@ -2,6 +2,15 @@
 
 ## Non publié
 
+### 2026-12-14 — recalage des journaux XTF et JSF à positions du capteur (A-VALIDER Q63 b)
+
+- `hydrobridge sonar` : le recalage par la route prend la **position du navire** quand le journal la donne (XTF ; JSF
+  sans le drapeau « position interpolée ») ; sinon la position du capteur est comparée à la piste portée au
+  transducteur par le bras de levier (`--levier`, sinon l'écran du registre). Sans bras de levier : avertissement
+  « positions du capteur : recalage décalé du bras de levier ; donner --levier ». `--levier` s'emploie aussi sans
+  `--mosaique` ni `--sondes`. Recette : `options.sensor_positions`, `options.sensor_lever_arm_m`. Anglais, russe.
+- Mesuré sur les journaux de HydroSim : XTF à 0,4 ms de l'heure vraie, JSF avec `--levier` à 1 ms (−1,12 s avant).
+
 ### 2026-12-14 — XTF et JSF de HydroSim (T19g, suite locale)
 
 - Essais seulement, aucun changement du programme. Journaux XTF et JSF SIMULÉS écrits par HydroSim 0.9.6 (HS-2) avec

@@ -52,16 +52,20 @@ struct LogPing {
   double depthM = std::numeric_limits<double>::quiet_NaN();  // sous le transducteur ; NaN : fond non trouvé
   bool hasPosition = false;
   double lat = 0, lon = 0;  // GPS de l'écran (degrés WGS84 ; Mercator Lowrance arrondi au mètre)
+  bool sensor = false;      // T19g : position du capteur (XTF, JSF sans position du navire ; A-VALIDER Q63 b)
 };
 
 struct LogPings {
   std::vector<LogPing> pings;  // dans l'ordre du journal
   uint16_t channel = 0;        // voie du journal retenue
   bool dateKnown = false;      // date de la 1re trame connue (sinon heures relatives)
+  size_t sensorPings = 0;      // T19g : pings dont la position est celle du capteur (à comparer à la navigation
+                               // portée au transducteur par le bras de levier ; A-VALIDER Q63 b)
 };
 
 // Pings d'une voie d'un journal indexé (SonarLog::BuildIndex fait) : primaire, sinon DownScan, sinon secondaire,
-// sinon la première voie présente. false si le journal n'a aucune trame.
+// sinon la première voie présente. Position : celle du navire quand la trame l'a (XTF), sinon celle de la trame
+// (capteur pour XTF et JSF : `sensor`). false si le journal n'a aucune trame.
 bool ReadLogPings(const SonarLog& log, LogPings& out);
 
 // Navigation de référence (HydroBridge : point de référence, heure GNSS), dans l'ordre du temps
@@ -99,6 +103,10 @@ struct TimeAlignOptions {
   double logTimeCheckM = 10;  // heure du journal gardée si positions à moins de (médiane, m)
   int minWindowPings = 20;    // pings utiles d'une fenêtre, au moins
   double maxGapS = 2;         // référence interpolée entre deux points espacés d'au plus (s)
+  // T19g (A-VALIDER Q63 b), renseigné par l'appelant pour la recette : référence portée au transducteur par ce bras
+  // de levier (LeverTrack) avant le recalage d'un journal qui donne la position du capteur
+  bool sensorLever = false;
+  double sensorLeverM[3] = {0, 0, 0};
 };
 
 // Un essai : une méthode sur une source
@@ -121,13 +129,15 @@ enum class AlignNoteCode {
   kForcedDiffers,     // décalage imposé loin du mesuré (value : écart, s)
   kDepthTrackDiffer,  // profondeurs et route en désaccord (value : écart, s)
   kDateUnknown,       // date du journal inconnue
+  kSensorNoLever,     // T19g : positions du capteur, bras de levier inconnu (recalage par la route décalé)
 };
 struct AlignNote {
   AlignNoteCode code = AlignNoteCode::kFallback;
   double value = 0;
   AlignIssue issue = AlignIssue::kNone;
 };
-const char* AlignNoteKey(AlignNoteCode c);  // fallback, log_time_unchecked, forced_differs, depth_track_differ, date_unknown
+// fallback, log_time_unchecked, forced_differs, depth_track_differ, date_unknown, sensor_no_lever
+const char* AlignNoteKey(AlignNoteCode c);
 std::string AlignNoteText(const AlignNote& n);  // traduit
 
 struct TimeAlignResult {

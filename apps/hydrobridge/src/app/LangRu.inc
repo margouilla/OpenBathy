@@ -657,7 +657,7 @@
     {"           ; --sondes : sondes du journal avec les attributs de fond (.hbj)", "           ; --soundings: промеры журнала с характеристиками дна (.hbj)"},
     {"                       sondes des journaux d'écran (sonar --sondes) envoyées de même", "                       промеры журналов эхолота (sonar --soundings) передаются так же"},
     {"sondes d'un journal d'écran servies après le rejeu : {0}, {1} sondes", "промеры журнала эхолота будут переданы после воспроизведения: {0}, промеров: {1}"},
-    {"--levier s'emploie seulement avec --mosaique ou --sondes", "--lever-arm используется только с --mosaic или --soundings"},
+    {"positions du capteur : recalage décalé du bras de levier ; donner --levier", "положения датчика: согласование смещено на плечо рычага; укажите --lever-arm"},
     {"le journal n'a ni voie primaire ni voie DownScan", "в журнале нет ни основного канала, ни канала DownScan"},
     {"bras de levier du transducteur inconnu (--levier) : sondes placées au point de position GNSS", "плечо рычага излучателя неизвестно (--lever-arm): промеры привязаны к точке GNSS"},
     {"recalage impossible : sondes placées avec la position du journal", "согласование невозможно: промеры привязаны по координатам журнала"},

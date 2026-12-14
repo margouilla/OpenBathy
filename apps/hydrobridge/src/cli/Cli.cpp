@@ -1192,10 +1192,6 @@ int CmdSonar(const Parsed& p, const CliContext& c) {
     c.err(Format(Tr("--{0} s'emploie seulement avec --mosaique"), {"pixel"}));
     return kUsage;
   }
-  if (p.has("levier") && !cmd.mosaic && !cmd.soundings) {
-    c.err(Tr("--levier s'emploie seulement avec --mosaique ou --sondes"));
-    return kUsage;
-  }
   if (p.has("levier")) {
     if (!ParseLever(p.get("levier"), cmd.lever)) {
       c.err(Format(Tr("--levier : trois distances en mètres attendues, « avant;tribord;bas » : {0}"), {p.get("levier")}));
