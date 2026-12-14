@@ -164,7 +164,14 @@ Puis, dans OpenBathy, en local :
 Attendu : tous les pings appariés, écart d'heure 0 ms (XTF : au centième de seconde près, 5 ms au plus), position
 < 0,2 m, hauteur et portée < 1 cm ; mosaïques : corrélation des niveaux > 0,95, peu de pixels propres à l'un des deux.
 
-Enfin, une session Claude Code **locale** (avec HydroSim) peut faire comme en T19f : `tools/make_t19g_data.py` (journaux
+**Fait le 2026-12-14** (HS-2 dans HydroSim 0.9.6) : `tools/make_t19g_data.py`, essais `hydrobridge_sonar_mosaic`
+et `sonar_sllib` (voir `tests/hydrobridge/data/LISEZMOI.md`, « T19g ») ; écarts trouvés : A-VALIDER **Q63**. Sur les
+fichiers de HydroSim, `--comparer` donne une position écartée d'environ 5 m et une faible corrélation des mosaïques :
+le `.sl2` porte la position GNSS de l'écran, le XTF et le JSF celle du transducteur (bras de levier de 3,5 m, bruit
+du GNSS du journal) ; la comparaison à navigation commune est celle de `hydrobridge_sonar_mosaic`.
+
+Message d'origine de la suite locale (pour mémoire) : une session Claude Code **locale** (avec HydroSim) peut faire
+comme en T19f : `tools/make_t19g_data.py` (journaux
 SIMULÉS rangés dans `tests/hydrobridge/data`, petits, reproductibles) et les ajouter à l'essai
 `hydrobridge_sonar_mosaic` (`--log-xtf`, `--log-jsf`, comparés à la vérité de HydroSim comme `--log-hum` et
 `--log-rsd`), puis à `sonar_sllib` (lecture croisée champ par champ). Message proposé :

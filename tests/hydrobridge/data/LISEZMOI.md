@@ -375,3 +375,40 @@ ping au fil de l'eau, vitesse de lecture.
 $py = "..\HydroSim\.venv\Scripts\python.exe"
 & $py tools\make_t19f_data.py --hydrosim ..\HydroSim            # écrit (--check : vérifie les données rangées)
 ```
+
+## T19g : journaux XTF et EdgeTech JSF du set aux cibles (`set_t19g.json`)
+
+`set_t19g.json` : le set réduit de T14d (`tools/make_t14d_data.py`, table `PACKET` du `.sl2` changée en mémoire comme
+en T14d), avec deux journaux de plus écrits par **HydroSim 0.9.6** (écrivains HS-2, `hydrosim/encoders/sidescanlogs.py`)
+qui **recopient**, ping pour ping et octet pour octet, l'imagerie latérale du `.sl2` de l'écran HDS (journaux
+« suiveurs » : aucun tirage aléatoire de plus). L'exécution est donc celle de T14d : `tools/make_t19g_data.py`
+vérifie que le `.sl2` est identique octet pour octet à `simule_hds_t14d.sl2`, la vérité de navigation identique ligne
+pour ligne à `hydrosim_nav_t14d.tsv` et les échos des cibles identiques à `hydrosim_lateral_t14d.tsv` ; la capture
+`hydrosim_n2k_t14d.tsv` sert telle quelle. XTF et JSF de 85 à 235 s (roche_B à tribord vers l'est puis vers l'ouest,
+bloc_C et épave_A à bâbord vers l'ouest), 750 pings, 200 échantillons par bord, 40 m. HydroSim n'est pas modifié.
+Données **SIMULÉES** (1,9 Mo) ; HydroSim exige « SIMULATED » dans le nom des XTF et JSF.
+
+- `simule_hds_t19g_xtf_SIMULATED.xtf` : XTF révision 42 (voies 1 bâbord et 2 tribord, échantillons de 2 octets =
+  octet du `.sl2` × 257, position et cap du **capteur** = transducteur, hauteur au-dessus du fond, position du navire
+  = celle du `.sl2`), une note « SIMULATED » ;
+- `simule_hds_t19g_jsf_SIMULATED.jsf` : JSF (messages 80, sous-système 20, voies 0 et 1, enveloppe sur 16 bits,
+  positions du capteur en minutes × 10 000) ;
+- `hydrosim_journaux_t19g.tsv` : `# premier_ping` de chaque journal (heure vraie du premier ping écrit) et échos des
+  cibles de la fenêtre (`truth_sidescan.csv` du `.sl2`, sortie `hds_sl2` : mêmes pings).
+
+Essai `hydrobridge_sonar_mosaic` (options `--journaux-xtf`, `--log-xtf`, `--log-jsf`) : comme les journaux de T19f
+(recette, GeoTIFF, transducteur par ping, portée oblique de l'écho, mosaïque de chaque passage comparée à celle de la
+navigation vraie), plus **mêmes pings que le `.sl2`** : niveau lu = fonction croissante de l'octet du `.sl2`, bord par
+bord (0 échantillon contraire). Écarts connus, affichés par l'essai (A-VALIDER **Q63**) : bord bâbord XTF lu dans
+l'ordre inverse de celui de HydroSim ; recalage par la route décalé de −1,12 s (positions du capteur, à 3,5 m en
+arrière de l'antenne : l'essai le mesure, puis impose le décalage vrai par `--decalage`). Essai `sonar_sllib` :
+lecture croisée champ par champ avec `read_xtf` et `read_jsf` de HydroSim.
+
+```powershell
+$py = "..\HydroSim\.venv\Scripts\python.exe"
+& $py tools\make_t19g_data.py --hydrosim ..\HydroSim            # écrit (--check : vérifie les données rangées)
+```
+
+Note : sous HydroSim 0.9.6, `make_t14d_data.py --check` dit « DIFFÉRENT » pour `hydrosim_n2k_t14d.tsv` et
+`hydrosim_nav_t14d.tsv` : seule la ligne d'entête qui porte la version de HydroSim change (0.9.3 → 0.9.6), les données
+sont identiques ; les fichiers rangés ne sont pas récrits.

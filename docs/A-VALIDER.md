@@ -3011,3 +3011,50 @@ défaut), b 1 (poignée sous chaque bande, hauteur gardée par le navigateur), c
 direct cochés, bandes empilées sur un même axe du temps GNSS, un zoom et un curseur communs, bandes cachables et
 déplaçables, disposition gardée par le navigateur ; colonnes plus tard si besoin), d 1 (tâche **T19j**, page
 seulement, juste après la fusion de T19d, avant T19e).
+
+## Q63 — 2026-12-14 — T19g : écarts trouvés avec les XTF et JSF de HydroSim (HS-2) (§ 6.2, points 1 et 4)
+
+Contexte : suite locale de T19g. HydroSim 0.9.6 (HS-2) écrit un XTF et un JSF qui recopient, ping pour ping, le `.sl2`
+de l'écran du set de T14d (`tools/make_t19g_data.py`) ; l'essai `hydrobridge_sonar_mosaic` et la lecture croisée
+`sonar_sllib` les comparent au `.sl2` et à la vérité. Tout le reste concorde (champs, heure, position, portée,
+fréquence, échantillons ; `DECISIONS`, 2026-12-14). Trois écarts ; **rien n'a été changé** dans les lecteurs ni dans
+`hydrobridge sonar` : les essais affichent les écarts « connus » et restent verts.
+
+**a) Ordre des échantillons du bord bâbord XTF.** `SonarLog` suppose le bâbord rangé **du large vers le nadir**
+  (hypothèse de T19g, tirée de pyxtf) ; HydroSim l'écrit **du nadir vers le large**, comme le tribord. Mesuré : les
+  750 pings du XTF de HydroSim ne correspondent au `.sl2` qu'avec le bord bâbord retourné. La spécification (rév. 42,
+  § 3.2.1, lue dans la copie de HydroSim) dit seulement « For odd-numbered channels, the sample order is reversed.
+  This is done so that the channels will display in a conventional manner in the waterfall window », sans dire si les
+  voies sont comptées à partir de 0 ou de 1, ni si l'inversion est faite dans le fichier ou à l'affichage. Un des deux
+  logiciels a tort ; sur un vrai fichier, l'erreur met la colonne d'eau au bord extérieur de la fauchée bâbord et les
+  objets bâbord à la mauvaise distance de la route.
+  1. **Trancher sur un vrai XTF** : ouvrir le XTF NBP0505 (ou un autre) dans BathyView et regarder la mosaïque
+     (guide `T19g-essais-locaux.md`, B3 : colonne d'eau au centre ou au bord extérieur côté bâbord) ; puis corriger
+     celui qui a tort : le lecteur (une ligne de `SonarLogXtf.cpp`, et l'essai) ou HydroSim (session HydroSim).
+  2. Suivre HydroSim tout de suite (lecteur changé sans vrai fichier).
+  3. Garder le lecteur et demander à HydroSim d'écrire le bâbord du large vers le nadir.
+  Recommandation : 1 (seul un vrai fichier fait foi ; dix minutes avec le fichier déjà essayé le 2026-12-13).
+
+**b) Recalage par la route avec la position du capteur.** XTF et JSF donnent la position du **capteur** (ici le
+  transducteur, à 3,5 m en arrière de l'antenne) ; `SonarLog` la préfère à celle du navire (Q61 e). Le recalage par la
+  route la compare à la piste de l'**antenne** : il se trompe du bras de levier le long de la route divisé par la
+  vitesse (mesuré **−1,12 s** pour 3,5 m à 3,1 m/s ; 0,005 s vrai) ; la mosaïque est alors décalée de 3,5 m le long de
+  la route. Pour un poisson remorqué à 30 m, l'erreur serait d'une dizaine de secondes.
+  1. **Recalage avec la position du navire** quand le fichier la donne (XTF : `ShipXcoordinate` / `ShipYcoordinate`),
+     la position du capteur restant celle de la mosaïque par la navigation du journal ; quand le fichier n'a que la
+     position du capteur (JSF, XTF sans position du navire) : piste de HydroBridge portée au transducteur par le bras
+     de levier (`--levier` ou registre) avant la comparaison ; sans bras de levier connu, recalage fait et
+     avertissement nouveau « positions du capteur : recalage décalé du bras de levier ; donner --levier ».
+  2. Toujours la position du navire pour le recalage ; rien pour les fichiers qui n'ont que le capteur (biais gardé).
+  3. Tel quel ; l'utilisateur impose `--decalage` (aide de `sonar` complétée).
+  Recommandation : 1 (juste pour un sonar de coque comme pour un poisson dont le fichier porte la position du navire ;
+  un texte nouveau).
+
+**c) Deux journaux de même nom.** `hydrobridge sonar` nomme la recette et la mosaïque d'après le nom du journal sans
+  son extension : `ligne.xtf` puis `ligne.jsf` (ou `.sl2` et `.sl3` du même écran, comme dans le set `essai_xtf_jsf` de
+  HydroSim, `hds_pro_SIMULATED.*`) donnent le même `ligne_SIMULATION.sonar.json` ; le second est refusé (« une recette
+  de ce journal existe déjà … --remplacer »). Les fichiers d'essai ont des noms distincts.
+  1. **Tel quel** (refus clair, cas rare avec de vrais appareils).
+  2. Extension dans le nom des produits quand le radical est déjà pris (`ligne.jsf_SIMULATION.sonar.json`).
+  3. Extension toujours dans le nom (change le nom des recettes existantes).
+  Recommandation : 1, puis 2 si un testeur le rencontre.

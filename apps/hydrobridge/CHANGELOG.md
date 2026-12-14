@@ -2,6 +2,15 @@
 
 ## Non publié
 
+### 2026-12-14 — XTF et JSF de HydroSim (T19g, suite locale)
+
+- Essais seulement, aucun changement du programme. Journaux XTF et JSF SIMULÉS écrits par HydroSim 0.9.6 (HS-2) avec
+  les mêmes pings que le `.sl2` du set de T14d (`tools/make_t19g_data.py`) : essai `hydrobridge_sonar_mosaic` (mêmes
+  pings que le `.sl2`, transducteur à 0,45 m, portée oblique de l'épave à −0,045 m, mosaïque à 0,60 m de celle de la
+  navigation vraie) et lecture croisée champ par champ (`sonar_sllib`). Écarts trouvés, en attente de l'auteur
+  (A-VALIDER **Q63**) : ordre du bord bâbord XTF ; recalage par la route décalé du bras de levier quand le journal
+  donne la position du capteur ; même nom de recette pour deux journaux de même nom.
+
 ### 2026-12-12 — journaux XTF et EdgeTech JSF (T19g)
 
 - `hydrobridge sonar` (recette, recalage par la route, `--mosaique`) accepte les journaux **XTF** (`.xtf`) et

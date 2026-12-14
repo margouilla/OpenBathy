@@ -31,6 +31,10 @@
 //    deux passages de sens opposés.
 // 4. Contrôle par ping (truth_sidescan.csv) : position du transducteur ; portée oblique de l'écho dans la voie
 //    latérale du journal.
+// 5. Journaux du même navire écrits par HydroSim (facultatifs, --journaux) : Humminbird et Garmin (T19f,
+//    --log-hum, --log-rsd), XTF et JSF (T19g, --journaux-xtf, --log-xtf, --log-jsf : écrivains HS-2, mêmes pings que
+//    le .sl2, échantillons comparés à ceux du .sl2 bord par bord) ; recalage, transducteur, portée oblique et
+//    mosaïque de chaque passage comparés à la vérité.
 // Les fichiers sont effacés à la fin (gardés en cas d'échec).
 
 #include "app/Lang.h"
@@ -505,14 +509,48 @@ struct Placement {  // résultat d'un passage pour une navigation
 // même session ; recalage, transducteur par ping, portée oblique et mosaïque de chaque passage comparés à la vérité
 struct FormatLog {
   std::string path;     // journal rangé (tests/hydrobridge/data)
-  const char* key;      // nom dans hydrosim_journaux_t19f.tsv
+  const char* key;      // nom dans le tableau des journaux (« # premier_ping »)
   const char* output;   // sortie HydroSim (truth_sidescan.csv)
   const char* kind;     // SonarLog::Kind()
+  std::string table;    // tableau des journaux : hydrosim_journaux_t19f.tsv ou _t19g.tsv
+  bool copyOfSl2 = false;    // T19g : XTF / JSF, recopie des pings du .sl2 de l'écran (HydroSim, HS-2)
+  bool portMirrored = false; // bord bâbord lu dans l'ordre inverse de celui de HydroSim (écart connu, A-VALIDER Q63)
+};
+
+// T19g : bord (0 bâbord, 1 tribord) de la voie latérale réunie, du nadir vers le large ; mirrored : bâbord lu à l'envers
+uint8_t SideSample(const uint8_t* d, int half, int side, int k, bool mirrored) {
+  if (side == 1) return d[half + k];
+  return mirrored ? d[k] : d[half - 1 - k];
+}
+
+// T19g : HydroSim écrit chaque échantillon du .sl2 × 257 sur 16 bits ; SonarLog le ramène à 8 bits par une échelle
+// logarithmique de référence fixe pour tout le fichier : le niveau lu doit être une fonction croissante de l'octet du
+// .sl2. Nombre d'échantillons qui contredisent cette fonction (0 : mêmes pings, même ordre des échantillons).
+struct LevelMap {
+  int level[256];
+  long long bad = 0, n = 0;
+  LevelMap() { std::fill(level, level + 256, -1); }
+  void Add(uint8_t b, uint8_t v) {
+    ++n;
+    if (level[b] < 0) level[b] = v;
+    else if (level[b] != v) ++bad;
+  }
+  long long Contradictions() const {
+    long long c = bad;
+    int last = -1;
+    for (int b = 0; b < 256; ++b) {
+      if (level[b] < 0) continue;
+      if (level[b] < last) ++c;
+      last = std::max(last, level[b]);
+    }
+    return c;
+  }
 };
 
 int TestFormat(const fs::path& sess, const fs::path& logs, const FormatLog& fl, const std::vector<Row>& journalRows,
                const std::map<std::string, double>& firstPing, const std::vector<sonar::TrackPoint>& pts,
-               const std::vector<sonar::TrackPoint>& truthPts, const double* truthLever) {
+               const std::vector<sonar::TrackPoint>& truthPts, const double* truthLever, const std::string& sl2,
+               double sl2FirstPing) {
   std::string err;
   // copie : .DAT et dossier des .SON, ou .RSD
   const fs::path src = fs::u8path(fl.path);
@@ -531,11 +569,46 @@ int TestFormat(const fs::path& sess, const fs::path& logs, const FormatLog& fl, 
   const std::string tifPath = (out / (dst.stem().u8string() + "_SIMULATION.mosaique.tif")).u8string();
   std::printf("\n== %s (%s)\n", dst.filename().u8string().c_str(), fl.kind);
 
+  // heure vraie = heure du journal + delta
+  sonar::SonarLog sl;
+  CHECK(sl.Open(log, err) && sl.BuildIndex(err) && sl.End() == sonar::LogEnd::kEnd);
+  const auto& side = sl.ChannelFrames(5);
+  CHECK(side.size() > 300);
+  const int64_t firstLogUs = sl.UtcUs(sl.Frames()[side.front()]);
+  CHECK(firstPing.count(fl.key));
+  const int64_t delta = kStartNs / 1000 + std::llround(firstPing.at(fl.key) * 1e6) - firstLogUs;
+  CHECK(delta >= 0 && delta < 1000000);
+
   const CliRun r0 = Cli({sess.u8string(), log});
   CHECK(r0.code == 0 && r0.err.empty());
+  if (fl.copyOfSl2) {
+    // T19g : positions du journal = transducteur (HydroSim : position du capteur), pas l'antenne : le recalage par la
+    // route est décalé du bras de levier le long de la route divisé par la vitesse (écart connu, A-VALIDER Q63 b).
+    // Mesuré ici, puis le décalage vrai est imposé (--decalage) pour juger le reste de la chaîne.
+    Json j0;
+    CHECK(LoadJson(recipe, j0) && j0["alignment"]["method"].str() == "track");
+    const int64_t t0 = firstLogUs + delta, t1 = sl.UtcUs(sl.Frames()[side.back()]) + delta;
+    double dist = 0;
+    for (size_t k = 1; k < truthPts.size(); ++k) {
+      if (truthPts[k - 1].tUs < t0 || truthPts[k].tUs > t1) continue;
+      double de = 0, dn = 0;
+      Local(truthPts[k - 1].lat, truthPts[k - 1].lon, truthPts[k].lat, truthPts[k].lon, de, dn);
+      dist += std::hypot(de, dn);
+    }
+    const double speed = dist / (double(t1 - t0) * 1e-6);
+    const double route = j0["alignment"]["offset_s"].num(), expected = double(delta) * 1e-6 + kLever[0] / speed;
+    std::printf("ÉCART CONNU (A-VALIDER Q63 b) : recalage par la route %+.3f s pour un décalage vrai %+.3f s ; attendu "
+                "avec la position du transducteur %+.3f s (bras de levier %+.2f m le long, %.2f m/s)\n", route,
+                double(delta) * 1e-6, expected, kLever[0], speed);
+    SOFT(std::fabs(route - expected) < 0.1);
+    char forced[32];
+    std::snprintf(forced, sizeof forced, "%.6f", double(delta) * 1e-6);
+    const CliRun rf = Cli({sess.u8string(), log, "--decalage", forced, "--remplacer"});
+    CHECK(rf.code == 0 && rf.err.empty() && rf.out.find("décalage imposé (--decalage)") != std::string::npos);
+  }
   const CliRun r = Cli({sess.u8string(), log, "--mosaique", "--levier", "-3,5;-0,4;3,7"});
   CHECK(r.code == 0 && r.err.empty() && r.out.find("recalage repris de la recette") != std::string::npos);
-  CHECK(r.out.find("AVERTISSEMENT") == std::string::npos);
+  CHECK(fl.copyOfSl2 || r.out.find("AVERTISSEMENT") == std::string::npos);
   Json j;
   CHECK(LoadJson(recipe, j) && j.has("mosaic"));
   CHECK(j["log"]["format"].str() == fl.kind && j["log"]["sha256"].str() == logSha);
@@ -551,14 +624,7 @@ int TestFormat(const fs::path& sess, const fs::path& logs, const FormatLog& fl, 
               mo["height"].integer(), mo["pixel_m"].num(), mo["placed"].integer(), mo["pings"].integer());
   CHECK(mo["nav_missing"].integer() == 0 && mo["placed"].integer() > 300);
 
-  // ---- recalage comparé à la vérité : heure vraie = heure du journal + delta
-  sonar::SonarLog sl;
-  CHECK(sl.Open(log, err) && sl.BuildIndex(err) && sl.End() == sonar::LogEnd::kEnd);
-  const auto& side = sl.ChannelFrames(5);
-  CHECK(side.size() > 300);
-  const int64_t firstLogUs = sl.UtcUs(sl.Frames()[side.front()]);
-  CHECK(firstPing.count(fl.key));
-  const int64_t delta = kStartNs / 1000 + std::llround(firstPing.at(fl.key) * 1e6) - firstLogUs;
+  // ---- recalage comparé à la vérité
   const sonar::TimeAlignResult align = AlignOf(j);
   CHECK(align.hbNavigation);
   double worst = 0;
@@ -568,8 +634,55 @@ int TestFormat(const fs::path& sess, const fs::path& logs, const FormatLog& fl, 
   }
   std::printf("Heure vraie = heure du journal %+.3f s ; recalage : écart maximal à l'heure vraie %.4f s (u95 %.4f s)\n",
               double(delta) * 1e-6, worst, j["alignment"]["u95_s"].num());
-  CHECK(delta >= 0 && delta < 1000000);
   SOFT(worst < 0.05);
+
+  // ---- T19g : mêmes pings que le .sl2 de l'écran (HydroSim recopie l'imagerie latérale) ; ordre des échantillons de
+  // chaque bord comparé à celui du .sl2 (du nadir vers le large), bâbord dans les deux sens
+  if (fl.copyOfSl2) {
+    sonar::SonarLog ref;
+    CHECK(ref.Open(sl2, err) && ref.BuildIndex(err));
+    const auto& rs = ref.ChannelFrames(5);
+    CHECK(!rs.empty());
+    const int64_t refDelta = kStartNs / 1000 + std::llround(sl2FirstPing * 1e6) - ref.UtcUs(ref.Frames()[rs.front()]);
+    LevelMap port[2], stbd;  // port[0] : ordre de HydroSim, port[1] : inversé
+    size_t paired = 0;
+    size_t q = 0;
+    for (uint32_t k : side) {
+      const sonar::SonarFrame& fr = sl.Frames()[k];
+      const int64_t t = sl.UtcUs(fr) + delta;
+      while (q + 1 < rs.size() && std::llabs(ref.UtcUs(ref.Frames()[rs[q + 1]]) + refDelta - t) <=
+                                      std::llabs(ref.UtcUs(ref.Frames()[rs[q]]) + refDelta - t))
+        ++q;
+      const sonar::SonarFrame& rf = ref.Frames()[rs[q]];
+      CHECK(std::llabs(ref.UtcUs(rf) + refDelta - t) <= 15000);  // XTF : heure au centième de seconde
+      CHECK(fr.samples == rf.samples && fr.samples % 2 == 0);
+      const uint8_t* a = ref.Samples(rf);
+      CHECK(a);
+      std::vector<uint8_t> av(a, a + rf.samples);
+      const uint8_t* b = sl.Samples(fr);
+      CHECK(b);
+      const int half = int(fr.samples / 2);
+      for (int j = 0; j < half; ++j) {
+        const uint8_t r0 = SideSample(av.data(), half, 0, j, false);
+        port[0].Add(r0, SideSample(b, half, 0, j, false));
+        port[1].Add(r0, SideSample(b, half, 0, j, true));
+        stbd.Add(SideSample(av.data(), half, 1, j, false), SideSample(b, half, 1, j, false));
+      }
+      ++paired;
+    }
+    const long long p0 = port[0].Contradictions(), p1 = port[1].Contradictions(), s0 = stbd.Contradictions();
+    std::printf("Mêmes pings que le .sl2 : %zu pings appariés ; échantillons contredisant « niveau = fonction croissante "
+                "de l'octet du .sl2 » : tribord %lld / %lld, bâbord dans l'ordre de HydroSim %lld, inversé %lld ; "
+                "référence des niveaux %d\n", paired, s0, stbd.n, p0, p1, sl.LevelOffset());
+    CHECK(paired == side.size() && s0 == 0);
+    if (fl.portMirrored) {
+      CHECK(p1 == 0 && p0 > 0);
+      std::printf("ÉCART CONNU (A-VALIDER Q63) : bâbord %s lu dans l'ordre inverse de celui de HydroSim (HydroSim : du "
+                  "nadir vers le large ; SonarLog : du large vers le nadir)\n", fl.kind);
+    } else {
+      CHECK(p0 == 0);
+    }
+  }
 
   // ---- échos des cibles du journal (vérité)
   std::vector<Echo> echoes;
@@ -635,7 +748,7 @@ int TestFormat(const fs::path& sess, const fs::path& logs, const FormatLog& fl, 
     // profil du bord lissé sur 0,2 m (pas de 2 cm des Humminbird : le chatoiement d'un échantillon seul ne compte
     // pas) ; premier point au-dessus de la moitié du maximum autour de l'écho attendu
     const int w = std::max(1, int(std::lround(0.2 / dr)));
-    const auto raw = [&](int k) { return int(e.side == "port" ? d[ns - 1 - k] : d[ns + k]); };
+    const auto raw = [&](int k) { return int(SideSample(d, ns, e.side == "port" ? 0 : 1, k, fl.portMirrored)); };
     const auto at = [&](int k) {
       int sum = 0, n = 0;
       for (int q = k; q < k + w && q < ns; ++q, ++n) sum += raw(q);
@@ -645,8 +758,11 @@ int TestFormat(const fs::path& sess, const fs::path& logs, const FormatLog& fl, 
     double mx = 0;
     int first = -1;
     for (int k = j0; k <= j1; ++k) mx = std::max(mx, at(k));
+    // moitié de l'amplitude : octet / 2 ; XTF et JSF de HydroSim (16 bits ramenés à 8 bits, échelle logarithmique de
+    // 16 niveaux par 6 dB) : maximum − 16 niveaux
+    const double half = fl.copyOfSl2 ? mx - 16.0 : mx / 2;
     for (int k = j0; k <= j1 && first < 0; ++k)
-      if (at(k) >= mx / 2) first = k;
+      if (at(k) >= half) first = k;
     if (first >= 0) {
       const double er = (first + 0.5 * w) * dr - e.sMin;
       (e.target == "epave_A" ? wreckErr : rockErr).push_back(er);
@@ -760,7 +876,7 @@ int TestFormat(const fs::path& sess, const fs::path& logs, const FormatLog& fl, 
 
 int Test(const fs::path& base, const std::string& capturePath, const std::string& navPath,
          const std::string& targetsPath, const std::string& lateralPath, const std::string& logPath,
-         const std::string& journauxPath, const std::vector<FormatLog>& formats) {
+         const std::vector<FormatLog>& formats) {
   std::vector<Line> capture;
   CHECK(LoadCapture(capturePath, capture));
   std::vector<Row> navRows, targetRows, echoRows;
@@ -1280,11 +1396,14 @@ int Test(const fs::path& base, const std::string& capturePath, const std::string
 
   // ---- journaux Humminbird et Garmin (T19f)
   if (!formats.empty()) {
-    std::vector<Row> journalRows;
-    std::map<std::string, double> firstPings;
-    CHECK(LoadTable(journauxPath, journalRows, &firstPings));
-    for (const FormatLog& fl : formats)
-      if (TestFormat(sess, logs, fl, journalRows, firstPings, pts, truthPts, kTruthLever)) return 1;
+    for (const FormatLog& fl : formats) {
+      std::vector<Row> journalRows;
+      std::map<std::string, double> firstPings;
+      CHECK(LoadTable(fl.table, journalRows, &firstPings));
+      if (TestFormat(sess, logs, fl, journalRows, firstPings, pts, truthPts, kTruthLever, log,
+                     firstPing["hds_t14d.sl2"]))
+        return 1;
+    }
   }
 
   // ---- ni le journal ni le brut ne sont modifiés
@@ -1295,7 +1414,7 @@ int Test(const fs::path& base, const std::string& capturePath, const std::string
 }
 
 int Run(const std::vector<std::string>& args) {
-  std::string dir, capture, nav, cibles, lateral, logPath, journaux, logHum, logRsd;
+  std::string dir, capture, nav, cibles, lateral, logPath, journaux, logHum, logRsd, journauxXtf, logXtf, logJsf;
   for (size_t i = 1; i + 1 < args.size(); i += 2) {
     if (args[i] == "--dir") dir = args[i + 1];
     else if (args[i] == "--capture") capture = args[i + 1];
@@ -1306,13 +1425,22 @@ int Run(const std::vector<std::string>& args) {
     else if (args[i] == "--journaux") journaux = args[i + 1];
     else if (args[i] == "--log-hum") logHum = args[i + 1];
     else if (args[i] == "--log-rsd") logRsd = args[i + 1];
+    else if (args[i] == "--journaux-xtf") journauxXtf = args[i + 1];
+    else if (args[i] == "--log-xtf") logXtf = args[i + 1];
+    else if (args[i] == "--log-jsf") logJsf = args[i + 1];
   }
-  std::vector<FormatLog> formats;  // T19f, facultatif : --journaux et un journal au moins
-  if (!journaux.empty() && !logHum.empty()) formats.push_back({logHum, "hum_t19f.DAT", "hds_hum", "Humminbird"});
-  if (!journaux.empty() && !logRsd.empty()) formats.push_back({logRsd, "rsd_t19f.RSD", "hds_rsd", "RSD"});
+  std::vector<FormatLog> formats;  // T19f, T19g : facultatifs (tableau des journaux et un journal au moins)
+  if (!journaux.empty() && !logHum.empty())
+    formats.push_back({logHum, "hum_t19f.DAT", "hds_hum", "Humminbird", journaux});
+  if (!journaux.empty() && !logRsd.empty()) formats.push_back({logRsd, "rsd_t19f.RSD", "hds_rsd", "RSD", journaux});
+  // XTF : bâbord rangé du large vers le nadir par SonarLog, du nadir vers le large par HydroSim (A-VALIDER Q63)
+  if (!journauxXtf.empty() && !logXtf.empty())
+    formats.push_back({logXtf, "hds_t19g_xtf_SIMULATED.xtf", "hds_sl2", "XTF", journauxXtf, true, true});
+  if (!journauxXtf.empty() && !logJsf.empty())
+    formats.push_back({logJsf, "hds_t19g_jsf_SIMULATED.jsf", "hds_sl2", "JSF", journauxXtf, true, false});
   if (dir.empty() || capture.empty() || nav.empty() || cibles.empty() || lateral.empty() || logPath.empty()) {
     std::printf("usage : test_sonar_mosaic --dir <d> --capture <c> --nav <v> --cibles <c> --lateral <l> --log <j> "
-                "[--journaux <t> --log-hum <.DAT> --log-rsd <.RSD>]\n");
+                "[--journaux <t> --log-hum <.DAT> --log-rsd <.RSD>] [--journaux-xtf <t> --log-xtf <.xtf> --log-jsf <.jsf>]\n");
     return 2;
   }
   bathycore::util::SetTranslator(&app::Translate);
@@ -1320,7 +1448,7 @@ int Run(const std::vector<std::string>& args) {
   std::error_code ec;
   fs::remove_all(base, ec);
   fs::create_directories(base);
-  const int r = Test(base, capture, nav, cibles, lateral, logPath, journaux, formats);
+  const int r = Test(base, capture, nav, cibles, lateral, logPath, formats);
   if (r == 0) {
     fs::remove_all(base, ec);
     std::printf("Tous les essais de la mosaïque réussis\n");

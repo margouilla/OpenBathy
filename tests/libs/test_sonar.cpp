@@ -220,6 +220,7 @@ int Dump(const std::string& path) {
   }
   std::printf("fin\t%s\t%s\n", EndName(log.End()), log.EndDetail().c_str());
   for (const auto& n : log.Notes()) std::printf("note\t%s\n", n.c_str());
+  std::printf("niveaux\t%d\n", log.LevelOffset());  // T19g : référence des niveaux 8 bits (XTF, JSF)
   return 0;
 }
 

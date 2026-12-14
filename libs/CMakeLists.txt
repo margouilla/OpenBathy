@@ -258,8 +258,8 @@ if(OPENBATHY_LIBS_TESTS)
   add_executable(test_geo ${_t}/test_geo.cpp)
   target_link_libraries(test_geo PRIVATE bathycore::geo)
   add_test(NAME geo COMMAND test_geo --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_geo)
-  # lecteur SonarLog comparé trame par trame à sllib (T14b) et aux lecteurs Humminbird / Garmin de HydroSim
-  # (T19f) : avec le Python de HydroSim (qui a sllib), dossier
+  # lecteur SonarLog comparé trame par trame à sllib (T14b) et aux lecteurs Humminbird / Garmin (T19f), XTF / JSF
+  # (T19g) de HydroSim : avec le Python de HydroSim (qui a sllib), dossier
   # voisin du dépôt ou OPENBATHY_HYDROSIM ; HydroSim importé, jamais modifié ; essai absent sans HydroSim (CI)
   set(OPENBATHY_HYDROSIM "" CACHE PATH "Dossier de HydroSim (essai sonar_sllib, facultatif)")
   set(_hs "${OPENBATHY_HYDROSIM}")
@@ -284,7 +284,9 @@ if(OPENBATHY_LIBS_TESTS)
               --hydrosim ${_hs} --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_sonar_sllib
               ${_t}/data/sonar/simule_hds_pro.sl2 ${_t}/data/sonar/simule_elite.sl2
               ${OPENBATHY_ROOT}/tests/hydrobridge/data/simule_hum_t19f.DAT
-              ${OPENBATHY_ROOT}/tests/hydrobridge/data/simule_rsd_t19f.RSD)
+              ${OPENBATHY_ROOT}/tests/hydrobridge/data/simule_rsd_t19f.RSD
+              ${OPENBATHY_ROOT}/tests/hydrobridge/data/simule_hds_t19g_xtf_SIMULATED.xtf
+              ${OPENBATHY_ROOT}/tests/hydrobridge/data/simule_hds_t19g_jsf_SIMULATED.jsf)
   else()
     message(STATUS "HydroSim (Python avec sllib) introuvable : essai « sonar_sllib » non lancé")
   endif()

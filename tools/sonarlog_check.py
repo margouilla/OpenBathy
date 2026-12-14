@@ -15,14 +15,17 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Compare, trame par trame, le lecteur SonarLog de libs/sonar (via « test_sonar --dump ») à sllib, le lecteur
 Python installé avec HydroSim (celui de « hydrosim sonarlog ») ; T19f : journaux Humminbird (.DAT) et Garmin (.RSD)
-comparés champ par champ aux lecteurs de HydroSim (read_humminbird, read_rsd ; encoders/sonarlogs.py).
+comparés champ par champ aux lecteurs de HydroSim (read_humminbird, read_rsd ; encoders/sonarlogs.py) ; T19g : journaux
+XTF et EdgeTech JSF comparés champ par champ à read_xtf et read_jsf (encoders/sidescanlogs.py, HydroSim 0.9.6 ou plus).
 
   sonarlog_check.py --exe <test_sonar> [--hydrosim <dossier HydroSim>] [--dir <dossier temporaire>] [journal…]
 
 - Journaux donnés en argument (par exemple tests/libs/data/sonar/*.sl2, SIMULÉS) ;
 - avec --hydrosim : journaux SIMULÉS écrits en plus par les encodeurs de HydroSim (importés, jamais modifiés) :
   .sl2 profil HDS (version 0), .sl2 profil Elite (version 1), .sl3, et une copie tronquée de chacun ; T19f :
-  Humminbird 9xx, Helix, Solix, Onix et Garmin .RSD (tools/make_t19f_data.py, write_gen).
+  Humminbird 9xx, Helix, Solix, Onix et Garmin .RSD (tools/make_t19f_data.py, write_gen) ; T19g : un XTF et un JSF
+  de pings synthétiques (champs facultatifs absents un ping sur trois, bords différents), si HydroSim a les écrivains
+  XTF et JSF (HS-2).
 
 Lancer avec le Python de HydroSim (qui a sllib), par exemple :
   & D:\\Bathymetry\\Projets\\HydroSim\\.venv\\Scripts\\python.exe -I -B tools\\sonarlog_check.py `
@@ -38,6 +41,10 @@ connus de sllib, contrôlés autrement :
   l'octet +53 lu ici ; date (+60) lue ici aussi (absente de sllib) ;
 - trame coupée en fin de fichier : sllib la rend avec des échantillons incomplets, SonarLog la marque
   « tronquée » (même entête, pas d'échantillons).
+XTF et JSF (T19g) : échantillons de 16 bits ramenés à 8 bits par SonarLog (16·log2 A − 16 N + référence, bornés à
+1..255) ; niveaux et référence (99,5e centile des 200 premiers enregistrements latéraux à 240) recalculés ici, référence
+comparée à la ligne « niveaux » de --dump. Écart connu (A-VALIDER Q63) : SonarLog lit le bord bâbord XTF du large vers
+le nadir, HydroSim l'écrit du nadir vers le large ; l'empreinte est comparée dans l'ordre de SonarLog et l'écart affiché.
 """
 
 from __future__ import annotations
@@ -86,6 +93,8 @@ def dump(exe: str, path: str):
                 head["end_detail"] = p[2] if len(p) > 2 else ""
         elif p[0] == "note" and head is not None:
             head["notes"].append(p[1])
+        elif p[0] == "niveaux" and head is not None:
+            head["level_ref"] = int(p[1])
         elif p[0] == "erreur":
             raise SystemExit("{} : {}".format(path, p[1]))
     if head is None or end is None:
@@ -346,6 +355,225 @@ def compare_rsd(exe: str, path: str, hydrosim: str) -> int:
     return 0
 
 
+# ---- T19g : XTF et EdgeTech JSF (lecteurs read_xtf, read_jsf de HydroSim, encoders/sidescanlogs.py)
+LEVEL_TARGET = 240      # libs/sonar : niveau du 99,5e centile (référence automatique)
+CALIB_RECORDS = 200     # enregistrements latéraux lus pour la référence
+
+
+def level16(a: int) -> int:
+    """round(16·log2 a), arrondi « au plus loin de zéro » comme std::lround (a > 0)."""
+    return int(math.floor(16.0 * math.log2(a) + 0.5))
+
+
+def level_reference(records) -> int:
+    """Référence des niveaux : records = suite de (échantillons u16, N) des premiers enregistrements latéraux."""
+    hist = {}
+    for samples, weight in records[:CALIB_RECORDS]:
+        for a in samples:
+            if a:
+                v = level16(a) - 16 * weight
+                hist[v] = hist.get(v, 0) + 1
+    total = sum(hist.values())
+    if not total:
+        return 0
+    want = (total * 995 + 999) // 1000
+    c = 0
+    for v in sorted(hist):
+        c += hist[v]
+        if c >= want:
+            return LEVEL_TARGET - v
+    return LEVEL_TARGET - max(hist)
+
+
+def levels(samples, weight: int, ref: int) -> bytes:
+    return bytes(0 if a == 0 else max(1, min(255, level16(a) - 16 * weight + ref)) for a in samples)
+
+
+def side_sha(port_near_far: bytes, stbd_near_far: bytes) -> str:
+    """Voie latérale réunie de SonarLog : bâbord du large vers le nadir, puis tribord du nadir vers le large."""
+    half = max(len(port_near_far), len(stbd_near_far))
+    comp = bytearray(2 * half)
+    comp[half - len(port_near_far):half] = bytes(reversed(port_near_far))
+    comp[half:half + len(stbd_near_far)] = stbd_near_far
+    return hashlib.sha256(bytes(comp)).hexdigest()
+
+
+def report(name: str, errors, ok_text: str) -> int:
+    if errors:
+        print("ÉCHEC {} :".format(name))
+        for e in errors:
+            print("  " + e)
+        return 1
+    print("{} : {}".format(name, ok_text))
+    return 0
+
+
+def compare_xtf(exe: str, path: str, hydrosim: str) -> int:
+    """SonarLog (C++) contre read_xtf de HydroSim : un ping latéral (voies 0 bâbord, 1 tribord) par paquet sonar."""
+    sys.path.insert(0, hydrosim)
+    from hydrosim.encoders.sidescanlogs import read_xtf  # noqa: PLC0415
+    head, mine, end = dump(exe, path)
+    hdr, notes, ref = read_xtf(path)
+    errors = []
+
+    def err(i, what, a, b):
+        if len(errors) < 20:
+            errors.append("ping {} : {} {} (SonarLog) / {} (HydroSim)".format(i, what, a, b))
+
+    if head["kind"] != "XTF" or head["version"] != hdr["format"] or end != "fin":
+        err("-", "entête, fin", (head["kind"], head["version"], end), ("XTF", hdr["format"], "fin"))
+    kinds = [c["type"] for c in hdr["chans"]]
+    if kinds[:2] != [1, 2]:
+        err("-", "voies (1 bâbord, 2 tribord attendues)", kinds, "")
+    if ref and head["start"] != int(ref[0]["time"].timestamp()):
+        err("-", "date de départ", head["start"], int(ref[0]["time"].timestamp()))
+    if len(mine) != len(ref):
+        err("-", "nombre de pings", len(mine), len(ref))
+    level_ref = level_reference([(c["samples"], 0) for r in ref for c in r["chans"]])
+    if head.get("level_ref") != level_ref:
+        err("-", "référence des niveaux", head.get("level_ref"), level_ref)
+    inverse = 0
+    for i, (m, r) in enumerate(zip(mine, ref)):
+        port, stbd = r["chans"][0], r["chans"][1]
+        if (int(m["channel"]), int(m["index"]), m["split"]) != (5, i, "1"):
+            err(i, "voie, n°, bords séparés", (m["channel"], m["index"], m["split"]), (5, i, "1"))
+        if int(m["utc_us"]) != int(round(r["time"].timestamp() * 1e6)):
+            err(i, "heure (µs)", m["utc_us"], r["time"].isoformat())
+        if not (_close(float(m["lat"]), r["sensor_lat"], 1e-7) and _close(float(m["lon"]), r["sensor_lon"], 1e-7)):
+            err(i, "position du capteur", (m["lat"], m["lon"]), (r["sensor_lat"], r["sensor_lon"]))
+        if not _close(f32(m["heading"]), math.radians(r["heading"]), 1e-6):
+            err(i, "cap du capteur", m["heading"], r["heading"])
+        if r["sensor_speed_kn"] > 0 and not same_f32(f32(m["gps_speed"]), r["sensor_speed_kn"]):
+            err(i, "vitesse du capteur", m["gps_speed"], r["sensor_speed_kn"])
+        if r["water_temp_c"] != 0 and not same_f32(f32(m["temp"]), r["water_temp_c"]):
+            err(i, "température", m["temp"], r["water_temp_c"])
+        if not _close(float(m["depth_m"]), r["altitude"], 1e-5):
+            err(i, "hauteur au-dessus du fond", m["depth_m"], r["altitude"])
+        lo = f32(m["lower"]) * 0.3048
+        if not _close(lo, port["slant_range"], 1e-4) or f32(m["upper"]) != -f32(m["lower"]):
+            err(i, "portée", (m["upper"], m["lower"]), port["slant_range"])
+        khz = hdr["chans"][0]["frequency"]
+        if int(m["freq_hz"]) != int(round(khz * 1000.0)):
+            err(i, "fréquence", m["freq_hz"], khz)
+        if (int(m["side0"]), int(m["side1"]), int(m["samples"])) != (port["n"], stbd["n"], 2 * max(port["n"], stbd["n"])):
+            err(i, "tailles", (m["side0"], m["side1"], m["samples"]), (port["n"], stbd["n"]))
+        lp, ls = levels(port["samples"], 0, level_ref), levels(stbd["samples"], 0, level_ref)
+        # SonarLog : bâbord rangé du large vers le nadir (hypothèse) ; HydroSim : du nadir vers le large (Q63)
+        if m["sha"] != side_sha(bytes(reversed(lp)), ls):
+            err(i, "échantillons", m["sha"][:16], side_sha(bytes(reversed(lp)), ls)[:16])
+        if m["sha"] != side_sha(lp, ls):
+            inverse += 1
+    text = "{} pings identiques à read_xtf (heure, position et cap du capteur, vitesse, température, hauteur, portée, " \
+           "fréquence, échantillons ; référence des niveaux {}), {} note(s) sautée(s), fin : {}".format(
+               len(mine), level_ref, len(notes), end)
+    if inverse:
+        text += "\n  ÉCART CONNU (A-VALIDER Q63) : bord bâbord de {} ping(s) lu dans l'ordre inverse de HydroSim".format(
+            inverse)
+    return report(os.path.basename(path), errors, text)
+
+
+def compare_jsf(exe: str, path: str, hydrosim: str) -> int:
+    """SonarLog (C++) contre read_jsf de HydroSim : messages 80 du sous-système 20 appariés par n° de ping."""
+    sys.path.insert(0, hydrosim)
+    from hydrosim.encoders.sidescanlogs import read_jsf  # noqa: PLC0415
+    head, mine, end = dump(exe, path)
+    msgs = read_jsf(path)
+    errors = []
+
+    def err(i, what, a, b):
+        if len(errors) < 20:
+            errors.append("ping {} : {} {} (SonarLog) / {} (HydroSim)".format(i, what, a, b))
+
+    if head["kind"] != "JSF" or end != "fin":
+        err("-", "entête, fin", (head["kind"], end), ("JSF", "fin"))
+    pings = {}
+    order = []
+    for msg in msgs:
+        if msg["subsystem"] != 20 or msg["channel"] not in (0, 1):
+            err("-", "message inattendu", (msg["subsystem"], msg["channel"]), "sous-système 20, voies 0 et 1")
+            continue
+        if msg["ping_number"] not in pings:
+            order.append(msg["ping_number"])
+        pings.setdefault(msg["ping_number"], {})[msg["channel"]] = msg
+    if len(mine) != len(order):
+        err("-", "nombre de pings", len(mine), len(order))
+    level_ref = level_reference([(m["samples"], m["weight"]) for m in msgs])
+    if head.get("level_ref") != level_ref:
+        err("-", "référence des niveaux", head.get("level_ref"), level_ref)
+    for i, (m, num) in enumerate(zip(mine, order)):
+        port, stbd = pings[num].get(0), pings[num].get(1)
+        if port is None or stbd is None:
+            err(i, "bord absent", num, "")
+            continue
+        r = port
+        if (int(m["channel"]), int(m["index"]), m["split"]) != (5, i, "1"):
+            err(i, "voie, n°, bords séparés", (m["channel"], m["index"], m["split"]), (5, i, "1"))
+        if int(m["utc_us"]) != int(round(r["unix"] * 1000.0)) * 1000:
+            err(i, "heure (µs)", m["utc_us"], r["unix"])
+        if r["validity"] & 1:
+            if not (_close(float(m["lat"]), r["lat"], 1e-7) and _close(float(m["lon"]), r["lon"], 1e-7)):
+                err(i, "position", (m["lat"], m["lon"]), (r["lat"], r["lon"]))
+        elif int(m["flags"]) & 0x0010:
+            err(i, "position sans drapeau de validité", (m["lat"], m["lon"]), "-")
+        if r["validity"] & 8 and not _close(f32(m["heading"]), math.radians(r["heading_deg"]), 1e-6):
+            err(i, "cap", m["heading"], r["heading_deg"])
+        if r["validity"] & 2 and not _close(f32(m["cog"]), math.radians(r["course_deg"]), 1e-6):
+            err(i, "route", m["cog"], r["course_deg"])
+        if r["validity"] & 4 and not _close(f32(m["gps_speed"]), r["speed_kn"], 1e-5):
+            err(i, "vitesse", m["gps_speed"], r["speed_kn"])
+        if r["validity"] & 64 and not _close(float(m["depth_m"]), r["altitude_m"], 1e-5):
+            err(i, "hauteur au-dessus du fond", m["depth_m"], r["altitude_m"])
+        rng_m = r["n"] * r["interval_ns"] * 1e-9 * r["sound_speed"] / 2.0
+        if not _close(f32(m["lower"]) * 0.3048, rng_m, 1e-4) or f32(m["upper"]) != -f32(m["lower"]):
+            err(i, "portée", (m["upper"], m["lower"]), rng_m)
+        if int(m["freq_hz"]) != r["start_freq_hz"]:
+            err(i, "fréquence", m["freq_hz"], r["start_freq_hz"])
+        if (int(m["side0"]), int(m["side1"])) != (port["n"], stbd["n"]):
+            err(i, "tailles", (m["side0"], m["side1"]), (port["n"], stbd["n"]))
+        want = side_sha(levels(port["samples"], port["weight"], level_ref),
+                        levels(stbd["samples"], stbd["weight"], level_ref))
+        if m["sha"] != want:
+            err(i, "échantillons", m["sha"][:16], want[:16])
+    return report(os.path.basename(path), errors, "{} pings ({} messages 80) identiques à read_jsf (heure, position, cap, "
+                  "route, vitesse, hauteur, portée, fréquence, échantillons ; référence des niveaux {}), fin : {}".format(
+                      len(mine), len(msgs), level_ref, end))
+
+
+def write_xtf_jsf(hydrosim: str, out_dir: str) -> list:
+    """T19g : un XTF et un JSF SIMULÉS de pings synthétiques écrits par les encodeurs de HydroSim (HS-2) ; champs
+    facultatifs absents un ping sur trois ; bords différents (l'ordre des échantillons compte)."""
+    sys.path.insert(0, hydrosim)
+    try:
+        from hydrosim.encoders.sidescanlogs import JsfLog, SidePing, XtfLog  # noqa: PLC0415
+    except ImportError:
+        print("HydroSim sans écrivains XTF / JSF (HS-2, 0.9.6 ou plus) : journaux XTF et JSF synthétiques non écrits")
+        return []
+    rng = random.Random(2026)
+    pings = []
+    for k in range(40):
+        opt = k % 3 != 0
+        port = bytes(min(255, int(30 + 200 * math.exp(-j / 60.0) + rng.randint(0, 20))) for j in range(256))
+        stbd = bytes(0 if j < 8 else min(255, int(20 + 2 * (j % 50) + rng.randint(0, 10))) for j in range(256))
+        pings.append(SidePing(
+            unix=1795687200.0 + 0.2 * k + 0.0371, ping_number=1000 + k, time_ms=200 * k, freq_khz=455.0,
+            range_m=40.0, sound_speed_mps=1500.0, port=port, stbd=stbd, sensor_lat=48.3801 + k * 1e-5,
+            sensor_lon=-4.4923 + k * 2e-5, sensor_depth_m=0.9, altitude_m=12.0 + 0.1 * k, heading_deg=87.0 + 0.5 * k,
+            roll_deg=1.5, pitch_deg=-0.5, heave_m=0.1, ship_lat=48.38 if opt else None, ship_lon=-4.49 if opt else None,
+            sog_kn=6.0 + 0.01 * k if opt else None, cog_deg=86.0 + 0.4 * k if opt else None,
+            water_temp_c=13.9 if opt else None))
+    paths = []
+    for name, make in (("simule_gen_SIMULATED.xtf", lambda fh, p: XtfLog(fh, p)),
+                       ("simule_gen_SIMULATED.jsf", lambda fh, p: JsfLog(fh))):
+        path = os.path.join(out_dir, name)
+        with open(path, "wb") as fh:
+            w = make(fh, path)
+            for p in pings:
+                w.write(p)
+            w.close()
+        paths.append(path)
+    return paths
+
+
 def generate(hydrosim: str, out_dir: str):
     """Journaux SIMULÉS écrits par les encodeurs de HydroSim (pings synthétiques), et leurs copies tronquées."""
     sys.path.insert(0, hydrosim)
@@ -385,6 +613,7 @@ def generate(hydrosim: str, out_dir: str):
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import make_t19f_data  # noqa: PLC0415
     paths += make_t19f_data.write_gen(hydrosim, out_dir)
+    paths += write_xtf_jsf(hydrosim, out_dir)
     return paths
 
 
@@ -393,7 +622,8 @@ def main() -> int:
     ap.add_argument("--exe", required=True, help="essai test_sonar (mode --dump)")
     ap.add_argument("--hydrosim", help="dossier de HydroSim : journaux écrits en plus par ses encodeurs")
     ap.add_argument("--dir", help="dossier temporaire des journaux écrits (effacé si tout a réussi)")
-    ap.add_argument("logs", nargs="*", help="journaux .sl2 / .sl3 ; T19f : .DAT (Humminbird), .RSD (Garmin)")
+    ap.add_argument("logs", nargs="*", help="journaux .sl2 / .sl3 ; T19f : .DAT (Humminbird), .RSD (Garmin) ; "
+                                            "T19g : .xtf, .jsf")
     a = ap.parse_args()
     try:
         import sllib  # noqa: F401, PLC0415
@@ -412,13 +642,17 @@ def main() -> int:
         return 2
     def one(p):
         ext = os.path.splitext(p)[1].lower()
-        if ext in (".dat", ".rsd") and not a.hydrosim:
+        if ext in (".dat", ".rsd", ".xtf", ".jsf") and not a.hydrosim:
             print("{} : --hydrosim nécessaire (lecteurs de HydroSim)".format(os.path.basename(p)))
             return 1
         if ext == ".dat":
             return compare_humminbird(a.exe, p, a.hydrosim)
         if ext == ".rsd":
             return compare_rsd(a.exe, p, a.hydrosim)
+        if ext == ".xtf":
+            return compare_xtf(a.exe, p, a.hydrosim)
+        if ext == ".jsf":
+            return compare_jsf(a.exe, p, a.hydrosim)
         return compare(a.exe, p)
 
     bad = sum(one(p) for p in logs)

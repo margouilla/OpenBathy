@@ -395,7 +395,8 @@ if(HB_BUILD_TESTS)
     --capture ${_hb_d}/hydrosim_n2k_t14c.tsv --nav ${_hb_d}/hydrosim_nav_t14c.tsv
     --log-nmea ${_hb_d}/simule_ecran_nmea.sl2 --log-seul ${_hb_d}/simule_ecran_seul.sl2)
   set_tests_properties(hydrobridge_sonar PROPERTIES TIMEOUT 300)
-  # mosaïque du sonar latéral avec la navigation de HydroBridge (T14d) : set aux cibles de HydroSim, réduit
+  # mosaïque du sonar latéral avec la navigation de HydroBridge (T14d) : set aux cibles de HydroSim, réduit ; journaux
+  # Humminbird et Garmin (T19f), XTF et JSF (T19g, écrivains HS-2 de HydroSim) du même navire
   add_executable(test_sonar_mosaic ${OPENBATHY_ROOT}/tests/hydrobridge/test_sonar_mosaic.cpp)
   target_link_libraries(test_sonar_mosaic PRIVATE hb_cli)
   add_test(NAME hydrobridge_sonar_mosaic COMMAND test_sonar_mosaic --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_sonar_mosaic
@@ -403,7 +404,9 @@ if(HB_BUILD_TESTS)
     --cibles ${_hb_d}/hydrosim_cibles_t14d.tsv --lateral ${_hb_d}/hydrosim_lateral_t14d.tsv
     --log ${_hb_d}/simule_hds_t14d.sl2
     --journaux ${_hb_d}/hydrosim_journaux_t19f.tsv --log-hum ${_hb_d}/simule_hum_t19f.DAT
-    --log-rsd ${_hb_d}/simule_rsd_t19f.RSD)
+    --log-rsd ${_hb_d}/simule_rsd_t19f.RSD
+    --journaux-xtf ${_hb_d}/hydrosim_journaux_t19g.tsv --log-xtf ${_hb_d}/simule_hds_t19g_xtf_SIMULATED.xtf
+    --log-jsf ${_hb_d}/simule_hds_t19g_jsf_SIMULATED.jsf)
   set_tests_properties(hydrobridge_sonar_mosaic PROPERTIES TIMEOUT 600)
   # mosaïque servie en tuiles à BathyView (T14e) : rejeu servi, client du direct de libs/c2, tuiles comparées au
   # GeoTIFF relu et découpé par libs/geo, fetch d'une emprise, resume.tiles, débit
