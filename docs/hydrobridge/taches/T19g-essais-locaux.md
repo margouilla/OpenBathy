@@ -106,6 +106,13 @@ validité 0x0000, unités 0, coordonnées, cap, route, vitesse et altitude **tou
 types (40, 182, 426, 428, 1065, 2043) non lus. Le fichier **n'a pas de navigation** : rien à corriger dans le lecteur.
 Mosaïque impossible avec ce seul fichier (message « Journal sans position GPS »), échogramme possible.
 
+JSF réel avec navigation (2026-12-16) : EdgeTech 6205 (données d'exemple de SonarWiz, 4 fichiers) : lecture jusqu'au
+bout, positions, cap, vitesse, hauteur valides (validité 0x40EF), 520 et 1 610 kHz. Contrôle de la colonne d'eau sans
+conclusion (6 m d'eau pour 75 m de portée) : sens du bâbord à juger dans BathyView.
+
+Sortie filtrée par `Select-String` (accents abîmés) : PowerShell relit la sortie d'un programme dans le codage de la
+console ; avant le filtre : `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8`.
+
 ### B2. XTF : contrôle croisé avec pyxtf (MIT, installé à part, jamais copié dans le dépôt)
 
 ```powershell
