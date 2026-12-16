@@ -109,6 +109,8 @@ Mosaïque impossible avec ce seul fichier (message « Journal sans position GPS 
 JSF réel avec navigation (2026-12-16) : EdgeTech 6205 (données d'exemple de SonarWiz, 4 fichiers) : lecture jusqu'au
 bout, positions, cap, vitesse, hauteur valides (validité 0x40EF), 520 et 1 610 kHz. Contrôle de la colonne d'eau sans
 conclusion (6 m d'eau pour 75 m de portée) : sens du bâbord à juger dans BathyView.
+Jugé dans BathyView le même jour : lignes raccordées (rides de sable continues), ombres des objets du côté opposé
+à la route, des deux côtés : **bon sens, lecteur JSF validé**.
 
 Sortie filtrée par `Select-String` (accents abîmés) : PowerShell relit la sortie d'un programme dans le codage de la
 console ; avant le filtre : `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8`.
