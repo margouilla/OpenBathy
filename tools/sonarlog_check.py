@@ -43,8 +43,8 @@ connus de sllib, contrôlés autrement :
   « tronquée » (même entête, pas d'échantillons).
 XTF et JSF (T19g) : échantillons de 16 bits ramenés à 8 bits par SonarLog (16·log2 A − 16 N + référence, bornés à
 1..255) ; niveaux et référence (99,5e centile des 200 premiers enregistrements latéraux à 240) recalculés ici, référence
-comparée à la ligne « niveaux » de --dump. Écart connu (A-VALIDER Q63) : SonarLog lit le bord bâbord XTF du large vers
-le nadir, HydroSim l'écrit du nadir vers le large ; l'empreinte est comparée dans l'ordre de SonarLog et l'écart affiché.
+comparée à la ligne « niveaux » de --dump. Bord bâbord XTF du large vers le nadir dans le fichier, chez HydroSim
+(read_xtf, ordre du fichier) comme chez SonarLog (A-VALIDER Q63 a) : comparé sans retournement.
 """
 
 from __future__ import annotations
@@ -432,7 +432,6 @@ def compare_xtf(exe: str, path: str, hydrosim: str) -> int:
     level_ref = level_reference([(c["samples"], 0) for r in ref for c in r["chans"]])
     if head.get("level_ref") != level_ref:
         err("-", "référence des niveaux", head.get("level_ref"), level_ref)
-    inverse = 0
     for i, (m, r) in enumerate(zip(mine, ref)):
         port, stbd = r["chans"][0], r["chans"][1]
         if (int(m["channel"]), int(m["index"]), m["split"]) != (5, i, "1"):
@@ -458,17 +457,12 @@ def compare_xtf(exe: str, path: str, hydrosim: str) -> int:
         if (int(m["side0"]), int(m["side1"]), int(m["samples"])) != (port["n"], stbd["n"], 2 * max(port["n"], stbd["n"])):
             err(i, "tailles", (m["side0"], m["side1"], m["samples"]), (port["n"], stbd["n"]))
         lp, ls = levels(port["samples"], 0, level_ref), levels(stbd["samples"], 0, level_ref)
-        # SonarLog : bâbord rangé du large vers le nadir (hypothèse) ; HydroSim : du nadir vers le large (Q63)
+        # bâbord : read_xtf le rend dans l'ordre du fichier, du large vers le nadir (Q63 a) ; side_sha veut nadir → large
         if m["sha"] != side_sha(bytes(reversed(lp)), ls):
             err(i, "échantillons", m["sha"][:16], side_sha(bytes(reversed(lp)), ls)[:16])
-        if m["sha"] != side_sha(lp, ls):
-            inverse += 1
     text = "{} pings identiques à read_xtf (heure, position et cap du capteur, vitesse, température, hauteur, portée, " \
            "fréquence, échantillons ; référence des niveaux {}), {} note(s) sautée(s), fin : {}".format(
                len(mine), level_ref, len(notes), end)
-    if inverse:
-        text += "\n  ÉCART CONNU (A-VALIDER Q63) : bord bâbord de {} ping(s) lu dans l'ordre inverse de HydroSim".format(
-            inverse)
     return report(os.path.basename(path), errors, text)
 
 

@@ -2,6 +2,11 @@
 
 ## Non publié
 
+### 2026-12-16 — bâbord XTF dans le sens de HydroSim (A-VALIDER Q63 a)
+
+- Journal XTF d'essai refait (HydroSim écrit le bâbord du large vers le nadir) ; l'écart connu est retiré des essais :
+  le bâbord est lu dans le même ordre que HydroSim, sans retournement.
+
 ### 2026-12-14 — recalage des journaux XTF et JSF à positions du capteur (A-VALIDER Q63 b)
 
 - `hydrobridge sonar` : le recalage par la route prend la **position du navire** quand le journal la donne (XTF ; JSF

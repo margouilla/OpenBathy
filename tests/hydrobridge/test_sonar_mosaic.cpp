@@ -515,7 +515,6 @@ struct FormatLog {
   const char* kind;     // SonarLog::Kind()
   std::string table;    // tableau des journaux : hydrosim_journaux_t19f.tsv ou _t19g.tsv
   bool copyOfSl2 = false;    // T19g : XTF / JSF, recopie des pings du .sl2 de l'écran (HydroSim, HS-2)
-  bool portMirrored = false; // bord bâbord lu dans l'ordre inverse de celui de HydroSim (écart connu, A-VALIDER Q63)
   bool shipPosition = false; // le journal donne aussi la position du navire (XTF de HydroSim ; A-VALIDER Q63 b)
 };
 
@@ -690,13 +689,7 @@ int TestFormat(const fs::path& sess, const fs::path& logs, const FormatLog& fl, 
                 "de l'octet du .sl2 » : tribord %lld / %lld, bâbord dans l'ordre de HydroSim %lld, inversé %lld ; "
                 "référence des niveaux %d\n", paired, s0, stbd.n, p0, p1, sl.LevelOffset());
     CHECK(paired == side.size() && s0 == 0);
-    if (fl.portMirrored) {
-      CHECK(p1 == 0 && p0 > 0);
-      std::printf("ÉCART CONNU (A-VALIDER Q63) : bâbord %s lu dans l'ordre inverse de celui de HydroSim (HydroSim : du "
-                  "nadir vers le large ; SonarLog : du large vers le nadir)\n", fl.kind);
-    } else {
-      CHECK(p0 == 0);
-    }
+    CHECK(p0 == 0 && p1 > 0); // même ordre que HydroSim (A-VALIDER Q63 a) ; l'ordre inversé doit être distingué
   }
 
   // ---- échos des cibles du journal (vérité)
@@ -763,7 +756,7 @@ int TestFormat(const fs::path& sess, const fs::path& logs, const FormatLog& fl, 
     // profil du bord lissé sur 0,2 m (pas de 2 cm des Humminbird : le chatoiement d'un échantillon seul ne compte
     // pas) ; premier point au-dessus de la moitié du maximum autour de l'écho attendu
     const int w = std::max(1, int(std::lround(0.2 / dr)));
-    const auto raw = [&](int k) { return int(SideSample(d, ns, e.side == "port" ? 0 : 1, k, fl.portMirrored)); };
+    const auto raw = [&](int k) { return int(SideSample(d, ns, e.side == "port" ? 0 : 1, k, false)); };
     const auto at = [&](int k) {
       int sum = 0, n = 0;
       for (int q = k; q < k + w && q < ns; ++q, ++n) sum += raw(q);
@@ -1450,9 +1443,9 @@ int Run(const std::vector<std::string>& args) {
   if (!journaux.empty() && !logRsd.empty()) formats.push_back({logRsd, "rsd_t19f.RSD", "hds_rsd", "RSD", journaux});
   // XTF : bâbord rangé du large vers le nadir par SonarLog, du nadir vers le large par HydroSim (A-VALIDER Q63)
   if (!journauxXtf.empty() && !logXtf.empty())
-    formats.push_back({logXtf, "hds_t19g_xtf_SIMULATED.xtf", "hds_sl2", "XTF", journauxXtf, true, true, true});
+    formats.push_back({logXtf, "hds_t19g_xtf_SIMULATED.xtf", "hds_sl2", "XTF", journauxXtf, true, true});
   if (!journauxXtf.empty() && !logJsf.empty())
-    formats.push_back({logJsf, "hds_t19g_jsf_SIMULATED.jsf", "hds_sl2", "JSF", journauxXtf, true, false, false});
+    formats.push_back({logJsf, "hds_t19g_jsf_SIMULATED.jsf", "hds_sl2", "JSF", journauxXtf, true, false});
   if (dir.empty() || capture.empty() || nav.empty() || cibles.empty() || lateral.empty() || logPath.empty()) {
     std::printf("usage : test_sonar_mosaic --dir <d> --capture <c> --nav <v> --cibles <c> --lateral <l> --log <j> "
                 "[--journaux <t> --log-hum <.DAT> --log-rsd <.RSD>] [--journaux-xtf <t> --log-xtf <.xtf> --log-jsf <.jsf>]\n");
