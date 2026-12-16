@@ -305,7 +305,7 @@ bool SonarLog::OpenHumminbird(const std::string& path, std::string& err) {
     st->lineSize = u32(52);
     variant_ = be ? "9xx" : "solix";
   } else {
-    err = Tr("Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD)");
+    err = Tr("Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD, XTF, EdgeTech JSF)");
     return false;
   }
   const std::filesystem::path dir = SonDir(path);

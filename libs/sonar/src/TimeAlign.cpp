@@ -431,6 +431,7 @@ const char* AlignNoteKey(AlignNoteCode c) {
     case AlignNoteCode::kForcedDiffers: return "forced_differs";
     case AlignNoteCode::kDepthTrackDiffer: return "depth_track_differ";
     case AlignNoteCode::kDateUnknown: return "date_unknown";
+    case AlignNoteCode::kSensorNoLever: return "sensor_no_lever";
   }
   return "";
 }
@@ -457,6 +458,8 @@ std::string AlignNoteText(const AlignNote& n) {
                     {Num(n.value, 3)});
     case AlignNoteCode::kDateUnknown:
       return Tr("date du journal inconnue : heure cherchée sur toute la session");
+    case AlignNoteCode::kSensorNoLever:
+      return Tr("positions du capteur : recalage décalé du bras de levier ; donner --levier");
   }
   return std::string();
 }
@@ -487,10 +490,17 @@ bool ReadLogPings(const SonarLog& log, LogPings& out) {
     LogPing p;
     p.tUs = out.dateKnown ? static_cast<int64_t>(log.UtcUs(fr)) : static_cast<int64_t>(fr.timeMs) * 1000;
     p.depthM = fr.DepthM();
-    p.hasPosition = fr.HasPosition();
-    if (p.hasPosition) {
+    // position du navire quand la trame l'a (XTF), sinon celle de la trame (capteur pour XTF et JSF)
+    if (fr.HasShipPosition()) {
+      p.hasPosition = true;
+      p.lat = fr.ShipLat();
+      p.lon = fr.ShipLon();
+    } else if (fr.HasPosition()) {
+      p.hasPosition = true;
       p.lat = fr.Lat();
       p.lon = fr.Lon();
+      p.sensor = fr.sensorPos;
+      if (p.sensor) ++out.sensorPings;
     }
     out.pings.push_back(p);
   }

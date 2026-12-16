@@ -132,7 +132,7 @@ hydrobridge replay <session folder> --serve --sonar <log.sl2>                 # 
 hydrobridge replay <session folder> --serve --speed 4 --sonar <log.sl2>       # 4 times faster
 ```
 
-`--sonar <log>` rereads a display log (`.sl2`, `.sl3`, Humminbird `.DAT`, Garmin `.RSD`) **ping by ping at the pace of the served replay** and builds
+`--sonar <log>` rereads a display log (`.sl2`, `.sl3`, Humminbird `.DAT`, Garmin `.RSD`) or a side-scan sonar log (XTF, EdgeTech JSF) **ping by ping at the pace of the served replay** and builds
 its side-scan mosaic **live**: BathyView sees it being drawn during the replay, as during a survey. Each ping goes
 out at its GNSS time (log time aligned: the log's "sonar" recipe is reused if `sonar` has already written it,
 otherwise the alignment is computed at start, nothing is written) and is placed with **HydroBridge's navigation**
@@ -176,6 +176,7 @@ hydrobridge sonar <session folder> Sonar0001.sl2 Sonar0002.sl3
 hydrobridge sonar <session folder> Sonar0001.sl2 --offset -3.5              # known offset, imposed
 hydrobridge sonar <session folder> D:\surveys\R00012.DAT                    # Humminbird (folder R00012 next to it)
 hydrobridge sonar <session folder> D:\surveys\Sonar001.RSD                  # Garmin
+hydrobridge sonar <session folder> D:\surveys\Line001.xtf --mosaique         # XTF (or EdgeTech .jsf)
 ```
 
 Logs read (T19f): Lowrance, Simrad, B&G (`.sl2`, `.sl3`); **Humminbird** (9xx, Helix, Solix, Onix): give the
@@ -183,6 +184,18 @@ Logs read (T19f): Lowrance, Simrad, B&G (`.sl2`, `.sl3`); **Humminbird** (9xx, H
 it; **Garmin** `.RSD` (checksums verified). Recipe, mosaic, soundings and echogram are the same for all; the hash
 and size in the recipe of a Humminbird log cover all its files. An incomplete log is reported by « remarque : … »
 lines (missing side-scan side, index mismatch, reading stopped before the end of the file and why).
+
+Survey side-scan sonar logs (T19g): **XTF** (`.xtf`) and **EdgeTech JSF** (`.jsf`). Time alignment by the track and
+mosaic as for displays; no soundings or bottom attributes (these files give the height of the towfish above the
+bottom, not a depth). The lowest-frequency side-scan pair makes the mosaic. Towed fish: the layback is not applied;
+the mosaic with HydroBridge's navigation places the sonar at the fixed lever arm of `--levier` (right for a hull-mounted
+sonar). These files give the **sensor** position (A-VALIDER Q63 b): track alignment uses the **ship** position when the
+file has it (XTF; JSF without the "position interpolated" flag, whose position is the last one received by the
+acquisition software); otherwise (JSF with that flag, XTF without ship position) it compares the sensor position with HydroBridge's track
+carried to the transducer by the lever arm (`--levier`, otherwise the display of the registry; `--levier` is therefore
+also accepted without `--mosaique`); with no known lever arm, alignment is done and the command warns "sensor
+positions: alignment offset by the lever arm; give --lever-arm". The alignment lever arm is kept in the recipe
+(`options.sensor_lever_arm_m`).
 
 The display records its logs with **its own** clock; the command measures
 how far it is from the GNSS time of the session recorded by HydroBridge, so that each ping can later be placed

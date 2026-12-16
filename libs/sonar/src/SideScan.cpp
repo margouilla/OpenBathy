@@ -387,7 +387,8 @@ bool EstimateOffset(Place& place, const std::vector<Ping>& P, double maxR, doubl
 bool IsSonarLogFile(const std::string& path) {
   std::string e = std::filesystem::u8path(path).extension().u8string();
   for (auto& c : e) c = (char)std::tolower((unsigned char)c);
-  return e == ".sl2" || e == ".sl3" || e == ".rsd" || (e == ".dat" && IsHumminbirdDat(path));
+  return e == ".sl2" || e == ".sl3" || e == ".rsd" || e == ".xtf" || e == ".jsf" ||
+         (e == ".dat" && IsHumminbirdDat(path));
 }
 
 // ------------------------------------------------------------------ mosaïque

@@ -1747,8 +1747,8 @@ wxSizer* BathyDialog::BuildImageryBox(wxWindow* p) {
   m_imgAdd->SetToolTip(U8("GeoTIFF de réflectivité ou de rétrodiffusion (dB, niveaux de gris 8/16 bits, "
                           "palette) : mosaïques Ifremer, Infomar, EMODnet… Système de coordonnées lu "
                           "dans le fichier.\nJournaux Lowrance / Simrad / B&G .sl2 / .sl3, Humminbird .DAT (dossier des .SON "
-                          "à côté), Garmin .RSD : sonar latéral (StructureScan, SideImaging, SideVü) assemblé en "
-                          "mosaïque."));
+                          "à côté), Garmin .RSD, journaux XTF et EdgeTech .JSF : sonar latéral (StructureScan, "
+                          "SideImaging, SideVü, sonars de levé) assemblé en mosaïque."));
   m_imgVis = new wxButton(ib, wxID_ANY, U8("Afficher / masquer"));
   m_imgZoom = new wxButton(ib, wxID_ANY, U8("Zoom"));
   m_imgDel = new wxButton(ib, wxID_ANY, U8("Retirer"));
@@ -1871,10 +1871,10 @@ wxSizer* BathyDialog::BuildImageryBox(wxWindow* p) {
       return;
     }
     wxFileDialog dlg(this, U8("Imagerie du fond (GeoTIFF, journaux de sondeur)"), "", "",
-                     U8("Imagerie (*.tif;*.tiff;*.sl2;*.sl3;*.dat;*.rsd)|*.tif;*.tiff;*.TIF;*.TIFF;*.sl2;*.sl3;*.SL2;"
-                        "*.SL3;*.dat;*.DAT;*.rsd;*.RSD|"
+                     U8("Imagerie (*.tif;*.tiff;*.sl2;*.sl3;*.dat;*.rsd;*.xtf;*.jsf)|*.tif;*.tiff;*.TIF;*.TIFF;*.sl2;*.sl3;*.SL2;"
+                        "*.SL3;*.dat;*.DAT;*.rsd;*.RSD;*.xtf;*.XTF;*.jsf;*.JSF|"
                         "GeoTIFF (*.tif;*.tiff)|*.tif;*.tiff;*.TIF;*.TIFF|"
-                        "Journaux de sondeur (*.sl2;*.sl3;*.dat;*.rsd)|*.sl2;*.sl3;*.SL2;*.SL3;*.dat;*.DAT;*.rsd;*.RSD|"
+                        "Journaux de sondeur (*.sl2;*.sl3;*.dat;*.rsd;*.xtf;*.jsf)|*.sl2;*.sl3;*.SL2;*.SL3;*.dat;*.DAT;*.rsd;*.RSD;*.xtf;*.XTF;*.jsf;*.JSF|"
                         "Tous les fichiers (*.*)|*.*"),
                      wxFD_OPEN | wxFD_FILE_MUST_EXIST | wxFD_MULTIPLE);
     if (dlg.ShowModal() != wxID_OK) return;

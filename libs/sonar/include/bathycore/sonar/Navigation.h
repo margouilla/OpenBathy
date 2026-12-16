@@ -104,4 +104,9 @@ void LeverArmNE(const double lever[3], double headingRad, double rollRad, double
 // moins lever[2], c'est ce que l'assiette ajoute à la profondeur du point (T14f, comme la recette « direct »)
 double LeverArmDown(const double lever[3], double rollRad, double pitchRad);
 
+// T19g (A-VALIDER Q63 b) : piste portée au point du navire de bras de levier `lever` (cap, roulis et tangage de chaque
+// point ; points sans cap écartés), référence du recalage par la route d'un journal qui donne la position du capteur
+// (XTF, JSF) au lieu de celle d'un GPS
+std::vector<RefNavPoint> LeverTrack(const std::vector<TrackPoint>& track, const double lever[3]);
+
 }  // namespace bathycore::sonar

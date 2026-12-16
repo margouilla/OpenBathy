@@ -537,7 +537,7 @@ int Test(const fs::path& base, const std::string& capturePath, const std::string
   // ---- refus, remplacement
   CHECK(Cli({sess.u8string(), log, "--sondes"}).code == 1);  // existe déjà
   CHECK(Cli({sess.u8string(), log, "--sondes", "--pixel", "0.5"}).code == 2);
-  CHECK(Cli({sess.u8string(), log, "--levier", "1;2;3"}).code == 2);
+  CHECK(Cli({sess.u8string(), log, "--levier", "1;2"}).code == 2);  // --levier seul accepté (Q63 b), mal écrit refusé
   std::set<int> before;
   for (const auto& kv : chanOf) before.insert(kv.first);
   {

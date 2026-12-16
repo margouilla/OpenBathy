@@ -2,6 +2,30 @@
 
 ## Non publié
 
+### 2026-12-12 — `sonar` : journaux XTF et EdgeTech JSF (T19g)
+
+- `SonarLog` lit les journaux **XTF** (eXtended Triton Format) et **EdgeTech JSF** (reconnus par leur contenu ;
+  `IsSonarLogFile` accepte `.xtf`, `.jsf`) derrière la même interface : heure, position, cap, vitesse, température,
+  hauteur au-dessus du fond, fréquence, portée ; paires latérales réunies en voie 5, autres voies à part ;
+  échantillons de 1 à 4 octets (entiers, flottants, flottants IBM, complexes) ramenés à 8 bits par une échelle
+  logarithmique et une référence automatique (`SetLevelOffset`, `LevelOffset`, `kLevelAuto`). Ni l'un ni l'autre
+  format n'a de somme de contrôle : marques et tailles contrôlées, lecture arrêtée au premier paquet abîmé, avec
+  l'octet (`EndDetail`) ; remarques (`Notes`) pour une voie de format inconnu, des coordonnées projetées, un ping
+  sans l'autre bord, des messages de format propriétaire. Recalage, mosaïque, mosaïque au fil des pings et
+  échogramme inchangés.
+- JSF écrit d'après la description publique d'EdgeTech (0023492 rév. S) ; XTF d'après les champs relevés dans pyxtf
+  (MIT), la spécification de Triton n'ayant pas pu être lue ; aucun code repris. Hypothèses : `docs/DECISIONS.md`.
+- Essai `sonar_xtf` (journaux **simulés** écrits par l'essai, `tests/libs/sonar_xtf_synth.h`) : champs, voies,
+  échantillons, fichiers abîmés ; mosaïque identique bit pour bit à celle du même jeu de pings écrit en `.sl2`.
+- Tables anglaise et russe des nouveaux messages ; « Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin
+  RSD, XTF, EdgeTech JSF) » (A-VALIDER Q61 a).
+- Aides aux essais en local : `test_sonar_xtf --decrire` / `--comparer`, `tools/xtf_check.py` (lecture croisée avec
+  pyxtf, installé à part) ; guide `docs/hydrobridge/taches/T19g-essais-locaux.md`.
+- Premiers vrais fichiers (2026-12-13, en local) : un XTF lu comme par pyxtf ; un JSF lu jusqu'au bout mais sans
+  navigation. `--decrire` donne pour un JSF un relevé brut des messages ; sous Windows, accents justes dans la console.
+- `test_sonar_xtf --comparer` apparie les pings malgré un décalage d'heure et compare les échantillons bord par bord
+  (bâbord à l'envers signalé) ; `--decrire` dit si la colonne d'eau est au centre des deux bords (sens du bâbord).
+
 ### 2026-12-12 — données d'essai de T19d et T19e (préparation du cloud)
 
 - Données **SIMULÉES** rangées : `tests/libs/data/sonar/t19d/` (flux Ping 1D, Omniscan 450 SS et NMEA 0183 du set

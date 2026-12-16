@@ -2892,7 +2892,75 @@ post-traitement du brut à décider plus tard), f 1 (`cursor_at` dans les pings 
 T19d à refaire avec HydroSim, en local : fenêtre plus longue, portée du Ping 1D qui atteint le 2ᵉ écho, pings sans
 fond). Tout était déjà appliqué : rien à changer dans le code.
 
-## Q61 — 2026-12-13 — Affichage de l'échogramme dans la page de HydroBridge (§ 6.2, point 1)
+## Q61 — 2026-12-12 — T19g : journaux XTF et EdgeTech JSF, textes, import dans BathyView, choix de lecture (§ 6.2, points 1 et 4)
+
+T19g est fait dans le cloud (branche `t19g`, tâche T19, « T19g ») : `libs/sonar` lit les journaux **XTF** et
+**EdgeTech JSF** derrière la même interface que les `.sl2` ; `hydrobridge sonar` (recalage par la route,
+`--mosaique`) les accepte sans changement de code. **Rien de visible n'a été changé** en dehors des messages
+nouveaux des journaux abîmés (« Journal XTF illisible : … », « paquet à l'octet … : … », etc., anglais et russe,
+comme en T19f). Effet de bord : dans BathyView, un `.xtf` ou un `.jsf` choisi avec « Tous les fichiers » dans l'import
+d'imagerie s'importe déjà en mosaïque (la bibliothèque le reconnaît).
+
+**a) Textes de HydroBridge.** Le message « Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD) »,
+  l'aide de `hydrobridge sonar` (« <journal .sl2 | .sl3 | .DAT | .RSD> », liste des journaux) et celle de
+  `rejeu --sonar` ne citent pas ces formats. La page « Écrans » parle du transducteur d'un **écran** : un XTF ou un
+  JSF vient d'un sonar de levé, sans écran du registre (bras de levier par `--levier`).
+  1. **Étendre** : « (formats SL2, SL3, Humminbird, Garmin RSD, XTF, EdgeTech JSF) » ; aides « … , Garmin .RSD ;
+     sonar latéral XTF, EdgeTech .JSF » ; page « Écrans » inchangée ; anglais, russe.
+  2. Tel quel (formats lus sans être annoncés).
+  Recommandation : 1.
+
+**b) Import dans BathyView.**
+  1. **Imagerie** : filtres « Imagerie » et « Journaux de sondeur » étendus à `*.xtf;*.jsf`, bulle d'aide « …,
+     sonar latéral XTF et EdgeTech JSF » ; **pas d'import en traces** (bathymétrie) : ces fichiers ne donnent que la
+     hauteur du poisson au-dessus du fond, pas une profondeur.
+  2. Imagerie et traces (la « profondeur » serait la hauteur au-dessus du fond : fausse pour un poisson remorqué).
+  3. Rien (import par « Tous les fichiers » seulement).
+  Recommandation : 1.
+
+**c) Paire latérale montrée en voie 5.** Un XTF ou un JSF peut porter deux fréquences (ex. 300 et 900 kHz). La
+  voie 5 (mosaïque, recalage, échogramme par défaut) prend la paire de **plus basse fréquence** (plus de portée,
+  comme le 455 kHz des écrans) ; l'autre paire est lue en voie 500 (échogramme seulement).
+  1. **Plus basse fréquence** (appliqué).
+  2. Plus haute fréquence (plus fin, moins loin).
+  3. Option `--frequence` de `hydrobridge sonar` (texte nouveau).
+  Recommandation : 1, et 3 le jour où un utilisateur le demande.
+
+**d) Niveaux des échantillons de 2 ou 4 octets.** Ramenés à 8 bits (comme les `.sl2`) par une échelle
+  logarithmique (6 dB = 16 niveaux) et une référence automatique (les 0,5 % d'échos les plus forts des premiers pings
+  à 240). La mosaïque est ensuite égalisée comme toujours.
+  1. **Tel quel**, sans réglage visible (la bibliothèque sait fixer la référence).
+  2. Option de réglage du gain (texte nouveau).
+  Recommandation : 1.
+
+**e) Poisson remorqué.** La position lue est celle du capteur si le fichier la donne (sinon celle du navire) ; le
+  « layback », l'immersion et la longueur de câble ne sont pas utilisés ; avec la navigation de HydroBridge, la
+  mosaïque place le sonar au bras de levier fixe de `--levier`, ce qui est faux pour un poisson qui suit à 30 m.
+  1. **Tel quel** pour le moment (sonar de coque juste ; poisson : prendre la navigation du journal, déjà corrigée par
+     le logiciel d'acquisition) ; une tâche à part si un utilisateur a un poisson.
+  2. Avertissement dans `sonar` quand la position du capteur diffère de celle du navire (texte nouveau).
+  Recommandation : 1, puis 2 avec la tâche à part.
+
+**f) Spécification XTF et fichiers réels.** La spécification de Triton (aujourd'hui Exail) n'a pas pu être lue
+  depuis le cloud (sites refusés) : les champs viennent des structures de pyxtf (MIT). Aucun vrai XTF ni JSF n'a
+  servi. Hypothèses à confirmer : ordre des échantillons bâbord XTF (du loin vers le centre), fréquence en kHz,
+  facteur de poids, voies au-delà de 6, premier paquet au premier multiple de 1 024 octets.
+  1. **L'auteur télécharge la spécification XTF** (PDF de Triton / Exail) sur son poste, et une session locale
+     compare les positions des champs ; **un vrai XTF et un vrai JSF prêtés** (testeur), essayés localement, hors du
+     dépôt (comme Q58 d) ; HS-2 dans HydroSim pour la comparaison des mosaïques.
+  2. Attendre un retour d'utilisateur.
+  Recommandation : 1.
+
+**Réponse de l'auteur (2026-12-13) à Q61** : oui aux recommandations. **Appliqué** : a 1 (message « Journal sonar non
+reconnu (formats SL2, SL3, Humminbird, Garmin RSD, XTF, EdgeTech JSF) » ; aides de `sonar` et de `rejeu --sonar` ;
+`docs/hydrobridge/ligne-de-commande.md` et `command-line.md` ; page « Écrans » inchangée ; anglais, russe) ; b 1
+(BathyView : filtres « Imagerie » et « Journaux de sondeur » avec `*.xtf;*.jsf`, bulle d'aide « …, Garmin .RSD,
+journaux XTF et EdgeTech .JSF : sonar latéral (…, sonars de levé) » ; pas d'import en traces) ; c 1, d 1, e 1 : déjà
+en place, rien à changer. f 1 : instructions des essais en local dans `docs/hydrobridge/taches/T19g-essais-locaux.md`
+(aides `test_sonar_xtf --decrire` / `--comparer`, contrôle croisé `tools/xtf_check.py` avec pyxtf, message proposé
+pour HS-2 dans HydroSim).
+
+## Q62 — 2026-12-13 — Affichage de l'échogramme dans la page de HydroBridge (§ 6.2, point 1)
 
 Contexte : demande de l'auteur après l'essai à l'œil de T19d (2026-12-13) : « on ne peut que zoomer en horizontal
 mais pas en vertical ; pouvoir augmenter ou diminuer la taille de la fenêtre qui affiche l'échogramme ; idéalement
@@ -2933,3 +3001,78 @@ portée vue** dans tout le journal (capture du Ping 1D : bande jusqu'à 48,8 m p
   2. Après T19i (fin du plan T19).
   Recommandation : 1 (petite, dans l'écran utilisé à chaque essai ; le zoom et la mise en page se jugent à l'œil, en
   local, comme T19d).
+
+Note : question écrite d'abord sous le numéro Q61, déjà pris par la session de T19g (Q61 du 2026-12-12, branche
+`t19g`) ; renumérotée Q62 le 2026-12-13.
+
+**Réponse de l'auteur (2026-12-13) à Q62** : oui aux recommandations — a 1 + 3 (molette avec Maj pour zoomer la
+profondeur, double-clic pour revenir à la bande entière, échelle automatique sur la plus grande portée de la vue par
+défaut), b 1 (poignée sous chaque bande, hauteur gardée par le navigateur), c 1 (plusieurs journaux et sonars en
+direct cochés, bandes empilées sur un même axe du temps GNSS, un zoom et un curseur communs, bandes cachables et
+déplaçables, disposition gardée par le navigateur ; colonnes plus tard si besoin), d 1 (tâche **T19j**, page
+seulement, juste après la fusion de T19d, avant T19e).
+
+## Q63 — 2026-12-14 — T19g : écarts trouvés avec les XTF et JSF de HydroSim (HS-2) (§ 6.2, points 1 et 4)
+
+Contexte : suite locale de T19g. HydroSim 0.9.6 (HS-2) écrit un XTF et un JSF qui recopient, ping pour ping, le `.sl2`
+de l'écran du set de T14d (`tools/make_t19g_data.py`) ; l'essai `hydrobridge_sonar_mosaic` et la lecture croisée
+`sonar_sllib` les comparent au `.sl2` et à la vérité. Tout le reste concorde (champs, heure, position, portée,
+fréquence, échantillons ; `DECISIONS`, 2026-12-14). Trois écarts ; **rien n'a été changé** dans les lecteurs ni dans
+`hydrobridge sonar` : les essais affichent les écarts « connus » et restent verts.
+
+**a) Ordre des échantillons du bord bâbord XTF.** `SonarLog` suppose le bâbord rangé **du large vers le nadir**
+  (hypothèse de T19g, tirée de pyxtf) ; HydroSim l'écrit **du nadir vers le large**, comme le tribord. Mesuré : les
+  750 pings du XTF de HydroSim ne correspondent au `.sl2` qu'avec le bord bâbord retourné. La spécification (rév. 42,
+  § 3.2.1, lue dans la copie de HydroSim) dit seulement « For odd-numbered channels, the sample order is reversed.
+  This is done so that the channels will display in a conventional manner in the waterfall window », sans dire si les
+  voies sont comptées à partir de 0 ou de 1, ni si l'inversion est faite dans le fichier ou à l'affichage. Un des deux
+  logiciels a tort ; sur un vrai fichier, l'erreur met la colonne d'eau au bord extérieur de la fauchée bâbord et les
+  objets bâbord à la mauvaise distance de la route.
+  1. **Trancher sur un vrai XTF** : ouvrir le XTF NBP0505 (ou un autre) dans BathyView et regarder la mosaïque
+     (guide `T19g-essais-locaux.md`, B3 : colonne d'eau au centre ou au bord extérieur côté bâbord) ; puis corriger
+     celui qui a tort : le lecteur (une ligne de `SonarLogXtf.cpp`, et l'essai) ou HydroSim (session HydroSim).
+  2. Suivre HydroSim tout de suite (lecteur changé sans vrai fichier).
+  3. Garder le lecteur et demander à HydroSim d'écrire le bâbord du large vers le nadir.
+  Recommandation : 1 (seul un vrai fichier fait foi ; dix minutes avec le fichier déjà essayé le 2026-12-13).
+
+**b) Recalage par la route avec la position du capteur.** XTF et JSF donnent la position du **capteur** (ici le
+  transducteur, à 3,5 m en arrière de l'antenne) ; `SonarLog` la préfère à celle du navire (Q61 e). Le recalage par la
+  route la compare à la piste de l'**antenne** : il se trompe du bras de levier le long de la route divisé par la
+  vitesse (mesuré **−1,12 s** pour 3,5 m à 3,1 m/s ; 0,005 s vrai) ; la mosaïque est alors décalée de 3,5 m le long de
+  la route. Pour un poisson remorqué à 30 m, l'erreur serait d'une dizaine de secondes.
+  1. **Recalage avec la position du navire** quand le fichier la donne (XTF : `ShipXcoordinate` / `ShipYcoordinate`),
+     la position du capteur restant celle de la mosaïque par la navigation du journal ; quand le fichier n'a que la
+     position du capteur (JSF, XTF sans position du navire) : piste de HydroBridge portée au transducteur par le bras
+     de levier (`--levier` ou registre) avant la comparaison ; sans bras de levier connu, recalage fait et
+     avertissement nouveau « positions du capteur : recalage décalé du bras de levier ; donner --levier ».
+  2. Toujours la position du navire pour le recalage ; rien pour les fichiers qui n'ont que le capteur (biais gardé).
+  3. Tel quel ; l'utilisateur impose `--decalage` (aide de `sonar` complétée).
+  Recommandation : 1 (juste pour un sonar de coque comme pour un poisson dont le fichier porte la position du navire ;
+  un texte nouveau).
+
+**c) Deux journaux de même nom.** `hydrobridge sonar` nomme la recette et la mosaïque d'après le nom du journal sans
+  son extension : `ligne.xtf` puis `ligne.jsf` (ou `.sl2` et `.sl3` du même écran, comme dans le set `essai_xtf_jsf` de
+  HydroSim, `hds_pro_SIMULATED.*`) donnent le même `ligne_SIMULATION.sonar.json` ; le second est refusé (« une recette
+  de ce journal existe déjà … --remplacer »). Les fichiers d'essai ont des noms distincts.
+  1. **Tel quel** (refus clair, cas rare avec de vrais appareils).
+  2. Extension dans le nom des produits quand le radical est déjà pris (`ligne.jsf_SIMULATION.sonar.json`).
+  3. Extension toujours dans le nom (change le nom des recettes existantes).
+  Recommandation : 1, puis 2 si un testeur le rencontre.
+
+**Réponse de l'auteur (2026-12-14) à Q63** : oui aux recommandations. **Appliqué** : b 1 — le recalage par la route
+prend la position du navire quand le journal la donne (XTF ; JSF sans le drapeau « position interpolée » : d'après la
+description d'EdgeTech, sa position est alors la dernière reçue par Discover, pas celle du sonar) ; sinon il compare la
+position du capteur à la piste de HydroBridge portée au transducteur par le bras de levier (`--levier`, désormais
+accepté sans `--mosaique`, sinon l'écran du registre) ; sans bras de levier : recalage fait et avertissement
+« positions du capteur : recalage décalé du bras de levier ; donner --levier » (anglais, russe). Mesuré sur HydroSim :
+XTF à 0,4 ms de l'heure vraie, JSF avec `--levier` à 1 ms (−1,12 s avant). c 1 : tel quel. **Reste a 1** : essai de
+l'auteur sur un vrai XTF (NBP0505, guide `T19g-essais-locaux.md`, B3 : colonne d'eau au centre ou au bord extérieur de
+la fauchée bâbord) ; selon le résultat, correction du lecteur (une ligne de `SonarLogXtf.cpp` et l'essai) ou de
+HydroSim.
+
+**Q63 a tranchée (2026-12-16, essai de l'auteur sur le vrai XTF NBP0505)** : `test_sonar_xtf --decrire` : « colonne
+d'eau (2 790 pings avec hauteur) : bâbord côté centre 113,9, côté large 186,7 ; tribord côté centre 116,8, côté large
+184,1 : sombre au centre des deux côtés, bâbord dans le bon sens ». **Le lecteur est juste** (bâbord XTF rangé du
+large vers le nadir) ; c'est **HydroSim** qui doit écrire le bâbord XTF du large vers le nadir (session HydroSim), puis
+une session locale refait les données de T19g (`tools/make_t19g_data.py`) et retire l'« écart connu » des essais
+(`portMirrored` de `hydrobridge_sonar_mosaic`, `tools/sonarlog_check.py`). Le lecteur n'est pas changé.

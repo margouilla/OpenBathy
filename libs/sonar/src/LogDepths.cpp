@@ -67,7 +67,7 @@ bool ReadSonarLogSamples(const std::string& path, std::vector<TrackSample>& out,
   log.Close();
   info.records = frames;
   if (stop) { err = "Annulé"; return false; }
-  if (!frames) { err = Tr("Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD)"); return false; }
+  if (!frames) { err = Tr("Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD, XTF, EdgeTech JSF)"); return false; }
   const std::vector<RawPing>* pings = nullptr;
   for (int ch : {0, 2, 1}) {
     auto it = byChan.find(ch);

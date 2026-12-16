@@ -2,6 +2,40 @@
 
 ## Non publié
 
+### 2026-12-16 — bâbord XTF dans le sens de HydroSim (A-VALIDER Q63 a)
+
+- Journal XTF d'essai refait (HydroSim écrit le bâbord du large vers le nadir) ; l'écart connu est retiré des essais :
+  le bâbord est lu dans le même ordre que HydroSim, sans retournement.
+
+### 2026-12-14 — recalage des journaux XTF et JSF à positions du capteur (A-VALIDER Q63 b)
+
+- `hydrobridge sonar` : le recalage par la route prend la **position du navire** quand le journal la donne (XTF ; JSF
+  sans le drapeau « position interpolée ») ; sinon la position du capteur est comparée à la piste portée au
+  transducteur par le bras de levier (`--levier`, sinon l'écran du registre). Sans bras de levier : avertissement
+  « positions du capteur : recalage décalé du bras de levier ; donner --levier ». `--levier` s'emploie aussi sans
+  `--mosaique` ni `--sondes`. Recette : `options.sensor_positions`, `options.sensor_lever_arm_m`. Anglais, russe.
+- Mesuré sur les journaux de HydroSim : XTF à 0,4 ms de l'heure vraie, JSF avec `--levier` à 1 ms (−1,12 s avant).
+
+### 2026-12-14 — XTF et JSF de HydroSim (T19g, suite locale)
+
+- Essais seulement, aucun changement du programme. Journaux XTF et JSF SIMULÉS écrits par HydroSim 0.9.6 (HS-2) avec
+  les mêmes pings que le `.sl2` du set de T14d (`tools/make_t19g_data.py`) : essai `hydrobridge_sonar_mosaic` (mêmes
+  pings que le `.sl2`, transducteur à 0,45 m, portée oblique de l'épave à −0,045 m, mosaïque à 0,60 m de celle de la
+  navigation vraie) et lecture croisée champ par champ (`sonar_sllib`). Écarts trouvés, en attente de l'auteur
+  (A-VALIDER **Q63**) : ordre du bord bâbord XTF ; recalage par la route décalé du bras de levier quand le journal
+  donne la position du capteur ; même nom de recette pour deux journaux de même nom.
+
+### 2026-12-12 — journaux XTF et EdgeTech JSF (T19g)
+
+- `hydrobridge sonar` (recette, recalage par la route, `--mosaique`) accepte les journaux **XTF** (`.xtf`) et
+  **EdgeTech JSF** (`.jsf`) de sonar latéral, lus par `libs/sonar` ; sondes et attributs de fond : non (pas de voie
+  de profondeur dans ces fichiers). Messages nouveaux pour les journaux abîmés (anglais, russe). Aides de `sonar` et
+  de `rejeu --sonar`, message « Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD, XTF, EdgeTech
+  JSF) » et documentation de la ligne de commande étendus à ces formats (A-VALIDER **Q61** a) ; page des écrans
+  inchangée.
+- Essai `hydrobridge_sonar_mosaic` : le journal simulé de T14d récrit en XTF et en JSF donne le même recalage et une
+  mosaïque de mêmes dimensions, avec les mêmes pings placés, que le `.sl2`.
+
 ### 2026-12-12 — sonars au protocole Ping ouverts en direct (T19d)
 
 - **Sondes du Ping 1D** : chaque ping donne une sonde (distance de l'appareil + immersion réglée dans « sounders »

@@ -151,7 +151,7 @@ hydrobridge rejeu <dossier de session> --servir --sonar <journal.sl2>           
 hydrobridge rejeu <dossier de session> --servir --vitesse 4 --sonar <journal.sl2>     # 4 fois plus vite
 ```
 
-`--sonar <journal>` relit un journal d'écran (`.sl2`, `.sl3`, Humminbird `.DAT`, Garmin `.RSD`) **ping par ping au rythme du rejeu servi** et construit
+`--sonar <journal>` relit un journal d'écran (`.sl2`, `.sl3`, Humminbird `.DAT`, Garmin `.RSD`) ou de sonar latéral (XTF, EdgeTech JSF) **ping par ping au rythme du rejeu servi** et construit
 sa mosaïque du sonar latéral **en direct** : BathyView la voit se dessiner pendant le rejeu, comme pendant un levé.
 Chaque ping part à son heure GNSS (heure du journal recalée : recette « sonar » du journal reprise si
 `sonar` l'a déjà écrite, sinon recalage calculé au départ, rien n'est écrit) et il est placé avec la **navigation
@@ -223,6 +223,7 @@ hydrobridge sonar <dossier de session> Sonar0001.sl2 Sonar0002.sl3          # pl
 hydrobridge sonar <dossier de session> Sonar0001.sl2 --decalage -3,5        # décalage connu, imposé
 hydrobridge sonar <dossier de session> D:\levés\R00012.DAT                  # Humminbird (dossier R00012 à côté)
 hydrobridge sonar <dossier de session> D:\levés\Sonar001.RSD                # Garmin
+hydrobridge sonar <dossier de session> D:\levés\Ligne001.xtf --mosaique     # XTF (ou EdgeTech .jsf)
 ```
 
 Journaux lus (T19f) : Lowrance, Simrad, B&G (`.sl2`, `.sl3`) ; **Humminbird** (9xx, Helix, Solix, Onix) : on
@@ -231,6 +232,18 @@ donne le fichier `.DAT`, le dossier du même nom (pings `B000.SON` à `B004.SON`
 pour tous ; l'empreinte et la taille de la recette d'un journal Humminbird couvrent tous ses fichiers. Un journal
 incomplet est signalé par des lignes « remarque : … » (bord latéral absent, index différent, lecture arrêtée avant
 la fin du fichier et pourquoi).
+
+Journaux de sonar latéral de levé (T19g) : **XTF** (`.xtf`) et **EdgeTech JSF** (`.jsf`). Recalage par la route et
+mosaïque comme pour les écrans ; ni sondes ni attributs de fond (ces fichiers donnent la hauteur du poisson
+au-dessus du fond, pas une profondeur). La paire latérale de plus basse fréquence fait la mosaïque. Poisson remorqué :
+le « layback » n'est pas appliqué ; la mosaïque par la navigation de HydroBridge place le sonar au bras de levier fixe
+de `--levier` (juste pour un sonar de coque). Ces fichiers donnent la position du **capteur** (A-VALIDER Q63 b) : le
+recalage par la route prend la position du **navire** quand le fichier la donne (XTF ; JSF sans le drapeau « position
+interpolée », dont la position est la dernière reçue par le logiciel d'acquisition) ; sinon (JSF avec ce drapeau, XTF
+sans position du navire), il compare la position du capteur à la piste de HydroBridge portée au transducteur par le bras de levier
+(`--levier`, sinon l'écran du registre ; `--levier` s'emploie donc aussi sans `--mosaique`) ; sans bras de levier connu,
+le recalage est fait et la commande avertit « positions du capteur : recalage décalé du bras de levier ; donner
+--levier ». Le bras de levier du recalage est gardé dans la recette (`options.sensor_lever_arm_m`).
 
 L'écran enregistre ses journaux avec **sa** montre ; la commande cherche
 de combien elle s'écarte de l'heure GNSS de la session enregistrée par HydroBridge, pour placer plus tard chaque
@@ -315,8 +328,8 @@ pas, pings placés, emprise).
   recette : …\sonar\Sonar0001.sonar.json
 ```
 
-Une mosaïque existante n'est remplacée qu'avec `--remplacer` ; `--levier` et `--pixel` ne s'emploient qu'avec
-`--mosaique`. Forme de la commande, réglage du bras de levier, pas et noms de fichiers : A-VALIDER **Q48**
+Une mosaïque existante n'est remplacée qu'avec `--remplacer` ; `--pixel` ne s'emploie qu'avec `--mosaique` ;
+`--levier` sert à la mosaïque, aux sondes et au recalage des journaux XTF et JSF. Forme de la commande, réglage du bras de levier, pas et noms de fichiers : A-VALIDER **Q48**
 (recommandations appliquées en attendant la réponse).
 
 ### Sondes et attributs de fond : `--sondes` (T14f)

@@ -2121,7 +2121,7 @@ int main(int argc, char** argv) {
 #include "../src/core/LangTableRu.inc"
     };
     const char* const msgs[] = {"Impossible d'ouvrir ",
-                                "Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD)",
+                                "Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD, XTF, EdgeTech JSF)",
                                 "Journal sonar sans canal de profondeur (primaire, DownScan, secondaire)",
                                 "lecture du sonar latéral", "assemblage de la mosaïque",
                                 "Journal sans sonar latéral (canal SideScan / StructureScan absent)",
@@ -2143,7 +2143,23 @@ int main(int argc, char** argv) {
                                 "entête d'enregistrement illisible", "marque d'enregistrement attendue",
                                 "taille des données invalide", "données illisibles",
                                 "somme de contrôle (CRC) des données fausse", "bloc de fin d'enregistrement faux",
-                                "somme de contrôle (CRC) du bloc de fin fausse", "nombre d'échantillons invalide"};
+                                "somme de contrôle (CRC) du bloc de fin fausse", "nombre d'échantillons invalide",
+                                // journaux XTF et EdgeTech JSF (T19g)
+                                "Journal XTF illisible : {0}",
+                                "Journal JSF illisible : {0}",
+                                "premier paquet introuvable",
+                                "positions en coordonnées projetées (X, Y) : non lues",
+                                "voie {0} : format d'échantillons inconnu, non lue",
+                                "paquet à l'octet {0} : {1}",
+                                "paquet coupé par la fin du fichier",
+                                "marque de paquet attendue (0xFACE)",
+                                "taille du paquet invalide",
+                                "voie inconnue dans un paquet",
+                                "message à l'octet {0} : {1}",
+                                "message coupé par la fin du fichier",
+                                "marque de message attendue (0x1601)",
+                                "taille du message invalide",
+                                "{0} message(s) aux échantillons de format propriétaire ou inconnu (non lus)"};
     for (const char* m : msgs) {
       bool inEn = false, inRu = false;
       for (const auto& x : en) inEn |= std::strcmp(x[0], m) == 0;
@@ -2159,7 +2175,7 @@ int main(int argc, char** argv) {
     pd::SetLanguage(pd::kEnglish);
     const bool r = ReadSonarLogSamples(bad, ts, ti, e);
     pd::SetLanguage(pd::kFrench);
-    CHECK(!r && e == "Sonar log not recognised (SL2, SL3, Humminbird, Garmin RSD formats)");
+    CHECK(!r && e == "Sonar log not recognised (SL2, SL3, Humminbird, Garmin RSD, XTF, EdgeTech JSF formats)");
     std::printf("Messages de libs/sonar traduits (anglais, russe) : OK\n");
   }
   {  // curseur de l'échogramme de HydroBridge sur la carte (T16) : rayon, étiquette, bandeau, traductions
