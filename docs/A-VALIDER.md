@@ -3069,3 +3069,10 @@ XTF à 0,4 ms de l'heure vraie, JSF avec `--levier` à 1 ms (−1,12 s avant). c
 l'auteur sur un vrai XTF (NBP0505, guide `T19g-essais-locaux.md`, B3 : colonne d'eau au centre ou au bord extérieur de
 la fauchée bâbord) ; selon le résultat, correction du lecteur (une ligne de `SonarLogXtf.cpp` et l'essai) ou de
 HydroSim.
+
+**Q63 a tranchée (2026-12-16, essai de l'auteur sur le vrai XTF NBP0505)** : `test_sonar_xtf --decrire` : « colonne
+d'eau (2 790 pings avec hauteur) : bâbord côté centre 113,9, côté large 186,7 ; tribord côté centre 116,8, côté large
+184,1 : sombre au centre des deux côtés, bâbord dans le bon sens ». **Le lecteur est juste** (bâbord XTF rangé du
+large vers le nadir) ; c'est **HydroSim** qui doit écrire le bâbord XTF du large vers le nadir (session HydroSim), puis
+une session locale refait les données de T19g (`tools/make_t19g_data.py`) et retire l'« écart connu » des essais
+(`portMirrored` de `hydrobridge_sonar_mosaic`, `tools/sonarlog_check.py`). Le lecteur n'est pas changé.
