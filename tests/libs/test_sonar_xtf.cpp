@@ -705,6 +705,42 @@ int Describe(const std::string& path, const std::string& csv) {
                    lat, lon, hd, f.gpsSpeedKn, f.DepthM(), f.LowerM(), (unsigned)f.samples, mean);
   }
   if (o) std::fclose(o);
+  // Sens du bord bâbord, sans regarder l'image : la colonne d'eau (avant le premier écho du fond, sur la hauteur
+  // au-dessus du fond) est sombre et doit être côté centre sur les deux bords. Niveaux moyens sur cette largeur,
+  // côté centre et côté large, bord par bord.
+  double pin = 0, pout = 0, sin_ = 0, sout = 0;
+  size_t used = 0;
+  for (uint32_t k : side) {
+    const SonarFrame& f = log.Frames()[k];
+    const double alt = f.DepthM(), rng = f.LowerM();
+    if (!std::isfinite(alt) || !(rng > 0) || f.samples < 20) continue;
+    const double w = std::clamp(alt / rng, 0.02, 0.6);
+    const int h = f.samples / 2, m = std::max(1, (int)(w * h));
+    const uint8_t* d = log.Samples(f);
+    if (!d) continue;
+    double a = 0, b = 0, c = 0, e = 0;
+    for (int j = 0; j < m; ++j) {
+      a += d[h - 1 - j];         // bâbord côté centre
+      b += d[j];                 // bâbord côté large
+      c += d[h + j];             // tribord côté centre
+      e += d[2 * h - 1 - j];     // tribord côté large
+    }
+    pin += a / m;
+    pout += b / m;
+    sin_ += c / m;
+    sout += e / m;
+    ++used;
+  }
+  if (used) {
+    pin /= used, pout /= used, sin_ /= used, sout /= used;
+    std::printf("colonne d'eau (%zu pings avec hauteur) : bâbord côté centre %.1f, côté large %.1f ; tribord côté centre "
+                "%.1f, côté large %.1f : ", used, pin, pout, sin_, sout);
+    if (sin_ + 5 < sout && pin + 5 < pout) std::printf("sombre au centre des deux côtés, bâbord dans le bon sens\n");
+    else if (sin_ + 5 < sout && pout + 5 < pin) std::printf("BÂBORD PROBABLEMENT À L'ENVERS (sombre au bord extérieur)\n");
+    else std::printf("pas de conclusion (colonne d'eau peu marquée)\n");
+  } else {
+    std::printf("colonne d'eau : aucun ping avec hauteur au-dessus du fond (contrôle du sens du bâbord sauté)\n");
+  }
   return 0;
 }
 
@@ -715,19 +751,55 @@ int Compare(const std::string& a, const std::string& b) {
     std::printf("illisible : %s\n", err.c_str());
     return 1;
   }
-  // pings latéraux appariés par l'heure (au plus 50 ms)
+  // Pings latéraux appariés par l'heure (au plus 50 ms). Un .sl2 n'a que l'heure de l'écran : quand moins de la
+  // moitié des pings s'apparient, le décalage d'heure B − A est estimé (médiane des écarts des pings de même rang
+  // quand les deux journaux ont autant de pings, sinon écart des premiers pings), affiché, puis retiré.
+  const auto& pa5 = la.ChannelFrames(5);
+  const auto& pb5 = lb.ChannelFrames(5);
   std::map<int64_t, uint32_t> tb;
-  for (uint32_t k : lb.ChannelFrames(5)) tb[lb.UtcUs(lb.Frames()[k])] = k;
-  size_t matched = 0;
+  for (uint32_t k : pb5) tb[lb.UtcUs(lb.Frames()[k])] = k;
+  auto pairUp = [&](int64_t shift) {
+    std::vector<std::pair<uint32_t, uint32_t>> pr;
+    for (uint32_t k : pa5) {
+      const int64_t t = la.UtcUs(la.Frames()[k]) + shift;
+      auto it = tb.lower_bound(t - 50000);
+      if (it != tb.end() && it->first <= t + 50000) pr.emplace_back(k, it->second);
+    }
+    return pr;
+  };
+  int64_t shift = 0;
+  auto pairs = pairUp(0);
+  if (!pa5.empty() && !pb5.empty() && pairs.size() * 2 < std::min(pa5.size(), pb5.size())) {
+    std::vector<int64_t> d;
+    if (pa5.size() == pb5.size())
+      for (size_t k = 0; k < pa5.size(); ++k)
+        d.push_back(lb.UtcUs(lb.Frames()[pb5[k]]) - la.UtcUs(la.Frames()[pa5[k]]));
+    else
+      d.push_back(lb.UtcUs(lb.Frames()[pb5[0]]) - la.UtcUs(la.Frames()[pa5[0]]));
+    std::nth_element(d.begin(), d.begin() + (long)(d.size() / 2), d.end());
+    shift = d[d.size() / 2];
+    pairs = pairUp(shift);
+    std::printf("heures : peu de pings à la même heure ; heure de B − heure de A = %.3f s (médiane), retirée pour "
+                "l'appariement\n", double(shift) * 1e-6);
+  }
   double dt = 0, dpos = 0, dalt = 0, drange = 0;
-  for (uint32_t k : la.ChannelFrames(5)) {
-    const SonarFrame& fa = la.Frames()[k];
-    const int64_t t = la.UtcUs(fa);
-    auto it = tb.lower_bound(t - 50000);
-    if (it == tb.end() || it->first > t + 50000) continue;
-    const SonarFrame& fb = lb.Frames()[it->second];
-    ++matched;
-    dt = std::max(dt, std::fabs(double(it->first - t)) * 1e-3);
+  // échantillons des pings appariés de même taille : corrélation des niveaux, bord par bord ; bâbord de B aussi
+  // retourné (ordre du bord bâbord)
+  struct Corr {
+    double n = 0, sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0;
+    void Add(double x, double y) { n += 1; sa += x; sb += y; saa += x * x; sbb += y * y; sab += x * y; }
+    double R() const {
+      if (n < 2) return NAN;
+      const double c = sab / n - sa / n * sb / n, a = saa / n - sa / n * sa / n, b = sbb / n - sb / n * sb / n;
+      return a > 0 && b > 0 ? c / std::sqrt(a * b) : NAN;
+    }
+  } port, portRev, stbd;
+  size_t sameSize = 0;
+  std::vector<uint8_t> bufA;
+  for (const auto& [ka, kb] : pairs) {
+    const SonarFrame& fa = la.Frames()[ka];
+    const SonarFrame& fb = lb.Frames()[kb];
+    dt = std::max(dt, std::fabs(double(lb.UtcUs(fb) - la.UtcUs(fa) - shift)) * 1e-3);
     if (fa.HasPosition() && fb.HasPosition()) {
       const double e = (fb.Lon() - fa.Lon()) * sonar_synth::kDegM * std::cos(fa.Lat() * M_PI / 180);
       const double n = (fb.Lat() - fa.Lat()) * sonar_synth::kDegM;
@@ -736,10 +808,30 @@ int Compare(const std::string& a, const std::string& b) {
     if (std::isfinite(fa.DepthM()) && std::isfinite(fb.DepthM()))
       dalt = std::max(dalt, std::fabs(fa.DepthM() - fb.DepthM()));
     drange = std::max(drange, std::fabs(fa.LowerM() - fb.LowerM()));
+    if (fa.samples != fb.samples || fa.samples < 4) continue;
+    const uint8_t* da = la.Samples(fa);
+    if (!da) continue;
+    bufA.assign(da, da + fa.samples);
+    const uint8_t* db = lb.Samples(fb);
+    if (!db) continue;
+    ++sameSize;
+    const int h = fa.samples / 2;
+    for (int j = 0; j < h; ++j) {
+      port.Add(bufA[(size_t)j], db[j]);
+      portRev.Add(bufA[(size_t)j], db[h - 1 - j]);
+      stbd.Add(bufA[(size_t)(h + j)], db[h + j]);
+    }
   }
   std::printf("pings latéraux : A %zu, B %zu, appariés %zu ; écarts maximaux : heure %.3f ms, position %.2f m, "
-              "hauteur %.3f m, portée %.3f m\n", la.ChannelFrames(5).size(), lb.ChannelFrames(5).size(), matched, dt,
-              dpos, dalt, drange);
+              "hauteur %.3f m, portée %.3f m\n", pa5.size(), pb5.size(), pairs.size(), dt, dpos, dalt, drange);
+  if (sameSize)
+    std::printf("échantillons (%zu pings appariés de même taille) : corrélation des niveaux tribord %.3f, bâbord %.3f, "
+                "bâbord de B retourné %.3f%s\n", sameSize, stbd.R(), port.R(), portRev.R(),
+                portRev.R() > port.R() + 0.2 ? " : LE BORD BÂBORD DE B EST À L'ENVERS PAR RAPPORT À A" : "");
+  else
+    std::printf("échantillons : aucun ping apparié de même taille (comparaison des échantillons sautée)\n");
+  std::printf("(positions : chacune celle de son journal ; antenne et capteur peuvent différer du bras de levier, ce "
+              "qui écarte les mosaïques)\n");
   // mosaïques par la navigation de chaque journal, ramenées sur une grille commune (pas de A)
   SideScanOptions o;
   o.autoOffset = false;

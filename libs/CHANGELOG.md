@@ -23,6 +23,8 @@
   pyxtf, installé à part) ; guide `docs/hydrobridge/taches/T19g-essais-locaux.md`.
 - Premiers vrais fichiers (2026-12-13, en local) : un XTF lu comme par pyxtf ; un JSF lu jusqu'au bout mais sans
   navigation. `--decrire` donne pour un JSF un relevé brut des messages ; sous Windows, accents justes dans la console.
+- `test_sonar_xtf --comparer` apparie les pings malgré un décalage d'heure et compare les échantillons bord par bord
+  (bâbord à l'envers signalé) ; `--decrire` dit si la colonne d'eau est au centre des deux bords (sens du bâbord).
 
 ### 2026-12-12 — données d'essai de T19d et T19e (préparation du cloud)
 

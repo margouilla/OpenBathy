@@ -126,6 +126,15 @@ Importer le fichier dans BathyView (comme en A3). Sur la mosaïque :
 
 Si possible, comparer à l'image du logiciel d'acquisition (SonarWiz, Discover d'EdgeTech, etc.) sur la même ligne.
 
+Le même contrôle **en chiffres** (2026-12-16) : `--decrire` finit par une ligne « colonne d'eau » : niveau moyen des
+échantillons sur la largeur de la hauteur au-dessus du fond, côté centre et côté large, bord par bord, et le verdict
+(« sombre au centre des deux côtés, bâbord dans le bon sens » ou « BÂBORD PROBABLEMENT À L'ENVERS »). C'est ce qui
+tranche **Q63 a** :
+
+```powershell
+& $t --decrire "D:\Bathymetry\Projets\DATAtest\9_Reflectivite\MarineGeoscienceDataSystem\NBP0505\NBP050506B.XTF"
+```
+
 ### B4. Dans HydroBridge (facultatif, si une session HydroBridge a enregistré le même levé)
 
 ```powershell
@@ -161,8 +170,15 @@ Puis, dans OpenBathy, en local :
 & $t --comparer "D:\hydrosim\sorties\hds.sl2" "D:\hydrosim\sorties\hds.jsf"
 ```
 
-Attendu : tous les pings appariés, écart d'heure 0 ms (XTF : au centième de seconde près, 5 ms au plus), position
-< 0,2 m, hauteur et portée < 1 cm ; mosaïques : corrélation des niveaux > 0,95, peu de pixels propres à l'un des deux.
+Attendu (corrigé le 2026-12-16 : l'attente première valait pour les fichiers synthétiques, de mêmes positions) :
+- tous les pings appariés ; si le `.sl2` n'a pas l'heure du XTF (heure de l'écran), `--comparer` estime le décalage
+  B − A, l'affiche et le retire ; écart d'heure résiduel de quelques ms ;
+- portée identique ; position et hauteur peuvent différer du bras de levier (le `.sl2` donne la position de l'écran,
+  le XTF et le JSF celle du capteur) : quelques mètres, normal ;
+- **échantillons** : corrélation tribord et bâbord voisines (≈ 0,8 : niveaux 8 et 16 bits, échelle logarithmique) ;
+  si « bâbord de B retourné » est la plus forte, le bord bâbord de B est à l'envers par rapport au `.sl2` (Q63 a) ;
+- mosaïques : corrélation **faible** attendue (chacune placée par ses propres positions, décalées de quelques mètres :
+  la texture fine ne se superpose pas) ; ce chiffre ne juge pas les lecteurs.
 
 **Fait le 2026-12-14** (HS-2 dans HydroSim 0.9.6) : `tools/make_t19g_data.py`, essais `hydrobridge_sonar_mosaic`
 et `sonar_sllib` (voir `tests/hydrobridge/data/LISEZMOI.md`, « T19g ») ; écarts trouvés : A-VALIDER **Q63**. Sur les
