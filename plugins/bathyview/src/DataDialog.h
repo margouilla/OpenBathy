@@ -32,9 +32,9 @@ class DataDialog : public wxDialog {
   DataDialog(wxWindow* parent, BathyView_pi* pi);
   void RefreshDb();                    // sources et découpage
   void SetDbStatus(const wxString& t);  // opération en cours / dernier résultat
+  std::vector<int64_t> SelectedSources() const;  // sources sélectionnées (une classe : toutes ses sources)
 
  private:
-  std::vector<int64_t> SelectedSources() const;
   void UpdateButtons();
   void UpdateDetails();
   void UpdateSplitInfo();
@@ -51,6 +51,7 @@ class DataDialog : public wxDialog {
   wxTextCtrl* m_details = nullptr;
   wxButton *m_import = nullptr, *m_up = nullptr, *m_down = nullptr, *m_del = nullptr,
            *m_clean = nullptr, *m_zoom = nullptr, *m_edit = nullptr, *m_setClass = nullptr, *m_stop = nullptr;
+  wxButton* m_soundEdit = nullptr;  // « Éditer les sondes… » (T20)
   wxButton* m_convert = nullptr;  // « Convertir en source normale… » : source « Direct » (T07b)
   wxStaticText* m_convertWhy = nullptr;  // raison du bouton grisé (A-VALIDER Q33)
   wxComboBox* m_class = nullptr;

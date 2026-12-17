@@ -47,6 +47,8 @@ class ImportDialog : public wxDialog {
   const std::string& Group() const { return m_group; }
   const std::string& SurveyDate() const { return m_date; }  // vide : non imposée
   bool NeedsReread() const { return m_reread; }  // modification : relire les fichiers
+  // modification : fichiers relus même sans réglage changé (suppression d'une édition des sondes, T20)
+  void ForceReread() { m_forceReread = true; }
   const std::string& Prefs() const { return m_prefs; }  // réglages d'import validés
 
  private:
@@ -77,7 +79,7 @@ class ImportDialog : public wxDialog {
   std::string m_group, m_date, m_prefs;
   // réglages de départ : ceux du dernier import, ou ceux de la source modifiée
   DisplaySettings m_init;
-  bool m_edit = false, m_reread = false, m_prefsKnown = true;
+  bool m_edit = false, m_reread = false, m_prefsKnown = true, m_forceReread = false;
   bool m_convert = false;             // conversion d'une source « Direct »
   pd::DbSource m_convSrc;
   int m_hbjShown = -1;                // mode .hbj appliqué (-1 : pas encore)
@@ -114,6 +116,10 @@ class ImportDialog : public wxDialog {
   wxChoice* m_imethod = nullptr;          // méthode d'interpolation
   wxChoice* m_dtype = nullptr;            // type de données (grille / nuage, instrument)
   wxCheckBox* m_interp = nullptr;         // surface interpolée entre les sondes
+  // filtre des sondes aberrantes (T20, A-VALIDER Q64 b) : nuages seulement
+  wxCheckBox* m_spikeOn = nullptr;
+  wxSpinCtrlDouble *m_spikeRel = nullptr, *m_spikeAbs = nullptr;  // % de la profondeur, m
+  wxCheckBox* m_spikeCross = nullptr;     // comparer aussi aux routes voisines
   wxCheckBox* m_waterOn = nullptr;        // hauteurs d'eau observées
   wxTextCtrl* m_water = nullptr;
   wxStaticText* m_waterInfo = nullptr;    // résumé du format des hauteurs

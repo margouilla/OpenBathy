@@ -465,6 +465,22 @@ bool BathyDb::reloadSources(std::string& err) {
     }
     sqlite3_finalize(s);
   }
+  // sondes rejetées par source (T20) ; table absente des bases antérieures : rien
+  for (DbCell* c : allCells(err)) {
+    sqlite3_stmt* s = nullptr;
+    if (sqlite3_prepare_v2(c->db, "SELECT src,why,COUNT(*) FROM rejected GROUP BY src,why", -1, &s, nullptr) !=
+        SQLITE_OK) {
+      sqlite3_finalize(s);
+      continue;
+    }
+    while (sqlite3_step(s) == SQLITE_ROW) {
+      auto it = m.find(sqlite3_column_int64(s, 0));
+      if (it == m.end()) continue;
+      const long long n = sqlite3_column_int64(s, 2);
+      (sqlite3_column_int(s, 1) == kSoundManual ? it->second.rejectedEdit : it->second.rejectedFilter) += n;
+    }
+    sqlite3_finalize(s);
+  }
   sources_.clear();
   for (auto& kv : m) sources_.push_back(kv.second);
   std::sort(sources_.begin(), sources_.end(),

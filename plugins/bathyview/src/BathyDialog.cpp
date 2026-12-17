@@ -422,7 +422,12 @@ wxSizer* BathyDialog::BuildDbBox(wxWindow* p) {
   m_cellNone = new wxButton(sb, wxID_ANY, U8("Aucun"), wxDefaultPosition, wxSize(FromDIP(52), -1));
   m_cellZoom = new wxButton(sb, wxID_ANY, U8("Centrer"));
   m_cellZoom->SetToolTip(U8("Centrer la carte sur les fichiers sélectionnés"));
+  m_rejShow = new wxCheckBox(sb, wxID_ANY, U8("Sondes rejetées"));
+  m_rejShow->SetToolTip(U8("Sondes écartées à l'import par le filtre des sondes aberrantes (croix rouges) ou par "
+                           "une édition (croix violettes), gardées à part dans la base ; profondeur au survol"));
+  m_rejShow->SetValue(m_pi->Settings().rejectedShow);
   r3->Add(m_dbManage, 0, wxRIGHT, 8);
+  r3->Add(m_rejShow, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
   r3->AddStretchSpacer();
   r3->Add(m_cellAll, 0, wxRIGHT, 2);
   r3->Add(m_cellNone, 0, wxRIGHT, 8);
@@ -452,6 +457,10 @@ wxSizer* BathyDialog::BuildDbBox(wxWindow* p) {
     m_data->RefreshDb();
     m_data->Show();
     m_data->Raise();
+  });
+  m_rejShow->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) {
+    m_pi->Settings().rejectedShow = m_rejShow->GetValue();
+    m_pi->RejectedShowChanged();
   });
   m_dbStop->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
     m_pi->DbStop();
@@ -1062,6 +1071,7 @@ void BathyDialog::RefreshPalette() {
   m_bannerPos->Enable(s.banner);
   m_bannerLock->SetValue(s.bannerLock);
   m_interpShow->SetValue(s.interpShow);
+  if (m_rejShow) m_rejShow->SetValue(s.rejectedShow);
   m_interpDistinct->SetValue(s.interpDistinct);
   m_interpDistinct->Enable(s.interpShow);
   m_bannerLock->Enable(s.banner);

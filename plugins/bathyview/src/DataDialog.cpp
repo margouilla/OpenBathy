@@ -118,6 +118,7 @@ DataDialog::DataDialog(wxWindow* parent, BathyView_pi* pi)
   m_tree->AppendColumn(U8("Date du levé"), FromDIP(78));
   m_tree->AppendColumn(U8("Rés. (m)"), FromDIP(56), wxALIGN_RIGHT);
   m_tree->AppendColumn(U8("Sondes"), FromDIP(60), wxALIGN_RIGHT);
+  m_tree->AppendColumn(U8("Rejetées"), FromDIP(60), wxALIGN_RIGHT);  // sondes rejetées (T20)
   m_tree->AppendColumn(U8("Rang"), FromDIP(42), wxALIGN_RIGHT);
   m_tree->AppendColumn(U8("Z min"), FromDIP(56), wxALIGN_RIGHT);
   m_tree->AppendColumn(U8("Z max"), FromDIP(56), wxALIGN_RIGHT);
@@ -153,6 +154,9 @@ DataDialog::DataDialog(wxWindow* parent, BathyView_pi* pi)
   m_zoom = new wxButton(this, wxID_ANY, U8("Centrer"));
   m_zoom->SetToolTip(U8("Centrer la carte sur les sources sélectionnées"));
   m_convert = new wxButton(this, wxID_ANY, U8("Convertir en source normale…"));
+  m_soundEdit = new wxButton(this, wxID_ANY, U8("Éditer les sondes…"));
+  m_soundEdit->SetToolTip(U8("Rejeter ou rétablir les sondes d'une zone tracée sur la carte, pour les sources "
+                             "sélectionnées ou toutes ; liste des éditions de la base"));
   r3->Add(m_import, 0, wxRIGHT, 8);
   r3->Add(m_up, 0);
   r3->Add(m_down, 0, wxRIGHT, 8);
@@ -163,6 +167,7 @@ DataDialog::DataDialog(wxWindow* parent, BathyView_pi* pi)
   r3->Add(m_convertWhy, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);
   r3->Add(m_del, 0, wxRIGHT, 4);
   r3->Add(m_clean, 0, wxRIGHT, 4);
+  r3->Add(m_soundEdit, 0, wxRIGHT, 4);
   r3->Add(m_zoom, 0);
   col->Add(r3, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
 
@@ -205,6 +210,7 @@ DataDialog::DataDialog(wxWindow* parent, BathyView_pi* pi)
   m_splitBtn->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { OnResplit(); });
   m_import->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { OnImport(); });
   m_clean->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { OnClean(); });
+  m_soundEdit->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { m_pi->ShowSoundingEdits(this); });
   m_edit->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { OnEdit(); });
   m_convert->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
     const auto ids = SelectedSources();
@@ -488,6 +494,7 @@ void DataDialog::UpdateButtons() {
   m_down->Enable(any && !busy);
   m_del->Enable(any && !busy);
   m_clean->Enable(any && !busy);
+  m_soundEdit->Enable(has && !m_pi->DbSources().empty());
   m_edit->Enable(any && !busy);
   m_zoom->Enable(any);
   m_setClass->Enable(any && !busy);
@@ -548,6 +555,10 @@ void DataDialog::UpdateDetails() {
             : d.datum == (int)pd::Datum::Free ? U8(" (non rattachée)") : U8(" (sous le niveau moyen)"))
         << "\n";
       if (!d.info.empty()) t << U8("Analyse     : ") << W8(d.info.c_str()) << "\n";
+      if (d.rejectedFilter || d.rejectedEdit)
+        t << wxString::Format(U8("Rejetées    : %lld sondes (filtre : %lld ; éditions : %lld)"),
+                              d.rejectedFilter + d.rejectedEdit, d.rejectedFilter, d.rejectedEdit)
+          << "\n";
       t << U8("Coordonnées : ") << U8(d.crs.c_str()) << U8("   Réf. verticale : ") << U8(d.vref.c_str())
         << (d.datum == (int)pd::Datum::Legacy ? U8(" (base à migrer)") : wxString()) << "\n";
       t << wxString::Format(U8("Emprise     : lon %.5f … %.5f   lat %.5f … %.5f\n"), d.lonMin, d.lonMax,
@@ -603,11 +614,12 @@ void DataDialog::RefreshDb() {
   const auto& src = m_pi->DbSources();
   std::vector<std::string> order;
   std::map<std::string, int> count;
-  std::map<std::string, long long> sondes;
+  std::map<std::string, long long> sondes, rejetees;
   for (const auto& d : src) {
     if (!count.count(d.group)) order.push_back(d.group);
     count[d.group]++;
     sondes[d.group] += d.count;
+    rejetees[d.group] += d.rejectedFilter + d.rejectedEdit;
   }
   std::map<std::string, wxTreeListItem> groups;
   const wxTreeListItem root = m_tree->GetRootItem();
@@ -615,6 +627,7 @@ void DataDialog::RefreshDb() {
     const wxTreeListItem gi = m_tree->AppendItem(
         root, wxString::Format("%s (%d)", W8(g.c_str()), count[g]), -1, -1, new SourceItem(0));
     m_tree->SetItemText(gi, 3, Count(sondes[g]));
+    if (rejetees[g]) m_tree->SetItemText(gi, 4, Count(rejetees[g]));
     groups[g] = gi;
   }
   for (const auto& d : src) {
@@ -623,20 +636,22 @@ void DataDialog::RefreshDb() {
     m_tree->SetItemText(it, 1, W8(d.date.c_str()));
     m_tree->SetItemText(it, 2, wxString::Format("%.2f", d.res));
     m_tree->SetItemText(it, 3, Count(d.count));
-    m_tree->SetItemText(it, 4, wxString::Format("%d", d.rank + 1));
-    m_tree->SetItemText(it, 5, wxString::Format("%.2f %s", d.zmin * dk, du));
-    m_tree->SetItemText(it, 6, wxString::Format("%.2f %s", d.zmax * dk, du));
-    m_tree->SetItemText(it, 7, U8(d.vref.c_str()) +
+    m_tree->SetItemText(it, 4, d.rejectedFilter + d.rejectedEdit ? Count(d.rejectedFilter + d.rejectedEdit)
+                                                                 : wxString());
+    m_tree->SetItemText(it, 5, wxString::Format("%d", d.rank + 1));
+    m_tree->SetItemText(it, 6, wxString::Format("%.2f %s", d.zmin * dk, du));
+    m_tree->SetItemText(it, 7, wxString::Format("%.2f %s", d.zmax * dk, du));
+    m_tree->SetItemText(it, 8, U8(d.vref.c_str()) +
                                    (d.datum == (int)pd::Datum::Legacy ? U8(" (à migrer)") : wxString()));
-    m_tree->SetItemText(it, 8, U8(d.crs.c_str()));
+    m_tree->SetItemText(it, 9, U8(d.crs.c_str()));
     {  // unité verticale du fichier d'origine (réglages d'import gardés avec la source)
       wxString u = "?";
       const size_t k = d.params.find("zFeet=");
       if (k != std::string::npos) u = d.params.compare(k + 6, 1, "1") == 0 ? "ft" : "m";
       if (pd::IsLiveSource(d)) u = "m";  // direct de HydroBridge : toujours en mètres
-      m_tree->SetItemText(it, 9, u);
+      m_tree->SetItemText(it, 10, u);
     }
-    m_tree->SetItemText(it, 10, W8(d.imported.c_str()));
+    m_tree->SetItemText(it, 11, W8(d.imported.c_str()));
     m_tree->CheckItem(it, d.visible ? wxCHK_CHECKED : wxCHK_UNCHECKED);
     if (sel.count(d.id)) m_tree->Select(it);
   }

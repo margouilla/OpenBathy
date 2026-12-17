@@ -197,6 +197,7 @@ class BathyDialog : public wxDialog {
   wxChoice* m_bannerPos;
   wxCheckBox* m_bannerLock;
   wxCheckBox *m_interpShow, *m_interpDistinct;  // zones interpolées de la base
+  wxCheckBox* m_rejShow = nullptr;  // couche « Sondes rejetées » (T20)
   wxSpinCtrlDouble* m_exag;
   wxSpinCtrl *m_decimals, *m_font, *m_shadeSmooth;
   wxNotebook* m_tabs = nullptr;

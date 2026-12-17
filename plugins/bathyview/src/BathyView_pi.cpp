@@ -43,6 +43,9 @@
 
 #include "BathyDialog.h"
 #include "ImportDialog.h"
+#include "DataDialog.h"
+#include "SoundingEditDialog.h"
+#include "core/SoundingEdits.h"
 #include "TideChart.h"
 #include "BathyRenderer.h"
 #include "core/WebMerc.h"
@@ -152,7 +155,7 @@ int BathyView_pi::Init() {
 
   return WANTS_OVERLAY_CALLBACK | WANTS_OPENGL_OVERLAY_CALLBACK | WANTS_CURSOR_LATLON |
          WANTS_TOOLBAR_CALLBACK | INSTALLS_TOOLBAR_TOOL | WANTS_CONFIG | WANTS_PREFERENCES |
-         WANTS_MOUSE_EVENTS | INSTALLS_CONTEXTMENU_ITEMS;
+         WANTS_MOUSE_EVENTS | WANTS_KEYBOARD_EVENTS | INSTALLS_CONTEXTMENU_ITEMS;
 }
 
 bool BathyView_pi::DeInit() {
@@ -170,6 +173,7 @@ bool BathyView_pi::DeInit() {
   m_gauges.reset();
   m_dbCancel = true;
   if (m_dbThread.joinable()) m_dbThread.join();
+  StopRejected();
   ResetView(m_vd, m_renderer.get());
   ResetView(m_vi, m_imgRenderer.get());
   // Fenêtres supprimées tout de suite : Destroy() les laisse à wxWidgets, qui
@@ -565,6 +569,7 @@ void BathyView_pi::FinishDbJob() {
     }
     if (estAny) SaveConfig();
     if (m_dlg) m_dlg->RefreshDb();
+    if (m_editDlg) m_editDlg->RefreshAll();
     if (m_dlg) m_dlg->RefreshImageryDisplay();
     if (m_set.tideMode || LiveWantsTide()) UpdateTide(false);
   }
@@ -1120,15 +1125,17 @@ void BathyView_pi::StoreViewport(PlugIn_ViewPort* vp) {
 // Bathymétrie et imagerie : l'imagerie dessous (par défaut) ou au-dessus des
 // couleurs de profondeur ; isobathes, sondes, bandeau et curseur toujours
 // au-dessus de tout
-bool BathyView_pi::RenderOverlayMultiCanvas(wxDC& dc, PlugIn_ViewPort* vp, int,
+bool BathyView_pi::RenderOverlayMultiCanvas(wxDC& dc, PlugIn_ViewPort* vp, int canvasIndex,
                                                 int priority) {
   if (!vp) return false;
   StoreViewport(vp);
+  StoreCanvasViewport(canvasIndex, vp);
   if (priority == OVERLAY_CHARTS) m_hostHasChartsPriority = true;
   const auto layers = DrawLayers();
   const auto img = ImgLayers();
-  // direct : redessiné à chaque image (passe d'interface ; hôte ancien : passe LEGACY)
-  const bool live = LiveVisible() && (m_hostHasChartsPriority ? priority == OVERLAY_OVER_UI
+  // direct, sondes rejetées et zone tracée (T20) : redessinés à chaque image (passe d'interface ; hôte ancien :
+  // passe LEGACY)
+  const bool live = (LiveVisible() || EditVisible()) && (m_hostHasChartsPriority ? priority == OVERLAY_OVER_UI
                                                               : (priority == OVERLAY_LEGACY || priority == -1));
   if (layers.empty() && img.empty()) {
     if (live) RenderLive(&dc, vp);
@@ -1168,15 +1175,17 @@ bool BathyView_pi::RenderOverlayMultiCanvas(wxDC& dc, PlugIn_ViewPort* vp, int,
   return true;
 }
 
-bool BathyView_pi::RenderGLOverlayMultiCanvas(wxGLContext*, PlugIn_ViewPort* vp, int,
+bool BathyView_pi::RenderGLOverlayMultiCanvas(wxGLContext*, PlugIn_ViewPort* vp, int canvasIndex,
                                                   int priority) {
   if (!vp) return false;
   StoreViewport(vp);
+  StoreCanvasViewport(canvasIndex, vp);
   if (priority == OVERLAY_CHARTS) m_hostHasChartsPriority = true;
   const auto layers = DrawLayers();
   const auto img = ImgLayers();
-  // direct : redessiné à chaque image (passe d'interface ; hôte ancien : passe LEGACY)
-  const bool live = LiveVisible() && (m_hostHasChartsPriority ? priority == OVERLAY_OVER_UI
+  // direct, sondes rejetées et zone tracée (T20) : redessinés à chaque image (passe d'interface ; hôte ancien :
+  // passe LEGACY)
+  const bool live = (LiveVisible() || EditVisible()) && (m_hostHasChartsPriority ? priority == OVERLAY_OVER_UI
                                                               : (priority == OVERLAY_LEGACY || priority == -1));
   if (layers.empty() && img.empty()) {
     if (live) RenderLive(nullptr, vp);
@@ -1288,6 +1297,8 @@ void BathyView_pi::UpdateCursorText() {
     m_cursorText = base;
     break;
   }
+  const wxString rj = RejectedCursorText();  // sonde rejetée sous le curseur (T20)
+  if (!rj.empty()) m_cursorText = m_cursorText.empty() ? rj : m_cursorText + "  |  " + rj;
   const wxString im = ImgCursorText();  // imagerie sous le curseur (valeur d'origine)
   if (!im.empty()) m_cursorText = m_cursorText.empty() ? im : m_cursorText + "  |  " + im;
 }
@@ -1387,6 +1398,7 @@ void BathyView_pi::SaveConfig() {
   c->Write("ImportInterpD", (double)m_set.importInterpD);
   c->Write("ImportInterpMode", m_set.importInterpMethod);
   c->Write("InterpShow", m_set.interpShow);
+  c->Write("RejectedShow", m_set.rejectedShow);
   c->Write("InterpDistinct", m_set.interpDistinct);
   c->Write("ImportFormat", W8(m_set.importFormat.c_str()));
   c->Write("ImportWaterOn", m_set.importWaterOn);
@@ -1565,6 +1577,7 @@ void BathyView_pi::LoadConfig() {
     c->Read("ImportInterpMode", &m_set.importInterpMethod, m_set.importInterpMethod);
     m_set.importInterpMethod = std::max(0, std::min(3, m_set.importInterpMethod));
     c->Read("InterpShow", &m_set.interpShow, m_set.interpShow);
+    c->Read("RejectedShow", &m_set.rejectedShow, m_set.rejectedShow);
     c->Read("InterpDistinct", &m_set.interpDistinct, m_set.interpDistinct);
   }
   c->Read("ImportNodataOn", &m_set.importNodataOn, m_set.importNodataOn);
@@ -2499,6 +2512,7 @@ void BathyView_pi::UpdateView(DbViewSlot& V, DbKind kind, BathyRenderer& R) {
 void BathyView_pi::UpdateDbView() {
   UpdateView(m_vd, DbKind::Depth, *m_renderer);
   UpdateView(m_vi, DbKind::Imagery, *m_imgRenderer);
+  UpdateRejected();
 }
 
 void BathyView_pi::ResetView(DbViewSlot& V, BathyRenderer* R) {
@@ -2567,6 +2581,7 @@ void BathyView_pi::ApplyPreset(const std::string& name) {
 
 // ------------------------------------------------------ bandeau de palette
 bool BathyView_pi::MouseEventHook(wxMouseEvent& e) {
+  if (m_editState == 1) return EditMouse(e);  // tracé d'une zone (T20) : le bandeau attend
   if (!m_set.banner || !m_renderer) return false;
   const BannerHit& h = m_renderer->Banner();
   if (!h.valid) return false;
@@ -3734,6 +3749,7 @@ bool BathyView_pi::LiveVisible() const {
 }
 
 void BathyView_pi::RenderLive(wxDC* dc, PlugIn_ViewPort* vp) {
+  RenderEdit(dc, vp);  // sondes rejetées et zone tracée (T20), sous le direct
   static const std::vector<bathycore::c2::LiveSounding> kNone;
   const auto& pts = m_set.liveOn && m_set.liveShow ? m_livePts : kNone;
   std::vector<BathyRenderer::LiveNote> notes;
@@ -3743,6 +3759,10 @@ void BathyView_pi::RenderLive(wxDC* dc, PlugIn_ViewPort* vp) {
   if (LiveDeadReckoning(m_liveView)) notes.push_back({U8("GNSS À L'ESTIME"), pd::RGBA(215, 110, 0), true});
   if (m_liveLost) notes.push_back({U8("HydroBridge : déconnecté"), pd::RGBA(90, 90, 90), true});  // en haut (A-VALIDER Q19)
   if (!m_cursorNote.empty()) notes.push_back({m_cursorNote, pd::RGBA(40, 70, 110), true});  // curseur (T16)
+  if (m_set.shown && m_set.rejectedShow && m_rejTruncated)  // couche « Sondes rejetées » limitée (T20)
+    notes.push_back({wxString::Format(U8("Sondes rejetées : %d premières seulement, zoomer pour les voir toutes"),
+                                      (int)m_rejPts.size()),
+                     pd::RGBA(150, 40, 210), true});
   BathyRenderer::LiveMark mark;
   const BathyRenderer::LiveMark* pm = nullptr;
   if (CursorShown()) {  // marqueur du curseur de l'échogramme (T16, A-VALIDER Q53 a)
@@ -4852,4 +4872,293 @@ void BathyView_pi::HbjTick() {
     if (m_dbBusy || m_dbThread.joinable()) return;
     drop();
   }
+}
+
+// ======================================================= édition des sondes (T20)
+// A-VALIDER Q64 d et e : fenêtre « Éditer les sondes », zone tracée sur la carte, couche « Sondes rejetées »
+namespace {
+const size_t kRejectedMax = 100000;  // sondes rejetées dessinées au plus (au-delà : bandeau « zoomer »)
+}
+
+void BathyView_pi::ShowSoundingEdits(DataDialog* data) {
+  if (!data) return;
+  if (!m_editDlg) m_editDlg = new SoundingEditDialog(data, this);
+  m_editDlg->RefreshAll();
+  m_editDlg->Show();
+  m_editDlg->Raise();
+}
+
+void BathyView_pi::EditDialogGone(SoundingEditDialog* d) {
+  if (m_editDlg != d) return;
+  m_editDlg = nullptr;
+  m_editState = 0;  // plus de fenêtre : plus de tracé
+  m_editPoly.clear();
+  m_editHoverOn = false;
+}
+
+void BathyView_pi::RefreshEditDialog() {
+  if (m_editDlg && m_editDlg->IsShown()) m_editDlg->UpdateState();
+}
+
+void BathyView_pi::StartEditDraw() {
+  m_editPoly.clear();
+  m_editState = 1;
+  m_editHoverOn = false;
+  RefreshEditDialog();
+  RequestRefresh(GetOCPNCanvasWindow());
+}
+
+void BathyView_pi::CancelEditDraw() {
+  if (!m_editState && m_editPoly.empty()) return;
+  m_editPoly.clear();
+  m_editState = 0;
+  m_editHoverOn = false;
+  RefreshEditDialog();
+  RequestRefresh(GetOCPNCanvasWindow());
+}
+
+void BathyView_pi::StoreCanvasViewport(int canvasIndex, PlugIn_ViewPort* vp) {
+  if (canvasIndex < 0 || canvasIndex > 8 || !vp) return;
+  if ((size_t)canvasIndex >= m_canvasVp.size()) m_canvasVp.resize((size_t)canvasIndex + 1);
+  CanvasVp& c = m_canvasVp[(size_t)canvasIndex];
+  c.win = GetCanvasByIndex(canvasIndex);
+  c.vp = *vp;
+  c.ok = vp->pix_width > 0 && vp->pix_height > 0;
+}
+
+// Tracé : clic (bouton relâché sans déplacer la carte) = sommet, double-clic = zone fermée (3 sommets au moins).
+// Appui et relâchement laissés à OpenCPN (la carte se déplace à la souris pendant le tracé) ; double-clic gardé.
+bool BathyView_pi::EditMouse(wxMouseEvent& e) {
+  wxWindow* win = wxDynamicCast(e.GetEventObject(), wxWindow);
+  const CanvasVp* cv = nullptr;
+  for (const CanvasVp& c : m_canvasVp) {
+    if (!c.ok) continue;
+    if (c.win == win) { cv = &c; break; }
+    if (!cv) cv = &c;
+  }
+  if (!cv) return false;
+  // coordonnées souris (points) -> pixels du point de vue (écrans haute densité), comme pour le bandeau
+  double k = 1.0;
+  if (win && win->GetClientSize().x > 0 && cv->vp.pix_width > 0) {
+    k = (double)cv->vp.pix_width / win->GetClientSize().x;
+    if (std::fabs(k - 1.0) < 0.05) k = 1.0;
+  }
+  const wxPoint p((int)std::lround(e.GetX() * k), (int)std::lround(e.GetY() * k));
+  PlugIn_ViewPort vp = cv->vp;
+  double lat = 0, lon = 0;
+  GetCanvasLLPix(&vp, p, &lat, &lon);
+  if (!std::isfinite(lat) || !std::isfinite(lon)) return false;
+  if (e.LeftDown()) {
+    m_editDownPt = p;
+    return false;
+  }
+  if (e.LeftDClick()) {
+    if (m_editPoly.size() >= 3) {
+      m_editState = 2;
+      m_editHoverOn = false;
+      RefreshEditDialog();
+      RequestRefresh(GetOCPNCanvasWindow());
+    }
+    return true;
+  }
+  if (e.LeftUp()) {
+    if (std::abs(p.x - m_editDownPt.x) > 4 || std::abs(p.y - m_editDownPt.y) > 4) return false;  // carte déplacée
+    if (!m_editPoly.empty()) {  // même point que le sommet précédent (second clic d'un double-clic) : ignoré
+      wxPoint2DDouble q;
+      GetDoubleCanvasPixLL(&vp, &q, m_editPoly.back().y, m_editPoly.back().x);
+      if (std::fabs(q.m_x - p.x) < 4 && std::fabs(q.m_y - p.y) < 4) return false;
+    }
+    m_editPoly.emplace_back(lon, lat);
+    m_editHover = wxRealPoint(lon, lat);
+    m_editHoverOn = true;
+    RefreshEditDialog();
+    RequestRefresh(GetOCPNCanvasWindow());
+    return false;
+  }
+  if ((e.Moving() || e.Dragging()) && !m_editPoly.empty()) {  // trait du dernier sommet au curseur
+    m_editHover = wxRealPoint(lon, lat);
+    m_editHoverOn = true;
+    RequestRefresh(GetOCPNCanvasWindow());
+  }
+  return false;
+}
+
+bool BathyView_pi::KeyboardEventHook(wxKeyEvent& e) {
+  if (m_editState != 1 || e.GetKeyCode() != WXK_ESCAPE) return false;
+  CancelEditDraw();
+  return true;
+}
+
+bool BathyView_pi::EditVisible() const {
+  if (m_editState != 0 && !m_editPoly.empty()) return true;
+  return m_set.shown && m_set.rejectedShow && (!m_rejPts.empty() || m_rejTruncated);
+}
+
+void BathyView_pi::RenderEdit(wxDC* dc, PlugIn_ViewPort* vp) {
+  if (!m_renderer || !EditVisible()) return;
+  BathyRenderer::EditOverlay o;
+  if (m_set.shown && m_set.rejectedShow) o.rejected = &m_rejPts;
+  o.poly = m_editPoly;
+  o.closed = m_editState == 2;
+  o.hoverOn = m_editState == 1 && m_editHoverOn;
+  o.hover = m_editHover;
+  if (dc) m_renderer->RenderEditDC(*dc, vp, o);
+  else m_renderer->RenderEditGL(vp, o);
+}
+
+void BathyView_pi::RejectedShowChanged() {
+  SaveConfig();
+  m_rejEpoch = 0;  // relue tout de suite
+  UpdateRejected();
+  UpdateCursorText();
+  RequestRefresh(GetOCPNCanvasWindow());
+}
+
+void BathyView_pi::StopRejected() {
+  if (m_rejThread.joinable()) m_rejThread.join();
+  m_rejLoad.reset();
+}
+
+// Couche « Sondes rejetées » : emprise de la vue élargie d'un quart, relue quand la vue en sort, quand la base change
+// (fin d'une opération) ou, si la couche était limitée, à chaque nouvelle vue ; jamais pendant un déplacement
+void BathyView_pi::UpdateRejected() {
+  if (m_rejLoad && m_rejLoad->done) {  // lecture finie
+    if (m_rejThread.joinable()) m_rejThread.join();
+    m_rejPts.swap(m_rejLoad->pts);
+    m_rejTruncated = m_rejLoad->truncated;
+    m_rejLoad.reset();
+    RequestRefresh(GetOCPNCanvasWindow());
+  }
+  if (!m_set.rejectedShow || !m_set.shown || m_set.dbFolder.empty() || m_dbSources.empty() || !m_vpValid) {
+    if (!m_rejPts.empty() || m_rejTruncated) {
+      std::vector<RejectedSounding>().swap(m_rejPts);
+      m_rejTruncated = false;
+      RequestRefresh(GetOCPNCanvasWindow());
+    }
+    m_rejEpoch = 0;
+    return;
+  }
+  if (m_rejLoad) return;  // une lecture à la fois
+  const double* v = m_vpBox;
+  const bool inside = v[0] >= m_rejBox[0] && v[1] <= m_rejBox[1] && v[2] >= m_rejBox[2] && v[3] <= m_rejBox[3];
+  const bool sameView = std::equal(v, v + 4, m_rejView);
+  if (m_rejEpoch == m_dbEpoch && m_rejFolder == m_set.dbFolder && inside && (!m_rejTruncated || sameView)) return;
+  if (m_rejEpoch && (wxGetLocalTimeMillis() - m_vpMoveTime).ToDouble() < 300) return;  // carte en mouvement
+  const double w = v[1] - v[0], h = v[3] - v[2];
+  const double box[4] = {v[0] - w * 0.25, v[1] + w * 0.25, v[2] - h * 0.25, v[3] + h * 0.25};
+  std::copy(box, box + 4, m_rejBox);
+  std::copy(v, v + 4, m_rejView);
+  m_rejEpoch = m_dbEpoch;
+  m_rejFolder = m_set.dbFolder;
+  auto load = std::make_shared<RejectedLoad>();
+  m_rejLoad = load;
+  const std::string folder = m_set.dbFolder;
+  const double b0 = box[0], b1 = box[1], b2 = box[2], b3 = box[3];
+  m_rejThread = std::thread([load, folder, b0, b1, b2, b3]() {
+    BathyDb db;  // connexion à part, comme la vue de la base
+    std::string err;
+    if (db.open(folder, err, 0, DbKind::Depth) && db.rejectedIn(b0, b1, b2, b3, load->pts, err, 0, kRejectedMax + 1) &&
+        load->pts.size() > kRejectedMax) {
+      load->pts.resize(kRejectedMax);
+      load->truncated = true;
+    }
+    load->done = true;
+  });
+}
+
+// Sonde rejetée la plus proche du curseur (6 pixels au plus) : profondeur à la référence d'origine de la source
+wxString BathyView_pi::RejectedCursorText() const {
+  if (!m_set.shown || !m_set.rejectedShow || m_rejPts.empty()) return wxString();
+  const double ppd = std::max(m_lastPpd, 1e-3);  // pixels par degré de longitude
+  const double c = std::max(std::cos(m_curLat * M_PI / 180.0), 1e-3);
+  const RejectedSounding* best = nullptr;
+  double bd = 6.0 * 6.0;
+  for (const RejectedSounding& r : m_rejPts) {
+    const double dx = (r.lon - m_curLon) * ppd, dy = (r.lat - m_curLat) * ppd / c;
+    const double d = dx * dx + dy * dy;
+    if (d <= bd) { bd = d; best = &r; }
+  }
+  if (!best) return wxString();
+  wxString t = wxString::Format(U8("Sonde rejetée %.2f %s (réf. d'origine, %s)"), best->z * m_set.depthK,
+                                m_set.depthUnit, best->why == kSoundManual ? U8("édition") : U8("filtre"));
+  for (const auto& d : m_dbSources)
+    if (d.id == best->src) {
+      wxString n = wxString::FromUTF8(d.name.c_str());
+      if (n.size() > 28) n = n.Left(26) + "..";
+      t += "  [" + n + "]";
+    }
+  return t;
+}
+
+// Suppression d'une édition : retour exact en arrière par le réimport des sources concernées (A-VALIDER Q64 e).
+// Les fichiers d'origine sont vérifiés d'abord ; la fenêtre d'import (réglages de chaque source, relecture
+// imposée) s'ouvre par groupe de sources aux mêmes réglages ; l'édition n'est retirée qu'une fois tout validé.
+void BathyView_pi::DbRemoveSoundingEdit(const std::string& uuid, wxWindow* parent) {
+  if (DbBusy() || m_set.dbFolder.empty()) return;
+  SoundingEditSet set;
+  std::string err;
+  if (!set.load(m_set.dbFolder, err)) {
+    wxMessageBox(W8(err.c_str()), "BathyView", wxOK | wxICON_WARNING, parent);
+    return;
+  }
+  const SoundingEdit* e = nullptr;
+  for (const SoundingEdit& x : set.edits())
+    if (x.uuid == uuid) e = &x;
+  if (!e) return;
+  double lo0, lo1, la0, la1;
+  e->bounds(lo0, lo1, la0, la1);
+  std::vector<DbSource> hit;  // sources concernées : visées par l'édition et dont l'emprise touche la zone
+  wxString missing;
+  int nMissing = 0;
+  for (const DbSource& d : m_dbSources) {
+    if (!e->appliesTo(d.name) || d.lonMax < lo0 || d.lonMin > lo1 || d.latMax < la0 || d.latMin > la1) continue;
+    hit.push_back(d);
+    if (d.path.empty() || !wxFileExists(W8(d.path.c_str())))
+      if (nMissing++ < 8) missing += "\n  " + W8((d.path.empty() ? d.name : d.path).c_str());
+  }
+  const auto removeOnly = [&]() {
+    SoundingEditSet s2;
+    std::string e2;
+    if (!s2.load(m_set.dbFolder, e2) || !s2.remove(uuid) || !s2.save(m_set.dbFolder, e2)) {
+      wxMessageBox(W8(e2.c_str()), "BathyView", wxOK | wxICON_WARNING, parent);
+      return false;
+    }
+    return true;
+  };
+  if (hit.empty()) {
+    if (wxMessageBox(U8("Supprimer cette édition ? Aucune source de la base n'est concernée."), "BathyView",
+                     wxYES_NO | wxICON_QUESTION, parent) == wxYES)
+      removeOnly();
+    return;
+  }
+  if (nMissing) {
+    wxMessageBox(wxString::Format(U8("%d fichier(s) d'origine introuvable(s) :"), nMissing) + missing +
+                     U8("\n\nL'édition ne peut être supprimée qu'en réimportant les sources concernées : remettre "
+                        "les fichiers à leur place."),
+                 "BathyView", wxOK | wxICON_WARNING, parent);
+    return;
+  }
+  if (wxMessageBox(wxString::Format(U8("Supprimer cette édition ? Les %d source(s) concernée(s) vont être relues "
+                                       "depuis leurs fichiers d'origine (durée comparable à l'import), avec leurs "
+                                       "réglages d'import : la fenêtre d'import s'ouvre pour les vérifier."),
+                                    (int)hit.size()),
+                   "BathyView", wxYES_NO | wxICON_QUESTION, parent) != wxYES)
+    return;
+  // une fenêtre d'import par groupe de sources aux mêmes réglages (chaque source garde les siens)
+  std::map<std::string, std::vector<DbSource>> groups;
+  for (const DbSource& d : hit) groups[d.params].push_back(d);
+  std::vector<LayerParams> params;
+  std::vector<std::vector<int64_t>> replace;
+  for (const auto& g : groups) {
+    ImportDialog dlg(parent, this, &g.second);
+    dlg.ForceReread();
+    if (dlg.ShowModal() != wxID_OK) return;  // abandon : rien de changé
+    const std::vector<LayerParams>& p = dlg.Params();
+    for (size_t i = 0; i < p.size() && i < g.second.size(); ++i) {
+      params.push_back(p[i]);
+      replace.push_back({g.second[i].id});
+    }
+  }
+  if (params.empty() || DbBusy() || !removeOnly()) return;
+  DbImport(params, "", replace);
 }

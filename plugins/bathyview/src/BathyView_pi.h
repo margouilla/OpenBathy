@@ -53,6 +53,8 @@
 #define PLUGIN_VERSION_PATCH 0
 
 class BathyDialog;
+class SoundingEditDialog;
+class DataDialog;
 class TideChartDialog;
 class GaugeManager;
 class BathyRenderer;
@@ -95,6 +97,7 @@ struct DisplaySettings {
   bool bannerChart = true;    // ligne isobathes / sondes du bandeau (profondeurs chargées)
   bool interpShow = true;     // zones interpolées de la base affichées
   bool interpDistinct = true; // … et éclaircies (distinguées des zones mesurées)
+  bool rejectedShow = false;  // couche « Sondes rejetées » (T20, A-VALIDER Q64 d) : masquée par défaut
   int bannerPos = 0;          // 0 bas centré, 1 haut centré, 2 bas gauche, 3 libre
   float bannerFx = 0.5f, bannerFy = 0.85f;  // position libre : centre (fraction du canevas)
   bool bannerLock = false;    // bandeau non déplaçable à la souris
@@ -159,8 +162,9 @@ struct DisplaySettings {
   std::string importNodata = "-9999 9999 -99999 99999";
   bool importBoundsOn = false;      // bornes d'import (profondeur ZH finale)
   float boundMin = -200.f, boundMax = 200.f;  // communes à l'import et à « Nettoyer »
-  // Filtre des sondes aberrantes à l'import (T20) : arrêté par défaut et sans réglage dans la fenêtre d'import
-  // tant que l'auteur n'a pas choisi (A-VALIDER Q64) ; gardé avec les réglages de chaque source (réimport)
+  // Filtre des sondes aberrantes à l'import (T20) : arrêté par défaut, l'utilisateur l'active dans la fenêtre
+  // d'import, jamais pour une grille (A-VALIDER Q64 a et b ; fenêtre non montrée) ; gardé avec les réglages de
+  // chaque source (réimport)
   bool importSpikeOn = false;
   float importSpikeRel = 0.10f;     // part de la profondeur
   float importSpikeAbs = 0.5f;      // m
@@ -352,8 +356,20 @@ class BathyView_pi : public opencpn_plugin_118 {
   // date du levé (AAAA-MM-JJ) et/ou classe, sans relire les fichiers (vide = inchangé) ;
   // params : réglages d'import déclarés pour les sources qui n'en ont pas encore
   // Édition manuelle des sondes (T20) : l'édition est ajoutée à la surcouche de la base (BathyView_edits.json),
-  // puis appliquée à la zone ; échec : retirée de la surcouche. Pas encore d'outil dans l'interface (Q64).
+  // puis appliquée à la zone ; échec : retirée de la surcouche (A-VALIDER Q64 e)
   void DbEditSoundings(const pd::SoundingEdit& e);
+  // Retrait d'une édition (après confirmation) : retirée de la surcouche, puis les sources concernées sont
+  // réimportées depuis leurs fichiers d'origine (seul retour exact en arrière)
+  void DbRemoveSoundingEdit(const std::string& uuid, wxWindow* parent);
+  void ShowSoundingEdits(DataDialog* data);  // fenêtre « Éditer les sondes » (non modale)
+  void EditDialogGone(SoundingEditDialog* d);  // fenêtre supprimée (avec Gestion des données)
+  // Tracé d'une zone sur la carte : 0 aucune, 1 tracé en cours, 2 zone fermée
+  int EditDrawState() const { return m_editState; }
+  const std::vector<wxRealPoint>& EditPolygon() const { return m_editPoly; }  // x = longitude, y = latitude
+  void StartEditDraw();
+  void CancelEditDraw();
+  void RejectedShowChanged();  // couche « Sondes rejetées » affichée / masquée
+  bool KeyboardEventHook(wxKeyEvent& event) override;  // Échap : tracé annulé
   void DbEditMeta(const std::vector<int64_t>& ids, const std::string& date, const std::string& group,
                   const std::string& params = std::string());                    // arrêt de l'opération en cours
   void DbSetCellsVisible(const std::vector<std::string>& names, bool visible);
@@ -727,6 +743,37 @@ class BathyView_pi : public opencpn_plugin_118 {
   double m_perfViewMs = 0, m_perfViewMaxMs = 0;
   wxLongLong m_perfViewStart = 0, m_perfLast = 0;
   void PerfLogTick();
+  // Édition des sondes (T20) : fenêtre, zone tracée, points de vue des canevas (souris -> position)
+  SoundingEditDialog* m_editDlg = nullptr;
+  int m_editState = 0;
+  std::vector<wxRealPoint> m_editPoly;
+  bool m_editHoverOn = false;
+  wxRealPoint m_editHover;
+  wxPoint m_editDownPt;
+  struct CanvasVp { wxWindow* win = nullptr; PlugIn_ViewPort vp{}; bool ok = false; };
+  std::vector<CanvasVp> m_canvasVp;
+  void StoreCanvasViewport(int canvasIndex, PlugIn_ViewPort* vp);
+  bool EditMouse(wxMouseEvent& e);  // tracé de la zone (MouseEventHook)
+  void RefreshEditDialog();
+  bool EditVisible() const;        // zone ou sondes rejetées à dessiner
+  void RenderEdit(wxDC* dc, PlugIn_ViewPort* vp);  // dc nul : OpenGL
+  // Couche « Sondes rejetées » : lue en tâche de fond (connexion à part) pour l'emprise de la vue, au plus
+  // kRejectedMax sondes (au-delà : bandeau « zoomer »)
+  struct RejectedLoad {
+    std::atomic<bool> done{false};
+    std::vector<pd::RejectedSounding> pts;
+    bool truncated = false;
+  };
+  std::thread m_rejThread;
+  std::shared_ptr<RejectedLoad> m_rejLoad;  // lecture en cours
+  std::vector<pd::RejectedSounding> m_rejPts;
+  bool m_rejTruncated = false;
+  double m_rejBox[4] = {0, 0, 0, 0}, m_rejView[4] = {0, 0, 0, 0};
+  unsigned m_rejEpoch = 0;
+  std::string m_rejFolder;
+  void UpdateRejected();
+  void StopRejected();
+  wxString RejectedCursorText() const;
   double m_vpBox[4] = {0, 0, 0, 0};
   pd::ViewQuad m_vpQuad{};  // coins de l'écran (lon, y Mercator), carte tournée comprise
   bool m_vpQuadOk = false;

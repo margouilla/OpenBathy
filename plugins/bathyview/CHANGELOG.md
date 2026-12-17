@@ -168,6 +168,16 @@
   (slope 0.5): 98.0 % of 562 known spikes found (aeration, double echo, surface echo), no false alarm. The survey
   analysis now also gives the number of soundings left out outside the coverage of the vertical reference (until now
   silent when only part of the survey was concerned).
+- **Outlier soundings: settings and editing tool** (T20, A-VALIDER Q64). Import window, "Survey type" frame:
+  "Discard outlier soundings" (**off by default**; never for a grid), threshold "% of depth" + "m" (10 % and 0.5 m)
+  and "Also compare with neighbouring tracks" (on). Data management: new "Rejected" column (filter and edits; total
+  per class, detail in the information panel) and **"Edit soundings…"** button: an area is drawn on the chart (click
+  for each vertex, double-click to close, Esc to cancel; the chart can still be dragged), then its soundings are
+  rejected or restored for the sources selected in the list, or for all; list of the database edits (date, action,
+  sources) with "Delete edit…", which re-reads the affected sources from their original files (the import window
+  opens to check their settings; refused if a file is missing). Database tab: **"Rejected soundings"** layer, hidden
+  by default: small crosses (red: filter, violet: edit), depth at the original datum on hover, at most 100,000 in view
+  (banner "zoom in" beyond). Texts in English and Russian.
 
 ### 0.1.0-beta.16 (unreleased)
 
@@ -867,6 +877,17 @@ crash of OpenCPN when opening the plugin panel.
   avec un canyon de 500 m (pente 0,5) : 98,0 % des 562 pics connus retrouvés (aération, double écho, écho de
   surface), aucune fausse alarme. L'analyse de la source donne aussi le nombre de sondes écartées hors de la
   couverture de la référence verticale (jusqu'ici silencieux quand une partie seulement du levé l'était).
+- **Sondes aberrantes : réglages et outil d'édition** (T20, A-VALIDER Q64). Fenêtre d'import, cadre « Nature du
+  levé » : « Écarter les sondes aberrantes » (**arrêté par défaut** ; jamais pour une grille), seuil « % de la
+  profondeur » + « m » (10 % et 0,5 m) et « Comparer aussi aux routes voisines » (cochée). Gestion des données :
+  nouvelle colonne « Rejetées » (filtre et éditions ; total par classe, détail dans le panneau d'information) et
+  bouton **« Éditer les sondes… »** : une zone est tracée sur la carte (clic par sommet, double-clic pour fermer,
+  Échap pour annuler ; la carte se déplace toujours à la souris), puis ses sondes sont rejetées ou rétablies pour les
+  sources sélectionnées dans la liste, ou pour toutes ; liste des éditions de la base (date, action, sources) avec
+  « Supprimer l'édition… », qui relit les sources concernées depuis leurs fichiers d'origine (la fenêtre d'import
+  s'ouvre pour vérifier leurs réglages ; refusé si un fichier manque). Onglet de la base : couche **« Sondes
+  rejetées »**, masquée par défaut : petites croix (rouges : filtre, violettes : édition), profondeur à la référence
+  d'origine au survol, au plus 100 000 dans la vue (bandeau « zoomer » au-delà). Textes en anglais et en russe.
 
 ### 0.1.0-beta.16 (non publiée)
 

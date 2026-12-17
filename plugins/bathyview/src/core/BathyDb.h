@@ -100,6 +100,9 @@ struct DbSource {
   // Valeurs techniques de l'import (« clé=valeur » par ligne : pdInterpD, pdInterpMethod, pdMidLat, pdGridded ;
   // T20), pour qu'une édition recalcule la zone touchée comme le ferait un réimport ; vide avant T20
   std::string tech;
+  // Sondes rejetées rangées dans la base (table `rejected`, T20), lues avec les sources : par le filtre (le long
+  // des routes et entre routes) et par les éditions manuelles
+  long long rejectedFilter = 0, rejectedEdit = 0;
 };
 
 using DbProgress = std::function<void(float, const std::string&)>;

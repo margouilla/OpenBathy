@@ -173,7 +173,8 @@ if(PD_BUILD_PLUGIN)
     include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/PdNotices.cmake)
     add_library(BathyView_pi SHARED
       src/BathyView_pi.cpp src/BathyRenderer.cpp src/BathyDialog.cpp src/ImportDialog.cpp src/DataDialog.cpp src/TideChart.cpp src/TextFormatDialog.cpp
-      src/WaterLevelDialog.cpp src/ExternalDataDialog.cpp src/GaugeDialog.cpp src/GaugeManager.cpp)
+      src/WaterLevelDialog.cpp src/ExternalDataDialog.cpp src/GaugeDialog.cpp src/GaugeManager.cpp
+      src/SoundingEditDialog.cpp)
     target_link_libraries(BathyView_pi PRIVATE pd_core bathycore::c2 ocpn::api
                           ${wxWidgets_LIBRARIES} OpenGL::GL)
     # seuls create_pi et destroy_pi sont exportés (DECL_EXP)

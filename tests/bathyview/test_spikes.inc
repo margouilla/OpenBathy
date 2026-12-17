@@ -289,6 +289,8 @@ static int TestSpikes() {
     nRejA = a.rejectedCount(srcA);
     nRejB = b.rejectedCount(b.sources()[0].id);
     info = a.sources()[0].info;
+    // nombres lus avec les sources (liste de Gestion des données) : filtre seul, pas encore d'édition
+    CHECK(a.sources()[0].rejectedFilter == nRejA && a.sources()[0].rejectedEdit == 0);
     std::vector<RejectedSounding> rv;
     CHECK(a.rejectedIn(-180, 180, -90, 90, rv, e));
     CHECK((long long)rv.size() == nRejA);
@@ -320,6 +322,9 @@ static int TestSpikes() {
     CHECK(a.applyEdit(set.edits()[0], DbPriority::ResolutionDate, e, nullptr, nullptr, &er));
     std::printf("T20 édition (rejet) : %d source, %lld pixels rejetés\n", er.sources, er.rejected);
     CHECK(er.sources == 1 && er.rejected == before && before > 50);
+    std::string e2;
+    CHECK(a.reloadSources(e2));
+    CHECK(a.sources()[0].rejectedEdit == before && a.sources()[0].rejectedFilter <= nRejA);
   }
   t20::PixelsIn(dA, set.edits()[0], after, zmx);
   CHECK(after == 0);

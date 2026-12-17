@@ -2049,3 +2049,109 @@ void BathyRenderer::RenderLiveDC(wxDC& dc, PlugIn_ViewPort* vp, const std::vecto
     dc.DrawText(n.text, x + 10, y + 4);
   }
 }
+
+// ------------------------------------------------- édition des sondes (T20)
+namespace {
+const uint32_t kRejFilter = RGBA(220, 25, 25), kRejEdit = RGBA(150, 40, 210), kEditInk = RGBA(255, 120, 0);
+const float kCross = 3.f;  // demi-branche des croix (pixels)
+
+struct EditCross {
+  float x, y;
+  bool manual;
+};
+
+// Croix visibles et sommets de la zone en pixels du point de vue
+void ProjectEdit(PlugIn_ViewPort* vp, const BathyRenderer::EditOverlay& o, std::vector<EditCross>& crosses,
+                 std::vector<wxPoint2DDouble>& poly) {
+  if (o.rejected) {
+    crosses.reserve(o.rejected->size());
+    for (const pd::RejectedSounding& r : *o.rejected) {
+      wxPoint2DDouble p;
+      GetDoubleCanvasPixLL(vp, &p, r.lat, r.lon);
+      if (p.m_x < -kCross || p.m_y < -kCross || p.m_x > vp->pix_width + kCross || p.m_y > vp->pix_height + kCross)
+        continue;
+      crosses.push_back({(float)p.m_x, (float)p.m_y, r.why == pd::kSoundManual});
+    }
+  }
+  for (const wxRealPoint& v : o.poly) {
+    wxPoint2DDouble p;
+    GetDoubleCanvasPixLL(vp, &p, v.y, v.x);
+    poly.push_back(p);
+  }
+  if (!o.closed && o.hoverOn && !poly.empty()) {
+    wxPoint2DDouble p;
+    GetDoubleCanvasPixLL(vp, &p, o.hover.y, o.hover.x);
+    poly.push_back(p);
+  }
+}
+}  // namespace
+
+void BathyRenderer::RenderEditGL(PlugIn_ViewPort* vp, const EditOverlay& o) {
+  std::vector<EditCross> crosses;
+  std::vector<wxPoint2DDouble> poly;
+  ProjectEdit(vp, o, crosses, poly);
+  if (crosses.empty() && poly.empty()) return;
+  GLHostState hostState(vp->pix_width, vp->pix_height);
+  glDisable(GL_TEXTURE_2D);
+  glEnable(GL_BLEND);
+  glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+  if (!crosses.empty()) {
+    glLineWidth(1.5f);
+    glBegin(GL_LINES);
+    for (const EditCross& c : crosses) {
+      const uint32_t k = c.manual ? kRejEdit : kRejFilter;
+      glColor4f(R_(k) / 255.f, G_(k) / 255.f, B_(k) / 255.f, 1);
+      glVertex2f(c.x - kCross, c.y - kCross);
+      glVertex2f(c.x + kCross, c.y + kCross);
+      glVertex2f(c.x - kCross, c.y + kCross);
+      glVertex2f(c.x + kCross, c.y - kCross);
+    }
+    glEnd();
+  }
+  if (!poly.empty()) {
+    for (int pass = 0; pass < 2; ++pass) {  // halo blanc, puis orange
+      glLineWidth(pass == 0 ? 4.f : 2.f);
+      if (pass == 0) glColor4f(1, 1, 1, 0.85f);
+      else glColor4f(R_(kEditInk) / 255.f, G_(kEditInk) / 255.f, B_(kEditInk) / 255.f, 1);
+      glBegin(o.closed ? GL_LINE_LOOP : GL_LINE_STRIP);
+      for (const wxPoint2DDouble& p : poly) glVertex2d(p.m_x, p.m_y);
+      glEnd();
+    }
+    glPointSize(6.f);
+    glBegin(GL_POINTS);
+    glColor4f(R_(kEditInk) / 255.f, G_(kEditInk) / 255.f, B_(kEditInk) / 255.f, 1);
+    for (size_t i = 0; i < o.poly.size(); ++i) glVertex2d(poly[i].m_x, poly[i].m_y);
+    glEnd();
+    glPointSize(1.f);
+  }
+  glLineWidth(1.f);
+}
+
+void BathyRenderer::RenderEditDC(wxDC& dc, PlugIn_ViewPort* vp, const EditOverlay& o) {
+  std::vector<EditCross> crosses;
+  std::vector<wxPoint2DDouble> poly;
+  ProjectEdit(vp, o, crosses, poly);
+  const int a = (int)kCross;
+  for (int manual = 0; manual < 2; ++manual) {
+    const uint32_t k = manual ? kRejEdit : kRejFilter;
+    dc.SetPen(wxPen(wxColour(R_(k), G_(k), B_(k)), 1));
+    for (const EditCross& c : crosses) {
+      if (c.manual != (manual == 1)) continue;
+      const int x = (int)std::lround(c.x), y = (int)std::lround(c.y);
+      dc.DrawLine(x - a, y - a, x + a + 1, y + a + 1);
+      dc.DrawLine(x - a, y + a, x + a + 1, y - a - 1);
+    }
+  }
+  if (poly.empty()) return;
+  std::vector<wxPoint> pts;
+  for (const wxPoint2DDouble& p : poly) pts.emplace_back((int)std::lround(p.m_x), (int)std::lround(p.m_y));
+  if (o.closed && pts.size() > 2) pts.push_back(pts.front());
+  dc.SetBrush(*wxTRANSPARENT_BRUSH);
+  for (int pass = 0; pass < 2; ++pass) {
+    dc.SetPen(pass == 0 ? wxPen(*wxWHITE, 4) : wxPen(wxColour(R_(kEditInk), G_(kEditInk), B_(kEditInk)), 2));
+    if (pts.size() > 1) dc.DrawLines((int)pts.size(), pts.data());
+  }
+  dc.SetPen(*wxTRANSPARENT_PEN);
+  dc.SetBrush(wxBrush(wxColour(R_(kEditInk), G_(kEditInk), B_(kEditInk))));
+  for (size_t i = 0; i < o.poly.size(); ++i) dc.DrawRectangle(pts[i].x - 3, pts[i].y - 3, 6, 6);
+}

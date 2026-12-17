@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "ocpn_plugin.h"
+#include "core/BathyDb.h"
 #include "core/BathyLayer.h"
 #include "core/ColorRamp.h"
 #include "bathycore/c2/Client.h"
@@ -104,6 +105,17 @@ class BathyRenderer {
   void RenderLiveDC(wxDC& dc, PlugIn_ViewPort* vp, const std::vector<bathycore::c2::LiveSounding>& pts,
                     const pd::ColorRamp& ramp, const std::vector<LiveNote>& notes, int fontSize,
                     const LiveMark* mark = nullptr);
+  // Édition des sondes (T20, A-VALIDER Q64 d et e) : sondes rejetées en petites croix (rouges : filtre automatique ;
+  // violettes : éditions), zone en cours de tracé (trait jusqu'au curseur) ou tracée (fermée)
+  struct EditOverlay {
+    const std::vector<pd::RejectedSounding>* rejected = nullptr;
+    std::vector<wxRealPoint> poly;  // sommets : x = longitude, y = latitude (degrés)
+    bool closed = false;            // zone fermée (tracé fini)
+    bool hoverOn = false;           // tracé en cours : trait du dernier sommet au curseur
+    wxRealPoint hover;
+  };
+  void RenderEditGL(PlugIn_ViewPort* vp, const EditOverlay& o);
+  void RenderEditDC(wxDC& dc, PlugIn_ViewPort* vp, const EditOverlay& o);
   // Position du curseur pour l'étiquette de lecture (on=false : masquée)
   void SetCursor(bool on, double lat, double lon) { m_curOn = on; m_curLat = lat; m_curLon = lon; }
   // couches ajoutées / retirées ; la vue adoptée (AdoptPending) garde ses textures et isobathes

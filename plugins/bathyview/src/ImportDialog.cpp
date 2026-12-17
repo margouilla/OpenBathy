@@ -496,6 +496,32 @@ wxSizer* ImportDialog::BuildMain(wxWindow* p) {
   m_dmaxOn->SetToolTip(dt);
   m_dmax->SetToolTip(dt);
 
+  // filtre des sondes aberrantes (T20) : nuages seulement, arrêté par défaut (A-VALIDER Q64 a)
+  m_spikeOn = new wxCheckBox(p, wxID_ANY, U8("Écarter les sondes aberrantes"));
+  m_spikeOn->SetValue(st.importSpikeOn);
+  m_spikeRel = new wxSpinCtrlDouble(p, wxID_ANY, "", wxDefaultPosition, wxSize(FromDIP(70), -1), wxSP_ARROW_KEYS,
+                                    1, 100, std::max(1.0, std::min(100.0, st.importSpikeRel * 100.0)), 1);
+  m_spikeRel->SetDigits(0);
+  m_spikeAbs = new wxSpinCtrlDouble(p, wxID_ANY, "", wxDefaultPosition, wxSize(FromDIP(70), -1), wxSP_ARROW_KEYS,
+                                    0, 100, std::max(0.0, std::min(100.0, (double)st.importSpikeAbs)), 0.1);
+  m_spikeAbs->SetDigits(1);
+  m_spikeCross = new wxCheckBox(p, wxID_ANY, U8("Comparer aussi aux routes voisines"));
+  m_spikeCross->SetValue(st.importSpikeCross);
+  {
+    const wxString tt = U8("Sondes isolées trop profondes ou trop hautes (sondeur aéré, double écho, écho de "
+                           "surface) : chaque sonde est comparée à ses voisines de la même route, pente locale "
+                           "retirée ; l'écart toléré est la part de la profondeur plus la valeur en mètres, élargi "
+                           "sur les pentes raides. Les sondes écartées restent dans la base, à part : elles "
+                           "s'affichent (couche « Sondes rejetées ») et se rétablissent par « Éditer les "
+                           "sondes… ». Jamais pour une grille.");
+    m_spikeOn->SetToolTip(tt);
+    m_spikeRel->SetToolTip(tt);
+    m_spikeAbs->SetToolTip(tt);
+    m_spikeCross->SetToolTip(U8("Compare aussi chaque sonde à la surface formée par les routes voisines : "
+                                "rattrape les rafales de plusieurs sondes fausses. Un gros fichier (plus de "
+                                "200 Mo) est alors lu une fois de plus."));
+  }
+
   auto L = [&](const char* t) { return new wxStaticText(p, wxID_ANY, U8(t)); };
   auto* g = new wxFlexGridSizer(2, 6, 8);
   g->AddGrowableCol(1);
@@ -529,6 +555,15 @@ wxSizer* ImportDialog::BuildMain(wxWindow* p) {
     ir->Add(L("m"), 0, wxALIGN_CENTER_VERTICAL);
     g->Add(m_interp, 0, wxALIGN_CENTER_VERTICAL); g->Add(ir, 0, wxEXPAND);
   }
+  {
+    auto* sr = new wxBoxSizer(wxHORIZONTAL);
+    sr->Add(m_spikeRel, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);
+    sr->Add(L("% de la profondeur +"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);
+    sr->Add(m_spikeAbs, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);
+    sr->Add(L("m"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 12);
+    sr->Add(m_spikeCross, 0, wxALIGN_CENTER_VERTICAL);
+    g->Add(m_spikeOn, 0, wxALIGN_CENTER_VERTICAL); g->Add(sr, 0, wxEXPAND);
+  }
   // pas horizontal de la base (avec l'interpolation : ensemble, ils donnent
   // l'aspect de la surface ; vaut aussi pour les grilles)
   // résolution de stockage (pas horizontal des tuiles) : estimée ou imposée
@@ -558,10 +593,16 @@ wxSizer* ImportDialog::BuildMain(wxWindow* p) {
     m_imethod->Enable(on);
     m_dmaxOn->Enable(on);
     m_dmax->Enable(on && m_dmaxOn->GetValue());
+    m_spikeOn->Enable(!grid);
+    const bool spike = m_spikeOn->GetValue() && !grid;
+    m_spikeRel->Enable(spike);
+    m_spikeAbs->Enable(spike);
+    m_spikeCross->Enable(spike);
   };
   m_dtype->Bind(wxEVT_CHOICE, [sync](wxCommandEvent&) { sync(); });
   m_interp->Bind(wxEVT_CHECKBOX, [sync](wxCommandEvent&) { sync(); });
   m_dmaxOn->Bind(wxEVT_CHECKBOX, [sync](wxCommandEvent&) { sync(); });
+  m_spikeOn->Bind(wxEVT_CHECKBOX, [sync](wxCommandEvent&) { sync(); });
   sync();
   return g;
 }
@@ -1171,6 +1212,10 @@ void ImportDialog::OnOk(wxCommandEvent&) {
   s.importInterp = m_interp->GetValue();
   s.importInterpD = m_dmaxOn->GetValue() ? (float)m_dmax->GetValue() : 0.f;
   s.importInterpMethod = m_imethod->GetSelection();
+  s.importSpikeOn = m_spikeOn->GetValue();
+  s.importSpikeRel = (float)(m_spikeRel->GetValue() / 100.0);
+  s.importSpikeAbs = (float)m_spikeAbs->GetValue();
+  s.importSpikeCross = m_spikeCross->GetValue();
   // hauteurs d'eau observées : série lue une fois, partagée par tous les fichiers
   std::shared_ptr<const WaterLevelSeries> water;
   if (m_waterOn->GetValue() && !hbj) {  // .hbj : marée de l'onglet Marée
@@ -1252,7 +1297,7 @@ void ImportDialog::OnOk(wxCommandEvent&) {
                                 : std::string();
   m_group = m_class->GetValue().Trim().Trim(false).ToUTF8().data();
   if (m_edit) {
-    m_reread = prefs != m_initPrefs;
+    m_reread = m_forceReread || prefs != m_initPrefs;
     if (!m_reread) { EndModal(wxID_OK); return; }  // date / classe seulement
     wxString missing;
     int nm = 0;

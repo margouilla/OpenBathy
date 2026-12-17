@@ -3165,3 +3165,6 @@ Ce qui est fait :
   Questions pour Mike (sans ses données) : palette employée ; la bande est-elle vide (on voit la carte dessous) ou
   colorée en blanc ; espacement des routes à cet endroit et D affichée dans l'analyse de la source ; référence
   verticale choisie à l'import. **En attente de sa réponse.**
+
+**Réponse de l'auteur (2026-12-17) à Q64** : a **2** (filtre arrêté par défaut, l'utilisateur l'active ; jamais pour
+les grilles) ; b à f : oui aux recommandations (b 1, c 1, d 1, e 1, f textes tels quels) ; g : en attente de Mike.
