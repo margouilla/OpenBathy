@@ -127,13 +127,17 @@ void SpikeFilter::coarsen() {  // cases deux fois plus grandes (sommes additives
 void SpikeFilter::pushBlock(const PointCloud& in, PointCloud* out, bool final) {
   // par paquets de 65 536 sondes : le tampon reste petit quel que soit le bloc lu (mémoire en 32 bits)
   const size_t kSub = (size_t)1 << 16;
-  for (size_t c0 = 0; c0 < in.size(); c0 += kSub) pushRange(in, c0, std::min(in.size(), c0 + kSub), out, false);
-  if (final) pushRange(in, 0, 0, out, true);
+  for (size_t c0 = 0; c0 < in.size(); c0 += kSub) {
+    const size_t c1 = std::min(in.size(), c0 + kSub);
+    for (size_t k = c0; k < c1; ++k) buf_.push_back({in.qlon[k], in.qlat[k], in.z[k]});
+    decide(out, false);
+  }
+  if (final) decide(out, true);
 }
 
-void SpikeFilter::pushRange(const PointCloud& in, size_t from, size_t to, PointCloud* out, bool final) {
+// Rend les verdicts des sondes du tampon qui ont leur contexte (toutes si final) ; out nul : relevé de la surface
+void SpikeFilter::decide(PointCloud* out, bool final) {
   const auto t0 = Clock::now();
-  for (size_t k = from; k < to; ++k) buf_.push_back({in.qlon[k], in.qlat[k], in.z[k]});
   const size_t n = buf_.size();
   const size_t limit = final ? n : (n > (size_t)h_ ? n - (size_t)h_ : decided_);
   for (size_t i = decided_; i < limit; ++i) {
@@ -154,6 +158,7 @@ void SpikeFilter::pushRange(const PointCloud& in, size_t from, size_t to, PointC
       if (crossReject(pt, tested)) { f = kSoundCross; ++st_.cross; }
       if (tested) ++st_.crossTested;
     }
+    if (!out) continue;
     out->qlon.push_back(pt.qlon);
     out->qlat.push_back(pt.qlat);
     out->z.push_back(pt.z);
@@ -179,7 +184,7 @@ void SpikeFilter::survey(const PointCloud& blk) {
 void SpikeFilter::endSurvey() {
   if (!p_.cross) return;
   surveying_ = true;
-  pushBlock(PointCloud(), nullptr, true);
+  decide(nullptr, true);
   surveying_ = false;
   const auto t0 = Clock::now();
   // plan ajusté (moindres carrés pondérés) aux moyennes des 3 × 3 cases autour de chaque case ; une passe de
@@ -278,7 +283,7 @@ void SpikeFilter::classify(const PointCloud& in, PointCloud& out) {
 
 void SpikeFilter::endClassify(PointCloud& out) {
   surveying_ = false;
-  pushBlock(PointCloud(), &out, true);
+  decide(&out, true);
   out.computeBounds();
 }
 

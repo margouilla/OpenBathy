@@ -103,7 +103,7 @@ class SpikeFilter {
   void coarsen();
   // passe de fenêtre continue sur des blocs successifs (survey : sans sortie ; classify : out)
   void pushBlock(const PointCloud& in, PointCloud* out, bool final);
-  void pushRange(const PointCloud& in, size_t from, size_t to, PointCloud* out, bool final);
+  void decide(PointCloud* out, bool final);
 
   SpikeParams p_;
   double kx_ = 0, ky_ = 0;  // mètres par 1e-7 degré
