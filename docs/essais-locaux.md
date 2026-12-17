@@ -2,8 +2,8 @@
 
 Avant chaque envoi d'un changement de BathyView ou de HydroBridge (CLAUDE.md), compiler et essayer sous les deux
 Debian de WSL. Ensemble, elles couvrent les compilateurs de la CI Linux : **GCC 12** (Debian 12, comme les tâches
-bookworm de la CI et Raspberry Pi OS bookworm), **GCC 14** et **Clang 19** (Debian 13, comme trixie). Kali n'est
-plus utilisé.
+bookworm de la CI et Raspberry Pi OS bookworm), **GCC 14** et **Clang 19** (Debian 13, comme trixie). Kali a été
+supprimée le 2026-12-17 (plus rien n'en dépendait).
 
 ## Distributions
 
