@@ -25,6 +25,7 @@
 #include "BathyGrid.h"
 #include "PointCloud.h"
 #include "Soundings.h"
+#include "SpikeFilter.h"
 #include "VerticalRef.h"
 
 namespace pd {
@@ -69,6 +70,9 @@ struct LayerParams {
   std::string sourceName, sourceInfo, sourceParams;
   bool keepRank = false;
   std::shared_ptr<std::atomic<long long>> tideMiss;
+  // Import dans la base : filtre des sondes aberrantes (nuages levés le long de routes, T20) ; les éditions
+  // manuelles de la base (SoundingEdits.h) sont toujours appliquées
+  SpikeParams spike;
 };
 
 class BathyLayer {

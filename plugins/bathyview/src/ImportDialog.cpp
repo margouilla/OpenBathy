@@ -1299,6 +1299,11 @@ void ImportDialog::OnOk(wxCommandEvent&) {
     p.interpolate = s.importInterp;
     p.interpD = s.importInterpD;
     p.interpMethod = s.importInterpMethod;
+    p.spike.on = s.importSpikeOn;  // filtre des sondes aberrantes (T20)
+    p.spike.rel = s.importSpikeRel;
+    p.spike.abs = s.importSpikeAbs;
+    p.spike.cross = s.importSpikeCross;
+    p.spike.window = s.importSpikeWindow;
     p.surveyDate = m_date;
     if (m_edit && k < m_srcs.size()) {  // relecture : date et classe de la source gardées
       if (p.surveyDate.empty()) p.surveyDate = m_srcs[k].date;

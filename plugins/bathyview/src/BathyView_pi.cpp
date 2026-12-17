@@ -1398,6 +1398,11 @@ void BathyView_pi::SaveConfig() {
   c->Write("ImportNodataOn", m_set.importNodataOn);
   c->Write("ImportNodata", W8(m_set.importNodata.c_str()));
   c->Write("ImportBoundsOn", m_set.importBoundsOn);
+  c->Write("ImportSpikeOn", m_set.importSpikeOn);
+  c->Write("ImportSpikeRel", (double)m_set.importSpikeRel);
+  c->Write("ImportSpikeAbs", (double)m_set.importSpikeAbs);
+  c->Write("ImportSpikeCross", m_set.importSpikeCross);
+  c->Write("ImportSpikeWindow", m_set.importSpikeWindow);
   c->Write("BoundMin", (double)m_set.boundMin);
   c->Write("BoundMax", (double)m_set.boundMax);
   c->Write("VrefFranceDir", W8(m_set.vrefFranceDir.c_str()));
@@ -1571,6 +1576,14 @@ void BathyView_pi::LoadConfig() {
   if (c->Read("ImportWaterFormat", &ws)) m_set.importWaterFormat = ws.ToUTF8().data();
   c->Read("ImportWaterFeet", &m_set.importWaterFeet, m_set.importWaterFeet);
   c->Read("ImportBoundsOn", &m_set.importBoundsOn, m_set.importBoundsOn);
+  c->Read("ImportSpikeOn", &m_set.importSpikeOn, m_set.importSpikeOn);
+  c->Read("ImportSpikeCross", &m_set.importSpikeCross, m_set.importSpikeCross);
+  c->Read("ImportSpikeWindow", &m_set.importSpikeWindow, m_set.importSpikeWindow);
+  {
+    double v;
+    if (c->Read("ImportSpikeRel", &v)) m_set.importSpikeRel = (float)std::max(0.0, std::min(1.0, v));
+    if (c->Read("ImportSpikeAbs", &v)) m_set.importSpikeAbs = (float)std::max(0.0, std::min(100.0, v));
+  }
   {
     double v;
     if (c->Read("BoundMin", &v)) m_set.boundMin = (float)v;
@@ -1893,6 +1906,40 @@ void BathyView_pi::DbImportFiles(const std::vector<LayerParams>& files, const st
                }
                if (!errors.empty()) {
                  err = std::to_string(done) + "/" + std::to_string(files.size()) + U8(" importé(s)\n").ToStdString(wxConvUTF8) + errors;
+                 return false;
+               }
+               return true;
+             });
+}
+
+void BathyView_pi::DbEditSoundings(const pd::SoundingEdit& edit) {
+  if (!edit.valid()) return;
+  const DbPriority prio = (DbPriority)m_set.dbPriority;
+  const std::atomic<bool>* cancel = &m_dbCancel;
+  const LandCfg landCfg = LandConfig();
+  StartDbJob(U8(edit.restore ? "Rétablissement des sondes d'une zone" : "Rejet des sondes d'une zone")
+                 .ToStdString(wxConvUTF8),
+             [edit, prio, cancel, landCfg](BathyDb& db, std::string& err, const DbProgress& prog) {
+               // surcouche d'abord (l'intention de l'utilisateur est gardée), puis la zone de la base
+               SoundingEditSet set;
+               if (!set.load(db.folder(), err)) return false;
+               SoundingEdit e = edit;
+               if (!set.add(e)) return false;
+               e = set.edits().back();
+               if (!set.save(db.folder(), err)) return false;
+               std::string errors;
+               LandMask land;  // pas de surface interpolée sur la terre (comme à l'import)
+               if (landCfg.any()) {
+                 OpenLand(landCfg, land, errors);
+                 if (land.isOpen()) db.setLandMask(&land);
+                 db.setShoreConstraint(landCfg.shore);
+               }
+               EditResult r;
+               const bool ok = db.applyEdit(e, prio, err, prog, cancel, &r);
+               db.setLandMask(nullptr);
+               if (!ok) {  // rien de gardé dans la base : l'édition est retirée de la surcouche
+                 std::string e2;
+                 if (set.remove(e.uuid)) set.save(db.folder(), e2);
                  return false;
                }
                return true;
@@ -3253,6 +3300,11 @@ std::string SerializeImportPrefs(const DisplaySettings& s) {
   num("boundsOn", s.importBoundsOn);
   num("boundMin", s.boundMin);
   num("boundMax", s.boundMax);
+  num("spikeOn", s.importSpikeOn);
+  num("spikeRel", s.importSpikeRel);
+  num("spikeAbs", s.importSpikeAbs);
+  num("spikeCross", s.importSpikeCross);
+  num("spikeWin", s.importSpikeWindow);
   return o.str();
 }
 
@@ -3270,6 +3322,7 @@ bool ApplyImportPrefs(const std::string& text, DisplaySettings& s) {
   s.importAntFwd = s.importAntStbd = 0.f;
   s.importAntEstOk = false;
   s.importAntEstFwd = s.importAntEstStbd = 0.f;
+  s.importSpikeOn = false;  // réglages antérieurs à T20 : sans filtre des sondes aberrantes
   std::istringstream in(text);
   std::string line;
   while (std::getline(in, line)) {
@@ -3322,6 +3375,11 @@ bool ApplyImportPrefs(const std::string& text, DisplaySettings& s) {
     else if (k == "boundsOn") s.importBoundsOn = d != 0;
     else if (k == "boundMin") s.boundMin = (float)d;
     else if (k == "boundMax") s.boundMax = (float)d;
+    else if (k == "spikeOn") s.importSpikeOn = d != 0;
+    else if (k == "spikeRel") s.importSpikeRel = (float)std::max(0.0, std::min(1.0, d));
+    else if (k == "spikeAbs") s.importSpikeAbs = (float)std::max(0.0, std::min(100.0, d));
+    else if (k == "spikeCross") s.importSpikeCross = d != 0;
+    else if (k == "spikeWin") s.importSpikeWindow = std::max(7, std::min(101, (int)d));
   }
   return true;
 }

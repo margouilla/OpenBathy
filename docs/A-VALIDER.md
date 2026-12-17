@@ -3076,3 +3076,92 @@ d'eau (2 790 pings avec hauteur) : bâbord côté centre 113,9, côté large 186
 large vers le nadir) ; c'est **HydroSim** qui doit écrire le bâbord XTF du large vers le nadir (session HydroSim), puis
 une session locale refait les données de T19g (`tools/make_t19g_data.py`) et retire l'« écart connu » des essais
 (`portMirrored` de `hydrobridge_sonar_mosaic`, `tools/sonarlog_check.py`). Le lecteur n'est pas changé.
+
+## Q64 — 2026-12-17 — T20 : filtre des sondes aberrantes, édition manuelle des sondes, bande blanche de Mike (§ 6.2, points 1 et 4)
+
+**Contexte.** Retour de Mike (11 et 13/12/2026, OpenCPN 5.14.2 Windows, XYZ commercial « WCoast » de 0 à 700 m ;
+données privées, jamais copiées) : sondes isolées trop hautes ou trop basses le long des routes (sondeur aéré), qui
+font des traits de couleur fausse ; une bande blanche horizontale et un bord blanc en escalier. **Partie technique
+faite** (`core/SpikeFilter`, `core/SoundingEdits`, `BathyDb::applyEdit`, essais `test_core`) ; rien n'est encore
+visible : le filtre est **arrêté** et il n'y a **ni réglage ni outil** dans l'interface tant que tu n'as pas choisi.
+
+Ce qui est fait :
+- filtre à l'import des nuages (pas des grilles) : chaque sonde comparée à ses voisines de la même route (fenêtre de
+  31 sondes, pente locale retirée) puis à la surface locale des routes voisines (plan ajusté sur 3 × 3 cases) ; seuil
+  = 0,5 m + 10 % de la profondeur + 4 × dispersion locale + 2 × pente × espacement ; les sondes rejetées sont
+  **rangées à part** dans la base (jamais supprimées) et comptées dans l'analyse de la source ;
+- éditions manuelles : un polygone, « rejeter » ou « rétablir », sources visées par leur nom (ou toutes) ; rangées en
+  surcouche (`BathyView_edits.json` du dossier de la base, une par UUID) et **réappliquées à chaque import ou
+  réimport** ; elles l'emportent toujours sur le filtre ; une édition recalcule la grille, la surface interpolée et
+  la fusion de la zone touchée seulement (résultat identique au réimport, vérifié au pixel) ;
+- essais (levé simulé avec canyon de 500 m sur 1 km, 562 pics connus) : **98,0 % des pics retrouvés** (aération
+  97,4 %, double écho 100 %, écho de surface 100 %), **0,000 % de fausses alarmes** (plateau, flancs à 0,5 de pente,
+  fond et bords du canyon) ; cible tenue.
+
+**a) Filtre par défaut.**
+  1. **Actif par défaut pour les nuages** (levés en routes, journaux), jamais pour les grilles ; les sources déjà
+     importées ne changent pas (réimport pour l'appliquer).
+  2. Arrêté par défaut ; l'utilisateur l'active.
+  3. Proposé à chaque import d'un nuage (question).
+  Recommandation : 1 (le cas de Mike ; aucune sonde perdue : elles restent affichables et rétablies d'un geste).
+
+**b) Réglages dans la fenêtre d'import** (cadre « Nature du levé »).
+  1. **Une case « Écarter les sondes aberrantes »**, un seuil (« % de la profondeur » et « m », 10 % et 0,5 m), une
+     case « Comparer aussi aux routes voisines » ; fenêtre, dispersion et pente non montrées (valeurs ci-dessus).
+  2. Tous les réglages (fenêtre, coefficients, case et coupure de route).
+  3. Aucun réglage, seulement la case.
+  Recommandation : 1.
+
+**c) Compromis de temps d'import** (§ 6.2, point 4). L'essai entre routes demande, pour un fichier lu par blocs
+  (plus de 200 Mo), **une lecture de plus du fichier**. Mesure sur un XYZ simulé (voir DECISIONS, 2026-12-17) :
+  XYZ simulé de 12 millions de sondes (329 Mo, lu par blocs, Windows x86) : import en **414 s sans filtre, 450 s
+  avec** (+ 36 s, **+ 9 %**, lecture de plus comprise) ; mémoire de pointe 484 → 582 Mo.
+  1. **Les deux essais par défaut** (le second rattrape les longues rafales : 96,4 % → 98,0 % des pics).
+  2. Le long des routes seul par défaut, l'autre en option.
+  Recommandation : 1.
+
+**d) Afficher les sondes rejetées.**
+  1. **Couche « Sondes rejetées »**, masquée par défaut, case dans l'onglet de la base : petites croix (rouge :
+     filtre, violet : édition), profondeur chiffrée au survol ; nombre affiché dans la liste des sources.
+  2. Seulement le nombre, sans affichage sur la carte.
+  Recommandation : 1.
+
+**e) Outil d'édition.**
+  1. **Bouton « Éditer les sondes… » de Gestion des données** : tracé d'un polygone sur la carte (clic par sommet,
+     double-clic pour fermer, Échap pour annuler), puis « Rejeter » ou « Rétablir » ; sources visées : celles
+     sélectionnées dans la liste (par défaut) ou toutes ; liste des éditions de la base (date, action, sources) avec
+     « Supprimer l'édition » — qui **réimporte** les sources concernées (le seul retour exact en arrière).
+  2. Même outil sans liste des éditions.
+  Recommandation : 1.
+
+**f) Textes nouveaux** (anglais et russe dans les tables) : analyse de la source « ; filtre des sondes aberrantes :
+  seuil 10 % de la profondeur + 0.5 m, fenêtre de 31 sondes, case de 50 m » et « ; sondes rejetées : N (filtre : N
+  le long des routes, N entre routes ; éditions : N rejetées, N rétablies) » ; étape « : recherche des sondes
+  aberrantes » ; tâches « Rejet des sondes d'une zone », « Rétablissement des sondes d'une zone » ; erreurs
+  « Édition des sondes : polygone invalide », « … : base de profondeurs seulement », « Éditions des sondes : format
+  inconnu », « … : version non prise en charge », « … : lecture impossible de ». À valider avec l'interface.
+
+**g) Bande blanche et bord en escalier de Mike : non reproduits comme défaut du code.** Vérifié :
+  - lecture par blocs du XYZ : une ligne coupée entre deux tampons est recollée ; lecture entière et par blocs
+    identiques au pixel (essais T17 et T20) ;
+  - limites de tuiles et niveaux de détail : la vue reprend la source plus grossière là où le niveau manque, jamais
+    de trou entre tuiles trouvé ;
+  - profondeurs hors de la palette (vers 700 m) : couleur du **dernier seuil** (bleu foncé dans la palette par
+    défaut ; mais **presque blanc** dans « Carte marine (paliers) » au-delà de 20 m et très pâle dans « ENC OpenCPN
+    (S-52) » au-delà de l'isobathe profonde) ;
+  - référence verticale : avec une référence d'origine LAT ou ellipsoïde, les sondes hors de la couverture de la
+    surface (nœuds de 1/120°, ~0,9 km, tuiles de 0,25°) étaient **écartées sans le dire** (message seulement si tout
+    le levé l'était) : trou à bord en escalier possible ; **leur nombre est maintenant ajouté à l'analyse de la
+    source** (« ; N sondes écartées hors de la couverture de la référence verticale », texte nouveau, f) ; zéro des
+    cartes et niveau moyen : jamais de trou (zéro des cartes à défaut 0) ;
+  - « sans donnée » : NaN et valeurs NODATA écartées à la lecture ; **0 est gardé** comme une vraie sonde de 0 m
+    (avec le filtre, un 0 au milieu de fonds de 100 m est rejeté comme écho de surface) ;
+  - **mécanisme reproduit** (`test_core --bande`) : là où les routes sont plus espacées que la distance
+    d'interpolation D (automatique, d'après l'analyse du levé), il n'y a pas de surface entre elles : une **bande
+    vide** parallèle aux routes (horizontale si elles sont est-ouest), où l'on voit la carte d'OpenCPN en dessous
+    (blanche en eau profonde sur une ENC) ; mesuré : 0 rangée vide entre des routes à 60 m, 1 369 sur 1 396 entre
+    des routes à 160 m (D = 120 m), en lecture entière comme par blocs ; le bord du levé suit alors les fins de
+    routes (escalier).
+  Questions pour Mike (sans ses données) : palette employée ; la bande est-elle vide (on voit la carte dessous) ou
+  colorée en blanc ; espacement des routes à cet endroit et D affichée dans l'analyse de la source ; référence
+  verticale choisie à l'import. **En attente de sa réponse.**

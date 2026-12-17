@@ -101,7 +101,9 @@ Le découpage reste réversible : les fonctions sont des bibliothèques communes
 - **Base (C3)** : tuiles `.pdb` (surfaces), `.pdi` (imagerie, couches d'attributs de fond, couverture,
   contacts). **BathyView est le seul écrivain de la base**, y compris pour la mosaïque en direct reçue de
   HydroBridge ; HydroBridge n'écrit jamais dans la base. Les modifications de contacts par l'utilisateur sont
-  rangées en surcouche (UUID). Formats versionnés `majeure.mineure` ; version majeure inconnue refusée. Les
+  rangées en surcouche (UUID), de même que les éditions des sondes (polygones rejeter / rétablir,
+  `BathyView_edits.json`, réappliquées à chaque réimport, T20) ; les sondes rejetées (filtre ou édition) restent dans
+  la base, à part (table `rejected`). Formats versionnés `majeure.mineure` ; version majeure inconnue refusée. Les
   identifiants de format hérités de PersonalDepth (`meta.format`, extensions) sont gardés : les bases existantes
   restent lisibles.
 - Principe du traitement : **brut immuable + recette + éditions = résultat reproductible**.

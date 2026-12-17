@@ -151,6 +151,20 @@
   FES2022 tide): import message "Not enough memory to import this file; the database is unchanged…", grid message
   "Not enough memory to build the grid…" (English, Russian). Texts and threshold: A-VALIDER **Q54**.
 
+- **Outlier soundings: automatic filter and manual edits, technical part** (task T20, report of a tester: isolated
+  soundings too deep or too shallow along the tracks, from an aerated sounder in bad weather). Not visible yet: the
+  filter is **off** and there is no setting nor editing tool in the window until the author chooses (A-VALIDER
+  **Q64**). At import of a point cloud (not a grid), each sounding is compared with its neighbours on the same track
+  (31-sounding window, local slope removed) and with the local surface of the neighbouring tracks; the threshold
+  depends on the depth and opens on steep slopes. Rejected soundings are **kept apart in the database** (never
+  deleted) and counted in the survey analysis of the source. Manual edits (a polygon, reject or restore, sources
+  by name) are stored as an overlay of the database (`BathyView_edits.json`) and applied again at every import or
+  re-import; they always win over the filter; an edit recomputes the grid, the interpolated surface and the merge of
+  the area only (same result as a re-import, to the pixel). Measured on a simulated survey with a 500 m deep canyon
+  (slope 0.5): 98.0 % of 562 known spikes found (aeration, double echo, surface echo), no false alarm. The survey
+  analysis now also gives the number of soundings left out outside the coverage of the vertical reference (until now
+  silent when only part of the survey was concerned).
+
 ### 0.1.0-beta.16 (unreleased)
 
 - Text files over 2 GB (XYZ, GPX) and archives: file size read in 64 bits on
@@ -830,6 +844,20 @@ crash of OpenCPN when opening the plugin panel.
   d'import ou d'affichage (opérations de la base, marée FES2022) : message de l'import « Mémoire insuffisante pour
   importer ce fichier ; la base n'est pas modifiée… », de la mise en grille « Mémoire insuffisante pour la mise
   en grille… » (anglais, russe). Textes et seuil : A-VALIDER **Q54**.
+
+- **Sondes aberrantes : filtre automatique et éditions manuelles, partie technique** (tâche T20, retour d'un testeur :
+  sondes isolées trop profondes ou trop hautes le long des routes, sondeur aéré par mauvais temps). Rien de visible
+  encore : le filtre est **arrêté** et la fenêtre n'a ni réglage ni outil d'édition tant que l'auteur n'a pas choisi
+  (A-VALIDER **Q64**). À l'import d'un nuage (pas d'une grille), chaque sonde est comparée à ses voisines de la même
+  route (fenêtre de 31 sondes, pente locale retirée) et à la surface locale des routes voisines ; le seuil dépend de
+  la profondeur et s'ouvre sur les pentes raides. Les sondes rejetées sont **rangées à part dans la base** (jamais
+  supprimées) et comptées dans l'analyse de la source. Les éditions manuelles (un polygone, rejeter ou rétablir,
+  sources par leur nom) sont rangées en surcouche de la base (`BathyView_edits.json`) et réappliquées à chaque import
+  ou réimport ; elles l'emportent toujours sur le filtre ; une édition recalcule la grille, la surface interpolée et
+  la fusion de la zone touchée seulement (même résultat qu'un réimport, au pixel près). Mesuré sur un levé simulé
+  avec un canyon de 500 m (pente 0,5) : 98,0 % des 562 pics connus retrouvés (aération, double écho, écho de
+  surface), aucune fausse alarme. L'analyse de la source donne aussi le nombre de sondes écartées hors de la
+  couverture de la référence verticale (jusqu'ici silencieux quand une partie seulement du levé l'était).
 
 ### 0.1.0-beta.16 (non publiée)
 

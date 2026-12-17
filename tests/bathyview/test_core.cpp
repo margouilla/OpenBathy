@@ -241,13 +241,23 @@ static bool write(const std::string& path, const Img& m) {
 
 #include "test_netcdf.inc"
 #include "test_fileimport.inc"
+#include "../src/core/SoundingEdits.h"
+#include "../src/core/SpikeFilter.h"
+#include "test_spikes.inc"
 
 
 int main(int argc, char** argv) {
   // essai manuel (build.ps1 -Gros) : test_core --gros [dossier] [Gio du fichier standard]
   if (argc > 1 && std::string(argv[1]) == "--gros")
     return TestBigImport(argc > 2 ? argv[2] : "", argc > 3 ? std::atof(argv[3]) : 2.2);
+  // essai manuel (T20) : test_core --filtre [dossier] [millions de sondes] : temps d'import avec le filtre
+  if (argc > 1 && std::string(argv[1]) == "--filtre")
+    return TestSpikesBig(argc > 2 ? argv[2] : "", argc > 3 ? std::atof(argv[3]) : 12);
+  // essais T20 seuls (mise au point) ; reproduction de la bande blanche (point 4)
+  if (argc > 1 && std::string(argv[1]) == "--t20") return TestSpikes();
+  if (argc > 1 && std::string(argv[1]) == "--bande") return TestBandRepro();
   if (TestFileImport()) return 1;
+  if (TestSpikes()) return 1;
   if (TestNetCdf()) return 1;
   std::printf("netCDF / HDF5 : lecture et conversions OK\n");
   {  // base d'imagerie (.pdi) : mosaïque 8 bits à fond blanc, étirement, moyenne, valeurs d'origine
