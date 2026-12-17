@@ -151,6 +151,10 @@
   FES2022 tide): import message "Not enough memory to import this file; the database is unchanged…", grid message
   "Not enough memory to build the grid…" (English, Russian). Texts and threshold: A-VALIDER **Q54**.
 
+- **Build: tests with AddressSanitizer and UndefinedBehaviorSanitizer** (CMake option `OPENBATHY_SANITIZE`, GCC and
+  Clang; local test environment under WSL: `docs/essais-locaux.md`). First full run (Clang 19): no memory error, no
+  leak; one undefined behaviour fixed in the tile codec (left shift of a negative residual, same bytes written).
+
 - **Outlier soundings: automatic filter and manual edits, technical part** (task T20, report of a tester: isolated
   soundings too deep or too shallow along the tracks, from an aerated sounder in bad weather). Not visible yet: the
   filter is **off** and there is no setting nor editing tool in the window until the author chooses (A-VALIDER
@@ -844,6 +848,11 @@ crash of OpenCPN when opening the plugin panel.
   d'import ou d'affichage (opérations de la base, marée FES2022) : message de l'import « Mémoire insuffisante pour
   importer ce fichier ; la base n'est pas modifiée… », de la mise en grille « Mémoire insuffisante pour la mise
   en grille… » (anglais, russe). Textes et seuil : A-VALIDER **Q54**.
+
+- **Compilation : essais avec AddressSanitizer et UndefinedBehaviorSanitizer** (option CMake `OPENBATHY_SANITIZE`,
+  GCC et Clang ; environnement d'essai local sous WSL : `docs/essais-locaux.md`). Premier passage complet (Clang 19) :
+  aucune erreur mémoire, aucune fuite ; un comportement indéfini corrigé dans le codage des tuiles (décalage à gauche
+  d'un résidu négatif, mêmes octets écrits).
 
 - **Sondes aberrantes : filtre automatique et éditions manuelles, partie technique** (tâche T20, retour d'un testeur :
   sondes isolées trop profondes ou trop hautes le long des routes, sondeur aéré par mauvais temps). Rien de visible

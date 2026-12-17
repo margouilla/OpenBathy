@@ -1,0 +1,12 @@
+# OpenBathy - suppressions d'UBSan pour le code tiers (deps/, copié sans modification : CLAUDE.md)
+# Copyright (C) 2026 Marcaurelio Franzetti
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Passé par tools/essais-wsl.sh (UBSAN_OPTIONS=suppressions=…). Seulement des fichiers de deps/ et seulement les
+# catégories relevées le 2026-12-17 (Clang 19, essais complets) ; jamais notre code.
+# LZMA 26.06 : lectures 32 / 64 bits non alignées voulues (x86 et ARM récents les permettent)
+alignment:*/deps/lzma-26.06/*
+# miniz 3.1.2 : pointeur nul + 0 (memcpy de longueur nulle)
+pointer-overflow:*/deps/miniz-3.1.2/*
+# SQLite 3.38.2 : rappel appelé par un pointeur de fonction d'un autre type (agginfoFree)
+function:*/deps/sqlite-3.38.2/*

@@ -45,12 +45,14 @@ tiers figé) · `tests/<libs|hydrobridge|bathyview>/` · `tools/` · `docs/`. Un
 - Windows : `powershell -ExecutionPolicy Bypass -File build.ps1 -Cible bathyview` (x86, comme OpenCPN 5.14) ou
   `-Cible hydrobridge` (x64) ; `-Gros` : essais > 4 Gio.
 - Linux / macOS : `cmake -S . -B build ; cmake --build build ; ctest --test-dir build`.
-- Avant chaque envoi à la CI d'un changement de BathyView : compiler et essayer aussi sous WSL
-  (`wsl -d Debian`, GCC puis Clang, `-Wall -Wextra`, 0 avertissement). Si la distribution Debian n'est pas
-  installée, le dire à l'auteur et ne pas installer de paquets sans son accord.
+- Avant chaque envoi à la CI d'un changement de BathyView ou de HydroBridge : compiler et essayer aussi sous WSL
+  avec `tools/essais-wsl.sh` (`docs/essais-locaux.md`) : `Debian12` (GCC 12), puis `Debian` (GCC 14, Clang 19),
+  0 avertissement ; ASan + UBSan (`… clang san`) pour un changement de code mémoire. Si une distribution manque,
+  le dire à l'auteur et ne pas installer de paquets sans son accord.
 
 ## Git
 
-Messages de commit en français. Ne jamais réécrire l'historique publié ni déplacer une étiquette. Pas de release
+Messages de commit en français. Session locale : commit et envoi directement sur `main`, sans demande de fusion
+(les demandes de fusion servent aux sessions dans le cloud). Ne jamais réécrire l'historique publié ni déplacer une étiquette. Pas de release
 ni de paquet publié sans accord (§ 6.2). Fin de tâche : journal du produit (`*/CHANGELOG.md`, « Non publié »)
 et `docs/DECISIONS.md` à jour.

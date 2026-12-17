@@ -49,7 +49,8 @@ static inline int64_t Predict(const int64_t* q, int i, int j) {
   if (c <= mn) return mx;
   return a + b - c;
 }
-static inline uint32_t ZigZag(int64_t r) { return (uint32_t)((r << 1) ^ (r >> 63)); }
+// décalage sur la valeur non signée : mêmes bits, sans comportement indéfini pour r < 0 (C++17, UBSan)
+static inline uint32_t ZigZag(int64_t r) { return (uint32_t)(((uint64_t)r << 1) ^ (uint64_t)(r >> 63)); }
 static inline int64_t UnZigZag(uint32_t u) { return (int64_t)(u >> 1) ^ -(int64_t)(u & 1); }
 
 bool EncodeTile(const DepthTile& t, std::vector<uint8_t>& out) {

@@ -45,6 +45,22 @@ option(OPENBATHY_LIBS_TESTS "Essais des bibliothèques (libs/)" ON)
 option(OPENBATHY_HYDROBRIDGE "Construire HydroBridge (64 bits seulement)" ${_ob_64})
 option(OPENBATHY_BATHYVIEW "Construire BathyView (plugin OpenCPN ; wxWidgets requis pour le plugin)" ON)
 option(OPENBATHY_REQUIRE_PYTHON "Erreur si Python >= 3.10 manque (essais Python obligatoires, CI)" OFF)
+option(OPENBATHY_SANITIZE "Essais avec AddressSanitizer et UndefinedBehaviorSanitizer (GCC, Clang ; pas pour un paquet)" OFF)
+
+# ASan + UBSan (docs/essais-locaux.md) : tout le code, tiers compris, pour que les vérifications d'ASan voient les
+# deux côtés d'un appel. Erreurs UBSan récupérables : l'arrêt est demandé à l'exécution (UBSAN_OPTIONS
+# halt_on_error=1, posé par tools/essais-wsl.sh), ce qui permet les suppressions du code tiers
+# (tools/sanitize/ubsan.supp) ; sans cette variable, un message seulement.
+# Le plugin ainsi construit ne se charge pas dans un OpenCPN ordinaire : essais seulement.
+if(OPENBATHY_SANITIZE)
+  if(MSVC OR NOT CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    message(FATAL_ERROR "OPENBATHY_SANITIZE : GCC ou Clang seulement (MSVC n'a pas UBSan)")
+  endif()
+  set(_ob_san -fsanitize=address,undefined -fno-omit-frame-pointer)
+  add_compile_options(${_ob_san})
+  add_link_options(${_ob_san})
+  message(STATUS "OpenBathy : essais avec ASan et UBSan")
+endif()
 
 enable_testing()
 

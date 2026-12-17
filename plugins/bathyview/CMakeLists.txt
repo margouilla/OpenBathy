@@ -195,10 +195,13 @@ if(PD_BUILD_PLUGIN)
                  --forbid "2pd|7catalog|5gauge|4noaa|6refmar|@pd@|@catalog@|@gauge@|@noaa@|@refmar@|sqlite3|BathyView|Bathy[A-Z]|^_?mg_|civetweb")
         if(UNIX)
           # symboles demandés à l'hôte (T15) : ni wxWidgets en mode débogage, ni information de type d'une classe
-          # d'OpenCPN, rien hors de l'API visée ; <api-version> = API réellement exigée
-          add_test(NAME bathyview_symbols COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/check_host_symbols.py
-                   $<TARGET_FILE:BathyView_pi> --api-dir ${PD_OCPN_API_DIR}
-                   --metadata ${CMAKE_CURRENT_BINARY_DIR}/metadata.xml)
+          # d'OpenCPN, rien hors de l'API visée ; <api-version> = API réellement exigée. Sans objet avec
+          # OPENBATHY_SANITIZE : le plugin instrumenté demande aussi les fonctions d'ASan et d'UBSan
+          if(NOT OPENBATHY_SANITIZE)
+            add_test(NAME bathyview_symbols COMMAND ${Python3_EXECUTABLE} -I -B
+                     ${OPENBATHY_ROOT}/tools/check_host_symbols.py $<TARGET_FILE:BathyView_pi> --api-dir ${PD_OCPN_API_DIR}
+                     --metadata ${CMAKE_CURRENT_BINARY_DIR}/metadata.xml)
+          endif()
           # essai de l'essai : bibliothèque qui reproduit les défauts de PersonalDepth beta.15 sous macOS
           add_library(bathyview_symbols_defaut SHARED ${OPENBATHY_ROOT}/tests/bathyview/symbols_defaut.cpp)
           target_link_libraries(bathyview_symbols_defaut PRIVATE ocpn::api ${wxWidgets_LIBRARIES})
