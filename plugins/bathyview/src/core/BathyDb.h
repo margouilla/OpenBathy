@@ -38,6 +38,7 @@
 #include "Datum.h"
 #include "LandMask.h"
 #include "PointCloud.h"
+#include "SoundingEdits.h"
 #include "TileCodec.h"
 
 struct sqlite3;
@@ -96,9 +97,32 @@ struct DbSource {
   // (valeurs ramenées à 0 – 1 entre vlo et vhi, 2 % et 98 % des valeurs à l'import)
   std::string vunit;
   double vlo = 0, vhi = 0;
+  // Valeurs techniques de l'import (« clé=valeur » par ligne : pdInterpD, pdInterpMethod, pdMidLat, pdGridded ;
+  // T20), pour qu'une édition recalcule la zone touchée comme le ferait un réimport ; vide avant T20
+  std::string tech;
 };
 
 using DbProgress = std::function<void(float, const std::string&)>;
+
+// Sonde rejetée (filtre des sondes aberrantes ou édition manuelle, T20), rangée à part dans la base (table
+// `rejected` des .pdb) : jamais perdue, affichable et rétablie par une édition. `z` : profondeur à la référence
+// d'origine de la source (m, positive vers le bas), comme dans le fichier ; `why` : SoundingFlag (SpikeFilter.h).
+// Une sonde rejetée par une édition sur une source déjà rangée est la valeur de son pixel (plus faible sonde) au
+// centre du pixel.
+struct RejectedSounding {
+  int64_t src = 0;
+  double lon = 0, lat = 0;
+  float z = 0;
+  uint8_t why = 0;
+};
+
+// Bilan d'une édition manuelle appliquée à la base
+struct EditResult {
+  int sources = 0;            // sources touchées
+  long long rejected = 0;     // pixels mesurés rejetés
+  long long restored = 0;     // sondes rejetées rétablies
+  int gridded = 0;            // sources maillées visées, laissées telles quelles (édition des nuages seulement)
+};
 
 class DbCell;  // un fichier SQLite
 struct LivePixel;  // LiveGrid.h
@@ -150,9 +174,13 @@ class BathyDb {
 
   // Import d'un nuage déjà converti (lon/lat WGS84, profondeur ZH positive).
   // `gridded` : levé maillé (les trous isolés dus au rééchantillonnage sont comblés).
+  // `pc.flag` (facultatif) : verdict du filtre des sondes aberrantes ; `edits` (facultatif) : éditions manuelles de
+  // cette source, appliquées après le filtre (SoundingEdits.h). Sondes rejetées rangées à part (table `rejected`),
+  // nombre ajouté à l'analyse de la source (meta.info).
   bool importCloud(const PointCloud& pc, DbSource meta, bool gridded, DbPriority prio,
                    std::string& err, const DbProgress& progress = nullptr,
-                   const std::atomic<bool>* cancel = nullptr, int64_t* newId = nullptr);
+                   const std::atomic<bool>* cancel = nullptr, int64_t* newId = nullptr,
+                   const std::vector<SoundingEdit>* edits = nullptr);
   // Import par blocs (très gros fichiers) : `feed` appelle `sink(bloc, part lue
   // 0..1)` pour chaque bloc de sondes converties ; `midLat` : latitude moyenne
   // estimée (niveau de stockage). Tuiles écrites au fil de l'eau.
@@ -160,7 +188,20 @@ class BathyDb {
   using CloudFeed = std::function<bool(const CloudSink&, std::string&)>;
   bool importCloudStream(const CloudFeed& feed, double midLat, DbSource meta, bool gridded,
                          DbPriority prio, std::string& err, const DbProgress& progress = nullptr,
-                         const std::atomic<bool>* cancel = nullptr, int64_t* newId = nullptr);
+                         const std::atomic<bool>* cancel = nullptr, int64_t* newId = nullptr,
+                         const std::vector<SoundingEdit>* edits = nullptr);
+  // ---- sondes rejetées et éditions manuelles (T20)
+  // Applique une édition aux sources qu'elle vise (nuages seulement) : rejet = pixels mesurés dont le centre est dans
+  // le polygone retirés et rangés comme sondes rejetées ; rétablissement = sondes rejetées dont le centre du pixel
+  // est dans le polygone remises (plus faible sonde du pixel). Surface interpolée, pyramide, statistiques et fusion
+  // recalculées sur la zone touchée seulement : la source devient celle que donnerait son réimport avec cette
+  // édition. L'édition n'est pas enregistrée ici (SoundingEditSet). Échec : rien de gardé.
+  bool applyEdit(const SoundingEdit& e, DbPriority prio, std::string& err, const DbProgress& progress = nullptr,
+                 const std::atomic<bool>* cancel = nullptr, EditResult* res = nullptr);
+  // Sondes rejetées dans une emprise (toutes sources, ou `src` seule si non nul), au plus `maxN`
+  bool rejectedIn(double lonMin, double lonMax, double latMin, double latMax, std::vector<RejectedSounding>& out,
+                  std::string& err, int64_t src = 0, size_t maxN = 500000);
+  long long rejectedCount(int64_t src);
   // Source « Direct » d'une session de HydroBridge (LiveGrid.h) : au premier appel (meta.id == 0) la source est
   // créée (meta.level = niveau de la grille, meta.datum = Cd ou Free) ; les cases `px` (profondeur moyenne à la
   // référence d'origine, m) remplacent ensuite les pixels de ses tuiles natives ; pyramide, statistiques et fusion
@@ -306,7 +347,18 @@ class BathyDb {
                       const std::atomic<bool>* cancel, long long* skipped);
   bool importCloudImpl(const PointCloud* whole, const CloudFeed* feed, double midLat, DbSource meta,
                        bool gridded, DbPriority prio, std::string& err, const DbProgress& progress,
-                       const std::atomic<bool>* cancel, int64_t* newId);
+                       const std::atomic<bool>* cancel, int64_t* newId, const std::vector<SoundingEdit>* edits);
+  bool interpolateTiles(const DbSource& meta, double midLat, int zl, std::set<std::pair<int, int>>& keys,
+                        const std::vector<std::pair<int, int>>* only,
+                        const std::function<const DepthTile*(const std::pair<int, int>&)>& get,
+                        const std::function<bool(const std::pair<int, int>&, DepthTile&)>& put, float p0, float p1,
+                        const DbProgress& progress, const std::atomic<bool>* cancel, long long& nInterp,
+                        std::string& err);
+  bool applyEditImpl(const SoundingEdit& e, DbPriority prio, std::string& err, const DbProgress& progress,
+                     const std::atomic<bool>* cancel, EditResult& res);
+  // sondes rejetées rangées dans le fichier de la cellule de chaque point
+  bool writeRejected(const std::vector<RejectedSounding>& r, std::string& err);
+  bool deleteSrc(int64_t id, int z, int x, int y, std::string& err);
   // Applique `fn` à chaque tuile native des sources `ids` (renvoie false :
   // erreur), puis reconstruit pyramides, statistiques et fusion
   using TileFn = std::function<bool(const DbSource&, int z, int x, int y, DepthTile&, std::string&)>;

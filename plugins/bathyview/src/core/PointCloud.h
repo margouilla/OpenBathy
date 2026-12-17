@@ -135,6 +135,9 @@ class PointCloud {
 
   std::vector<int32_t> qlon, qlat;
   std::vector<float> z;  // profondeur, positive vers le bas (m)
+  // Drapeau de chaque sonde (SoundingFlag de SpikeFilter.h : gardée, rejetée par le filtre) ; vide = toutes
+  // gardées. Rempli par le filtre des sondes aberrantes à l'import, jamais gardé dans le cache.
+  std::vector<uint8_t> flag;
 
   double lonMin = 0, lonMax = 0, latMin = 0, latMax = 0;
   float zMin = 0, zMax = 0;
@@ -188,11 +191,15 @@ size_t PointCloud::filter(F keep, std::vector<uint32_t>* tris) {
   for (size_t i = 0; i < n; ++i) {
     if (!keep(z[i])) continue;
     if (tris) remap[i] = (uint32_t)w;
-    if (w != i) { qlon[w] = qlon[i]; qlat[w] = qlat[i]; z[w] = z[i]; }
+    if (w != i) {
+      qlon[w] = qlon[i]; qlat[w] = qlat[i]; z[w] = z[i];
+      if (!flag.empty()) flag[w] = flag[i];
+    }
     ++w;
   }
   if (w == n) return 0;
   qlon.resize(w); qlat.resize(w); z.resize(w);
+  if (!flag.empty()) flag.resize(w);
   if (tris) {
     size_t o = 0;
     for (size_t t = 0; t + 2 < tris->size(); t += 3) {

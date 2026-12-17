@@ -52,8 +52,8 @@ void PointCloud::add(double lon, double lat, float depth) {
 }
 
 void PointCloud::clear() {
-  qlon.clear(); qlat.clear(); z.clear();
-  qlon.shrink_to_fit(); qlat.shrink_to_fit(); z.shrink_to_fit();
+  qlon.clear(); qlat.clear(); z.clear(); flag.clear();
+  qlon.shrink_to_fit(); qlat.shrink_to_fit(); z.shrink_to_fit(); flag.shrink_to_fit();
   tMin = tMax = 0;
 }
 

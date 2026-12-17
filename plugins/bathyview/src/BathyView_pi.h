@@ -159,6 +159,13 @@ struct DisplaySettings {
   std::string importNodata = "-9999 9999 -99999 99999";
   bool importBoundsOn = false;      // bornes d'import (profondeur ZH finale)
   float boundMin = -200.f, boundMax = 200.f;  // communes à l'import et à « Nettoyer »
+  // Filtre des sondes aberrantes à l'import (T20) : arrêté par défaut et sans réglage dans la fenêtre d'import
+  // tant que l'auteur n'a pas choisi (A-VALIDER Q64) ; gardé avec les réglages de chaque source (réimport)
+  bool importSpikeOn = false;
+  float importSpikeRel = 0.10f;     // part de la profondeur
+  float importSpikeAbs = 0.5f;      // m
+  bool importSpikeCross = true;     // essai entre routes (une lecture de plus d'un gros fichier)
+  int importSpikeWindow = 31;       // sondes de la fenêtre le long de la route
   std::string vrefFranceDir;        // dossier des fichiers BathyElli v2.1 + RAF20
   std::string paletteDir;           // palettes de l'utilisateur (fichiers .cpt)
   std::string vrefZh, vrefGeoid, vrefDirect;  // fichiers (mode 2 et 3) ; ';' entre fichiers ZH
@@ -344,6 +351,9 @@ class BathyView_pi : public opencpn_plugin_118 {
   bool TideChartDownloading() const;  // mesures du marégraphe en cours de téléchargement
   // date du levé (AAAA-MM-JJ) et/ou classe, sans relire les fichiers (vide = inchangé) ;
   // params : réglages d'import déclarés pour les sources qui n'en ont pas encore
+  // Édition manuelle des sondes (T20) : l'édition est ajoutée à la surcouche de la base (BathyView_edits.json),
+  // puis appliquée à la zone ; échec : retirée de la surcouche. Pas encore d'outil dans l'interface (Q64).
+  void DbEditSoundings(const pd::SoundingEdit& e);
   void DbEditMeta(const std::vector<int64_t>& ids, const std::string& date, const std::string& group,
                   const std::string& params = std::string());                    // arrêt de l'opération en cours
   void DbSetCellsVisible(const std::vector<std::string>& names, bool visible);

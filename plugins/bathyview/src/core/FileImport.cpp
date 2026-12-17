@@ -17,13 +17,17 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <memory>
 #include <new>
 #include <vector>
 
 #include "GeoTiff.h"
 #include "Lang.h"
+#include "SoundingEdits.h"
+#include "SpikeFilter.h"
 #include "SurveyShape.h"
 #include "Tracks.h"
 #include "Triangulate.h"
@@ -218,16 +222,58 @@ bool ImportFileToDb(BathyDb& db, LayerParams p, const std::string& group, DbPrio
       m.params += p.sourceParams;
     }
     if (p.tideMiss) *p.tideMiss += cloud.waterMiss;
+    // éditions manuelles de la base visant cette source (surcouche, T20) : réappliquées à chaque import
+    SoundingEditSet editSet;
+    std::string ee;
+    if (!editSet.load(db.folder(), ee)) { err = ee; return false; }
+    const std::vector<SoundingEdit> edits = editSet.forSource(m.name);
+    // filtre des sondes aberrantes : nuages seulement (une grille n'est pas levée le long de routes)
+    const bool filter = p.spike.on && !gridded && (p.spike.along || p.spike.cross);
+    const double midLat = 0.5 * (cloud.latMin + cloud.latMax);
+    std::unique_ptr<SpikeFilter> sf;
+    if (filter) {
+      // latitude arrondie au degré : mêmes distances en lecture entière et par blocs (premier bloc)
+      sf = std::make_unique<SpikeFilter>(p.spike, std::round(midLat), shape.nn50, shape.gap95);
+      m.info += tr(" ; filtre des sondes aberrantes : ") + sf->describe();
+    }
     if (streamed) {
-      const double midLat = 0.5 * (sample.latMin + sample.latMax);
       sample = PointCloud();  // libéré avant la lecture complète
+      if (sf && p.spike.cross) {  // surface entre routes : une lecture de plus du fichier
+        if (step) step(tr(" : recherche des sondes aberrantes"));
+        std::string se;
+        BathyLayer L3(p);
+        L3.streamXYZ(lim.blockN, [&](PointCloud& b) {
+          sf->survey(b);
+          return !(cancel && *cancel);
+        }, se);
+        if (cancel && *cancel) { err = "Annulé"; return false; }
+        if (!se.empty()) { err = se; return false; }
+        sf->endSurvey();
+      }
       BathyDb::CloudFeed feed = [&](const BathyDb::CloudSink& sink, std::string& fe) {
         BathyLayer L2(p);
-        return L2.streamXYZ(lim.blockN, [&](PointCloud& b) { return sink(b, L2.progress()); }, fe);
+        if (!sf) return L2.streamXYZ(lim.blockN, [&](PointCloud& b) { return sink(b, L2.progress()); }, fe);
+        PointCloud out;  // sondes décidées par le filtre (retard d'une demi-fenêtre), avec leur drapeau
+        bool more = true;
+        const bool ok = L2.streamXYZ(lim.blockN, [&](PointCloud& b) {
+          out = PointCloud();
+          sf->classify(b, out);
+          more = out.empty() || sink(out, L2.progress());
+          return more;
+        }, fe);
+        if (!ok || !more) return ok;
+        out = PointCloud();
+        sf->endClassify(out);
+        if (!out.empty()) sink(out, 1.f);  // erreur : rendue par `err` de l'import
+        return true;
       };
-      return db.importCloudStream(feed, midLat, m, gridded, prio, err, sub, cancel, &r.newId);
+      return db.importCloudStream(feed, midLat, m, gridded, prio, err, sub, cancel, &r.newId, &edits);
     }
-    return db.importCloud(L.cloud, m, gridded, prio, err, sub, cancel, &r.newId);
+    if (sf) {
+      if (step) step(tr(" : recherche des sondes aberrantes"));
+      sf->run(L.cloud);
+    }
+    return db.importCloud(L.cloud, m, gridded, prio, err, sub, cancel, &r.newId, &edits);
   } catch (const std::bad_alloc&) {  // analyse du levé (rien n'est encore écrit ; la base annule elle-même)
     err = MemImportMessage();
     return false;

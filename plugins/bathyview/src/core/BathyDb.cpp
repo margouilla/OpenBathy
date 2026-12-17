@@ -38,6 +38,7 @@
 #include "sqlite3.h"
 #include "WebMerc.h"
 #include "LiveGrid.h"
+#include "SpikeFilter.h"
 
 namespace pd {
 namespace fs = std::filesystem;
@@ -47,7 +48,7 @@ using Key = std::tuple<int, int, int>;  // z, x, y
 class DbCell {
  public:
   ~DbCell() {
-    for (sqlite3_stmt* s : {getSrc, putSrc, getMerged, putMerged, delMerged})
+    for (sqlite3_stmt* s : {getSrc, putSrc, getMerged, putMerged, delMerged, putRej})
       if (s) sqlite3_finalize(s);
     if (db) {
       // opération interrompue (arrêt, erreur) : rien de partiel n'est gardé
@@ -84,6 +85,12 @@ class DbCell {
         // (même forme que PersonalDepth_datum.sqlite, voir BathyDb::syncDatum)
         "CREATE TABLE IF NOT EXISTS datum_surf(kind INTEGER, tx INTEGER, ty INTEGER,"
         " origin INTEGER, model TEXT, data BLOB, PRIMARY KEY(kind, tx, ty));"
+        // sondes rejetées (T20 : filtre des sondes aberrantes, éditions manuelles), gardées pour l'affichage et le
+        // rétablissement : position au 1e-7 degré, profondeur à la référence d'origine (mm), raison (SoundingFlag) ;
+        // rangées dans le fichier de la cellule du point. Table ajoutée sans changer de format (les versions
+        // antérieures l'ignorent).
+        "CREATE TABLE IF NOT EXISTS rejected(src INTEGER, qlon INTEGER, qlat INTEGER, z INTEGER, why INTEGER);"
+        "CREATE INDEX IF NOT EXISTS rejected_pos ON rejected(qlon, qlat);"
         "INSERT OR IGNORE INTO meta VALUES('format', 'PersonalDepth 1');";
     if (!exec(schema, err)) return false;
     if (create && cellDeg > 0) {  // taille des cellules du découpage (lue à l'ouverture)
@@ -92,7 +99,7 @@ class DbCell {
       if (!exec(m, err)) return false;
     }
     // bases plus anciennes : colonne « classe » ajoutée
-    bool hasGrp = false, hasParams = false, hasInfo = false, hasDatum = false, hasUnit = false;
+    bool hasGrp = false, hasParams = false, hasInfo = false, hasDatum = false, hasUnit = false, hasTech = false;
     sqlite3_stmt* q = nullptr;
     sqlite3_prepare_v2(db, "PRAGMA table_info(sources)", -1, &q, nullptr);
     while (q && sqlite3_step(q) == SQLITE_ROW) {
@@ -102,6 +109,7 @@ class DbCell {
       if (n && std::strcmp((const char*)n, "info") == 0) hasInfo = true;
       if (n && std::strcmp((const char*)n, "datum") == 0) hasDatum = true;
       if (n && std::strcmp((const char*)n, "vunit") == 0) hasUnit = true;
+      if (n && std::strcmp((const char*)n, "tech") == 0) hasTech = true;
     }
     sqlite3_finalize(q);
     // bases plus anciennes : paramètres d'import de chaque source (relecture)
@@ -114,7 +122,9 @@ class DbCell {
            // imagerie (beta.13) : unité et étirement d'affichage des valeurs
            (hasUnit || (exec("ALTER TABLE sources ADD COLUMN vunit TEXT", err) &&
                         exec("ALTER TABLE sources ADD COLUMN vlo REAL", err) &&
-                        exec("ALTER TABLE sources ADD COLUMN vhi REAL", err)));
+                        exec("ALTER TABLE sources ADD COLUMN vhi REAL", err))) &&
+           // T20 : valeurs techniques de l'import (DbSource::tech), pour recalculer une zone après une édition
+           (hasTech || exec("ALTER TABLE sources ADD COLUMN tech TEXT", err));
   }
   bool exec(const char* sql, std::string& err) {
     char* msg = nullptr;
@@ -160,7 +170,7 @@ class DbCell {
   std::string path;
   bool inTx = false;
   sqlite3_stmt *getSrc = nullptr, *putSrc = nullptr, *getMerged = nullptr, *putMerged = nullptr,
-               *delMerged = nullptr;
+               *delMerged = nullptr, *putRej = nullptr;
 };
 
 // ================================================================ outils
@@ -420,7 +430,7 @@ bool BathyDb::reloadSources(std::string& err) {
     sqlite3_stmt* s = nullptr;
     if (sqlite3_prepare_v2(c->db,
                            "SELECT id,name,path,date,level,res,rank,visible,crs,vref,zmin,zmax,count,"
-                           "lonmin,lonmax,latmin,latmax,imported,grp,params,info,datum,vunit,vlo,vhi FROM sources",
+                           "lonmin,lonmax,latmin,latmax,imported,grp,params,info,datum,vunit,vlo,vhi,tech FROM sources",
                            -1, &s, nullptr) != SQLITE_OK)
       continue;
     while (sqlite3_step(s) == SQLITE_ROW) {
@@ -449,6 +459,7 @@ bool BathyDb::reloadSources(std::string& err) {
       d.vunit = txt(22);
       d.vlo = sqlite3_column_double(s, 23);
       d.vhi = sqlite3_column_double(s, 24);
+      d.tech = txt(25);
       if (d.group.empty()) d.group = GuessSourceGroup(d.name);  // bases antérieures aux classes
       m[d.id] = d;  // même ligne dans chaque fichier touché
     }
@@ -605,7 +616,10 @@ bool BathyDb::upsertSource(const DbSource& d, std::string& err) {
     DbCell* c = kv.second.get();
     // fichiers où la source a des tuiles (ou déjà une ligne)
     sqlite3_stmt* q = nullptr;
-    sqlite3_prepare_v2(c->db, "SELECT 1 FROM src_tiles WHERE src=? LIMIT 1", -1, &q, nullptr);
+    sqlite3_prepare_v2(c->db,
+                       "SELECT 1 FROM src_tiles WHERE src=?1 UNION ALL SELECT 1 FROM rejected WHERE src=?1 "
+                       "UNION ALL SELECT 1 FROM sources WHERE id=?1 LIMIT 1",
+                       -1, &q, nullptr);
     sqlite3_bind_int64(q, 1, d.id);
     const bool has = sqlite3_step(q) == SQLITE_ROW;
     sqlite3_finalize(q);
@@ -614,8 +628,8 @@ bool BathyDb::upsertSource(const DbSource& d, std::string& err) {
     sqlite3_stmt* s = nullptr;
     sqlite3_prepare_v2(c->db,
                        "INSERT OR REPLACE INTO sources (id,name,path,date,level,res,rank,visible,crs,vref,zmin,zmax,"
-                       "count,lonmin,lonmax,latmin,latmax,imported,grp,params,info,datum,vunit,vlo,vhi) "
-                       "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", -1,
+                       "count,lonmin,lonmax,latmin,latmax,imported,grp,params,info,datum,vunit,vlo,vhi,tech) "
+                       "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", -1,
                        &s, nullptr);
     int k = 1;
     sqlite3_bind_int64(s, k++, d.id);
@@ -644,6 +658,7 @@ bool BathyDb::upsertSource(const DbSource& d, std::string& err) {
     sqlite3_bind_text(s, k++, d.vunit.c_str(), -1, SQLITE_TRANSIENT);
     sqlite3_bind_double(s, k++, d.vlo);
     sqlite3_bind_double(s, k++, d.vhi);
+    sqlite3_bind_text(s, k++, d.tech.c_str(), -1, SQLITE_TRANSIENT);
     const int rc = sqlite3_step(s);
     sqlite3_finalize(s);
     if (rc != SQLITE_DONE) { err = std::string(pd::tr("Base : ")) + sqlite3_errmsg(c->db); return false; }
@@ -842,12 +857,12 @@ bool FillGridPass(const DepthTile& t, const std::pair<int, int>& key, bool horiz
 
 bool BathyDb::importCloud(const PointCloud& pc, DbSource meta, bool gridded, DbPriority prio,
                           std::string& err, const DbProgress& progress,
-                          const std::atomic<bool>* cancel, int64_t* newId) {
+                          const std::atomic<bool>* cancel, int64_t* newId, const std::vector<SoundingEdit>* edits) {
   // échec ou arrêt : la source partiellement écrite est annulée
   if (pc.empty()) { err = pd::tr("Source vide"); return false; }
   try {
     if (importCloudImpl(&pc, nullptr, 0.5 * (pc.latMin + pc.latMax), meta, gridded, prio, err, progress,
-                        cancel, newId))
+                        cancel, newId, edits))
       return true;
   } catch (const std::bad_alloc&) {  // mémoire épuisée : la base reste telle qu'avant
     err = MemImportMessage();
@@ -858,9 +873,10 @@ bool BathyDb::importCloud(const PointCloud& pc, DbSource meta, bool gridded, DbP
 
 bool BathyDb::importCloudStream(const CloudFeed& feed, double midLat, DbSource meta, bool gridded,
                                 DbPriority prio, std::string& err, const DbProgress& progress,
-                                const std::atomic<bool>* cancel, int64_t* newId) {
+                                const std::atomic<bool>* cancel, int64_t* newId,
+                                const std::vector<SoundingEdit>* edits) {
   try {
-    if (importCloudImpl(nullptr, &feed, midLat, meta, gridded, prio, err, progress, cancel, newId))
+    if (importCloudImpl(nullptr, &feed, midLat, meta, gridded, prio, err, progress, cancel, newId, edits))
       return true;
   } catch (const std::bad_alloc&) {
     err = MemImportMessage();
@@ -869,10 +885,175 @@ bool BathyDb::importCloudStream(const CloudFeed& feed, double midLat, DbSource m
   return false;
 }
 
+// Surface interpolée dans les pixels vides d'un nuage, au niveau `zl` des sondes (une seule surface, la même à
+// toutes les échelles), sans franchir une arête de plus de D ni garder les sondes presque alignées. Calcul tuile par
+// tuile avec une marge de D (sommets des tuiles voisines, lus par `get` parmi `keys`) ; `only` : tuiles cibles (mise
+// à jour d'une zone), sinon `keys` et leur marge. Les tuiles cibles nouvelles sont ajoutées à `keys`.
+bool BathyDb::interpolateTiles(const DbSource& meta, double midLat, int zl, std::set<std::pair<int, int>>& keys,
+                               const std::vector<std::pair<int, int>>* only,
+                               const std::function<const DepthTile*(const std::pair<int, int>&)>& get,
+                               const std::function<bool(const std::pair<int, int>&, DepthTile&)>& put, float p0,
+                               float p1, const DbProgress& progress, const std::atomic<bool>* cancel,
+                               long long& nInterp, std::string& err) {
+  using TK = std::pair<int, int>;
+  const double pxM = 156543.03392804097 * std::cos(midLat * M_PI / 180.0) / std::ldexp(1.0, zl);
+  const double Dpx = meta.interpD / std::max(1e-6, pxM);
+  if (Dpx < 1.5) return true;
+  // marge de sommets autour de la tuile : D (TIN, IDW) ; 2 D pour le voisin
+  // naturel, dont la valeur dépend des sondes jusqu'à ~1,2 D (sinon coupure
+  // droite au bord des tuiles)
+  const InterpMethod method = (InterpMethod)meta.interpMethod;
+  const double Mpx = (method == InterpMethod::NaturalNeighbour ? 2.0 : 1.0) * Dpx + 2;
+  const int mt = std::max(1, (int)std::ceil(Mpx / 256.0));
+  struct Vx { int32_t x, y, v; };
+  std::map<TK, std::vector<Vx>> vcache;
+  auto vertsOf = [&](const TK& k) -> const std::vector<Vx>& {
+    auto it = vcache.find(k);
+    if (it != vcache.end()) return it->second;
+    std::vector<Vx>& out = vcache[k];
+    const DepthTile* t = get(k);
+    if (t)
+      for (int q = 0; q < DepthTile::kN; ++q)
+        if (t->v[q] != DepthTile::kEmpty && !t->isInterp(q))
+          out.push_back({k.first * 256 + (q & 255), k.second * 256 + (q >> 8), t->v[q]});
+    return out;
+  };
+  std::vector<TK> targets;
+  if (only) {  // mise à jour d'une zone : ces tuiles seulement
+    targets = *only;
+  } else {
+    std::set<TK> tset;
+    for (const TK& k : keys)
+      for (int dy = -mt; dy <= mt; ++dy)
+        for (int dx = -mt; dx <= mt; ++dx) tset.insert(TK(k.first + dx, k.second + dy));
+    targets.assign(tset.begin(), tset.end());
+  }
+  std::sort(targets.begin(), targets.end(), [](const TK& u, const TK& v) {
+    return u.second != v.second ? u.second < v.second : u.first < v.first;
+  });
+  std::set<TK> added;
+  size_t q = 0;
+  std::vector<double> xy, seg;
+  const bool shoreOn = shore_ && land_ && land_->isOpen() && meta.datum == (int)Datum::Free;
+  const bool shoreBase = !landUnknown_ && !(customWater_ && land_ && land_->hasCustomPolygons());
+  const double shoreStep = std::min(16.0, std::max(2.0, Dpx / 4));
+  std::vector<int32_t> val;
+  std::vector<int> filled;  // pixels remplis (i, j) pour une autre méthode que le TIN
+  const double D2 = Dpx * Dpx;
+  for (const TK& T : targets) {
+    if (cancel && *cancel) { err = "Annulé"; return false; }
+    if (progress && (++q % 16 == 0))
+      progress(p0 + (p1 - p0) * q / targets.size(), pd::tr("Interpolation entre les sondes"));
+    for (auto it = vcache.begin(); it != vcache.end();)  // rangées passées
+      it = it->first.second < T.second - mt ? vcache.erase(it) : std::next(it);
+    const double bx0 = T.first * 256.0 - Mpx, bx1 = T.first * 256.0 + 256 + Mpx;
+    const double by0 = T.second * 256.0 - Mpx, by1 = T.second * 256.0 + 256 + Mpx;
+    xy.clear();
+    val.clear();
+    for (int dy = -mt; dy <= mt; ++dy)
+      for (int dx = -mt; dx <= mt; ++dx) {
+        const TK k(T.first + dx, T.second + dy);
+        if (!keys.count(k)) continue;
+        for (const Vx& p : vertsOf(k)) {
+          const double px = p.x + 0.5, py = p.y + 0.5;
+          if (px < bx0 || px > bx1 || py < by0 || py > by1) continue;
+          xy.push_back(px - T.first * 256.0);
+          xy.push_back(py - T.second * 256.0);
+          val.push_back(p.v);
+        }
+      }
+    if (val.size() < 3) continue;
+    // trait de côte = isobathe 0 du plan d'eau (sources non rattachées) :
+    // sommets virtuels le long du rivage, pour l'interpolation seulement
+    // (jamais rangés comme sondes) ; triangles faits de seuls sommets
+    // virtuels ignorés, arêtes > D toujours écartées
+    const size_t nReal = val.size();
+    if (shoreOn) {
+      if (!land_->shoreSegments(zl, T.first * 256.0 - Mpx, T.second * 256.0 - Mpx,
+                                T.first * 256.0 + 256 + Mpx, T.second * 256.0 + 256 + Mpx, shoreBase,
+                                true, seg, err))
+        return false;
+      for (size_t q = 0; q + 3 < seg.size(); q += 4) {
+        const double ax = seg[q] - T.first * 256.0, ay = seg[q + 1] - T.second * 256.0;
+        const double dx = seg[q + 2] - seg[q], dy = seg[q + 3] - seg[q + 1];
+        const int n = std::max(1, (int)std::ceil(std::hypot(dx, dy) / shoreStep));
+        for (int k = 0; k < n; ++k) {  // extrémité suivante : début du segment suivant
+          const double x = ax + dx * k / n, y = ay + dy * k / n;
+          if (x < -Mpx || x > 256 + Mpx || y < -Mpx || y > 256 + Mpx) continue;
+          xy.push_back(x);
+          xy.push_back(y);
+          val.push_back(0);
+        }
+      }
+    }
+    const DepthTile* base = keys.count(T) ? get(T) : nullptr;
+    DepthTile out;
+    if (base) out = *base;
+    else out.reset();
+    bool changed = false;
+    filled.clear();
+    const auto tri = Triangulate(xy);
+    for (size_t t = 0; t + 2 < tri.size(); t += 3) {
+      const size_t ia = tri[t], ib = tri[t + 1], ic = tri[t + 2];
+      if (ia >= nReal && ib >= nReal && ic >= nReal) continue;  // rivage seul
+      const double x0 = xy[2 * ia], y0 = xy[2 * ia + 1], x1 = xy[2 * ib], y1 = xy[2 * ib + 1];
+      const double x2 = xy[2 * ic], y2 = xy[2 * ic + 1];
+      if (std::max({x0, x1, x2}) < 0 || std::min({x0, x1, x2}) > 256 ||
+          std::max({y0, y1, y2}) < 0 || std::min({y0, y1, y2}) > 256)
+        continue;  // hors de la tuile
+      const double e0 = (x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0);
+      const double e1 = (x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1);
+      const double e2 = (x0 - x2) * (x0 - x2) + (y0 - y2) * (y0 - y2);
+      const double L2 = std::max({e0, e1, e2});
+      if (L2 > D2) continue;  // arête plus longue que D
+      const double den = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2);
+      if (std::fabs(den) < 1e-9) continue;
+      {  // sondes presque alignées (profil unique, route sinueuse) : plus grand angle
+         // proche de 180° ; les triangles fins entre deux lignes sont gardés
+        const double b2 = std::min({e0, e1, e2}), a2 = e0 + e1 + e2 - L2 - b2;
+        if ((a2 + b2 - L2) / (2 * std::sqrt(a2 * b2) + 1e-30) < -0.985) continue;
+      }
+      const int i0 = std::max(0, (int)std::floor(std::min({x0, x1, x2})));
+      const int i1 = std::min(255, (int)std::ceil(std::max({x0, x1, x2})));
+      const int j0 = std::max(0, (int)std::floor(std::min({y0, y1, y2})));
+      const int j1 = std::min(255, (int)std::ceil(std::max({y0, y1, y2})));
+      for (int j = j0; j <= j1; ++j)
+        for (int i = i0; i <= i1; ++i) {
+          const int k = j * 256 + i;
+          if (out.v[k] != DepthTile::kEmpty) continue;  // mesuré (ou déjà rempli)
+          const double px = i + 0.5, py = j + 0.5;
+          const double wa = ((y1 - y2) * (px - x2) + (x2 - x1) * (py - y2)) / den;
+          const double wb = ((y2 - y0) * (px - x2) + (x0 - x2) * (py - y2)) / den;
+          const double wc = 1 - wa - wb;
+          if (wa < -1e-9 || wb < -1e-9 || wc < -1e-9) continue;
+          out.v[k] = (int32_t)std::lround(wa * val[ia] + wb * val[ib] + wc * val[ic]);
+          out.setInterp(k, true);
+          changed = true;
+          ++nInterp;
+          if (method != InterpMethod::Tin) { filled.push_back(i); filled.push_back(j); }
+        }
+    }
+    if (!changed) continue;
+    // autre méthode : mêmes pixels (zone du TIN limité par D), autres valeurs
+    if (method != InterpMethod::Tin && !filled.empty()) {
+      std::vector<double> dval(val.begin(), val.end()), res;
+      InterpolatePixels(method, xy, dval, filled, Dpx, res);
+      for (size_t q = 0; q < res.size(); ++q)
+        if (std::isfinite(res[q]))
+          out.v[filled[2 * q + 1] * 256 + filled[2 * q]] = (int32_t)std::lround(res[q]);
+      filled.clear();
+    }
+    if (!keys.count(T)) added.insert(T);
+    if (!put(T, out)) return false;
+  }
+  for (const TK& k : added) keys.insert(k);
+  return true;
+}
+
 bool BathyDb::importCloudImpl(const PointCloud* whole, const CloudFeed* feed, double midLat,
                               DbSource meta, bool gridded, DbPriority prio, std::string& err,
                               const DbProgress& progress, const std::atomic<bool>* cancel,
-                              int64_t* newId) {
+                              int64_t* newId, const std::vector<SoundingEdit>* edits) {
   if (needsMigration()) {
     err = pd::tr("Base d'une version antérieure : la migrer vers le niveau moyen avant d'importer "
                  "(Gestion des données)");
@@ -948,6 +1129,39 @@ bool BathyDb::importCloudImpl(const PointCloud* whole, const CloudFeed* feed, do
 
   // 1) répartition des sondes par pixel : plus faible sonde du pixel
   size_t rejected = 0;
+  // Sondes rejetées (T20) : verdict du filtre (pc.flag), puis éditions manuelles appliquées au centre du pixel ;
+  // rangées à part (table `rejected`), jamais perdues
+  const bool hasEdits = edits && !edits->empty();
+  double eLon0 = 1e9, eLon1 = -1e9, eLat0 = 1e9, eLat1 = -1e9;
+  if (hasEdits) {
+    for (const SoundingEdit& e : *edits) {
+      double a, b, c, d;
+      e.bounds(a, b, c, d);
+      eLon0 = std::min(eLon0, a); eLon1 = std::max(eLon1, b); eLat0 = std::min(eLat0, c); eLat1 = std::max(eLat1, d);
+    }
+    const double m = 2 * 360.0 / std::ldexp(256.0, zs);  // deux pixels : centre du pixel hors du polygone
+    eLon0 -= m; eLon1 += m; eLat0 -= m; eLat1 += m;
+  }
+  std::vector<RejectedSounding> rej;
+  long long rejN[4] = {0, 0, 0, 0}, editRestored = 0;
+  bool anyFlags = false;
+  auto keepPoint = [&](const PointCloud& pc, size_t k, double gx, double gy) -> bool {
+    uint8_t f = pc.flag.empty() ? (uint8_t)kSoundKept : pc.flag[k];
+    if (hasEdits) {
+      const double lo = pc.lon(k), la = pc.lat(k);
+      if (lo >= eLon0 && lo <= eLon1 && la >= eLat0 && la <= eLat1) {
+        double cl, ca;
+        PixelToLonLat(zs, std::floor(gx) + 0.5, std::floor(gy) + 0.5, cl, ca);
+        const uint8_t f2 = ApplyEdits(*edits, cl, ca, f);
+        if (f2 == kSoundKept && f != kSoundKept) ++editRestored;
+        f = f2;
+      }
+    }
+    if (f == kSoundKept) return true;
+    ++rejN[std::min<int>(3, f)];
+    rej.push_back({meta.id, pc.lon(k), pc.lat(k), pc.z[k], f});
+    return false;
+  };
   DepthTile* curTile = nullptr;
   TK curKey(0, 0);
   float fed0 = 0.f;  // part déjà lue (par blocs)
@@ -957,6 +1171,7 @@ bool BathyDb::importCloudImpl(const PointCloud* whole, const CloudFeed* feed, do
     meta.latMin = std::min(meta.latMin, pc.latMin); meta.latMax = std::max(meta.latMax, pc.latMax);
   }
   const size_t n = pc.size();
+  anyFlags = anyFlags || !pc.flag.empty();
   if (convert && n &&
       !ensureDatum((Datum)meta.datum, pc.lonMin - 0.01, pc.lonMax + 0.01, pc.latMin - 0.01,
                    pc.latMax + 0.01, err, cancel))
@@ -1006,10 +1221,11 @@ bool BathyDb::importCloudImpl(const PointCloud* whole, const CloudFeed* feed, do
   };
   if (inMemory) {  // toutes les tuiles en mémoire : ordre du fichier
     for (size_t k = 0; k < n; ++k) {
-      const double mm = stored(k);
-      if (!DepthTile::plausible(mm)) { ++rejected; continue; }  // remplissage, NaN
       double gx, gy;
       LonLatToPixel(zs, pc.lon(k), pc.lat(k), gx, gy);
+      if (!keepPoint(pc, k, gx, gy)) continue;
+      const double mm = stored(k);
+      if (!DepthTile::plausible(mm)) { ++rejected; continue; }  // remplissage, NaN
       if (!put((long long)std::floor(gx), (long long)std::floor(gy), (int32_t)mm)) return false;
       if ((k & 0xFFFFF) == 0 && !step(k)) return false;
     }
@@ -1027,10 +1243,11 @@ bool BathyDb::importCloudImpl(const PointCloud* whole, const CloudFeed* feed, do
       sp.clear();
       sp.reserve(c1 - c0);
       for (size_t k = c0; k < c1; ++k) {
-        const double mm = stored(k);
-        if (!DepthTile::plausible(mm)) { ++rejected; continue; }  // remplissage, NaN
         double gx, gy;
         LonLatToPixel(zs, pc.lon(k), pc.lat(k), gx, gy);
+        if (!keepPoint(pc, k, gx, gy)) continue;
+        const double mm = stored(k);
+        if (!DepthTile::plausible(mm)) { ++rejected; continue; }  // remplissage, NaN
         const long long px = (long long)std::floor(gx), py = (long long)std::floor(gy);
         // clé : rangée puis colonne de tuile (indices de tuile >= 0 en Web Mercator)
         sp.push_back({((uint64_t)(uint32_t)(py >> 8) << 32) | (uint32_t)(px >> 8),
@@ -1044,6 +1261,7 @@ bool BathyDb::importCloudImpl(const PointCloud* whole, const CloudFeed* feed, do
     }
     std::vector<SP>().swap(sp);
   }
+  if (rej.size() >= ((size_t)1 << 20) && !writeRejected(rej, err)) return false;  // mémoire bornée
   fed0 = fed;
   return true;
   };
@@ -1144,153 +1362,7 @@ bool BathyDb::importCloudImpl(const PointCloud* whole, const CloudFeed* feed, do
   long long nInterp = 0;
   auto interpolate = [&](int zl, std::set<TK>& keys, const std::function<const DepthTile*(const TK&)>& get,
                          const std::function<bool(const TK&, DepthTile&)>& put, float p0, float p1) -> bool {
-    const double pxM = 156543.03392804097 * std::cos(midLat * M_PI / 180.0) / std::ldexp(1.0, zl);
-    const double Dpx = meta.interpD / std::max(1e-6, pxM);
-    if (Dpx < 1.5) return true;
-    // marge de sommets autour de la tuile : D (TIN, IDW) ; 2 D pour le voisin
-    // naturel, dont la valeur dépend des sondes jusqu'à ~1,2 D (sinon coupure
-    // droite au bord des tuiles)
-    const InterpMethod method = (InterpMethod)meta.interpMethod;
-    const double Mpx = (method == InterpMethod::NaturalNeighbour ? 2.0 : 1.0) * Dpx + 2;
-    const int mt = std::max(1, (int)std::ceil(Mpx / 256.0));
-    struct Vx { int32_t x, y, v; };
-    std::map<TK, std::vector<Vx>> vcache;
-    auto vertsOf = [&](const TK& k) -> const std::vector<Vx>& {
-      auto it = vcache.find(k);
-      if (it != vcache.end()) return it->second;
-      std::vector<Vx>& out = vcache[k];
-      const DepthTile* t = get(k);
-      if (t)
-        for (int q = 0; q < DepthTile::kN; ++q)
-          if (t->v[q] != DepthTile::kEmpty && !t->isInterp(q))
-            out.push_back({k.first * 256 + (q & 255), k.second * 256 + (q >> 8), t->v[q]});
-      return out;
-    };
-    std::set<TK> tset;
-    for (const TK& k : keys)
-      for (int dy = -mt; dy <= mt; ++dy)
-        for (int dx = -mt; dx <= mt; ++dx) tset.insert(TK(k.first + dx, k.second + dy));
-    std::vector<TK> targets(tset.begin(), tset.end());
-    std::sort(targets.begin(), targets.end(), [](const TK& u, const TK& v) {
-      return u.second != v.second ? u.second < v.second : u.first < v.first;
-    });
-    std::set<TK> added;
-    size_t q = 0;
-    std::vector<double> xy, seg;
-    const bool shoreOn = shore_ && land_ && land_->isOpen() && meta.datum == (int)Datum::Free;
-    const bool shoreBase = !landUnknown_ && !(customWater_ && land_ && land_->hasCustomPolygons());
-    const double shoreStep = std::min(16.0, std::max(2.0, Dpx / 4));
-    std::vector<int32_t> val;
-    std::vector<int> filled;  // pixels remplis (i, j) pour une autre méthode que le TIN
-    const double D2 = Dpx * Dpx;
-    for (const TK& T : targets) {
-      if (cancel && *cancel) { err = "Annulé"; return false; }
-      if (progress && (++q % 16 == 0))
-        progress(p0 + (p1 - p0) * q / targets.size(), pd::tr("Interpolation entre les sondes"));
-      for (auto it = vcache.begin(); it != vcache.end();)  // rangées passées
-        it = it->first.second < T.second - mt ? vcache.erase(it) : std::next(it);
-      const double bx0 = T.first * 256.0 - Mpx, bx1 = T.first * 256.0 + 256 + Mpx;
-      const double by0 = T.second * 256.0 - Mpx, by1 = T.second * 256.0 + 256 + Mpx;
-      xy.clear();
-      val.clear();
-      for (int dy = -mt; dy <= mt; ++dy)
-        for (int dx = -mt; dx <= mt; ++dx) {
-          const TK k(T.first + dx, T.second + dy);
-          if (!keys.count(k)) continue;
-          for (const Vx& p : vertsOf(k)) {
-            const double px = p.x + 0.5, py = p.y + 0.5;
-            if (px < bx0 || px > bx1 || py < by0 || py > by1) continue;
-            xy.push_back(px - T.first * 256.0);
-            xy.push_back(py - T.second * 256.0);
-            val.push_back(p.v);
-          }
-        }
-      if (val.size() < 3) continue;
-      // trait de côte = isobathe 0 du plan d'eau (sources non rattachées) :
-      // sommets virtuels le long du rivage, pour l'interpolation seulement
-      // (jamais rangés comme sondes) ; triangles faits de seuls sommets
-      // virtuels ignorés, arêtes > D toujours écartées
-      const size_t nReal = val.size();
-      if (shoreOn) {
-        if (!land_->shoreSegments(zl, T.first * 256.0 - Mpx, T.second * 256.0 - Mpx,
-                                  T.first * 256.0 + 256 + Mpx, T.second * 256.0 + 256 + Mpx, shoreBase,
-                                  true, seg, err))
-          return false;
-        for (size_t q = 0; q + 3 < seg.size(); q += 4) {
-          const double ax = seg[q] - T.first * 256.0, ay = seg[q + 1] - T.second * 256.0;
-          const double dx = seg[q + 2] - seg[q], dy = seg[q + 3] - seg[q + 1];
-          const int n = std::max(1, (int)std::ceil(std::hypot(dx, dy) / shoreStep));
-          for (int k = 0; k < n; ++k) {  // extrémité suivante : début du segment suivant
-            const double x = ax + dx * k / n, y = ay + dy * k / n;
-            if (x < -Mpx || x > 256 + Mpx || y < -Mpx || y > 256 + Mpx) continue;
-            xy.push_back(x);
-            xy.push_back(y);
-            val.push_back(0);
-          }
-        }
-      }
-      const DepthTile* base = keys.count(T) ? get(T) : nullptr;
-      DepthTile out;
-      if (base) out = *base;
-      else out.reset();
-      bool changed = false;
-      filled.clear();
-      const auto tri = Triangulate(xy);
-      for (size_t t = 0; t + 2 < tri.size(); t += 3) {
-        const size_t ia = tri[t], ib = tri[t + 1], ic = tri[t + 2];
-        if (ia >= nReal && ib >= nReal && ic >= nReal) continue;  // rivage seul
-        const double x0 = xy[2 * ia], y0 = xy[2 * ia + 1], x1 = xy[2 * ib], y1 = xy[2 * ib + 1];
-        const double x2 = xy[2 * ic], y2 = xy[2 * ic + 1];
-        if (std::max({x0, x1, x2}) < 0 || std::min({x0, x1, x2}) > 256 ||
-            std::max({y0, y1, y2}) < 0 || std::min({y0, y1, y2}) > 256)
-          continue;  // hors de la tuile
-        const double e0 = (x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0);
-        const double e1 = (x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1);
-        const double e2 = (x0 - x2) * (x0 - x2) + (y0 - y2) * (y0 - y2);
-        const double L2 = std::max({e0, e1, e2});
-        if (L2 > D2) continue;  // arête plus longue que D
-        const double den = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2);
-        if (std::fabs(den) < 1e-9) continue;
-        {  // sondes presque alignées (profil unique, route sinueuse) : plus grand angle
-           // proche de 180° ; les triangles fins entre deux lignes sont gardés
-          const double b2 = std::min({e0, e1, e2}), a2 = e0 + e1 + e2 - L2 - b2;
-          if ((a2 + b2 - L2) / (2 * std::sqrt(a2 * b2) + 1e-30) < -0.985) continue;
-        }
-        const int i0 = std::max(0, (int)std::floor(std::min({x0, x1, x2})));
-        const int i1 = std::min(255, (int)std::ceil(std::max({x0, x1, x2})));
-        const int j0 = std::max(0, (int)std::floor(std::min({y0, y1, y2})));
-        const int j1 = std::min(255, (int)std::ceil(std::max({y0, y1, y2})));
-        for (int j = j0; j <= j1; ++j)
-          for (int i = i0; i <= i1; ++i) {
-            const int k = j * 256 + i;
-            if (out.v[k] != DepthTile::kEmpty) continue;  // mesuré (ou déjà rempli)
-            const double px = i + 0.5, py = j + 0.5;
-            const double wa = ((y1 - y2) * (px - x2) + (x2 - x1) * (py - y2)) / den;
-            const double wb = ((y2 - y0) * (px - x2) + (x0 - x2) * (py - y2)) / den;
-            const double wc = 1 - wa - wb;
-            if (wa < -1e-9 || wb < -1e-9 || wc < -1e-9) continue;
-            out.v[k] = (int32_t)std::lround(wa * val[ia] + wb * val[ib] + wc * val[ic]);
-            out.setInterp(k, true);
-            changed = true;
-            ++nInterp;
-            if (method != InterpMethod::Tin) { filled.push_back(i); filled.push_back(j); }
-          }
-      }
-      if (!changed) continue;
-      // autre méthode : mêmes pixels (zone du TIN limité par D), autres valeurs
-      if (method != InterpMethod::Tin && !filled.empty()) {
-        std::vector<double> dval(val.begin(), val.end()), res;
-        InterpolatePixels(method, xy, dval, filled, Dpx, res);
-        for (size_t q = 0; q < res.size(); ++q)
-          if (std::isfinite(res[q]))
-            out.v[filled[2 * q + 1] * 256 + filled[2 * q]] = (int32_t)std::lround(res[q]);
-        filled.clear();
-      }
-      if (!keys.count(T)) added.insert(T);
-      if (!put(T, out)) return false;
-    }
-    for (const TK& k : added) keys.insert(k);
-    return true;
+    return interpolateTiles(meta, midLat, zl, keys, nullptr, get, put, p0, p1, progress, cancel, nInterp, err);
   };
   if (!gridded && meta.interpD > 0) {
     if (land_ && land_->isOpen()) {  // le trait de côte connaît-il ce plan d'eau ?
@@ -1347,6 +1419,30 @@ bool BathyDb::importCloudImpl(const PointCloud* whole, const CloudFeed* feed, do
     std::snprintf(b, sizeof b, pd::tr(" ; %s, D utilisée %.0f m, %lld pixels interpolés"),
                   pd::tr(InterpMethodName((InterpMethod)meta.interpMethod)), meta.interpD, nInterp);
     meta.info += b;
+  }
+
+  // sondes rejetées (T20) : rangées à part, comptées dans l'analyse de la source
+  if (!writeRejected(rej, err)) return false;
+  std::vector<RejectedSounding>().swap(rej);
+  if (anyFlags || hasEdits) {
+    char b[320];
+    std::snprintf(b, sizeof b,
+                  pd::tr(" ; sondes rejetées : %lld (filtre : %lld le long des routes, %lld entre routes ; "
+                         "éditions : %lld rejetées, %lld rétablies)"),
+                  rejN[1] + rejN[2] + rejN[3], rejN[1], rejN[2], rejN[3], editRestored);
+    meta.info += b;
+  }
+  if (noDatum) {  // jusqu'ici silencieux quand une partie seulement du levé était hors de la référence (T20, Q64 g)
+    char b[200];
+    std::snprintf(b, sizeof b, pd::tr(" ; %lld sondes écartées hors de la couverture de la référence verticale"),
+                  (long long)noDatum);
+    meta.info += b;
+  }
+  {  // valeurs techniques employées (DbSource::tech), pour recalculer une zone après une édition comme un réimport
+    char b[200];
+    std::snprintf(b, sizeof b, "pdInterpD=%.9g\npdInterpMethod=%d\npdMidLat=%.9g\npdGridded=%d\n", meta.interpD,
+                  meta.interpMethod, midLat, gridded ? 1 : 0);
+    meta.tech = b;
   }
 
   // 4) inscription de la source, puis fusion des tuiles concernées
@@ -1744,6 +1840,23 @@ bool BathyDb::resplit(double deg, std::string& err, const DbProgress& progress,
       ok = copy(c, "SELECT src,z,x,y,data FROM src_tiles", false) &&
            copy(c, "SELECT z,x,y,zmin,zmax,data FROM merged", true) && out.commitAll(err);
       if (!ok) break;
+      // sondes rejetées (T20) : vers le fichier de la cellule de chaque point
+      std::vector<RejectedSounding> rv;
+      sqlite3_stmt* q = nullptr;
+      sqlite3_prepare_v2(c->db, "SELECT src,qlon,qlat,z,why FROM rejected", -1, &q, nullptr);
+      while (q && sqlite3_step(q) == SQLITE_ROW) {
+        rv.push_back({sqlite3_column_int64(q, 0), sqlite3_column_int(q, 1) * PointCloud::kQ,
+                      sqlite3_column_int(q, 2) * PointCloud::kQ, (float)(sqlite3_column_int(q, 3) / 1000.0),
+                      (uint8_t)sqlite3_column_int(q, 4)});
+        if (rv.size() >= ((size_t)1 << 20)) {
+          ok = out.writeRejected(rv, err);
+          rv.clear();
+          if (!ok) break;
+        }
+      }
+      sqlite3_finalize(q);
+      ok = ok && out.writeRejected(rv, err) && out.commitAll(err);
+      if (!ok) break;
     }
     if (ok) {  // sources inscrites dans chaque fichier où elles ont des tuiles
       out.sources_ = sources_;
@@ -1792,6 +1905,407 @@ bool BathyDb::resplit(double deg, std::string& err, const DbProgress& progress,
   }
   fs::remove_all(tmp, ec);
   return open(folder_, err);
+}
+
+// ------------------------------------------------------------- sondes rejetées et éditions (T20)
+namespace {
+// Valeur numérique d'une clé « k=v » des réglages d'une source, `def` si absente
+double ParamNum(const std::string& params, const char* key, double def, bool* found = nullptr) {
+  const std::string k = std::string(key) + "=";
+  size_t p = 0;
+  if (found) *found = false;
+  while (p < params.size()) {
+    size_t e = params.find('\n', p);
+    if (e == std::string::npos) e = params.size();
+    if (params.compare(p, k.size(), k) == 0) {
+      if (found) *found = true;
+      return std::atof(params.substr(p + k.size(), e - p - k.size()).c_str());
+    }
+    p = e + 1;
+  }
+  return def;
+}
+}  // namespace
+
+bool BathyDb::writeRejected(const std::vector<RejectedSounding>& r, std::string& err) {
+  for (const RejectedSounding& x : r) {
+    DbCell* c = cellByName(CellFileName(x.lon, x.lat, cellDeg_, ext()), true, err);
+    if (!c || !c->begin(err)) return false;
+    sqlite3_stmt* s = c->prep(c->putRej, "INSERT INTO rejected(src,qlon,qlat,z,why) VALUES(?,?,?,?,?)");
+    sqlite3_bind_int64(s, 1, x.src);
+    sqlite3_bind_int(s, 2, (int)std::llround(x.lon / PointCloud::kQ));
+    sqlite3_bind_int(s, 3, (int)std::llround(x.lat / PointCloud::kQ));
+    sqlite3_bind_int(s, 4, (int)std::llround((double)x.z * 1000.0));
+    sqlite3_bind_int(s, 5, x.why);
+    const int rc = sqlite3_step(s);
+    sqlite3_reset(s);
+    if (rc != SQLITE_DONE) { err = std::string(pd::tr("Base : ")) + sqlite3_errmsg(c->db); return false; }
+  }
+  return true;
+}
+
+bool BathyDb::deleteSrc(int64_t id, int z, int x, int y, std::string& err) {
+  if (!flushWrites(err)) return false;  // une écriture en attente de cette tuile la referait
+  DbCell* c = cellFor(z, x, y, false, err);
+  if (!c) return true;
+  if (!c->begin(err)) return false;
+  sqlite3_stmt* q = nullptr;
+  sqlite3_prepare_v2(c->db, "DELETE FROM src_tiles WHERE src=? AND z=? AND x=? AND y=?", -1, &q, nullptr);
+  sqlite3_bind_int64(q, 1, id);
+  sqlite3_bind_int(q, 2, z);
+  sqlite3_bind_int(q, 3, x);
+  sqlite3_bind_int(q, 4, y);
+  const int rc = sqlite3_step(q);
+  sqlite3_finalize(q);
+  if (rc != SQLITE_DONE) { err = std::string(pd::tr("Base : ")) + sqlite3_errmsg(c->db); return false; }
+  return true;
+}
+
+bool BathyDb::rejectedIn(double lonMin, double lonMax, double latMin, double latMax,
+                         std::vector<RejectedSounding>& out, std::string& err, int64_t src, size_t maxN) {
+  out.clear();
+  if (!flushWrites(err)) return false;
+  const long long a = (long long)std::floor(lonMin / PointCloud::kQ), b = (long long)std::ceil(lonMax / PointCloud::kQ);
+  const long long c0 = (long long)std::floor(latMin / PointCloud::kQ), d = (long long)std::ceil(latMax / PointCloud::kQ);
+  for (DbCell* c : allCells(err)) {
+    sqlite3_stmt* q = nullptr;
+    sqlite3_prepare_v2(c->db,
+                       src ? "SELECT src,qlon,qlat,z,why FROM rejected WHERE qlon BETWEEN ? AND ? AND qlat BETWEEN ? "
+                             "AND ? AND src=? LIMIT ?"
+                           : "SELECT src,qlon,qlat,z,why FROM rejected WHERE qlon BETWEEN ? AND ? AND qlat BETWEEN ? "
+                             "AND ? LIMIT ?",
+                       -1, &q, nullptr);
+    if (!q) continue;
+    int k = 1;
+    sqlite3_bind_int64(q, k++, a);
+    sqlite3_bind_int64(q, k++, b);
+    sqlite3_bind_int64(q, k++, c0);
+    sqlite3_bind_int64(q, k++, d);
+    if (src) sqlite3_bind_int64(q, k++, src);
+    sqlite3_bind_int64(q, k++, (long long)(maxN - out.size()));
+    while (sqlite3_step(q) == SQLITE_ROW)
+      out.push_back({sqlite3_column_int64(q, 0), sqlite3_column_int(q, 1) * PointCloud::kQ,
+                     sqlite3_column_int(q, 2) * PointCloud::kQ, (float)(sqlite3_column_int(q, 3) / 1000.0),
+                     (uint8_t)sqlite3_column_int(q, 4)});
+    sqlite3_finalize(q);
+    if (out.size() >= maxN) break;
+  }
+  return true;
+}
+
+long long BathyDb::rejectedCount(int64_t src) {
+  std::string err;
+  if (!flushWrites(err)) return -1;
+  long long n = 0;
+  for (DbCell* c : allCells(err)) {
+    sqlite3_stmt* q = nullptr;
+    sqlite3_prepare_v2(c->db, "SELECT COUNT(*) FROM rejected WHERE src=?", -1, &q, nullptr);
+    sqlite3_bind_int64(q, 1, src);
+    if (q && sqlite3_step(q) == SQLITE_ROW) n += sqlite3_column_int64(q, 0);
+    sqlite3_finalize(q);
+  }
+  return n;
+}
+
+bool BathyDb::applyEdit(const SoundingEdit& e, DbPriority prio, std::string& err, const DbProgress& progress,
+                        const std::atomic<bool>* cancel, EditResult* res) {
+  EditResult r;
+  try {
+    if (applyEditImpl(e, prio, err, progress, cancel, r)) {
+      if (res) *res = r;
+      return true;
+    }
+  } catch (const std::bad_alloc&) {
+    err = MemImportMessage();
+  }
+  rollbackAll();
+  return false;
+}
+
+bool BathyDb::applyEditImpl(const SoundingEdit& e, DbPriority prio, std::string& err, const DbProgress& progress,
+                            const std::atomic<bool>* cancel, EditResult& res) {
+  using TK = std::pair<int, int>;
+  if (!e.valid()) { err = pd::tr("Édition des sondes : polygone invalide"); return false; }
+  if (kind_ != DbKind::Depth) { err = pd::tr("Édition des sondes : base de profondeurs seulement"); return false; }
+  if (!flushWrites(err)) return false;
+  double eLon0, eLon1, eLat0, eLat1;
+  e.bounds(eLon0, eLon1, eLat0, eLat1);
+  std::vector<int64_t> ids;
+  for (const DbSource& s : sources_)
+    if (e.appliesTo(s.name) && s.lonMax >= eLon0 && s.lonMin <= eLon1 && s.latMax >= eLat0 && s.latMin <= eLat1)
+      ids.push_back(s.id);
+  std::set<Key> allTouched;
+  for (size_t n = 0; n < ids.size(); ++n) {
+    if (cancel && *cancel) { err = "Annulé"; return false; }
+    auto sit = std::find_if(sources_.begin(), sources_.end(), [&](const DbSource& d) { return d.id == ids[n]; });
+    if (sit == sources_.end()) continue;
+    DbSource& d = *sit;
+    const std::string label = pd::tr("Édition des sondes ") + std::to_string(n + 1) + "/" + std::to_string(ids.size());
+    auto prog = [&](float f, const char* what) {
+      if (progress) progress(0.8f * (n + f) / ids.size(), label + " : " + what);
+    };
+    bool gk = false;
+    const bool gridded = ParamNum(d.tech, "pdGridded", 0, &gk) != 0;
+    if (gridded) { ++res.gridded; continue; }  // levé maillé : édition des nuages seulement
+    const int zs = d.level;
+    // référence d'origine : valeur rangée = profondeur d'origine + S au point
+    const bool convert = DatumHasSurface((Datum)d.datum);
+    if (convert && !ensureDatum((Datum)d.datum, eLon0 - 0.01, eLon1 + 0.01, eLat0 - 0.01, eLat1 + 0.01, err, cancel))
+      return false;
+    DatumSampler vS(datum_, (Datum)d.datum);
+    // distance d'interpolation et méthode de l'import (réglages enregistrés depuis T20 ; avant : pas de surface
+    // recalculée, les pixels interpolés de la zone sont seulement retirés)
+    DbSource m = d;
+    m.interpD = ParamNum(d.tech, "pdInterpD", 0);
+    m.interpMethod = (int)ParamNum(d.tech, "pdInterpMethod", 0);
+    const double midLat = ParamNum(d.tech, "pdMidLat", 0.5 * (d.latMin + d.latMax));
+    const double pxM = 156543.03392804097 * std::cos(midLat * M_PI / 180.0) / std::ldexp(1.0, zs);
+    const double Dpx = m.interpD / std::max(1e-6, pxM);
+    const bool reinterp = Dpx >= 1.5;
+    const double Mpx = reinterp ? ((InterpMethod)m.interpMethod == InterpMethod::NaturalNeighbour ? 2.0 : 1.0) * Dpx + 2
+                                : 0.0;
+    double gx0, gy0, gx1, gy1;
+    LonLatToPixel(zs, eLon0, eLat1, gx0, gy0);
+    LonLatToPixel(zs, eLon1, eLat0, gx1, gy1);
+    std::set<TK> keys;
+    if (!nativeKeys(d.id, zs, keys, err)) return false;
+    // tuiles natives touchées, gardées en mémoire le temps de l'édition
+    std::map<TK, DepthTile> tiles;
+    if (!gk) {  // source importée avant T20 : maillée si ses tuiles de la zone ont des pixels comblés
+      bool fill = false;
+      for (int ty = (int)std::floor(gy0 / 256); ty <= (int)std::floor(gy1 / 256) && !fill; ++ty)
+        for (int tx = (int)std::floor(gx0 / 256); tx <= (int)std::floor(gx1 / 256) && !fill; ++tx) {
+          DepthTile t;
+          if (!keys.count(TK(tx, ty)) || !readSrc(d.id, zs, tx, ty, t)) continue;
+          for (int k = 0; k < DepthTile::kN && !fill; ++k) fill = t.isFill(k);
+        }
+      if (fill) { ++res.gridded; continue; }
+    }
+    std::set<TK> changed;
+    auto tileAt = [&](const TK& k) -> const DepthTile* {
+      auto it = tiles.find(k);
+      if (it != tiles.end()) return &it->second;
+      if (!keys.count(k)) return nullptr;
+      DepthTile t;
+      if (!readSrc(d.id, zs, k.first, k.second, t)) return nullptr;
+      return &tiles.emplace(k, std::move(t)).first->second;
+    };
+    auto tileRW = [&](const TK& k) -> DepthTile& {
+      if (const DepthTile* t = tileAt(k)) return const_cast<DepthTile&>(*t);
+      DepthTile& t = tiles[k];
+      t.reset();
+      return t;
+    };
+    const int32_t zminMm = (int32_t)std::lround(d.zmin * 1000.0), zmaxMm = (int32_t)std::lround(d.zmax * 1000.0);
+    bool rescan = false;
+    long long count = d.count, rejHere = 0, restHere = 0;
+    int32_t lo = zminMm, hi = zmaxMm;
+    std::vector<RejectedSounding> newRej;
+    prog(0.f, pd::tr("tuiles natives"));
+    if (!e.restore) {
+      // rejet : pixels dont le centre est dans le polygone ; mesurés rangés comme sondes rejetées
+      for (int ty = (int)std::floor(gy0 / 256); ty <= (int)std::floor(gy1 / 256); ++ty)
+        for (int tx = (int)std::floor(gx0 / 256); tx <= (int)std::floor(gx1 / 256); ++tx) {
+          const TK key(tx, ty);
+          if (!keys.count(key)) continue;
+          const DepthTile* tp = tileAt(key);
+          if (!tp) continue;
+          DepthTile& t = const_cast<DepthTile&>(*tp);
+          double lonW, lonE, latS, latN;
+          TileBounds(zs, tx, ty, lonW, lonE, latS, latN);
+          bool ch = false;
+          for (int j = 0; j < 256; ++j) {
+            const double py = ty * 256.0 + j + 0.5;
+            if (py < gy0 - 1 || py > gy1 + 1) continue;
+            double lo0, la;
+            PixelToLonLat(zs, tx * 256.0 + 0.5, py, lo0, la);
+            for (int i = 0; i < 256; ++i) {
+              const int k = j * 256 + i;
+              if (t.v[k] == DepthTile::kEmpty) continue;
+              const double lon = lonW + (i + 0.5) * (lonE - lonW) / 256.0;
+              if (!e.contains(lon, la)) continue;
+              if (!t.isInterp(k)) {
+                const int32_t v = t.v[k];
+                double S = convert ? vS.at(lon, la) : 0.0;
+                if (std::isnan(S)) S = 0.0;
+                newRej.push_back({d.id, lon, la, (float)(v / 1000.0 - S), (uint8_t)kSoundManual});
+                if (v <= zminMm || v >= zmaxMm) rescan = true;
+                --count;
+                ++rejHere;
+              }
+              t.v[k] = DepthTile::kEmpty;
+              t.setFlags(k, 0);
+              ch = true;
+            }
+          }
+          if (ch) changed.insert(key);
+        }
+    } else {
+      // rétablissement : sondes rejetées de la source dont le centre du pixel est dans le polygone
+      const double mdeg = 2 * 360.0 / std::ldexp(256.0, zs);
+      const long long a = (long long)std::floor((eLon0 - mdeg) / PointCloud::kQ),
+                      b = (long long)std::ceil((eLon1 + mdeg) / PointCloud::kQ);
+      const long long c0 = (long long)std::floor((eLat0 - mdeg) / PointCloud::kQ),
+                      c1 = (long long)std::ceil((eLat1 + mdeg) / PointCloud::kQ);
+      for (DbCell* c : allCells(err)) {
+        std::vector<long long> gone;
+        sqlite3_stmt* q = nullptr;
+        sqlite3_prepare_v2(c->db,
+                           "SELECT rowid,qlon,qlat,z FROM rejected WHERE qlon BETWEEN ? AND ? AND qlat BETWEEN ? AND ? "
+                           "AND src=?",
+                           -1, &q, nullptr);
+        if (!q) continue;
+        sqlite3_bind_int64(q, 1, a);
+        sqlite3_bind_int64(q, 2, b);
+        sqlite3_bind_int64(q, 3, c0);
+        sqlite3_bind_int64(q, 4, c1);
+        sqlite3_bind_int64(q, 5, d.id);
+        struct Row { long long id; double lon, lat, z; };
+        std::vector<Row> rows;
+        while (sqlite3_step(q) == SQLITE_ROW)
+          rows.push_back({sqlite3_column_int64(q, 0), sqlite3_column_int(q, 1) * PointCloud::kQ,
+                          sqlite3_column_int(q, 2) * PointCloud::kQ, sqlite3_column_int(q, 3) / 1000.0});
+        sqlite3_finalize(q);
+        for (const Row& r : rows) {
+          double gx, gy;
+          LonLatToPixel(zs, r.lon, r.lat, gx, gy);
+          const long long px = (long long)std::floor(gx), py = (long long)std::floor(gy);
+          double cl, ca;
+          PixelToLonLat(zs, px + 0.5, py + 0.5, cl, ca);
+          if (!e.contains(cl, ca)) continue;
+          double z = r.z;
+          if (convert) {
+            const double S = vS.at(r.lon, r.lat);
+            if (std::isnan(S)) continue;  // hors de la référence : laissée rejetée
+            z += S;
+          }
+          const double mm = std::round(z * 1000.0);
+          if (!DepthTile::plausible(mm)) continue;
+          const int32_t v = (int32_t)mm;
+          const TK key((int)(px >> 8), (int)(py >> 8));
+          DepthTile& t = tileRW(key);
+          const int k = (int)((py & 255) * 256 + (px & 255));
+          int32_t& cv = t.v[k];
+          if (cv == DepthTile::kEmpty || t.isInterp(k)) {
+            cv = v;
+            t.setFlags(k, 0);
+            ++count;
+          } else if (v < cv) {
+            cv = v;
+          }
+          lo = std::min(lo, v);
+          hi = std::max(hi, v);
+          changed.insert(key);
+          keys.insert(key);
+          gone.push_back(r.id);
+          ++restHere;
+        }
+        if (gone.empty()) continue;
+        if (!c->begin(err)) return false;
+        sqlite3_stmt* del = nullptr;
+        sqlite3_prepare_v2(c->db, "DELETE FROM rejected WHERE rowid=?", -1, &del, nullptr);
+        for (long long id : gone) {
+          sqlite3_bind_int64(del, 1, id);
+          sqlite3_step(del);
+          sqlite3_reset(del);
+        }
+        sqlite3_finalize(del);
+      }
+    }
+    if (changed.empty() && newRej.empty()) continue;
+    ++res.sources;
+    res.rejected += rejHere;
+    res.restored += restHere;
+    // surface interpolée de la zone : pixels interpolés des tuiles à moins de D du polygone recalculés depuis les
+    // sondes mesurées (celles des tuiles voisines comprises), comme à l'import
+    if (reinterp) {
+      prog(0.3f, pd::tr("interpolation"));
+      std::vector<TK> targets;
+      for (int ty = (int)std::floor((gy0 - Mpx) / 256); ty <= (int)std::floor((gy1 + Mpx) / 256); ++ty)
+        for (int tx = (int)std::floor((gx0 - Mpx) / 256); tx <= (int)std::floor((gx1 + Mpx) / 256); ++tx) {
+          const TK key(tx, ty);
+          targets.push_back(key);
+          if (!keys.count(key)) continue;
+          const DepthTile* tp = tileAt(key);
+          if (!tp || tp->interp.empty()) continue;
+          DepthTile& t = const_cast<DepthTile&>(*tp);
+          bool ch = false;
+          for (int k = 0; k < DepthTile::kN; ++k)
+            if (t.isInterp(k)) { t.v[k] = DepthTile::kEmpty; t.setFlags(k, 0); ch = true; }
+          if (ch) changed.insert(key);
+        }
+      if (land_ && land_->isOpen()) {  // le trait de côte connaît-il ce plan d'eau ? (vote sur toute la source)
+        DepthTile tmp;
+        std::vector<TK> all(keys.begin(), keys.end());
+        if (!landVote(zs, all,
+                      [&](const TK& k) -> const DepthTile* {
+                        auto it = tiles.find(k);
+                        if (it != tiles.end()) return &it->second;
+                        return readSrc(d.id, zs, k.first, k.second, tmp) ? &tmp : nullptr;
+                      },
+                      err, cancel))
+          return false;
+      }
+      long long nInterp = 0;
+      if (!interpolateTiles(m, midLat, zs, keys, &targets, tileAt,
+                            [&](const TK& T, DepthTile& out) {
+                              long long gone = 0;
+                              if (!maskLand(zs, T.first, T.second, out, gone, err)) return false;
+                              tiles[T] = std::move(out);
+                              changed.insert(T);
+                              return true;
+                            },
+                            0.f, 0.f, nullptr, cancel, nInterp, err))
+        return false;
+    }
+    // tuiles natives : réécrites, ou effacées si vides
+    prog(0.6f, pd::tr("pyramide"));
+    std::set<Key> touched;
+    for (const TK& key : changed) {
+      const DepthTile& t = tiles[key];
+      if (!t.allocated() || t.count() == 0) {
+        if (!deleteSrc(d.id, zs, key.first, key.second, err)) return false;
+      } else if (!writeSrc(d.id, zs, key.first, key.second, t, err)) {
+        return false;
+      }
+      touched.insert(Key(zs, key.first, key.second));
+    }
+    tiles.clear();
+    std::map<TK, DepthTile> none;
+    if (!buildPyramid(d.id, zs, changed, none, false, touched, err, nullptr, cancel, true)) return false;
+    // statistiques de la source
+    if (rescan) {  // une sonde extrême retirée : relue sur les tuiles natives
+      std::set<TK> now;
+      if (!nativeKeys(d.id, zs, now, err)) return false;
+      count = 0;
+      lo = INT32_MAX;
+      hi = INT32_MIN;
+      for (const TK& k : now) {
+        DepthTile t;
+        if (!readSrc(d.id, zs, k.first, k.second, t)) continue;
+        for (int q = 0; q < DepthTile::kN; ++q)
+          if (t.v[q] != DepthTile::kEmpty && !t.isInterp(q)) {
+            ++count;
+            lo = std::min(lo, t.v[q]);
+            hi = std::max(hi, t.v[q]);
+          }
+      }
+    }
+    d.count = std::max(0LL, count);
+    if (d.count) { d.zmin = lo / 1000.f; d.zmax = hi / 1000.f; }
+    if (!writeRejected(newRej, err)) return false;
+    if (!upsertSource(d, err)) return false;
+    allTouched.insert(touched.begin(), touched.end());
+    // tuiles fusionnées plus fines que la source dans la zone
+    DbSource box = d;
+    const double mdeg = (Mpx + 2) * 360.0 / std::ldexp(256.0, zs);
+    box.lonMin = eLon0 - mdeg; box.lonMax = eLon1 + mdeg; box.latMin = eLat0 - mdeg; box.latMax = eLat1 + mdeg;
+    affectedByBox(box, allTouched);
+  }
+  if (!remergeSet(allTouched, prio, err,
+                  [&](float f, const std::string& msg) { if (progress) progress(0.8f + 0.2f * f, msg); }, cancel))
+    return false;
+  return commitAll(err);
 }
 
 // ------------------------------------------------------------- gestion
@@ -1862,7 +2376,13 @@ bool BathyDb::buildPyramid(int64_t id, int zs, std::set<std::pair<int, int>> chi
               any = true;
             }
         }
-      if (!any) continue;
+      if (!any) {  // mise à jour partielle (édition) : parent devenu vide effacé
+        if (siblings) {
+          if (!deleteSrc(id, z, p.first, p.second, err)) return false;
+          touched.insert(Key(z, p.first, p.second));
+        }
+        continue;
+      }
       if (mean)
         for (int k = 0; k < DepthTile::kN; ++k)
           if (cnt[k]) out.v[k] = (int32_t)((sum[k] + (sum[k] >= 0 ? cnt[k] / 2 : -cnt[k] / 2)) / cnt[k]);
@@ -2625,9 +3145,11 @@ bool BathyDb::removeSources(const std::vector<int64_t>& ids, DbPriority prio, st
     SourceKeys(cells, s.id, keys);
     for (DbCell* c : cells) {
       if (!c->begin(err)) return false;
-      char sql[160];
-      std::snprintf(sql, sizeof sql, "DELETE FROM src_tiles WHERE src=%lld; DELETE FROM sources WHERE id=%lld;",
-                    (long long)s.id, (long long)s.id);
+      char sql[240];
+      std::snprintf(sql, sizeof sql,
+                    "DELETE FROM src_tiles WHERE src=%lld; DELETE FROM sources WHERE id=%lld; "
+                    "DELETE FROM rejected WHERE src=%lld;",
+                    (long long)s.id, (long long)s.id, (long long)s.id);
       if (!c->exec(sql, err)) return false;
     }
     sources_.erase(std::remove_if(sources_.begin(), sources_.end(),
