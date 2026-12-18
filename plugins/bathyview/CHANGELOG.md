@@ -172,11 +172,12 @@
   "Discard outlier soundings" (**off by default**; never for a grid), threshold "% of depth" + "m" (10 % and 0.5 m)
   and "Also compare with neighbouring tracks" (on). Data management: new "Rejected" column (filter and edits; total
   per class, detail in the information panel) and **"Edit soundings…"** button: an area is drawn on the chart (click
-  for each vertex, double-click to close, Esc to cancel; the chart can still be dragged), then its soundings are
+  for each vertex, double-click to close, Esc to cancel; the chart does not move on clicks while drawing, the wheel
+  still zooms), then its soundings are
   rejected or restored for the sources selected in the list, or for all; list of the database edits (date, action,
   sources) with "Delete edit…", which re-reads the affected sources from their original files (the import window
   opens to check their settings; refused if a file is missing). Database tab: **"Rejected soundings"** layer, hidden
-  by default: small crosses (red: filter, violet: edit), depth at the original datum on hover, at most 100,000 in view
+  by default: small crosses (red: filter, violet: edit) drawn under the contours, figures and banner, depth at the original datum on hover, at most 100,000 in view
   (banner "zoom in" beyond). Texts in English and Russian.
 
 ### 0.1.0-beta.16 (unreleased)
@@ -882,11 +883,12 @@ crash of OpenCPN when opening the plugin panel.
   profondeur » + « m » (10 % et 0,5 m) et « Comparer aussi aux routes voisines » (cochée). Gestion des données :
   nouvelle colonne « Rejetées » (filtre et éditions ; total par classe, détail dans le panneau d'information) et
   bouton **« Éditer les sondes… »** : une zone est tracée sur la carte (clic par sommet, double-clic pour fermer,
-  Échap pour annuler ; la carte se déplace toujours à la souris), puis ses sondes sont rejetées ou rétablies pour les
+  Échap pour annuler ; la carte ne bouge pas aux clics pendant le tracé, la molette zoome toujours), puis ses sondes sont rejetées ou rétablies pour les
   sources sélectionnées dans la liste, ou pour toutes ; liste des éditions de la base (date, action, sources) avec
   « Supprimer l'édition… », qui relit les sources concernées depuis leurs fichiers d'origine (la fenêtre d'import
   s'ouvre pour vérifier leurs réglages ; refusé si un fichier manque). Onglet de la base : couche **« Sondes
-  rejetées »**, masquée par défaut : petites croix (rouges : filtre, violettes : édition), profondeur à la référence
+  rejetées »**, masquée par défaut : petites croix (rouges : filtre, violettes : édition) sous les isobathes, les sondes
+  chiffrées et le bandeau, profondeur à la référence
   d'origine au survol, au plus 100 000 dans la vue (bandeau « zoomer » au-delà). Textes en anglais et en russe.
 
 ### 0.1.0-beta.16 (non publiée)

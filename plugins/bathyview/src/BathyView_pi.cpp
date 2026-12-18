@@ -1133,9 +1133,9 @@ bool BathyView_pi::RenderOverlayMultiCanvas(wxDC& dc, PlugIn_ViewPort* vp, int c
   if (priority == OVERLAY_CHARTS) m_hostHasChartsPriority = true;
   const auto layers = DrawLayers();
   const auto img = ImgLayers();
-  // direct, sondes rejetées et zone tracée (T20) : redessinés à chaque image (passe d'interface ; hôte ancien :
-  // passe LEGACY)
-  const bool live = (LiveVisible() || EditVisible()) && (m_hostHasChartsPriority ? priority == OVERLAY_OVER_UI
+  // direct (et bandeau « zoomer » des sondes rejetées, T20) : redessiné à chaque image (passe d'interface ; hôte
+  // ancien : passe LEGACY)
+  const bool live = (LiveVisible() || RejectedNoteShown()) && (m_hostHasChartsPriority ? priority == OVERLAY_OVER_UI
                                                               : (priority == OVERLAY_LEGACY || priority == -1));
   if (layers.empty() && img.empty()) {
     if (live) RenderLive(&dc, vp);
@@ -1154,20 +1154,27 @@ bool BathyView_pi::RenderOverlayMultiCanvas(wxDC& dc, PlugIn_ViewPort* vp, int c
   // couleurs de profondeur masquées : isobathes et sondes seules
   const bool tiles = m_set.bathyShow;
   m_renderer->SetTilesHidden(!tiles);
-  const int bathyAll = tiles ? BathyRenderer::kAll : BathyRenderer::kOverlays;
+  // sondes rejetées et zone tracée (T20) : sur la carte, au-dessus des couleurs et de l'imagerie, sous les
+  // isobathes, les sondes chiffrées et le bandeau (jamais sur les fenêtres d'OpenCPN)
   if (img.empty()) {
-    m_renderer->RenderDC(dc, vp, layers, m_set, cur, bathyAll);
+    if (tiles) m_renderer->RenderDC(dc, vp, layers, m_set, cur, BathyRenderer::kTiles);
+    RenderEdit(&dc, vp);
+    m_renderer->RenderDC(dc, vp, layers, m_set, cur, BathyRenderer::kOverlays);
   } else if (layers.empty()) {
     m_imgRenderer->RenderDC(dc, vp, img, ImgSettings(), wxString(), BathyRenderer::kTiles);
+    RenderEdit(&dc, vp);
     m_renderer->RenderBannerDC(dc, vp, m_set);
     m_renderer->RenderCursorDC(dc, vp, cur, m_set.fontSize);
   } else if (m_set.imgOnTop && tiles) {
     m_renderer->RenderDC(dc, vp, layers, m_set, cur, BathyRenderer::kTiles);
     m_imgRenderer->RenderDC(dc, vp, img, ImgSettings(), wxString(), BathyRenderer::kTiles);
+    RenderEdit(&dc, vp);
     m_renderer->RenderDC(dc, vp, layers, m_set, cur, BathyRenderer::kOverlays);
   } else {  // isobathes, sondes, bandeau et curseur au-dessus de l'imagerie
     m_imgRenderer->RenderDC(dc, vp, img, ImgSettings(), wxString(), BathyRenderer::kTiles);
-    m_renderer->RenderDC(dc, vp, layers, m_set, cur, bathyAll);
+    if (tiles) m_renderer->RenderDC(dc, vp, layers, m_set, cur, BathyRenderer::kTiles);
+    RenderEdit(&dc, vp);
+    m_renderer->RenderDC(dc, vp, layers, m_set, cur, BathyRenderer::kOverlays);
   }
   m_lastPpd = (layers.empty() ? m_imgRenderer : m_renderer)->LastPixelsPerDegLon();
   m_lastRenderGL = false;
@@ -1183,9 +1190,9 @@ bool BathyView_pi::RenderGLOverlayMultiCanvas(wxGLContext*, PlugIn_ViewPort* vp,
   if (priority == OVERLAY_CHARTS) m_hostHasChartsPriority = true;
   const auto layers = DrawLayers();
   const auto img = ImgLayers();
-  // direct, sondes rejetées et zone tracée (T20) : redessinés à chaque image (passe d'interface ; hôte ancien :
-  // passe LEGACY)
-  const bool live = (LiveVisible() || EditVisible()) && (m_hostHasChartsPriority ? priority == OVERLAY_OVER_UI
+  // direct (et bandeau « zoomer » des sondes rejetées, T20) : redessiné à chaque image (passe d'interface ; hôte
+  // ancien : passe LEGACY)
+  const bool live = (LiveVisible() || RejectedNoteShown()) && (m_hostHasChartsPriority ? priority == OVERLAY_OVER_UI
                                                               : (priority == OVERLAY_LEGACY || priority == -1));
   if (layers.empty() && img.empty()) {
     if (live) RenderLive(nullptr, vp);
@@ -1204,20 +1211,27 @@ bool BathyView_pi::RenderGLOverlayMultiCanvas(wxGLContext*, PlugIn_ViewPort* vp,
   // couleurs de profondeur masquées : isobathes et sondes seules
   const bool tiles = m_set.bathyShow;
   m_renderer->SetTilesHidden(!tiles);
-  const int bathyAll = tiles ? BathyRenderer::kAll : BathyRenderer::kOverlays;
+  // sondes rejetées et zone tracée (T20) : sur la carte, au-dessus des couleurs et de l'imagerie, sous les
+  // isobathes, les sondes chiffrées et le bandeau (jamais sur les fenêtres d'OpenCPN)
   if (img.empty()) {
-    m_renderer->RenderGL(vp, layers, m_set, cur, bathyAll);
+    if (tiles) m_renderer->RenderGL(vp, layers, m_set, cur, BathyRenderer::kTiles);
+    RenderEdit(nullptr, vp);
+    m_renderer->RenderGL(vp, layers, m_set, cur, BathyRenderer::kOverlays);
   } else if (layers.empty()) {
     m_imgRenderer->RenderGL(vp, img, ImgSettings(), wxString(), BathyRenderer::kTiles);
+    RenderEdit(nullptr, vp);
     m_renderer->RenderBannerGL(vp, m_set);
     m_renderer->RenderCursorGL(vp, cur, m_set.fontSize);
   } else if (m_set.imgOnTop && tiles) {
     m_renderer->RenderGL(vp, layers, m_set, cur, BathyRenderer::kTiles);
     m_imgRenderer->RenderGL(vp, img, ImgSettings(), wxString(), BathyRenderer::kTiles);
+    RenderEdit(nullptr, vp);
     m_renderer->RenderGL(vp, layers, m_set, cur, BathyRenderer::kOverlays);
   } else {  // isobathes, sondes, bandeau et curseur au-dessus de l'imagerie
     m_imgRenderer->RenderGL(vp, img, ImgSettings(), wxString(), BathyRenderer::kTiles);
-    m_renderer->RenderGL(vp, layers, m_set, cur, bathyAll);
+    if (tiles) m_renderer->RenderGL(vp, layers, m_set, cur, BathyRenderer::kTiles);
+    RenderEdit(nullptr, vp);
+    m_renderer->RenderGL(vp, layers, m_set, cur, BathyRenderer::kOverlays);
   }
   m_lastPpd = (layers.empty() ? m_imgRenderer : m_renderer)->LastPixelsPerDegLon();
   m_lastRenderGL = true;
@@ -3749,7 +3763,6 @@ bool BathyView_pi::LiveVisible() const {
 }
 
 void BathyView_pi::RenderLive(wxDC* dc, PlugIn_ViewPort* vp) {
-  RenderEdit(dc, vp);  // sondes rejetées et zone tracée (T20), sous le direct
   static const std::vector<bathycore::c2::LiveSounding> kNone;
   const auto& pts = m_set.liveOn && m_set.liveShow ? m_livePts : kNone;
   std::vector<BathyRenderer::LiveNote> notes;
@@ -3759,7 +3772,7 @@ void BathyView_pi::RenderLive(wxDC* dc, PlugIn_ViewPort* vp) {
   if (LiveDeadReckoning(m_liveView)) notes.push_back({U8("GNSS À L'ESTIME"), pd::RGBA(215, 110, 0), true});
   if (m_liveLost) notes.push_back({U8("HydroBridge : déconnecté"), pd::RGBA(90, 90, 90), true});  // en haut (A-VALIDER Q19)
   if (!m_cursorNote.empty()) notes.push_back({m_cursorNote, pd::RGBA(40, 70, 110), true});  // curseur (T16)
-  if (m_set.shown && m_set.rejectedShow && m_rejTruncated)  // couche « Sondes rejetées » limitée (T20)
+  if (RejectedNoteShown())  // couche « Sondes rejetées » limitée (T20)
     notes.push_back({wxString::Format(U8("Sondes rejetées : %d premières seulement, zoomer pour les voir toutes"),
                                       (int)m_rejPts.size()),
                      pd::RGBA(150, 40, 210), true});
@@ -4926,8 +4939,9 @@ void BathyView_pi::StoreCanvasViewport(int canvasIndex, PlugIn_ViewPort* vp) {
   c.ok = vp->pix_width > 0 && vp->pix_height > 0;
 }
 
-// Tracé : clic (bouton relâché sans déplacer la carte) = sommet, double-clic = zone fermée (3 sommets au moins).
-// Appui et relâchement laissés à OpenCPN (la carte se déplace à la souris pendant le tracé) ; double-clic gardé.
+// Tracé : clic = sommet, double-clic = zone fermée (3 sommets au moins). Le bouton gauche est gardé par le plugin
+// pendant le tracé (appui, glisser, relâchement, double-clic) : la carte ne bouge pas aux clics ; molette (zoom) et
+// clavier laissés à OpenCPN.
 bool BathyView_pi::EditMouse(wxMouseEvent& e) {
   wxWindow* win = wxDynamicCast(e.GetEventObject(), wxWindow);
   const CanvasVp* cv = nullptr;
@@ -4948,10 +4962,7 @@ bool BathyView_pi::EditMouse(wxMouseEvent& e) {
   double lat = 0, lon = 0;
   GetCanvasLLPix(&vp, p, &lat, &lon);
   if (!std::isfinite(lat) || !std::isfinite(lon)) return false;
-  if (e.LeftDown()) {
-    m_editDownPt = p;
-    return false;
-  }
+  if (e.LeftDown()) return true;
   if (e.LeftDClick()) {
     if (m_editPoly.size() >= 3) {
       m_editState = 2;
@@ -4962,25 +4973,24 @@ bool BathyView_pi::EditMouse(wxMouseEvent& e) {
     return true;
   }
   if (e.LeftUp()) {
-    if (std::abs(p.x - m_editDownPt.x) > 4 || std::abs(p.y - m_editDownPt.y) > 4) return false;  // carte déplacée
     if (!m_editPoly.empty()) {  // même point que le sommet précédent (second clic d'un double-clic) : ignoré
       wxPoint2DDouble q;
       GetDoubleCanvasPixLL(&vp, &q, m_editPoly.back().y, m_editPoly.back().x);
-      if (std::fabs(q.m_x - p.x) < 4 && std::fabs(q.m_y - p.y) < 4) return false;
+      if (std::fabs(q.m_x - p.x) < 4 && std::fabs(q.m_y - p.y) < 4) return true;
     }
     m_editPoly.emplace_back(lon, lat);
     m_editHover = wxRealPoint(lon, lat);
     m_editHoverOn = true;
     RefreshEditDialog();
     RequestRefresh(GetOCPNCanvasWindow());
-    return false;
+    return true;
   }
   if ((e.Moving() || e.Dragging()) && !m_editPoly.empty()) {  // trait du dernier sommet au curseur
     m_editHover = wxRealPoint(lon, lat);
     m_editHoverOn = true;
     RequestRefresh(GetOCPNCanvasWindow());
   }
-  return false;
+  return e.Dragging() && e.LeftIsDown();  // glisser bouton gauche : pas de déplacement de la carte
 }
 
 bool BathyView_pi::KeyboardEventHook(wxKeyEvent& e) {

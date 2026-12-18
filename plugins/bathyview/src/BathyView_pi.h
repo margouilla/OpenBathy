@@ -749,13 +749,13 @@ class BathyView_pi : public opencpn_plugin_118 {
   std::vector<wxRealPoint> m_editPoly;
   bool m_editHoverOn = false;
   wxRealPoint m_editHover;
-  wxPoint m_editDownPt;
   struct CanvasVp { wxWindow* win = nullptr; PlugIn_ViewPort vp{}; bool ok = false; };
   std::vector<CanvasVp> m_canvasVp;
   void StoreCanvasViewport(int canvasIndex, PlugIn_ViewPort* vp);
   bool EditMouse(wxMouseEvent& e);  // tracé de la zone (MouseEventHook)
   void RefreshEditDialog();
   bool EditVisible() const;        // zone ou sondes rejetées à dessiner
+  bool RejectedNoteShown() const { return m_set.shown && m_set.rejectedShow && m_rejTruncated; }
   void RenderEdit(wxDC* dc, PlugIn_ViewPort* vp);  // dc nul : OpenGL
   // Couche « Sondes rejetées » : lue en tâche de fond (connexion à part) pour l'emprise de la vue, au plus
   // kRejectedMax sondes (au-delà : bandeau « zoomer »)
