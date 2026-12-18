@@ -3238,3 +3238,30 @@ journal coché. ». Étiquette d'une bande : « <journal> · <voie> · <fréquen
 
 **Réponse de l'auteur (2026-12-18) à Q65** : oui aux recommandations — a 1, b 1, c 1, d 1, e 1, f 1, g 1, h 1,
 i 1.
+
+## Q66 — 2026-12-18 — « Échogramme : ping le plus proche » ne trouve pas les pings des sonars en direct (§ 6.2, point 1)
+
+Contexte : à l'essai du direct rejoué (T19d, port 10120), l'entrée du clic droit trouve un ping seulement à tribord
+et dans la première moitié du virage ; ailleurs : « Échogramme : aucun ping à moins de … m ». C'est le comportement
+prévu par T16, pas un défaut de la correction du 18/12 : HydroBridge cherche le ping le plus proche **dans les
+journaux relus de la session** (ici `hds.sl2`, 10:00:00 → 10:03:24 UTC), et mesure la distance à **la route du
+bateau** (position de chaque ping de la voie de référence), à moins de 24 pixels de la carte. Les sonars **en
+direct** (Omniscan, Ping 1D), montrés dans l'échogramme depuis T19j, n'ont pas de route : la mosaïque de l'Omniscan
+couvre donc des zones (bâbord, fin du virage) où aucun ping n'est cherché. Recouvrement de `hds.sl2` et du direct :
+10:02:40 → 10:03:24, d'où « avant la moitié du virage ».
+
+**a) Pings des sonars en direct.**
+  1. **Cherchés aussi** : une route par sonar en direct de la session (tenue à jour au fil des pings, même fonction
+     de position) ; le plus proche de tous les journaux et sonars l'emporte ; le curseur se pose sur la bande du
+     direct (la vue cesse d'avancer seule, comme un glisser vers le passé).
+  2. Journaux relus seulement (comme aujourd'hui) ; message plus clair : « aucun ping d'un journal relu à moins de
+     … m (sonars en direct non cherchés) ».
+  Recommandation : 1 (le direct est le cas d'usage à bord ; la mosaïque montrée sur la carte vient de lui).
+
+**b) Clic dans la fauchée d'un sonar latéral** (loin de la route, mais sur l'image du fond insonifié par ce ping).
+  1. **Ping dont la fauchée couvre le point** (portée de chaque côté, côté bâbord ou tribord), le plus proche de la
+     route en cas de plusieurs ; rayon de 24 pixels gardé pour les autres voies.
+  2. Distance à la route seulement (comme aujourd'hui) : il faut cliquer près de la trace du bateau.
+  Recommandation : 1 (on clique sur l'image de la mosaïque, rarement sur la trace).
+
+Matériel : aucun. Textes nouveaux : seulement en a 2 (traduits en anglais et en russe).
