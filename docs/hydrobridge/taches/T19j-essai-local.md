@@ -13,10 +13,10 @@ $d = "$env:TEMP\t19j"
 & "$bin\test_echogram.exe" --dir $d --capture tests\hydrobridge\data\hydrosim_n2k_t14f.tsv `
   --log tests\hydrobridge\data\simule_hds_t14f.sl2 --autre tests\libs\data\sonar\simule_gen_9xx.DAT `
   --autre tests\libs\data\sonar\simule_gen.RSD --garder
-# configuration de l'essai : page sur le port 10121, enregistrement au démarrage, sonars de T19d
+# configuration de l'essai : page sur le port 10120 (celui de BathyView), enregistrement au démarrage, sonars de T19d
 # (NMEA sur 10115 : 10110 est souvent pris par OpenCPN)
 $c = Get-Content "$d\conf\hydrobridge.json" -Raw -Encoding UTF8 | ConvertFrom-Json
-$c.network.port = 10121
+$c.network.port = 10120
 $c.record_at_start = $true
 $c.connections = @(
   $c.connections[0],
@@ -40,7 +40,7 @@ Fenêtre 2 — HydroBridge, puis la page :
 
 ```powershell
 & "build-x64\bin\Release\hydrobridge.exe" --config "$env:TEMP\t19j\conf\direct.json"
-Start-Process "http://127.0.0.1:10121/#echogram"
+Start-Process "http://127.0.0.1:10120/#echogram"
 ```
 
 Pour recommencer le direct : arrêter HydroBridge (Ctrl+C), relancer `rejoue_t19d.py`, puis HydroBridge. Sans direct
@@ -83,8 +83,15 @@ Pour recommencer le direct : arrêter HydroBridge (Ctrl+C), relancer `rejoue_t19
 **Autres**
 15. Cocher `simule_gen_9xx.DAT` ou `simule_gen.RSD` (petits journaux de contrôle, heure imposée) : la barre de temps
     s'étend à leur heure, « Tout » montre l'ensemble.
-16. Curseur depuis BathyView (clic droit sur la carte, « Échogramme : ping le plus proche ») sur un journal non coché :
-    il est coché et la vue centrée sur le ping (Q65 g).
-17. « Nuit », langue anglaise et russe : textes nouveaux traduits (liste, boutons, aide sous les bandes).
+16. Curseur depuis BathyView (Q65 g). L'entrée « Échogramme : ping le plus proche » du clic droit sur la carte
+    n'apparaît que si BathyView est connecté (onglet *Direct* : « Recevoir le direct » coché, `localhost`, port 10120,
+    « connecté »). Cliquer sur une bande de `hds.sl2` : le curseur magenta apparaît sur la carte près de Brest
+    (48,380 N, 4,492 W) ; décocher `hds.sl2` ; zoomer la carte, clic droit tout près du marqueur, « Échogramme : ping le
+    plus proche » : `hds.sl2` est recoché, la vue centrée sur le ping, le curseur posé. Connecté, BathyView range la
+    session simulée (« Direct … SIMULATION ») : à retirer ensuite dans *Gestion des données*.
+17. Bouton « Nuit » de la barre du haut : bandes, liste, boutons et aide lisibles. Langue de la page (liste en haut
+    à droite) en English puis Русский : « Journaux », « Aucun journal coché. », « Disposition par défaut », bulles de
+    ▲ ▼ ✕ ⠿ et de la poignée, « profondeur zoomée », « heure du journal, non recalée » (journaux de contrôle) et aide
+    sous les bandes traduits.
 
 Rapporter : captures de 5, 9 et 14, et tout ce qui gêne à l'usage (gestes, tailles, textes).
