@@ -3265,3 +3265,6 @@ couvre donc des zones (bâbord, fin du virage) où aucun ping n'est cherché. Re
   Recommandation : 1 (on clique sur l'image de la mosaïque, rarement sur la trace).
 
 Matériel : aucun. Textes nouveaux : seulement en a 2 (traduits en anglais et en russe).
+
+**Réponse de l'auteur (2026-12-18) à Q66** : oui aux recommandations — a 1 (pings des sonars en direct cherchés
+aussi), b 1 (clic dans la fauchée d'un sonar latéral). Travail fait dans une autre session.
