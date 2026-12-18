@@ -179,6 +179,13 @@
   opens to check their settings; refused if a file is missing). Database tab: **"Rejected soundings"** layer, hidden
   by default: small crosses (red: filter, violet: edit) drawn under the contours, figures and banner, depth at the original datum on hover, at most 100,000 in view
   (banner "zoom in" beyond). Texts in English and Russian.
+- **Fix: live data from HydroBridge received but never stored** (Windows, 32-bit build). Delays were counted in a
+  32-bit integer, too small for the clock in milliseconds: on about half of the days (the sign of the truncated
+  clock changes every 24.9 days, here from 17 December 2026) the first "Direct" gridding pass, the first imagery
+  pass (side-scan mosaic) and the first bottom-attribute pass were postponed forever, with nothing in the log; same
+  for the tide wait of a HydroBridge journal. Delays are now counted on 64 bits (new `bathyview_time_diffs` test).
+  When live data has been waiting for more than a minute without being stored, one line per minute in the OpenCPN
+  log says what holds it (database busy, tide, error).
 
 ### 0.1.0-beta.16 (unreleased)
 
@@ -890,6 +897,13 @@ crash of OpenCPN when opening the plugin panel.
   rejetées »**, masquée par défaut : petites croix (rouges : filtre, violettes : édition) sous les isobathes, les sondes
   chiffrées et le bandeau, profondeur à la référence
   d'origine au survol, au plus 100 000 dans la vue (bandeau « zoomer » au-delà). Textes en anglais et en russe.
+- **Correction : direct de HydroBridge reçu mais jamais rangé** (Windows, version 32 bits). Les délais étaient
+  comptés sur un entier de 32 bits, trop petit pour l'horloge en millisecondes : environ un jour sur deux (le signe
+  de l'horloge tronquée change tous les 24,9 jours, ici depuis le 17 décembre 2026), la première mise en grille
+  « Direct », le premier rangement de l'imagerie (mosaïque du sonar latéral) et celui des attributs de fond étaient
+  remis sans fin, sans rien au journal ; de même l'attente de la marée d'un journal HydroBridge. Délais comptés sur
+  64 bits (nouvel essai `bathyview_time_diffs`). Quand le direct attend depuis plus d'une minute sans être rangé,
+  une ligne par minute au journal d'OpenCPN dit ce qui le retient (base occupée, marée, erreur).
 
 ### 0.1.0-beta.16 (non publiée)
 

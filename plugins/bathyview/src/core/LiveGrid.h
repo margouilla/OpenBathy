@@ -87,6 +87,12 @@ class LiveTideSteps {
   std::map<int64_t, double> h_;
 };
 
+// Temps écoulé (ms) entre deux instants de l'horloge locale (ms depuis 1970, wxGetLocalTimeMillis), sur 64 bits :
+// l'horloge ne tient pas dans un long de 32 bits (Windows), et un écart compté depuis l'instant 0 (« jamais essayé »)
+// y changerait de signe tous les 24,9 jours (direct jamais rangé, 2026-12-18). Seule façon de compter un délai dans
+// BathyView (essai bathyview_time_diffs).
+inline int64_t ElapsedMs(int64_t nowMs, int64_t sinceMs) { return nowMs - sinceMs; }
+
 // Source du direct (chemin « hydrobridge:<session> ») ; session : identifiant de la session
 bool IsLiveSource(const DbSource& d, std::string* session = nullptr);
 // Source simulée (sources du direct d'une session simulée : réglage « simulated=1 »)

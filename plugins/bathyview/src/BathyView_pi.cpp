@@ -399,12 +399,18 @@ void BathyView_pi::PerfLogTick() {
   m_perfLast = now;
 }
 
+// délai écoulé (ms) depuis t, sur 64 bits (jamais wxLongLong::ToLong : 32 bits sous Windows, voir pd::ElapsedMs)
+static int64_t SinceMs(const wxLongLong& now, const wxLongLong& t) {
+  return pd::ElapsedMs(now.GetValue(), t.GetValue());
+}
+
 void BathyView_pi::OnTick() {
   PerfLogTick();
   UpdateLive();
   LiveStoreTick();
   LiveImageryTick();
   LiveBottomTick();
+  LiveDiagTick();
   // sondes et valeurs décalées pendant le déplacement : nouvelle sélection à l'arrêt
   if (m_renderer && m_renderer->LabelsShifted() && (wxGetLocalTimeMillis() - m_vpMoveTime).ToDouble() > 300) {
     m_renderer->RefreshLabels();
@@ -470,6 +476,7 @@ void BathyView_pi::OnTick() {
 void BathyView_pi::FinishDbJob() {
   if (!m_dbThread.joinable()) return;
   m_dbThread.join();
+  if (m_liveJob || m_liveImgJob || m_liveBottomJob) m_liveWaitMs = wxGetLocalTimeMillis();  // passage du direct fini
   {
     if (m_dbJobKind == DbKind::Imagery) {
       m_imgSources = m_imgSourcesNew;
@@ -4032,7 +4039,7 @@ void BathyView_pi::LiveStoreTick() {
   while (m_liveSessions.size() > 1) {
     LiveSessionState& F = m_liveSessions.front();
     const bool inJob = m_liveJob && m_liveJob->session == F.session;
-    if (!inJob && !F.pending.empty() && (now - F.lastPassMs).ToLong() > 3600000L) {
+    if (!inJob && !F.pending.empty() && SinceMs(now, F.lastPassMs) > 3600000L) {
       wxLogMessage("BathyView : direct, session %s : %llu sondes sans marée abandonnées",
                    wxString::FromUTF8(F.session.c_str()), (unsigned long long)F.pending.size());
       F.pending.clear();
@@ -4044,8 +4051,8 @@ void BathyView_pi::LiveStoreTick() {
   for (auto& L : m_liveSessions) {
     if (L.pending.empty() && !L.dirty) continue;
     const bool current = &L == &m_liveSessions.back() && !L.ended;
-    if (current && (now - L.lastPassMs).ToLong() < kLivePassMs) continue;
-    if ((now - L.lastTryMs).ToLong() < kLiveRetryMs) continue;
+    if (current && SinceMs(now, L.lastPassMs) < kLivePassMs) continue;
+    if (SinceMs(now, L.lastTryMs) < kLiveRetryMs) continue;
     L.lastTryMs = now;
     // source supprimée par l'utilisateur ou autre base ouverte : recréée avec toutes les cases de la session
     if (L.meta.id) {
@@ -4065,7 +4072,7 @@ void BathyView_pi::LiveStoreTick() {
       if (L.tide < 0) {
         if (t > 0)
           L.tide = 1;
-        else if (t < 0 || (now - L.firstMs).ToLong() > kLiveTideWaitMs)
+        else if (t < 0 || SinceMs(now, L.firstMs) > kLiveTideWaitMs)
           L.tide = 0;
         else
           continue;  // marée en préparation
@@ -4148,6 +4155,39 @@ void BathyView_pi::LiveStoreTick() {
     if (!L.pending.empty()) L.tideSteps.forgetBefore(LiveTideSteps::MinuteOf(L.pending.front().t_us) - 1);
     return;  // un passage à la fois
   }
+}
+
+// Journal d'OpenCPN : état du rangement du direct quand des sondes ou des tuiles attendent depuis plus d'une minute
+// sans aucun passage fini (une ligne par minute au plus ; diagnostic d'un direct reçu mais non rangé)
+void BathyView_pi::LiveDiagTick() {
+  size_t snd = 0, img = 0;
+  for (const auto& L : m_liveSessions) snd += L.pending.size();
+  for (const auto& S : m_liveImg) img += S.pending.size();
+  const wxLongLong now = wxGetLocalTimeMillis();
+  if (!snd && !img && m_liveTileHold.empty()) {
+    m_liveWaitMs = 0;
+    return;
+  }
+  if (m_liveWaitMs == 0) m_liveWaitMs = now;
+  if (SinceMs(now, m_liveWaitMs) < 60000 || (m_liveDiagMs != 0 && SinceMs(now, m_liveDiagMs) < 60000)) return;
+  m_liveDiagMs = now;
+  std::string t = "direct en attente :";
+  t += " sondes " + std::to_string(snd) + ", tuiles " + std::to_string(img) + ", lots sans description " +
+       std::to_string(m_liveTileHold.size()) + " ; base";
+  if (!m_set.dbFolder.empty() && !m_dbBusy && !m_dbThread.joinable()) t += " libre";
+  if (m_set.dbFolder.empty()) t += " absente";
+  if (m_dbBusy) t += " occupée (" + m_dbTitle + ")";
+  if (m_dbThread.joinable()) t += " fil actif";
+  if (DbNeedsMigration()) t += " à migrer";
+  if (m_liveJob) t += std::string(" mise en grille ") + (m_liveJob->done ? "finie" : "en cours");
+  if (m_liveImgJob) t += std::string(" imagerie ") + (m_liveImgJob->done ? "finie" : "en cours");
+  for (const auto& L : m_liveSessions)
+    t += " ; session " + L.session.substr(0, 8) + " marée " + std::to_string(L.tide) + " (" + L.tideLabel +
+         "), sans marée " + std::to_string(L.waitingTide) + (L.error.empty() ? "" : ", erreur " + L.error);
+  for (const auto& S : m_liveImg)
+    t += " ; imagerie " + S.product.substr(0, 8) + " source " + std::to_string(S.meta.id) + ", rangées " +
+         std::to_string(S.stored) + (S.error.empty() ? "" : ", erreur " + S.error);
+  wxLogMessage("BathyView : %s", wxString::FromUTF8(t.c_str()));
 }
 
 // ------------------------------------------------- imagerie du direct (T14e, contrat C2 § 4.3)
@@ -4246,8 +4286,8 @@ void BathyView_pi::LiveImageryTick() {
     const bool convert = S.meta.id && S.finalSeen && S.pending.empty() && IsLiveSource(S.meta) &&
                          SessionConverted(S.session);
     if (S.pending.empty() && !convert) continue;
-    if (!convert && !S.finalSeen && (now - S.lastTryMs).ToLong() < kLiveImgPassMs) continue;
-    if ((now - S.lastTryMs).ToLong() < 500) continue;  // échec : nouvel essai un peu plus tard
+    if (!convert && !S.finalSeen && SinceMs(now, S.lastTryMs) < kLiveImgPassMs) continue;
+    if (SinceMs(now, S.lastTryMs) < 500) continue;  // échec : nouvel essai un peu plus tard
     S.lastTryMs = now;
     const bathycore::c2::StatusProduct& p = S.info;
     const bathycore::geo::RasterGround g = bathycore::geo::GroundOf(p.latNorth, p.dLon, p.dLat, p.height);
@@ -4396,8 +4436,8 @@ void BathyView_pi::LiveBottomTick() {
     }
     const bool convert = B.sourceId && B.stored == B.layer.samples.size() && SessionConverted(B.layer.session);
     if (!convert && B.layer.samples.size() <= B.stored) continue;
-    if (!convert && (now - B.lastAddMs).ToLong() < 2000) continue;  // sondes encore en cours d'arrivée
-    if ((now - B.lastTryMs).ToLong() < kLiveImgPassMs) continue;
+    if (!convert && SinceMs(now, B.lastAddMs) < 2000) continue;  // sondes encore en cours d'arrivée
+    if (SinceMs(now, B.lastTryMs) < kLiveImgPassMs) continue;
     B.lastTryMs = now;
     auto res = std::make_shared<LiveBottomJob>();
     res->session = B.layer.session;
@@ -4477,7 +4517,7 @@ wxString BathyView_pi::LiveSourceText(bool& warn) const {
       L.meta.id ? W8(L.meta.name.c_str()) : W8(LiveSourceName(L.startUs, L.simulated, L.tide == 0).c_str());
   const wxString grid =
       L.meta.id ? wxString::Format(U8("grille il y a %d s"),
-                                   (int)((wxGetLocalTimeMillis() - L.lastPassMs).ToLong() / 1000))
+                                   (int)(SinceMs(wxGetLocalTimeMillis(), L.lastPassMs) / 1000))
                 : U8("grille en attente");
   const wxString tide = L.tide < 0 ? U8("en attente") : L.tide == 0 ? U8("sans marée") : W8(L.tideLabel.c_str());
   wxString t = wxString::Format(U8("Source : %s — %s sondes, %s, marée : %s"), name, Thousands(L.gridded), grid,
@@ -4796,7 +4836,7 @@ void BathyView_pi::HbjTick() {
     if (r > 0 && !gaugeBusy) {
       T->tide = 1;
       T->stage = 3;
-    } else if (r < 0 || (wxGetLocalTimeMillis() - T->tideSince).ToLong() > kLiveTideWaitMs) {
+    } else if (r < 0 || SinceMs(wxGetLocalTimeMillis(), T->tideSince) > kLiveTideWaitMs) {
       if (wxMessageBox(U8("Pas de marée pour cette session : importer sans marée (source non rattachée) ?"),
                        "BathyView", wxYES_NO | wxICON_QUESTION, HbjParent()) != wxYES) {
         status(std::string());

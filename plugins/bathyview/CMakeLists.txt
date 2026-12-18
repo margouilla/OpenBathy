@@ -190,6 +190,9 @@ if(PD_BUILD_PLUGIN)
     if(PD_BUILD_TESTS)
       find_package(Python3 3.10 COMPONENTS Interpreter)
       if(Python3_Interpreter_FOUND)
+        # délais jamais comptés par wxLongLong::ToLong (32 bits sous Windows : direct jamais rangé, 2026-12-18)
+        add_test(NAME bathyview_time_diffs COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/check_time_diffs.py
+                 ${CMAKE_CURRENT_SOURCE_DIR}/src)
         # coexistence avec PersonalDepth : aucun symbole du cœur, de bathycore, SQLite, miniz, LZMA ou CivetWeb exporté
         add_test(NAME bathyview_exports COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/check_exports.py
                  $<TARGET_FILE:BathyView_pi> --allow create_pi --allow destroy_pi --forbidden-only

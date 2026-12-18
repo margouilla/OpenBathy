@@ -604,6 +604,8 @@ class BathyView_pi : public opencpn_plugin_118 {
   void LiveBottomIntake(const bathycore::c2::ClientView& v, const std::vector<bathycore::c2::LiveSounding>& add,
                         const std::string& session, bool simulated);
   void LiveBottomTick();
+  void LiveDiagTick();  // journal d'OpenCPN : ce qui retient le rangement du direct (une ligne par minute au plus)
+  wxLongLong m_liveDiagMs = 0, m_liveWaitMs = 0;  // dernière ligne ; début de l'attente sans passage fini
   // Journaux de HydroBridge (T07b) : une tâche à la fois — lecture (et réception de la session) dans le fil de la
   // base, marée sur le fil principal, puis import
   struct HbjRead {

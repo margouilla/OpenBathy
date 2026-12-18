@@ -3355,6 +3355,13 @@ int main(int argc, char** argv) {
     CHECK(m1.zmin == m3.zmin && m1.zmax == m3.zmax && m1.level == lev && m3.level == lev);
     CHECK(std::fabs(m1.lonMin - m3.lonMin) < 1e-12 && std::fabs(m1.latMax - m3.latMax) < 1e-12);
     CHECK(IsLiveSource(m3) && IsSimulatedSource(m3) && m3.name.find("SIMULATION") != std::string::npos);
+    {  // délais du direct sur 64 bits : horloge du 2026-12-18 14:20 UTC (ms), dont les 32 bits bas sont négatifs ;
+       // compté depuis 0 (« jamais essayé »), le délai est écoulé (tronqué à 32 bits : direct jamais rangé)
+      const int64_t now = 1797603600000LL, before = 1797603598000LL;
+      CHECK(ElapsedMs(now, 0) == now && ElapsedMs(now, 0) > 2000);
+      CHECK(static_cast<int32_t>(static_cast<uint32_t>(now & 0xffffffffLL)) < 0);  // le cas qui échouait
+      CHECK(ElapsedMs(now, before) == 2000 && ElapsedMs(before, now) == -2000);
+    }
     std::string ses;
     CHECK(IsLiveSource(m3, &ses) && ses == "3f2a-essai" && m3.date == "2025-12-01");
     CHECK(m3.name == std::string("Direct 2025-12-01 08:00 SIMULATION (sans marée)"));
