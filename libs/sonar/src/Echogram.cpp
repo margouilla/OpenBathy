@@ -64,6 +64,16 @@ long long NearestIn(const std::vector<int64_t>& t, int64_t at) {
 
 bool HasBottom(uint8_t chan) { return chan == kChanPrimary || chan == kChanSecondary || chan == kChanDownScan; }
 
+// Ordonnées d'un ping ajoutées à [top, bottom] (seule règle : résumé des voies et échelle de la vue) ; voie 3 (bâbord
+// séparé) : distance comptée vers le haut (négative). Ping d'échelle invalide ignoré.
+void ExtendRange(uint8_t chan, double up, double lo, bool& first, double& top, double& bottom) {
+  if (!std::isfinite(up) || !std::isfinite(lo) || !(lo > up)) return;
+  const double a = chan == kChanSideLeft ? -lo : up, b = chan == kChanSideLeft ? -up : lo;
+  top = first ? a : std::min(top, a);
+  bottom = first ? b : std::max(bottom, b);
+  first = false;
+}
+
 }  // namespace
 
 const char* EchoPaletteKey(EchoPalette p) {
@@ -139,14 +149,7 @@ std::vector<EchoChannelInfo> EchogramChannels(const SonarLog& log) {
     bool first = true;
     for (uint32_t i : idx) {
       const SonarFrame& f = fr[i];
-      const double up = f.UpperM(), lo = f.LowerM();
-      if (std::isfinite(up) && std::isfinite(lo) && lo > up) {
-        // voie 3 (bâbord séparé) : distance comptée vers le haut (négative)
-        const double a = c.chan == kChanSideLeft ? -lo : up, b = c.chan == kChanSideLeft ? -up : lo;
-        c.topM = first ? a : std::min(c.topM, a);
-        c.bottomM = first ? b : std::max(c.bottomM, b);
-        first = false;
-      }
+      ExtendRange(c.chan, f.UpperM(), f.LowerM(), first, c.topM, c.bottomM);
       c.samples = std::max(c.samples, f.samples);
       ++freq[f.freqHz ? static_cast<uint64_t>(f.freqHz) << 8 : f.freqCode];
     }
@@ -159,6 +162,20 @@ std::vector<EchoChannelInfo> EchogramChannels(const SonarLog& log) {
     out.push_back(c);
   }
   return out;
+}
+
+bool EchoRange(const SonarLog& log, uint16_t channel, int64_t t0Us, int64_t t1Us, double& topM, double& bottomM) {
+  const std::vector<uint32_t>& idx = log.ChannelFrames(channel);
+  if (idx.empty() || t1Us < t0Us) return false;
+  const std::vector<SonarFrame>& fr = log.Frames();
+  const std::vector<int64_t> t = ChannelTimes(log, idx);
+  bool first = true;
+  for (auto k = static_cast<size_t>(std::lower_bound(t.begin(), t.end(), t0Us) - t.begin()); k < t.size() && t[k] <= t1Us;
+       ++k) {
+    const SonarFrame& f = fr[idx[k]];
+    ExtendRange(f.chan, f.UpperM(), f.LowerM(), first, topM, bottomM);
+  }
+  return !first;
 }
 
 long long EchoNearestFrame(const SonarLog& log, uint16_t channel, int64_t tUs) {
@@ -386,10 +403,7 @@ std::vector<EchoChannelInfo> LiveEchogram::Channels() const {
     bool first = true;
     for (const LiveEchoPing& p : v) {
       t.push_back(p.tUs);
-      const double a = c.chan == kChanSideLeft ? -p.lowerM : p.upperM, b = c.chan == kChanSideLeft ? -p.upperM : p.lowerM;
-      c.topM = first ? a : std::min(c.topM, a);
-      c.bottomM = first ? b : std::max(c.bottomM, b);
-      first = false;
+      ExtendRange(c.chan, p.upperM, p.lowerM, first, c.topM, c.bottomM);
       c.samples = std::max<uint16_t>(c.samples, static_cast<uint16_t>(std::min<size_t>(p.samples.size(), 65535)));
       if (std::isfinite(p.fKHz)) ++freq[std::llround(p.fKHz * 1000.0)];
     }
@@ -435,6 +449,17 @@ const LiveEchoPing* LiveEchogram::Nearest(uint8_t chan, int64_t tUs) const {
   if (lb == v.end()) return &v.back();
   const auto pr = std::prev(lb);
   return (tUs - pr->tUs <= lb->tUs - tUs) ? &*pr : &*lb;
+}
+
+bool LiveEchogram::Range(uint8_t chan, int64_t t0Us, int64_t t1Us, double& topM, double& bottomM) const {
+  const auto it = ch_.find(chan);
+  if (it == ch_.end() || t1Us < t0Us) return false;
+  const std::deque<LiveEchoPing>& v = it->second.pings;
+  bool first = true;
+  for (auto p = std::lower_bound(v.begin(), v.end(), t0Us, [](const LiveEchoPing& x, int64_t t) { return x.tUs < t; });
+       p != v.end() && p->tUs <= t1Us; ++p)
+    ExtendRange(chan, p->upperM, p->lowerM, first, topM, bottomM);
+  return !first;
 }
 
 }  // namespace bathycore::sonar

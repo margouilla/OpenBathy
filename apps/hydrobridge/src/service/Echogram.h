@@ -75,6 +75,12 @@ struct EchoStats {
   double lastCursorAtS = 0;       // dernière recherche du ping le plus proche, routes comprises (s)
 };
 
+// Ordonnées de l'image rendue (T19j : en-tête « X-Echo-Range » de la réponse, page sans autre demande)
+struct EchoImageRange {
+  bool set = false;
+  double topM = 0, bottomM = 0;
+};
+
 class EchogramService {
  public:
   explicit EchogramService(EchoNavLoader navLoader = nullptr);
@@ -106,8 +112,11 @@ class EchogramService {
   bool cursorAt(const std::string& session, double lat, double lon, double radiusM, bathycore::c2::Cursor& out,
                 std::string& code, std::string& reason, std::string& err);
   // Image : requête HTTP (`session`, `log`, `ch`, `t0`, `t1` (µs, heure du journal), `w`, `h`, `top`, `bottom` (m),
-  // `pal` (gray | amber | night), `lines` (0 | 1)) → statut HTTP (200, 400, 404, 500), type et corps
-  int image(const std::string& query, std::string& contentType, std::string& body);
+  // `pal` (gray | amber | night), `lines` (0 | 1), `auto` (0 | 1 ; 1 : échelle automatique de T19j, `top` et
+  // `bottom` ignorés : ordonnées des pings de [t0, t1], sinon de la voie entière ; sondeur depuis 0 m au moins))
+  // → statut HTTP (200, 400, 404, 500), type et corps ; `range` : ordonnées de l'image (réponse 200, échelle
+  // automatique ou non)
+  int image(const std::string& query, std::string& contentType, std::string& body, EchoImageRange* range = nullptr);
 
   EchoStats stats() const;
   // Attend la navigation de la session (essais) ; false si elle n'a pas pu être lue

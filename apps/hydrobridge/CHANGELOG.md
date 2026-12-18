@@ -2,6 +2,36 @@
 
 ## Non publié
 
+### 2026-12-18 — affichage de l'échogramme dans la page (T19j, A-VALIDER Q62, Q65)
+
+- Onglet « Échogramme » : **plusieurs journaux et sonars en direct à la fois**, cochés dans la liste « Journaux »
+  (une case par voie sous chaque journal coché) ; leurs bandes sont empilées sur **un même axe du temps** (heure
+  GNSS ; journal daté non recalé : heure du journal, dit sur sa bande ; journal sans date : montré seul) : un zoom du
+  temps, un curseur montré dans toutes les bandes, toujours partagé avec la carte de BathyView (un curseur de la carte
+  sur un journal non coché le coche). Une session à la fois.
+- **Profondeur** : échelle automatique par défaut, la bande s'arrête à la plus grande portée **de la vue** (recalculée
+  par HydroBridge à chaque déplacement ou zoom) ; Maj + molette (ou deux doigts écartés à la verticale) : zoom autour
+  du pointeur ; Maj + glisser (ou deux doigts déplacés à la verticale) : déplacer ; double-clic ou double appui :
+  retour à l'échelle automatique ; zoom propre à chaque bande.
+- **Bandes** : cachées (✕ ou case de la voie), déplacées (▲ ▼ ou prise ⠿ à glisser), hauteur réglée par la poignée
+  sous la bande (60 à 1 000 px ; double-clic : hauteur de départ) ; disposition gardée par le navigateur, bouton
+  « Disposition par défaut ». Données simulées : « SIMULATION » sur chaque bande et dans le curseur. Textes nouveaux
+  en anglais et en russe.
+- Service : `GET /echogram.png?…&auto=1` (échelle de la vue, en-tête `X-Echo-Range`) ; jusqu'à 8 journaux ouverts
+  à la fois (4 avant).
+
+*English* — Echogram tab: **several logs and live sonars at once**, ticked in the "Logs" list (one box per channel);
+their strips are stacked on **one time axis** (GNSS time; dated but unaligned log: log time, stated on its strip;
+undated log: shown on its own), one time zoom, one cursor shown in every strip and still shared with the BathyView
+chart (a chart cursor on an unticked log ticks it); one session at a time. **Depth**: automatic scale by default
+(the strip ends at the longest range **in view**, recomputed by HydroBridge on every pan or zoom); Shift + wheel (or
+two fingers spread vertically) zooms around the pointer, Shift + drag (or two fingers moved vertically) pans,
+double-click or double-tap returns to the automatic scale; per-strip zoom. **Strips**: hidden (✕ or channel box),
+moved (▲ ▼ or drag handle ⠿), height set by the handle under the strip (60 to 1000 px; double-click: initial
+height); layout kept by the browser, "Default layout" button. Simulated data: "SIMULATION" on every strip and in the
+cursor. New texts in English and Russian. Service: `GET /echogram.png?…&auto=1` (scale of the view, `X-Echo-Range`
+header); up to 8 logs open at once (4 before).
+
 ### 2026-12-16 — bâbord XTF dans le sens de HydroSim (A-VALIDER Q63 a)
 
 - Journal XTF d'essai refait (HydroSim écrit le bâbord du large vers le nadir) ; l'écart connu est retiré des essais :

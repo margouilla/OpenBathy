@@ -960,23 +960,36 @@
 
   // ------------------------------------------------------------------ onglet Échogramme (T14g, A-VALIDER Q46 b 1, Q52)
   // Journaux d'écran relus par « hydrobridge sonar » (recette « sonar » de la session) ; images rendues par le
-  // service (GET echogram.png, palette grise, ambre ou nuit) ; bandes empilées, temps de gauche à droite : primaire,
-  // secondaire, DownScan, latéral (bâbord au-dessus, tribord au-dessous) ; seules les voies présentes. Barre de temps
-  // du journal entier (glisser), molette ou pincement pour zoomer, flèches pour avancer d'un écran, clic = curseur.
+  // service (GET echogram.png, palette grise, ambre ou nuit) ; temps de gauche à droite ; voies d'un journal :
+  // primaire, secondaire, DownScan, latéral (bâbord au-dessus, tribord au-dessous). Barre de temps (glisser), molette
+  // ou pincement pour zoomer le temps, flèches pour avancer d'un écran, clic = curseur.
+  // Plusieurs journaux à la fois (T19j, A-VALIDER Q62 c, Q65) : journaux et sonars en direct cochés dans la liste
+  // « Journaux », une case par voie ; bandes (journal × voie) empilées sur un même axe du temps (heure GNSS ; journal
+  // daté non recalé : heure du journal ; journal sans date : seul) ; un zoom du temps, un curseur ; bandes cachées,
+  // déplacées (▲ ▼, prise ⠿), hauteur réglée (poignée) ; profondeur de chaque bande : échelle automatique sur la vue
+  // (rendue par le service, en-tête X-Echo-Range) ou zoom (Maj + molette, Maj + glisser, deux doigts ; double-clic :
+  // échelle automatique) ; disposition gardée par le navigateur (localStorage, echoview.js). Calculs dans echoview.js.
   const ECHO_PAL_KEY = 'hydrobridge.echo.palette';
-  const ECHO_ORDER = [0, 1, 2, 5, 3, 4];
+  const ECHO_LAYOUT_KEY = 'hydrobridge.echo.layout';
+  const EV = window.HbEcho;
   // Curseur partagé avec la carte de BathyView (T16, A-VALIDER Q53) : un curseur demandé depuis la carte (origin
-  // « map ») est suivi (journal choisi, vue centrée sur le ping) si l'onglet est ouvert, sinon gardé pour sa prochaine
+  // « map ») est suivi (journal coché, vue centrée sur le ping) si l'onglet est ouvert, sinon gardé pour sa prochaine
   // ouverture ; les curseurs posés dans d'autres pages sont ignorés.
-  // Sonars ouverts en direct (T19d, A-VALIDER Q60, provisoire) : journaux « live:<connexion> » de l'enregistrement en
-  // cours, en tête de la liste ; voies relues chaque seconde ; vue des 60 dernières secondes qui suit le dernier ping
-  // tant que son bord droit est au bout (glisser vers le passé arrête le suivi, revenir au bout le reprend).
-  const ECHO_LIVE_SPAN = 60e6;
-  const echo = { sessions: [], session: '', logs: [], log: '', info: null, t0: 0, t1: 0, msg: '', loaded: false,
-                 pal: load(ECHO_PAL_KEY) === 'gray' ? 'gray' : 'amber', lines: true, cursor: null, bands: [],
-                 timer: null, built: false, opened: false, mapCursor: null, follow: null,
-                 live: [], liveTimer: null, liveBusy: false };
+  // Sonars ouverts en direct (T19d, A-VALIDER Q60) : journaux « live:<connexion> » de l'enregistrement en cours, en
+  // tête de la liste ; voies relues chaque seconde ; vue des 60 dernières secondes qui suit le dernier ping tant que son
+  // bord droit est au bout (glisser vers le passé arrête le suivi, revenir au bout le reprend).
+  const ECHO_LIVE_IDS = 'live:';  // journaux en direct cochés : rangés à part (toutes sessions)
+  const echo = { sessions: [], session: '', entries: [], loaded: false, msg: '', infos: new Map(), errs: new Map(),
+                 checked: [], view: null, pal: load(ECHO_PAL_KEY) === 'gray' ? 'gray' : 'amber', lines: true,
+                 cursor: null, bands: [], timer: null, built: false, opened: false, mapCursor: null, follow: null,
+                 liveTimer: null, liveBusy: false, layout: EV.parseLayout(load(ECHO_LAYOUT_KEY)), saveTimer: null,
+                 alignEls: new Map(), timeBar: null };
 
+  function echoSave(now) {
+    clearTimeout(echo.saveTimer);
+    const w = () => store(ECHO_LAYOUT_KEY, EV.serializeLayout(echo.layout));
+    if (now) w(); else echo.saveTimer = setTimeout(w, 300);
+  }
   function echoChanName(c) {
     return { 0: T('Primaire'), 1: T('Secondaire'), 2: T('DownScan'), 3: T('Latéral bâbord'), 4: T('Latéral tribord'),
              5: T('Latéral (bâbord en haut, tribord en bas)') }[c] || F(T('Voie {0}'), c);
@@ -988,12 +1001,6 @@
                 live: T('en direct (heure GNSS de HydroBridge)') }[a.method];
     return m ? m : T('aucun, navigation du journal');
   }
-  // heure GNSS d'une heure du journal (recalage linéaire, bouts donnés par le service) ; null sans recalage
-  function echoGnss(t) {
-    const i = echo.info;
-    if (!i || i.gnss_t0_us === null || i.gnss_t0_us === undefined || i.t1_us <= i.t0_us) return null;
-    return i.gnss_t0_us + (t - i.t0_us) * (i.gnss_t1_us - i.gnss_t0_us) / (i.t1_us - i.t0_us);
-  }
   // heure UTC (hh:mm:ss, ou hh:mm:ss,mmm)
   function utcFmt(us, ms) {
     const d = new Date(Math.round(us / 1000));
@@ -1002,11 +1009,32 @@
     if (ms) s += (lang === 'en' ? '.' : ',') + p(d.getUTCMilliseconds(), 3);
     return s;
   }
+  // journaux cochés lus (dans l'ordre de la liste)
+  function echoShown() {
+    return echo.checked.map((id) => echo.infos.get(id)).filter((i) => i);
+  }
+  // heure de l'axe commun
   function echoTimeText(t, ms) {
-    const g = echoGnss(t);
-    if (g !== null) return utcFmt(g, ms) + ' UTC';
-    return echo.info && echo.info.date_known ? utcFmt(t, ms) + ' ' + T('(heure du journal)')
-      : durFmt(t - (echo.info ? echo.info.t0_us : 0));
+    const shown = echoShown();
+    const k = shown.length ? EV.axisOf(shown) : 'gnss';
+    if (k === 'gnss') return utcFmt(t, ms) + ' UTC';
+    if (k === 'log') return utcFmt(t, ms) + ' ' + T('(heure du journal)');
+    const ext = EV.extent(shown);
+    return durFmt(t - (ext ? ext.t0 : 0));
+  }
+  function echoEntry(id) { return echo.entries.find((e) => e.id === id); }
+  function echoKind(id) {
+    const i = echo.infos.get(id);
+    if (i) return EV.axisKind(i);
+    const e = echoEntry(id);
+    return e ? EV.entryKind(e) : 'gnss';
+  }
+  // journaux cochés gardés : ceux de la session, et les sonars en direct
+  function echoKeepChecked() {
+    const L = echo.layout;
+    L.checked[echo.session] = echo.checked.filter((id) => !id.startsWith(ECHO_LIVE_IDS));
+    L.checked[ECHO_LIVE_IDS] = echo.checked.filter((id) => id.startsWith(ECHO_LIVE_IDS));
+    echoSave(true);
   }
 
   function echoOpen() {
@@ -1015,81 +1043,109 @@
     if (echo.mapCursor) {  // curseur venu de la carte : sa session et son journal
       echo.follow = echo.mapCursor;
       echo.mapCursor = null;
-      echo.session = echo.follow.session;
-      echo.log = echo.follow.log;
+      if (echo.follow.session !== echo.session && !String(echo.follow.log).startsWith(ECHO_LIVE_IDS)) {
+        echo.session = echo.follow.session;  // autre session : ses journaux cochés gardés, plus celui du curseur
+        echo.loaded = false;
+        echo.checked = [];
+        echo.infos.clear();
+      }
     }
     call('sonar_logs', { session: echo.session }).then((r) => {
       if (r.type !== 'sonar_logs') { echo.msg = r.message || ''; echoRender(); return; }
+      const sessionChanged = (r.session || '') !== echo.session || !echo.loaded;
       echo.loaded = true;
       echo.sessions = r.sessions || [];
       echo.session = r.session || '';
-      echo.live = r.live || [];
-      echo.logs = echo.live.concat(r.logs || []);
+      echo.entries = (r.live || []).concat(r.logs || []);
       echo.msg = '';
-      if (echo.follow && (echo.follow.session !== echo.session || !echo.logs.some((l) => l.id === echo.follow.log && l.found)))
-        echo.follow = null;
-      const keep = echo.logs.find((l) => l.id === echo.log && l.found);
-      const first = echo.logs.find((l) => l.found);  // sonar en direct d'abord
-      if (!keep) echo.info = null;
+      const found = (id) => echo.entries.some((e) => e.id === id && e.found);
+      if (echo.follow && !found(echo.follow.log)) echo.follow = null;
+      // journaux cochés : ceux gardés pour cette session (et les sonars en direct), sinon le premier trouvé
+      let want = echo.checked;
+      if (sessionChanged) {
+        const L = echo.layout;
+        const kept = L.checked[echo.session], keptLive = L.checked[ECHO_LIVE_IDS];
+        want = kept || keptLive ? (keptLive || []).concat(kept || []) : [];
+        if (!kept && !keptLive) { const first = echo.entries.find((e) => e.found); if (first) want = [first.id]; }
+      }
+      if (echo.follow && !want.includes(echo.follow.log)) want = want.concat([echo.follow.log]);
+      echoSetChecked(want, echo.follow ? echo.follow.log : null);
+      for (const id of [...echo.infos.keys()]) if (!echo.checked.includes(id)) echo.infos.delete(id);
       echo.built = false;
       echoRender();
-      if (keep) echoSelect(keep.id, true);
-      else if (first) echoSelect(first.id, false);
+      echoLoad(echo.checked, true);
     });
   }
-  function echoSelect(id, keepView) {
-    echo.log = id;
-    clearInterval(echo.liveTimer);
-    echo.liveTimer = null;
-    call('sonar_log', { session: echo.session, log: id }).then((r) => {
-      if (r.type !== 'sonar_log') { echo.info = null; echo.msg = r.message || ''; echo.built = false; echoRender(); return; }
-      const same = keepView && echo.info && echo.info.log === r.log;
-      echo.info = r;
-      echo.msg = '';
-      if (!same) {
-        if (r.live) {  // sonar en direct : 60 dernières secondes
-          echo.t1 = r.t1_us;
-          echo.t0 = r.t1_us - ECHO_LIVE_SPAN;
-        } else {  // vue de départ : tout le journal jusqu'à 5 min, sinon ses 5 premières minutes
-          echo.t0 = r.t0_us;
-          echo.t1 = Math.min(r.t1_us, r.t0_us + 300e6);
-        }
-        if (echo.t1 <= echo.t0) echo.t1 = echo.t0 + 1e6;
-        echo.cursor = null;
-      }
-      if (r.live) echo.liveTimer = setInterval(echoLiveTick, 1000);
-      echo.built = false;
-      echoRender();
-      if (echo.follow && echo.follow.log === r.log) { const f = echo.follow; echo.follow = null; echoApply(f); }
+  // Journaux cochés : trouvés, dans l'ordre de la liste ; un journal sans date seul (Q65 d), `prefer` gardé d'abord
+  function echoSetChecked(ids, prefer) {
+    const order = echo.entries.filter((e) => e.found && ids.includes(e.id)).map((e) => e.id);
+    if (prefer && order.includes(prefer)) { order.splice(order.indexOf(prefer), 1); order.unshift(prefer); }
+    const out = [];
+    for (const id of order) if (EV.canAdd(out.map(echoKind), echoKind(id))) out.push(id);
+    echo.checked = echo.entries.filter((e) => out.includes(e.id)).map((e) => e.id);
+  }
+  // Voies des journaux `ids` lues (sonar_log) ; `all` : relues même si déjà lues
+  function echoLoad(ids, all) {
+    const todo = ids.filter((id) => all || !echo.infos.has(id));
+    if (!todo.length) { echoAfterLoad(); return; }
+    Promise.all(todo.map((id) => call('sonar_log', { session: echo.session, log: id }).then((r) => {
+      if (r.type !== 'sonar_log') { echo.infos.delete(id); echo.errs.set(id, r.message || ''); return; }
+      echo.errs.delete(id);
+      echo.infos.set(id, r);
+    }))).then(() => {
+      // un journal relu peut se révéler sans date : la règle « seul » est refaite
+      echoSetChecked(echo.checked, echo.follow ? echo.follow.log : null);
+      echoAfterLoad();
     });
+  }
+  function echoAfterLoad() {
+    const shown = echoShown();
+    const ext = EV.extent(shown);
+    if (ext && (!echo.view || !EV.overlaps(echo.view, ext)))
+      echo.view = EV.initialView(ext, shown.some((i) => i.live));
+    if (!ext) echo.view = null;
+    clearInterval(echo.liveTimer);
+    echo.liveTimer = echo.checked.some((id) => id.startsWith(ECHO_LIVE_IDS)) ? setInterval(echoLiveTick, 1000) : null;
+    echo.built = false;
+    echoRender();
+    if (echo.follow && echo.infos.has(echo.follow.log)) { const f = echo.follow; echo.follow = null; echoApply(f); }
+  }
+  function echoToggle(id, on) {
+    const ids = echo.checked.filter((x) => x !== id);
+    if (on) ids.push(id);
+    echoSetChecked(ids, null);
+    echoKeepChecked();
+    for (const x of [...echo.infos.keys()]) if (!echo.checked.includes(x)) echo.infos.delete(x);
+    if (!on && echo.cursor && echo.cursor.log === id) echo.cursor = null;
+    echoLoad(echo.checked, false);
   }
 
-  // Sonar en direct : voies relues ; vue décalée jusqu'au dernier ping si son bord droit était au bout
+  // Sonars en direct : voies relues ; vue décalée jusqu'au dernier ping si son bord droit était au bout
   function echoLiveTick() {
-    if (tab !== 'echogram' || !connected || !echo.info || !echo.info.live || echo.liveBusy) return;
-    const log = echo.info.log;
+    if (tab !== 'echogram' || !connected || echo.liveBusy) return;
+    const ids = echo.checked.filter((id) => id.startsWith(ECHO_LIVE_IDS));
+    if (!ids.length) return;
     echo.liveBusy = true;
-    call('sonar_log', { session: echo.session, log }).then((r) => {
-      echo.liveBusy = false;
-      if (!echo.info || echo.info.log !== log) return;
+    const before = EV.extent(echoShown());
+    const wasEnd = !!(echo.view && before && EV.atEnd(echo.view, before));
+    const key = (i) => i ? i.channels.map((c) => c.channel + ':' + c.top_m + ':' + c.bottom_m).join(',') : '';
+    let rebuild = false;
+    Promise.all(ids.map((id) => call('sonar_log', { session: echo.session, log: id }).then((r) => {
+      const old = echo.infos.get(id);
       if (r.type !== 'sonar_log') {  // enregistrement arrêté : plus de pings en mémoire
-        clearInterval(echo.liveTimer);
-        echo.liveTimer = null;
-        echo.msg = r.message || '';
-        echo.built = false;
-        echoRender();
+        if (old) rebuild = true;
+        echo.infos.delete(id);
+        echo.errs.set(id, r.message || '');
         return;
       }
-      const old = echo.info;
-      const span = echo.t1 - echo.t0;
-      const atEnd = echo.t1 >= old.t1_us - Math.max(span * 0.02, 1e6);
-      const key = (i) => i.channels.map((c) => c.channel + ':' + c.top_m + ':' + c.bottom_m).join(',');
-      const rebuild = key(old) !== key(r);
-      echo.info = r;
-      if (atEnd || !old.channels.length) {
-        echo.t1 = r.t1_us;
-        echo.t0 = r.t1_us - (old.channels.length ? span : ECHO_LIVE_SPAN);
-      }
+      if (key(old) !== key(r)) rebuild = true;
+      echo.errs.delete(id);
+      echo.infos.set(id, r);
+    }))).then(() => {
+      echo.liveBusy = false;
+      const ext = EV.extent(echoShown());
+      if (ext && (!echo.view || wasEnd || !EV.overlaps(echo.view, ext)))
+        echo.view = echo.view && wasEnd ? EV.follow(echo.view, ext) : EV.initialView(ext, true);
       if (rebuild) { echo.built = false; echoRender(); }
       else { echoInfoText(); echoDraw(false); }
     });
@@ -1101,47 +1157,138 @@
     if (m.origin !== 'map') return;
     echo.mapCursor = m;
     if (tab !== 'echogram') return;  // appliqué à la prochaine ouverture de l'onglet
-    if (echo.info && echo.session === m.session && echo.info.log === m.log && echo.built) {
+    const live = String(m.log).startsWith(ECHO_LIVE_IDS);
+    if ((live || echo.session === m.session) && echo.infos.has(m.log) && echo.built) {
       echo.mapCursor = null;
       echoApply(m);
+    } else if ((live || echo.session === m.session) && echo.loaded) {  // journal coché (Q65 g), puis curseur
+      echo.follow = m;
+      echo.mapCursor = null;
+      echoSetChecked(echo.checked.concat([m.log]), m.log);
+      echoKeepChecked();
+      for (const x of [...echo.infos.keys()]) if (!echo.checked.includes(x)) echo.infos.delete(x);
+      echoLoad(echo.checked, false);
     } else {
       echoOpen();
     }
   }
   // Vue centrée sur le ping du curseur (largeur gardée), curseur posé
   function echoApply(m) {
-    if (!echo.info) return;
-    const span = echo.t1 - echo.t0;
-    echo.t0 = m.t_log_us - span / 2;
-    echo.t1 = echo.t0 + span;
-    echo.cursor = { t: m.t_log_us, chan: m.chan, info: m };
+    const info = echo.infos.get(m.log);
+    if (!info) return;
+    const t = EV.toAxis(info, m.t_log_us);
+    const span = echo.view ? echo.view.t1 - echo.view.t0 : EV.LIVE_SPAN;
+    echo.view = { t0: t - span / 2, t1: t + span / 2 };
+    echo.cursor = { t, log: m.log, chan: m.chan, info: m };
     echoDraw(false);
     echoCursorText();
   }
 
-  // voies dans l'ordre des bandes, avec leur ordonnée (profondeur sous le transducteur ; latéral : distance signée)
-  function echoChannels() {
-    if (!echo.info) return [];
-    const chs = echo.info.channels.slice().filter((c) => ECHO_ORDER.includes(c.chan));
-    chs.sort((a, b) => ECHO_ORDER.indexOf(a.chan) - ECHO_ORDER.indexOf(b.chan));
-    return chs.map((c) => ({ ch: c, top: c.chan <= 2 ? Math.min(0, c.top_m) : c.top_m, bottom: c.bottom_m,
-                             height: c.chan === 5 ? 240 : (c.chan >= 3 ? 140 : 180) }));
+  // bandes montrées (journal × voie), dans l'ordre gardé
+  function echoBandList() {
+    const all = [];
+    for (const id of echo.checked) {
+      const info = echo.infos.get(id);
+      if (!info) continue;
+      for (const ch of EV.sortChannels(info.channels)) {
+        const key = EV.bandKey(echo.session, id, ch.channel);
+        if (!echo.layout.hidden.includes(key)) all.push({ key, id, info, ch });
+      }
+    }
+    const order = EV.orderBands(all.map((b) => b.key), echo.layout.order);
+    return order.map((k) => all.find((b) => b.key === k));
+  }
+  function echoBandLabel(b) {
+    const parts = [b.info.file, echoChanName(b.ch.chan)];
+    if (b.ch.f_khz) parts.push(numFmt(b.ch.f_khz) + ' ' + T('kHz'));
+    if (b.info.simulated) parts.push(T('SIMULATION'));
+    if (EV.axisKind(b.info) === 'log') parts.push(T('heure du journal, non recalée'));
+    if (echo.layout.depth[b.key]) parts.push(T('profondeur zoomée'));
+    return parts.join(' · ');
+  }
+  function echoAlignText(info) {
+    const al = info.alignment;
+    let t = F(T('Recalage : {0}'), echoMethod(al));
+    if (al && al.hb_navigation && al.u95_s !== null) t += ' · ± ' + fixedFmt(al.u95_s, 3) + ' s (95 %)';
+    if (al && !al.hb_navigation) t += ' · ' + T('heures et positions du journal');
+    t += ' · ' + F(T('durée {0}'), durFmt(info.t1_us - info.t0_us));
+    if (info.live) {
+      t += ' · ' + F(T('{0} pings reçus'), info.pings);
+      if (info.no_nav) t += ' · ' + F(T('{0} sans navigation'), info.no_nav);
+      if (info.dropped) t += ' · ' + F(T('{0} oubliés (mémoire)'), info.dropped);
+      if (!info.channels.length) t += ' · ' + T('En attente des pings du sonar…');
+    }
+    return t;
+  }
+
+  // liste « Journaux » (Q65 a) : une case par journal, sous chaque journal coché une case par voie
+  function echoLogList() {
+    const box = el('div', { class: 'loglist' }, el('h3', null, T('Journaux')));
+    const kinds = echo.checked.map(echoKind);
+    echo.alignEls = new Map();
+    for (const e of echo.entries) {
+      const on = echo.checked.includes(e.id);
+      const kind = echoKind(e.id);
+      const others = kinds.filter((k, i) => echo.checked[i] !== e.id);
+      const allowed = on || EV.canAdd(others, kind);
+      const cb = el('input', { type: 'checkbox', disabled: !e.found || !allowed });
+      cb.checked = on;
+      cb.addEventListener('change', () => echoToggle(e.id, cb.checked));
+      const tags = [];
+      if (e.live) tags.push(T('en direct'));
+      if (e.simulated) tags.push(T('SIMULATION'));
+      if (!e.found) tags.push(T('introuvable'));
+      const row = el('div', { class: 'logrow' }, lbl(cb, e.file + (tags.length ? ' · ' + tags.join(' · ') : '')));
+      if (kind === 'rel' && (on ? echo.checked.length === 1 : !allowed) && e.found)
+        row.append(el('span', { class: 'muted' }, T('sans date : à montrer seul')));
+      box.append(row);
+      if (!on) continue;
+      const sub = el('div', { class: 'sub' });
+      const info = echo.infos.get(e.id);
+      if (echo.errs.get(e.id)) sub.append(el('p', { class: 'errors' }, echo.errs.get(e.id)));
+      if (info) {
+        for (const ch of EV.sortChannels(info.channels)) {
+          const key = EV.bandKey(echo.session, e.id, ch.channel);
+          const v = el('input', { type: 'checkbox' });
+          v.checked = !echo.layout.hidden.includes(key);
+          v.addEventListener('change', () => echoHide(key, !v.checked));
+          sub.append(lbl(v, echoChanName(ch.chan) + (ch.f_khz ? ' · ' + numFmt(ch.f_khz) + ' ' + T('kHz') : '')));
+        }
+        const a = el('p', { class: 'muted' }, echoAlignText(info));
+        echo.alignEls.set(e.id, a);
+        sub.append(a);
+      } else if (!echo.errs.get(e.id)) {
+        sub.append(el('span', { class: 'muted' }, '…'));
+      }
+      box.append(sub);
+    }
+    return box;
+  }
+  function echoHide(key, hide) {
+    const L = echo.layout;
+    L.hidden = L.hidden.filter((k) => k !== key);
+    if (hide) L.hidden.push(key);
+    echoSave(true);
+    echo.built = false;
+    echoRender();
   }
 
   function echoRender() {
     const card = $('echoCard');
     if (!card || !echo.opened) return;
-    if (echo.built && echo.info) { echoInfoText(); return; }  // état reçu : bandes inchangées
+    if (echo.built) { echoInfoText(); return; }  // état reçu : bandes inchangées
     const parts = [];
     const sess = el('select', { title: T('Session') }, echo.sessions.map((n) => el('option', { value: n }, n)));
     sess.value = echo.session;
-    sess.addEventListener('change', () => { echo.session = sess.value; echo.log = ''; echo.info = null; echoOpen(); });
-    const logs = el('select', { title: T('Journal') }, echo.logs.map((l) =>
-      el('option', { value: l.id, disabled: !l.found }, l.file + (l.live ? ' · ' + T('en direct') : '') +
-         (l.simulated ? ' · ' + T('SIMULATION') : '') +
-         (l.found ? '' : ' · ' + T('introuvable')))));
-    logs.value = echo.log;
-    logs.addEventListener('change', () => echoSelect(logs.value, false));
+    sess.addEventListener('change', () => {  // une session à la fois (Q65 c)
+      echo.session = sess.value;
+      echo.loaded = false;
+      echo.checked = [];
+      echo.infos.clear();
+      echo.cursor = null;
+      echo.view = null;
+      echoOpen();
+    });
     const pal = el('select', { title: T('Palette') }, [['amber', T('Ambre')], ['gray', T('Gris')]].map(([v, t]) => el('option', { value: v }, t)));
     pal.value = echo.pal;
     pal.addEventListener('change', () => { echo.pal = pal.value; store(ECHO_PAL_KEY, pal.value); echoDraw(true); });
@@ -1150,29 +1297,47 @@
     lines.addEventListener('change', () => { echo.lines = lines.checked; echoDraw(true); });
     parts.push(el('div', { class: 'bar' },
       echo.sessions.length ? lbl(T('Session'), sess) : null,
-      echo.logs.length ? lbl(T('Journal'), logs) : null,
       lbl(T('Palette'), pal), lbl(lines, T("Fonds (écran : trait plein ; lu sur l'image : pointillé)")),
-      el('button', { type: 'button', onclick: echoOpen }, T('Actualiser'))));
+      el('button', { type: 'button', onclick: echoOpen }, T('Actualiser')),
+      el('button', { type: 'button', onclick: () => {
+        echo.layout = EV.resetLayout(echo.layout);
+        echoSave(true);
+        echo.built = false;
+        echoRender();
+      } }, T('Disposition par défaut'))));
     if (!echo.loaded) parts.push(el('p', { class: 'muted' }, '…'));
-    else if (!echo.sessions.length && !echo.live.length)
+    else if (!echo.sessions.length && !echo.entries.length)
       parts.push(el('p', { class: 'muted' }, T('Aucun journal relu : lancer « hydrobridge sonar <session> <journal> » sur cette machine.')));
     if (echo.msg) parts.push(el('p', { class: 'errors' }, echo.msg));
+    if (echo.entries.length) parts.push(echoLogList());
     echo.bands = [];
-    if (echo.info && echo.info.live && !echo.info.channels.length)
-      parts.push(el('p', { class: 'muted' }, T('En attente des pings du sonar…')));
-    if (echo.info) {
-      parts.push(el('p', { id: 'echoAlign', class: 'muted' }));
+    echo.timeBar = null;
+    const list = echoBandList();
+    if (echo.loaded && echo.entries.length && !echo.checked.length) parts.push(el('p', { class: 'muted' }, T('Aucun journal coché.')));
+    if (list.length) {
       const bands = el('div', { class: 'bands' });
-      for (const b of echoChannels()) {
-        const cv = el('canvas', { height: String(b.height) });
-        cv.style.height = b.height + 'px';
-        const f = b.ch.f_khz ? ' · ' + numFmt(b.ch.f_khz) + ' ' + T('kHz') : '';
-        bands.append(el('div', { class: 'band' }, el('span', { class: 'name' }, echoChanName(b.ch.chan) + f), cv));
-        const band = Object.assign(b, { cv, img: null, imgT0: 0, imgT1: 0, want: '' });
+      for (const x of list) {
+        const height = echo.layout.heights[x.key] || EV.defaultHeight(x.ch.chan);
+        const cv = el('canvas', { height: String(height) });
+        cv.style.height = height + 'px';
+        const label = el('span', { class: 'label' });
+        const grip = el('span', { class: 'grip', title: T('Glisser pour déplacer la bande') }, '⠿');
+        const tools = el('div', { class: 'name' }, grip, label,
+          el('button', { type: 'button', title: T('Monter'), onclick: () => echoMove(x.key, -1) }, '▲'),
+          el('button', { type: 'button', title: T('Descendre'), onclick: () => echoMove(x.key, 1) }, '▼'),
+          el('button', { type: 'button', title: T('Cacher cette bande'), onclick: () => echoHide(x.key, true) }, '✕'));
+        const hgrip = el('div', { class: 'hgrip', title: T('Tirer pour changer la hauteur (double-clic : hauteur de départ)') });
+        const box = el('div', { class: 'band' }, tools, cv, hgrip);
+        const band = Object.assign(x, { cv, box, label, height, img: null, imgT0: 0, imgT1: 0, imgTop: 0, imgBottom: 1,
+                                        shown: null, want: '', url: '' });
         echo.bands.push(band);
-        echoPointer(cv, band);
+        bands.append(box);
+        echoPointer(band);
+        echoHeightGrip(band, hgrip);
+        echoGrip(band, grip, bands);
       }
       parts.push(bands);
+      parts.push(el('p', { class: 'muted help' }, T('Maj + molette : zoom de la profondeur · Maj + glisser : déplacer · double-clic : bande entière')));
       const tb = el('canvas', { class: 'time', height: '40' });
       echoTimeBar(tb);
       parts.push(tb);
@@ -1181,61 +1346,146 @@
         el('button', { type: 'button', title: T('Zoom arrière (−)'), onclick: () => echoZoom(2, 0.5) }, '−'),
         el('span', { id: 'echoSpan', class: 'grow' }),
         el('button', { type: 'button', title: T('Zoom avant (+)'), onclick: () => echoZoom(0.5, 0.5) }, '+'),
-        el('button', { type: 'button', onclick: () => { echo.t0 = echo.info.t0_us; echo.t1 = echo.info.t1_us; echoDraw(false); } }, T('Tout')),
+        el('button', { type: 'button', onclick: () => { const e = EV.extent(echoShown()); if (e) { echo.view = { t0: e.t0, t1: e.t1 }; echoDraw(false); } } }, T('Tout')),
         el('button', { type: 'button', title: T('Écran suivant (flèche droite)'), onclick: () => echoShift(1) }, '▶')));
       parts.push(el('div', { id: 'echoCursor', class: 'cursor' }));
     }
     card.replaceChildren(...parts);
     echo.built = true;
-    if (echo.info) { echoInfoText(); echoCursorText(); echoDraw(false); }  // largeur des bandes lue tout de suite
+    if (list.length) { echoCursorText(); echoDraw(false); }  // largeur des bandes lue tout de suite
   }
 
   function echoInfoText() {
-    const a = $('echoAlign');
-    if (!a || !echo.info) return;
-    const al = echo.info.alignment;
-    let t = F(T('Recalage : {0}'), echoMethod(al));
-    if (al && al.hb_navigation && al.u95_s !== null) t += ' · ± ' + fixedFmt(al.u95_s, 3) + ' s (95 %)';
-    if (al && !al.hb_navigation) t += ' · ' + T('heures et positions du journal');
-    t += ' · ' + F(T('durée {0}'), durFmt(echo.info.t1_us - echo.info.t0_us));
-    if (echo.info.live) {
-      t += ' · ' + F(T('{0} pings reçus'), echo.info.pings);
-      if (echo.info.no_nav) t += ' · ' + F(T('{0} sans navigation'), echo.info.no_nav);
-      if (echo.info.dropped) t += ' · ' + F(T('{0} oubliés (mémoire)'), echo.info.dropped);
+    for (const [id, a] of echo.alignEls) {
+      const info = echo.infos.get(id);
+      if (info && a.isConnected) a.textContent = echoAlignText(info);
     }
-    a.textContent = t;
   }
 
-  // vue bornée au journal, largeur au moins 20 pings (et 1 s)
-  function echoClamp() {
-    const i = echo.info;
-    const ping = Math.max(...i.channels.map((c) => c.ping_s || 0), 0.05) * 1e6;
-    const full = Math.max(i.t1_us - i.t0_us, 1e6);
-    let span = Math.min(Math.max(echo.t1 - echo.t0, 20 * ping, 1e6), full);
-    let t0 = Math.max(i.t0_us, Math.min(echo.t0, i.t0_us + full - span));
-    echo.t0 = Math.round(t0);
-    echo.t1 = Math.round(t0 + span);
+  // ordre des bandes : ▲ ▼ (Q65 b), éléments déplacés sans refaire les images
+  function echoMove(key, d) {
+    const shown = echo.bands.map((b) => b.key);
+    echo.layout.order = EV.moveBy(echo.layout.order.length ? echo.layout.order : shown, shown, key, d);
+    echoSave(true);
+    echoReorder();
   }
+  function echoReorder() {
+    const keys = EV.orderBands(echo.bands.map((b) => b.key), echo.layout.order);
+    echo.bands = keys.map((k) => echo.bands.find((b) => b.key === k));
+    const parent = echo.bands.length ? echo.bands[0].box.parentNode : null;
+    if (parent) for (const b of echo.bands) parent.append(b.box);
+  }
+  // prise ⠿ : bande glissée (souris ou doigt) parmi les autres
+  function echoGrip(band, grip, parent) {
+    let drag = null;
+    grip.addEventListener('pointerdown', (e) => {
+      grip.setPointerCapture(e.pointerId);
+      drag = { id: e.pointerId };
+      band.box.classList.add('dragging');
+      e.preventDefault();
+    });
+    grip.addEventListener('pointermove', (e) => {
+      if (!drag || drag.id !== e.pointerId) return;
+      const others = echo.bands.filter((b) => b !== band);
+      const mids = others.map((b) => { const r = b.box.getBoundingClientRect(); return r.top + r.height / 2; });
+      const to = EV.dropIndex(mids, e.clientY);
+      const before = others[to] ? others[to].box : null;
+      if (band.box.nextSibling !== before || (before === null && parent.lastChild !== band.box)) parent.insertBefore(band.box, before);
+    });
+    const end = (e) => {
+      if (!drag || drag.id !== e.pointerId) return;
+      drag = null;
+      band.box.classList.remove('dragging');
+      const shown = [...parent.children].map((c) => (echo.bands.find((b) => b.box === c) || {}).key).filter((k) => k);
+      const rest = echo.layout.order.filter((k) => !shown.includes(k));
+      echo.layout.order = shown.concat(rest);
+      echoSave(true);
+      echoReorder();
+    };
+    grip.addEventListener('pointerup', end);
+    grip.addEventListener('pointercancel', end);
+  }
+  // poignée sous la bande : tirer pour la hauteur (Q62 b, Q65 f) ; double-clic ou double appui : hauteur de départ
+  function echoHeightGrip(band, g) {
+    let drag = null, lastTap = null;
+    g.addEventListener('pointerdown', (e) => {
+      g.setPointerCapture(e.pointerId);
+      drag = { id: e.pointerId, y: e.clientY, x: e.clientX, h: band.height, moved: false };
+      e.preventDefault();
+    });
+    g.addEventListener('pointermove', (e) => {
+      if (!drag || drag.id !== e.pointerId) return;
+      const dy = e.clientY - drag.y;
+      if (Math.abs(dy) > 3) drag.moved = true;
+      if (!drag.moved) return;
+      echoSetHeight(band, EV.clampHeight(drag.h + dy));
+    });
+    const end = (e) => {
+      if (!drag || drag.id !== e.pointerId) return;
+      const tap = { t: performance.now(), x: e.clientX, y: e.clientY };
+      if (drag.moved) {
+        echo.layout.heights[band.key] = band.height;
+        lastTap = null;
+      } else if (EV.isDoubleTap(lastTap, tap)) {
+        delete echo.layout.heights[band.key];
+        echoSetHeight(band, EV.defaultHeight(band.ch.chan));
+        lastTap = null;
+      } else {
+        lastTap = tap;
+      }
+      drag = null;
+      echoSave(true);
+    };
+    g.addEventListener('pointerup', end);
+    g.addEventListener('pointercancel', end);
+  }
+  function echoSetHeight(band, h) {
+    band.height = h;
+    band.cv.style.height = h + 'px';
+    echoDraw(false);
+  }
+
+  // profondeur montrée d'une bande : zoom gardé, sinon échelle de la dernière image (automatique), sinon voie entière
+  function echoDepth(b) {
+    const full = EV.fullRange(b.ch);
+    const z = echo.layout.depth[b.key];
+    if (z) return EV.clampDepth(z, full);
+    return b.shown || full;
+  }
+  function echoSetDepth(b, r) {
+    echo.layout.depth[b.key] = { top: r.top, bottom: r.bottom };
+    echoSave(false);
+    echoDraw(false);
+  }
+  function echoAutoDepth(b) {
+    if (!echo.layout.depth[b.key]) return;
+    delete echo.layout.depth[b.key];
+    echoSave(true);
+    echoDraw(false);
+  }
+
   function echoShift(dir) {
-    if (!echo.info) return;
-    const span = echo.t1 - echo.t0;
-    echo.t0 += dir * span;
-    echo.t1 += dir * span;
+    if (!echo.view) return;
+    const span = echo.view.t1 - echo.view.t0;
+    echo.view = { t0: echo.view.t0 + dir * span, t1: echo.view.t1 + dir * span };
     echoDraw(false);
   }
   // facteur `k` sur la largeur, autour de la fraction `at` (0 : bord gauche, 1 : bord droit)
   function echoZoom(k, at) {
-    if (!echo.info) return;
-    const c = echo.t0 + (echo.t1 - echo.t0) * at;
-    echo.t0 = c - (c - echo.t0) * k;
-    echo.t1 = c + (echo.t1 - c) * k;
+    if (!echo.view) return;
+    echo.view = EV.zoomTime(echo.view, k, at);
     echoDraw(false);
   }
 
-  // Dessin : image reçue placée à son heure (aperçu immédiat pendant un glissement), images demandées après 150 ms
+  // Dessin : image reçue placée à son heure et à sa profondeur (aperçu immédiat pendant un glissement ou un zoom),
+  // images de la vue seulement, demandées 150 ms après le dernier changement
   function echoDraw(refetch) {
-    if (!echo.info || !echo.bands.length) return;
-    echoClamp();
+    if (!echo.bands.length || !echo.view) return;
+    const shown = echoShown();
+    const ext = EV.extent(shown);
+    if (!ext) return;
+    echo.view = EV.clampView(echo.view, ext, EV.minSpan(shown));
+    const v = echo.view;
     const night = document.documentElement.dataset.theme === 'night';
     const pal = night ? 'night' : echo.pal;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -1243,39 +1493,55 @@
       const w = Math.max(50, Math.min(2048, Math.round(b.cv.clientWidth * dpr)));
       const h = Math.max(20, Math.min(1024, Math.round(b.height * dpr)));
       if (b.cv.width !== w || b.cv.height !== h) { b.cv.width = w; b.cv.height = h; }
-      b.url = 'echogram.png?' + new URLSearchParams({ session: echo.session, log: echo.info.log, ch: b.ch.channel,
-        t0: echo.t0, t1: echo.t1, w, h, top: b.top, bottom: b.bottom, pal, lines: echo.lines ? 1 : 0 }).toString();
+      let t0 = Math.round(EV.toLog(b.info, v.t0)), t1 = Math.round(EV.toLog(b.info, v.t1));
+      if (t1 <= t0) t1 = t0 + 1;
+      const q = { session: echo.session, log: b.id, ch: b.ch.channel, t0, t1, w, h, pal, lines: echo.lines ? 1 : 0 };
+      const z = echo.layout.depth[b.key];
+      if (z) { const r = echoDepth(b); q.top = r.top; q.bottom = r.bottom; } else q.auto = 1;
+      b.url = 'echogram.png?' + new URLSearchParams(q).toString();
       if (refetch) b.want = '';
+      b.label.textContent = echoBandLabel(b);
       echoPaint(b);
     }
     echoTimeBarDraw();
     const sp = $('echoSpan');
-    if (sp) sp.textContent = echoTimeText(echo.t0) + ' → ' + echoTimeText(echo.t1) + ' (' + fixedFmt((echo.t1 - echo.t0) / 1e6, 1) + ' s)';
-    // images demandées 150 ms après le dernier changement de la vue (glissement, zoom) ; rien si rien n'a changé
+    if (sp) sp.textContent = echoTimeText(v.t0) + ' → ' + echoTimeText(v.t1) + ' (' + fixedFmt((v.t1 - v.t0) / 1e6, 1) + ' s)';
     if (!echo.bands.some((b) => b.want !== b.url)) return;
     clearTimeout(echo.timer);
     echo.timer = setTimeout(() => {
       for (const b of echo.bands) {
         if (b.want === b.url) continue;
-        const url = b.url, t0 = echo.t0, t1 = echo.t1;
+        const url = b.url, t0 = echo.view.t0, t1 = echo.view.t1;
         b.want = url;
-        const img = new Image();
-        img.onload = () => { if (b.want !== url) return; b.img = img; b.imgT0 = t0; b.imgT1 = t1; echoPaint(b); };
-        img.onerror = () => { if (b.want === url) b.want = ''; };
-        img.src = url;
+        let range = null;
+        fetch(url, { cache: 'no-store' }).then((r) => {
+          if (!r.ok) throw new Error(String(r.status));
+          const x = String(r.headers.get('X-Echo-Range') || '').split(' ').map(Number);
+          if (x.length === 2 && isFinite(x[0]) && isFinite(x[1]) && x[1] > x[0]) range = { top: x[0], bottom: x[1] };
+          return r.blob();
+        }).then((blob) => createImageBitmap(blob)).then((img) => {  // sans adresse blob: (img-src de la page)
+          if (b.want !== url) { img.close(); return; }
+          const r = range || echoDepth(b);
+          if (b.img) b.img.close();
+          Object.assign(b, { img, imgT0: t0, imgT1: t1, imgTop: r.top, imgBottom: r.bottom });
+          if (!echo.layout.depth[b.key]) b.shown = r;  // échelle automatique : celle de l'image
+          echoPaint(b);
+        }).catch(() => { if (b.want === url) b.want = ''; });
       }
     }, 150);
   }
 
   function echoPaint(b) {
     const ctx = b.cv.getContext('2d');
-    const W = b.cv.width, H = b.cv.height, span = echo.t1 - echo.t0;
+    const W = b.cv.width, H = b.cv.height, v = echo.view, span = v.t1 - v.t0;
+    const d = echoDepth(b), ds = d.bottom - d.top;
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, W, H);
     if (b.img) {
-      const x = (b.imgT0 - echo.t0) / span * W, w = (b.imgT1 - b.imgT0) / span * W;
+      const x = (b.imgT0 - v.t0) / span * W, w = (b.imgT1 - b.imgT0) / span * W;
+      const y = (b.imgTop - d.top) / ds * H, h = (b.imgBottom - b.imgTop) / ds * H;
       ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(b.img, x, 0, w, H);
+      ctx.drawImage(b.img, x, y, w, h);
     }
     const night = document.documentElement.dataset.theme === 'night';
     const ink = night ? '#c0331f' : '#ffffff';
@@ -1285,70 +1551,100 @@
     ctx.strokeStyle = ink;
     ctx.globalAlpha = 0.8;
     ctx.textAlign = 'right';
-    // graduations de l'ordonnée (m) : haut, milieu, bas ; latéral : 0 au milieu
-    const marks = b.ch.chan >= 3 ? [b.top, 0, b.bottom] : [b.top, (b.top + b.bottom) / 2, b.bottom];
-    for (const v of marks) {
-      const y = (v - b.top) / (b.bottom - b.top) * H;
+    // graduations de l'ordonnée (m) : haut, milieu, bas ; latéral : 0 au milieu s'il est dans la bande
+    const marks = b.ch.chan >= 3 && d.top < 0 && d.bottom > 0 ? [d.top, 0, d.bottom] : [d.top, (d.top + d.bottom) / 2, d.bottom];
+    for (const m of marks) {
+      const y = (m - d.top) / ds * H;
       ctx.fillRect(W - 6 * dpr, Math.min(H - 1, Math.max(0, y)), 6 * dpr, 1);
       ctx.textBaseline = y < 12 * dpr ? 'top' : (y > H - 12 * dpr ? 'bottom' : 'middle');
-      ctx.fillText(numFmt(Math.abs(v), 1) + ' m', W - 9 * dpr, Math.min(H, Math.max(0, y)));
+      ctx.fillText(numFmt(Math.abs(m), ds < 5 ? 2 : 1) + ' m', W - 9 * dpr, Math.min(H, Math.max(0, y)));
     }
-    if (b.ch.chan === 5) {
+    if (b.ch.chan === 5 && d.top < 0 && d.bottom > 0) {
+      const y0 = -d.top / ds * H;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'bottom';
-      ctx.fillText(T('bâbord'), 6 * dpr, H / 2 - 3 * dpr);
+      ctx.fillText(T('bâbord'), 6 * dpr, y0 - 3 * dpr);
       ctx.textBaseline = 'top';
-      ctx.fillText(T('tribord'), 6 * dpr, H / 2 + 3 * dpr);
+      ctx.fillText(T('tribord'), 6 * dpr, y0 + 3 * dpr);
     }
-    if (echo.cursor) {  // curseur : trait vertical sur toutes les bandes
-      const x = (echo.cursor.t - echo.t0) / span * W;
+    if (echo.cursor) {  // curseur : trait vertical sur toutes les bandes, à la même heure de l'axe
+      const x = (echo.cursor.t - v.t0) / span * W;
       if (x >= 0 && x <= W) { ctx.globalAlpha = 1; ctx.fillRect(Math.round(x), 0, Math.max(1, Math.round(dpr)), H); }
     }
     ctx.globalAlpha = 1;
   }
 
-  // Bandes : glisser = déplacer dans le temps ; clic = curseur ; molette = zoom ; deux doigts = pincement
-  function echoPointer(cv, band) {
+  // Bandes : glisser = déplacer dans le temps ; Maj + glisser = déplacer en profondeur ; clic = curseur ; double-clic
+  // ou double appui = échelle automatique ; molette = zoom du temps ; Maj + molette = zoom de la profondeur ; deux
+  // doigts : pincement du temps ou de la profondeur, selon le sens du geste (Q65 e)
+  function echoPointer(band) {
+    const cv = band.cv;
     const pts = new Map();
-    let start = null;
+    let start = null, two = null, lastTap = null;
+    const at = (e) => ({ x: e.clientX, y: e.clientY });
     cv.addEventListener('pointerdown', (e) => {
       cv.setPointerCapture(e.pointerId);
-      pts.set(e.pointerId, e.clientX);
-      start = { x: e.clientX, t0: echo.t0, t1: echo.t1, moved: false, d: null };
-      if (pts.size === 2) { const v = [...pts.values()]; start.d = Math.abs(v[0] - v[1]); start.c = (v[0] + v[1]) / 2; }
+      pts.set(e.pointerId, at(e));
+      if (pts.size === 1) {
+        start = { x: e.clientX, y: e.clientY, view: echo.view, depth: echoDepth(band), shift: e.shiftKey, moved: false };
+        two = null;
+      } else if (pts.size === 2) {
+        const [a, b] = [...pts.values()];
+        two = { a0: a, b0: b, view: echo.view, depth: echoDepth(band), mode: null };
+        start = null;
+      }
     });
     cv.addEventListener('pointermove', (e) => {
-      if (!pts.has(e.pointerId) || !start) return;
-      pts.set(e.pointerId, e.clientX);
+      if (!pts.has(e.pointerId)) return;
+      pts.set(e.pointerId, at(e));
       const r = cv.getBoundingClientRect();
-      const span = start.t1 - start.t0;
-      if (pts.size === 2 && start.d) {
-        const v = [...pts.values()];
-        const d = Math.max(10, Math.abs(v[0] - v[1]));
-        const at = (start.c - r.left) / r.width;
-        const c = start.t0 + span * at;
-        const k = start.d / d;
-        echo.t0 = c - span * at * k;
-        echo.t1 = echo.t0 + span * k;
-        start.moved = true;
-        echoDraw(false);
+      if (two && pts.size === 2) {
+        const [a, b] = [...pts.values()];
+        two.mode = two.mode || EV.twoFingerMode(two.a0, two.b0, a, b);
+        if (!two.mode || !two.view) return;
+        const m0 = { x: (two.a0.x + two.b0.x) / 2, y: (two.a0.y + two.b0.y) / 2 }, m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+        if (two.mode === 'time') {
+          const k = Math.max(10, Math.abs(two.a0.x - two.b0.x)) / Math.max(10, Math.abs(a.x - b.x));
+          const z = EV.zoomTime(two.view, k, (m0.x - r.left) / r.width);
+          const dt = -(m.x - m0.x) / r.width * (z.t1 - z.t0);
+          echo.view = { t0: z.t0 + dt, t1: z.t1 + dt };
+          echoDraw(false);
+        } else {
+          const full = EV.fullRange(band.ch);
+          const k = Math.max(10, Math.abs(two.a0.y - two.b0.y)) / Math.max(10, Math.abs(a.y - b.y));
+          const z = EV.zoomDepth(two.depth, k, (m0.y - r.top) / r.height, full);
+          echoSetDepth(band, EV.panDepth(z, -(m.y - m0.y) / r.height * (z.bottom - z.top), full));
+        }
         return;
       }
-      const dx = e.clientX - start.x;
-      if (Math.abs(dx) > 4) start.moved = true;
+      if (!start || !start.view) return;
+      const dx = e.clientX - start.x, dy = e.clientY - start.y;
+      if (Math.hypot(dx, dy) > 4) start.moved = true;
       if (!start.moved) return;
-      const dt = -dx / r.width * span;
-      echo.t0 = start.t0 + dt;
-      echo.t1 = start.t1 + dt;
+      if (start.shift) {  // Maj + glisser : profondeur
+        const span = start.depth.bottom - start.depth.top;
+        echoSetDepth(band, EV.panDepth(start.depth, -dy / r.height * span, EV.fullRange(band.ch)));
+        return;
+      }
+      const dt = -dx / r.width * (start.view.t1 - start.view.t0);
+      echo.view = { t0: start.view.t0 + dt, t1: start.view.t1 + dt };
       echoDraw(false);
     });
     const up = (e) => {
       if (!pts.has(e.pointerId)) return;
       pts.delete(e.pointerId);
       if (pts.size > 0) { start = null; return; }
+      if (two) { two = null; lastTap = null; echoSave(true); return; }
       if (start && !start.moved) {
         const r = cv.getBoundingClientRect();
-        echoCursor(band, echo.t0 + (e.clientX - r.left) / r.width * (echo.t1 - echo.t0));
+        const tap = { t: performance.now(), x: e.clientX, y: e.clientY };
+        if (EV.isDoubleTap(lastTap, tap)) { lastTap = null; echoAutoDepth(band); }
+        else {
+          lastTap = tap;
+          echoCursor(band, echo.view.t0 + (e.clientX - r.left) / r.width * (echo.view.t1 - echo.view.t0));
+        }
+      } else if (start && start.shift) {
+        echoSave(true);
       }
       start = null;
     };
@@ -1357,17 +1653,25 @@
     cv.addEventListener('wheel', (e) => {
       e.preventDefault();
       const r = cv.getBoundingClientRect();
+      if (e.shiftKey) {  // Maj + molette : profondeur (le navigateur peut donner le défilement en horizontal)
+        const d = e.deltaY || e.deltaX;
+        if (!d) return;
+        echoSetDepth(band, EV.zoomDepth(echoDepth(band), d > 0 ? 1.25 : 0.8, (e.clientY - r.top) / r.height, EV.fullRange(band.ch)));
+        return;
+      }
+      if (!e.deltaY) return;
       echoZoom(e.deltaY > 0 ? 1.25 : 0.8, (e.clientX - r.left) / r.width);
     }, { passive: false });
   }
 
   function echoCursor(band, t) {
-    echo.cursor = { t: Math.round(t), chan: band.ch.chan, info: null };
+    echo.cursor = { t: Math.round(t), log: band.id, chan: band.ch.chan, info: null };
     echoDraw(false);
     echoCursorText();
-    call('sonar_cursor', { session: echo.session, log: echo.info.log, channel: band.ch.channel, t_us: Math.round(t) }).then((r) => {
-      if (!echo.cursor || r.type !== 'sonar_cursor') { if (r.message) { echo.msg = r.message; } return; }
-      echo.cursor.t = r.t_log_us;  // ping le plus proche
+    const info = band.info;
+    call('sonar_cursor', { session: echo.session, log: band.id, channel: band.ch.channel, t_us: Math.round(EV.toLog(info, t)) }).then((r) => {
+      if (!echo.cursor || echo.cursor.log !== band.id || r.type !== 'sonar_cursor') { if (r.message) { echo.msg = r.message; } return; }
+      echo.cursor.t = EV.toAxis(info, r.t_log_us);  // ping le plus proche
       echo.cursor.info = r;
       echoDraw(false);
       echoCursorText();
@@ -1401,7 +1705,9 @@
     }
     rows.push([T('Fréquence'), r.f_khz !== null ? numFmt(r.f_khz) + ' ' + T('kHz') : '—']);
     rows.push([T('Portée'), numFmt(r.upper_m, 1) + ' → ' + numFmt(r.lower_m, 1) + ' m · ' + F(T('{0} échantillons'), r.samples)]);
-    rows.push([T('Ping'), echoChanName(r.chan) + (r.ping >= 0 ? ' · n° ' + r.ping : '')]);
+    const info = echo.infos.get(c.log);
+    rows.push([T('Ping'), (info ? info.file + ' · ' : '') + echoChanName(r.chan) + (r.ping >= 0 ? ' · n° ' + r.ping : '') +
+      (info && info.simulated ? ' · ' + T('SIMULATION') : '')]);
     if (r.origin === 'map' && r.distance_m !== undefined)
       rows.push([T('Carte'), F(T('ping le plus proche du point choisi dans BathyView, à {0} m'), numFmt(r.distance_m, 1))]);
     const clear = el('button', { type: 'button', onclick: () => {
@@ -1413,26 +1719,25 @@
     box.replaceChildren(kv(rows), el('div', { class: 'bar' }, clear));
   }
 
-  // Barre de temps du journal entier : fenêtre visible (glisser), clic = centrer
+  // Barre de temps des journaux montrés : fenêtre visible (glisser), clic = centrer
   function echoTimeBar(tb) {
     let drag = null;
     const tAt = (e) => {
-      const r = tb.getBoundingClientRect();
-      return echo.info.t0_us + (e.clientX - r.left) / r.width * (echo.info.t1_us - echo.info.t0_us);
+      const r = tb.getBoundingClientRect(), ext = EV.extent(echoShown());
+      return ext.t0 + (e.clientX - r.left) / r.width * (ext.t1 - ext.t0);
     };
     tb.addEventListener('pointerdown', (e) => {
-      if (!echo.info) return;
+      if (!echo.view || !EV.extent(echoShown())) return;
       tb.setPointerCapture(e.pointerId);
       const t = tAt(e);
-      const span = echo.t1 - echo.t0;
-      if (t < echo.t0 || t > echo.t1) { echo.t0 = t - span / 2; echo.t1 = t + span / 2; echoDraw(false); }
-      drag = { t, t0: echo.t0, t1: echo.t1 };
+      const span = echo.view.t1 - echo.view.t0;
+      if (t < echo.view.t0 || t > echo.view.t1) { echo.view = { t0: t - span / 2, t1: t + span / 2 }; echoDraw(false); }
+      drag = { t, view: echo.view };
     });
     tb.addEventListener('pointermove', (e) => {
       if (!drag) return;
       const dt = tAt(e) - drag.t;
-      echo.t0 = drag.t0 + dt;
-      echo.t1 = drag.t1 + dt;
+      echo.view = { t0: drag.view.t0 + dt, t1: drag.view.t1 + dt };
       echoDraw(false);
     });
     const end = () => { drag = null; };
@@ -1442,16 +1747,17 @@
   }
   function echoTimeBarDraw() {
     const tb = echo.timeBar;
-    if (!tb || !echo.info || !tb.isConnected) return;
+    const ext = EV.extent(echoShown());
+    if (!tb || !ext || !echo.view || !tb.isConnected) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const W = Math.max(50, Math.round(tb.clientWidth * dpr)), H = Math.round(40 * dpr);
     if (tb.width !== W || tb.height !== H) { tb.width = W; tb.height = H; }
     const ctx = tb.getContext('2d');
     const cs = getComputedStyle(document.documentElement);
-    const i = echo.info, full = Math.max(1, i.t1_us - i.t0_us);
+    const full = Math.max(1, ext.t1 - ext.t0);
     ctx.fillStyle = cs.getPropertyValue('--line') || '#888';
     ctx.fillRect(0, 0, W, H);
-    const x0 = (echo.t0 - i.t0_us) / full * W, x1 = (echo.t1 - i.t0_us) / full * W;
+    const x0 = (echo.view.t0 - ext.t0) / full * W, x1 = (echo.view.t1 - ext.t0) / full * W;
     ctx.fillStyle = cs.getPropertyValue('--accent') || '#06c';
     ctx.globalAlpha = 0.6;
     ctx.fillRect(x0, 0, Math.max(2 * dpr, x1 - x0), H);
@@ -1460,14 +1766,14 @@
     ctx.font = Math.round(12 * dpr) + 'px system-ui, sans-serif';
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
-    ctx.fillText(echoTimeText(i.t0_us), 4 * dpr, H / 2);
+    ctx.fillText(echoTimeText(ext.t0), 4 * dpr, H / 2);
     ctx.textAlign = 'right';
-    ctx.fillText(echoTimeText(i.t1_us), W - 4 * dpr, H / 2);
-    if (echo.cursor) ctx.fillRect(Math.round((echo.cursor.t - i.t0_us) / full * W), 0, Math.max(1, dpr), H);
+    ctx.fillText(echoTimeText(ext.t1), W - 4 * dpr, H / 2);
+    if (echo.cursor) ctx.fillRect(Math.round((echo.cursor.t - ext.t0) / full * W), 0, Math.max(1, dpr), H);
   }
 
   window.addEventListener('keydown', (e) => {
-    if (tab !== 'echogram' || !echo.info || /^(INPUT|SELECT|TEXTAREA)$/.test((e.target || {}).tagName || '')) return;
+    if (tab !== 'echogram' || !echo.view || /^(INPUT|SELECT|TEXTAREA)$/.test((e.target || {}).tagName || '')) return;
     if (e.key === 'ArrowLeft') { echoShift(-1); e.preventDefault(); }
     else if (e.key === 'ArrowRight') { echoShift(1); e.preventDefault(); }
     else if (e.key === '+' || e.key === '=') { echoZoom(0.5, 0.5); e.preventDefault(); }

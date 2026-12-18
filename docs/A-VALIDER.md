@@ -3168,3 +3168,73 @@ Ce qui est fait :
 
 **Réponse de l'auteur (2026-12-17) à Q64** : a **2** (filtre arrêté par défaut, l'utilisateur l'active ; jamais pour
 les grilles) ; b à f : oui aux recommandations (b 1, c 1, d 1, e 1, f textes tels quels) ; g : en attente de Mike.
+
+## Q65 — 2026-12-18 — T19j : détails de l'affichage de l'échogramme que Q62 ne fixe pas (§ 6.2, points 1 et 4)
+
+Contexte : T19j applique Q62 (zoom vertical, échelle automatique sur la vue, poignée de hauteur, plusieurs journaux
+sur un axe du temps GNSS commun). Q62 ne dit pas où vont les contrôles ni quelques comportements visibles ; voici
+les choix réels, avec ma recommandation. Le reste (calcul de l'échelle, stockage dans le navigateur, dessin) est
+technique et noté dans `docs/DECISIONS.md`.
+
+**a) Liste des journaux et bandes cachées.**
+  1. Le menu « Journal » devient une **liste « Journaux » à cases** (sonars en direct d'abord, puis les journaux
+     de la session ; « SIMULATION », « en direct », « introuvable » comme aujourd'hui) ; **sous chaque journal coché,
+     une case par voie** (Primaire, Latéral…) : décocher une voie cache sa bande. Chaque bande a aussi un bouton ✕
+     (« Cacher cette bande ») qui décoche sa voie.
+  2. Liste des journaux seule ; bandes cachées par ✕, remontrées par une ligne « Bandes cachées : … » (un bouton par
+     bande).
+  Recommandation : 1 (un seul endroit pour tout ce qui est montré ; rien à chercher pour remontrer une bande).
+
+**b) Déplacer une bande.** Étiquette de la bande (en haut à gauche, comme aujourd'hui) avec deux boutons ▲ ▼ et une
+prise ⠿ à saisir pour la glisser (souris ou doigt).
+  1. **▲ ▼ et prise ⠿** dans l'étiquette. 2. ▲ ▼ seulement.
+  Recommandation : 1 (Q62 demande glisser ou flèches ; les flèches suffisent sur un petit écran).
+
+**c) Sessions.**
+  1. **Une session à la fois** (menu « Session » gardé) plus les sonars en direct ; changer de session retire les
+     journaux de l'autre (la disposition de chaque journal reste gardée et revient quand on le recoche).
+  2. Journaux de plusieurs sessions mêlés.
+  Recommandation : 1 (deux sessions de jours différents laisseraient un axe du temps presque vide).
+
+**d) Journal sans heure GNSS** (recalage impossible : « heures et positions du journal »).
+  1. **Daté** (heure UTC du journal connue) : placé à l'heure du journal, son étiquette dit « heure du journal, non
+     recalée » ; **sans date** (heure relative seulement) : montrable **seul** ; sa case est grisée avec « sans
+     date : à montrer seul » quand un autre journal est coché, et inversement.
+  2. Tout journal non recalé montrable seul.
+  Recommandation : 1 (les journaux d'écran datés sont souvent à moins d'une seconde près ; l'étiquette le dit).
+
+**e) Gestes au doigt et à la souris** (Q62 : Maj + molette, Maj + glisser, double-clic).
+  1. **Deux doigts** : écartés surtout à la verticale → zoom de la profondeur ; surtout à l'horizontale → zoom du
+     temps (comme aujourd'hui) ; déplacés ensemble à la verticale → déplacer en profondeur ; **double appui** →
+     bande entière. Sur un pavé tactile, le défilement vertical à deux doigts reste le zoom du temps (c'est une
+     molette) ; avec Maj, zoom de la profondeur.
+  2. Comme 1, plus des boutons « + − » de profondeur dans chaque bande.
+  Recommandation : 1 (pas de boutons de plus sur des bandes déjà chargées ; le double appui ramène toujours).
+
+**f) Poignée de hauteur.** Barre de 12 px sous chaque bande (trait au milieu, pointeur ↕) ; hauteur de 60 à
+1 000 px ; double-clic (double appui) sur la poignée → hauteur de départ (sondeur 180, voies 3 et 4 140,
+latéral 240 px).
+  1. **Ainsi.** 2. Sans le double-clic.
+  Recommandation : 1.
+
+**g) Curseur demandé depuis la carte de BathyView sur un journal non coché.**
+  1. **Le journal est coché** (ses bandes s'ajoutent en bas) et la vue est centrée sur le ping, comme aujourd'hui.
+  2. Rien ne change ; message « journal non affiché ».
+  Recommandation : 1 (c'est le comportement actuel, où le journal choisi change).
+
+**h) Remise à zéro.** Bouton « Disposition par défaut » (ordre, hauteurs, voies cachées, zoom de profondeur ;
+journaux cochés inchangés).
+  1. **Oui.** 2. Non.
+  Recommandation : 1 (une disposition gardée par le navigateur doit pouvoir se défaire sans vider le navigateur).
+
+**i) Textes nouveaux** (traduits en anglais et en russe) : « Journaux », « Cacher cette bande », « Monter »,
+« Descendre », « Glisser pour déplacer la bande », « Tirer pour changer la hauteur (double-clic : hauteur de
+départ) », « Disposition par défaut », « heure du journal, non recalée », « sans date : à montrer seul »,
+« Maj + molette : zoom de la profondeur · Maj + glisser : déplacer · double-clic : bande entière »
+(ligne d'aide sous les bandes), « profondeur zoomée » (étiquette d'une bande hors échelle automatique), « Aucun
+journal coché. ». Étiquette d'une bande : « <journal> · <voie> · <fréquence> » (+ « · SIMULATION »).
+  1. **Tels quels.** 2. À reprendre.
+  Recommandation : 1.
+
+**Réponse de l'auteur (2026-12-18) à Q65** : oui aux recommandations — a 1, b 1, c 1, d 1, e 1, f 1, g 1, h 1,
+i 1.

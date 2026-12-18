@@ -52,7 +52,7 @@ using util::Tr;
 
 namespace {
 
-constexpr size_t kMaxOpenLogs = 4;
+constexpr size_t kMaxOpenLogs = 8;  // T19j : plusieurs journaux montrés ensemble
 constexpr uint64_t kMaxCacheBytes = 32ull << 20;  // images PNG gardées
 constexpr double kDegM = 111194.92664;            // mètres par degré (comme libs/sonar)
 constexpr double kPi = 3.14159265358979323846;
@@ -847,18 +847,41 @@ bool EchogramService::cursorAt(const std::string& session, double lat, double lo
   return true;
 }
 
-int EchogramService::image(const std::string& query, std::string& contentType, std::string& body) {
+namespace {
+
+// Échelle automatique (T19j, A-VALIDER Q62 a 3) : ordonnées des pings de la vue, sinon de la voie entière ; sondeur
+// (voies 0, 1, 2) depuis la surface (0 m) au moins, comme la page le faisait pour la voie entière
+void AutoRange(bool inView, double vTop, double vBottom, const sonar::EchoChannelInfo* whole, uint8_t chan,
+               double& top, double& bottom) {
+  if (inView) {
+    top = vTop;
+    bottom = vBottom;
+  } else if (whole) {
+    top = whole->topM;
+    bottom = whole->bottomM;
+  }
+  if (chan <= sonar::kChanDownScan) top = std::min(0.0, top);
+}
+
+}  // namespace
+
+int EchogramService::image(const std::string& query, std::string& contentType, std::string& body,
+                           EchoImageRange* range) {
   contentType = "text/plain; charset=utf-8";
+  if (range) *range = EchoImageRange();
   sonar::EchogramRequest rq;
   int64_t ch = -1, w = 0, h = 0;
   sonar::EchoPalette pal = sonar::EchoPalette::kGray;
   const std::string session = QueryValue(query, "session"), log = QueryValue(query, "log");
-  const std::string lines = QueryValue(query, "lines");
+  const std::string lines = QueryValue(query, "lines"), autoQ = QueryValue(query, "auto");
+  const bool autoRange = autoQ == "1";  // échelle de la vue (T19j) : top et bottom ignorés
   if ((session.empty() && !IsLiveLog(log)) || log.empty() || !ParseI64(QueryValue(query, "ch"), ch) || ch < 0 || ch > 65535 ||
       !ParseI64(QueryValue(query, "t0"), rq.t0Us) || !ParseI64(QueryValue(query, "t1"), rq.t1Us) ||
       !ParseI64(QueryValue(query, "w"), w) || !ParseI64(QueryValue(query, "h"), h) || w < 1 || w > 4096 || h < 1 ||
-      h > 4096 || !ParseDouble(QueryValue(query, "top"), rq.topM) ||
-      !ParseDouble(QueryValue(query, "bottom"), rq.bottomM) || !(rq.t1Us > rq.t0Us) || !(rq.bottomM > rq.topM) ||
+      h > 4096 || (!autoQ.empty() && autoQ != "0" && autoQ != "1") ||
+      (!autoRange && (!ParseDouble(QueryValue(query, "top"), rq.topM) ||
+                      !ParseDouble(QueryValue(query, "bottom"), rq.bottomM) || !(rq.bottomM > rq.topM))) ||
+      !(rq.t1Us > rq.t0Us) ||
       (!QueryValue(query, "pal").empty() && !sonar::ParseEchoPalette(QueryValue(query, "pal"), pal)) ||
       (!lines.empty() && lines != "0" && lines != "1")) {
     body = Tr("demande d'échogramme invalide");
@@ -868,11 +891,25 @@ int EchogramService::image(const std::string& query, std::string& contentType, s
   rq.width = static_cast<int>(w);
   rq.height = static_cast<int>(h);
   rq.lines = lines != "0";
-  // clé du cache : valeurs lues (et non le texte reçu)
-  char key[512];
-  std::snprintf(key, sizeof key, "%lld|%lld|%lld|%lld|%lld|%.6f|%.6f|%s|%d|", static_cast<long long>(ch),
-                static_cast<long long>(rq.t0Us), static_cast<long long>(rq.t1Us), static_cast<long long>(w),
-                static_cast<long long>(h), rq.topM, rq.bottomM, sonar::EchoPaletteKey(pal), rq.lines ? 1 : 0);
+  // clé du cache : valeurs lues (et non le texte reçu), échelle automatique résolue
+  auto cacheKey = [&]() {
+    char key[512];
+    std::snprintf(key, sizeof key, "%lld|%lld|%lld|%lld|%lld|%.6f|%.6f|%s|%d|", static_cast<long long>(ch),
+                  static_cast<long long>(rq.t0Us), static_cast<long long>(rq.t1Us), static_cast<long long>(w),
+                  static_cast<long long>(h), rq.topM, rq.bottomM, sonar::EchoPaletteKey(pal), rq.lines ? 1 : 0);
+    return std::string(key);
+  };
+  auto noScale = [&]() {
+    body = Tr("voie absente du journal");
+    return 400;
+  };
+  auto setRange = [&]() {
+    if (range) {
+      range->set = true;
+      range->topM = rq.topM;
+      range->bottomM = rq.bottomM;
+    }
+  };
   std::string dir, code, err;
   if (IsLiveLog(log)) {  // sonar ouvert (T19d) : rendu à chaque demande (les pings changent), jamais en cache
     const std::shared_ptr<OpenSonar> os = d_->liveSonar();
@@ -881,6 +918,19 @@ int EchogramService::image(const std::string& query, std::string& contentType, s
       body = Format(Tr("journal inconnu : {0}"), {log});
       return 404;
     }
+    if (autoRange) {
+      if (ch > 255) return noScale();
+      const uint8_t c8 = static_cast<uint8_t>(ch);
+      double vt = 0, vb = 0;
+      const bool in = os->range(x.name, c8, rq.t0Us, rq.t1Us, vt, vb);
+      const sonar::EchoChannelInfo* whole = nullptr;
+      for (const auto& c : x.channels)
+        if (c.channel == ch) whole = &c;
+      if (!in && !whole) return noScale();
+      AutoRange(in, vt, vb, whole, c8, rq.topM, rq.bottomM);
+      if (!(rq.bottomM > rq.topM)) return noScale();
+    }
+    setRange();
     sonar::EchogramImage img;
     const auto t0 = std::chrono::steady_clock::now();
     if (!os->render(x.name, rq, img, err)) {
@@ -914,7 +964,28 @@ int EchogramService::image(const std::string& query, std::string& contentType, s
     body = err;
     return 404;
   }
-  const std::string ck = std::string(key) + e.path + "|" + e.sha256;
+  std::shared_ptr<Impl::OpenLog> ol;
+  if (autoRange) {  // journal ouvert d'abord : l'échelle fait partie de la clé du cache
+    ol = d_->openLog(e, code, err);
+    if (!ol) {
+      body = err;
+      return 404;
+    }
+    const sonar::EchoChannelInfo* whole = nullptr;
+    for (const auto& c : ol->channels)
+      if (c.channel == ch) whole = &c;
+    if (!whole) return noScale();
+    double vt = 0, vb = 0;
+    bool in = false;
+    {
+      std::lock_guard<std::mutex> lk(ol->lm);
+      in = sonar::EchoRange(ol->log, rq.channel, rq.t0Us, rq.t1Us, vt, vb);
+    }
+    AutoRange(in, vt, vb, whole, whole->chan, rq.topM, rq.bottomM);
+    if (!(rq.bottomM > rq.topM)) return noScale();
+  }
+  setRange();
+  const std::string ck = cacheKey() + e.path + "|" + e.sha256;
   {
     std::lock_guard<std::mutex> lk(d_->m);
     auto it = d_->cache.find(ck);
@@ -926,7 +997,7 @@ int EchogramService::image(const std::string& query, std::string& contentType, s
       return 200;
     }
   }
-  auto ol = d_->openLog(e, code, err);
+  if (!ol) ol = d_->openLog(e, code, err);
   if (!ol) {
     body = err;
     return 404;

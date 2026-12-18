@@ -1242,7 +1242,15 @@ struct App::Impl {
     }
     if (rq.path == "/echogram.png") {  // échogramme (T14g) : lecture libre comme fetch
       echoPlaces();
-      rs.status = echo->image(rq.query, rs.contentType, rs.body);
+      service::EchoImageRange r;
+      rs.status = echo->image(rq.query, rs.contentType, rs.body, &r);
+      if (r.set && rs.status == 200) {  // ordonnées de l'image (T19j : échelle automatique), point décimal
+        char b[96];
+        std::snprintf(b, sizeof b, "%.4f %.4f", r.topM, r.bottomM);
+        for (char* p = b; *p; ++p)
+          if (*p == ',') *p = '.';
+        rs.headers.emplace_back("X-Echo-Range", b);
+      }
       return;
     }
     const std::string path = rq.path == "/" ? std::string("/index.html") : rq.path;

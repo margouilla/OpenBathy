@@ -282,6 +282,14 @@ bool OpenSonar::nearest(const std::string& connection, uint8_t chan, int64_t tUs
   return false;
 }
 
+bool OpenSonar::range(const std::string& connection, uint8_t chan, int64_t t0Us, int64_t t1Us, double& topM,
+                      double& bottomM) const {
+  std::lock_guard<std::mutex> lk(d_->m);
+  for (const auto& p : d_->src)
+    if (p && p->name == connection) return p->echo.Range(chan, t0Us, t1Us, topM, bottomM);
+  return false;
+}
+
 std::string OpenSonar::session() const { return d_->s.session; }
 
 std::string OpenSonar::error() const {

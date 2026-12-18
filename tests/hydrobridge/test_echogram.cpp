@@ -44,6 +44,8 @@
 #include "bathycore/c2/Client.h"
 #include "bathycore/c2/Messages.h"
 #include "bathycore/net/WebSocket.h"
+#include "bathycore/sonar/Echogram.h"
+#include "bathycore/sonar/SonarLog.h"
 #include "bathycore/util/FileOpen.h"
 #include "bathycore/util/Json.h"
 #include "bathycore/util/Text.h"
@@ -90,6 +92,7 @@ namespace fs = std::filesystem;
 namespace c2 = bathycore::c2;
 namespace net = bathycore::net;
 namespace util = bathycore::util;
+namespace sonar = bathycore::sonar;
 using util::Json;
 using namespace hb;
 
@@ -608,6 +611,57 @@ int Test(const fs::path& base, const std::string& capturePath, const std::string
   const service::EchoStats s2 = a.echogramStats();
   std::printf("écran 1600 × 300, 10 s : %zu octets, rendu %.1f ms, PNG %.1f ms, %llu pings lus\n", body.size(),
               s2.lastRenderS * 1e3, s2.lastEncodeS * 1e3, (unsigned long long)s2.lastPings);
+  // échelle automatique sur la vue (T19j) : ordonnées des pings de [t0, t1] relues dans le journal ici (sans le
+  // service), en-tête X-Echo-Range, même image qu'avec ces ordonnées données ; sondeur depuis 0 m
+  {
+    sonar::SonarLog sl;
+    std::string lerr;
+    CHECK(sl.Open(logPath, lerr) && sl.BuildIndex(lerr));
+    auto expect = [&](int64_t a0, int64_t a1, double& top, double& bot) {
+      bool first = true;
+      for (uint32_t k : sl.ChannelFrames(0)) {
+        const sonar::SonarFrame& f = sl.Frames()[k];
+        const int64_t t = sonar::EchoTimeUs(sl, f);
+        if (t < a0 || t > a1 || !(f.LowerM() > f.UpperM())) continue;
+        top = first ? f.UpperM() : std::min(top, f.UpperM());
+        bot = first ? f.LowerM() : std::max(bot, f.LowerM());
+        first = false;
+      }
+      top = std::min(0.0, top);
+      return !first;
+    };
+    auto headRange = [](const std::string& h, double& top, double& bot) {
+      const size_t p = h.find("X-Echo-Range: ");
+      return p != std::string::npos && std::sscanf(h.c_str() + p + 14, "%lf %lf", &top, &bot) == 2;
+    };
+    const int64_t step = (t1 - t0) / 8;
+    double minBot = 1e9, maxBot = 0;
+    for (int k = 0; k < 8; ++k) {
+      const int64_t a0 = t0 + k * step, a1 = a0 + step;
+      double et = 0, eb = 0, ht = 0, hb = 0;
+      CHECK(expect(a0, a1, et, eb));
+      CHECK(HttpGet(port, "GET", Url(id, 0, a0, a1, 400, 200, 0, 0, "amber") + "&auto=1", body, &head) == 200);
+      CHECK(IsEchoPng(body, 400, 200) && headRange(head, ht, hb));
+      CHECK(std::fabs(ht - et) < 1e-3 && std::fabs(hb - eb) < 1e-3 && hb <= bottom + 1e-3);
+      minBot = std::min(minBot, hb);
+      maxBot = std::max(maxBot, hb);
+      if (k == 3) {  // même image que la demande à ces ordonnées
+        std::string fixed;
+        char q[64];
+        std::snprintf(q, sizeof q, "%.4f", hb);
+        CHECK(HttpGet(port, "GET", Url(id, 0, a0, a1, 400, 200, 0, std::atof(q), "amber"), fixed) == 200 && fixed == body);
+      }
+    }
+    std::printf("échelle automatique sur 8 vues : bas de %.2f à %.2f m (journal entier %.2f m)\n", minBot, maxBot, bottom);
+    double ht = 0, hb = 0;
+    CHECK(HttpGet(port, "GET", Url(id, 0, t0, t1, 400, 200, 0, 0, "amber") + "&auto=1", body, &head) == 200);
+    CHECK(headRange(head, ht, hb) && ht == 0 && std::fabs(hb - bottom) < 1e-3);
+    // sans auto : ordonnées demandées ; auto faux ou voie absente : refusé
+    CHECK(HttpGet(port, "GET", Url(id, 0, t0, t1, 400, 200, 2, 12, "amber"), body, &head) == 200);
+    CHECK(headRange(head, ht, hb) && ht == 2 && hb == 12);
+    CHECK(HttpGet(port, "GET", Url(id, 0, t0, t1, 400, 200, 0, 0, "amber") + "&auto=2", body) == 400);
+    CHECK(HttpGet(port, "GET", Url(id, 5, t0, t1, 400, 200, 0, 0, "amber") + "&auto=1", body) == 400);
+  }
   // erreurs : demande invalide (400), session ou journal inconnus (404), voie absente (400)
   CHECK(HttpGet(port, "GET", Url(id, 0, t0, t1, 0, 300, 0, bottom, "amber"), body) == 400);
   CHECK(HttpGet(port, "GET", Url(id, 0, t1, t0, 100, 300, 0, bottom, "amber"), body) == 400);
@@ -827,6 +881,18 @@ int Test(const fs::path& base, const std::string& capturePath, const std::string
     Q.ws.close();
     b.stop();
     std::printf("Humminbird sans le dossier des .SON : introuvable : OK\n");
+  }
+  // journaux remis en place : session gardée par --garder lisible en entier (page essayée à la main, T19j)
+  {
+    std::error_code ec;
+    fs::rename(logs / "ailleurs.sl2", fs::u8path(log), ec);
+    CHECK(!ec);
+    for (const std::string& src : otherLogs) {
+      const fs::path s0 = fs::u8path(src);
+      if (s0.extension().u8string() == ".RSD") continue;
+      fs::rename(logs / (s0.stem().u8string() + "_ailleurs"), logs / s0.stem(), ec);
+      CHECK(!ec);
+    }
   }
   return 0;
 }

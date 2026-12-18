@@ -234,7 +234,9 @@ de la demande. **Échogramme** (T14g) : `GET /echogram.png?session=…&log=…&c
 4096>&h=<1 à 4096>&top=<m>&bottom=<m>[&pal=gray|amber|night][&lines=0|1]` (heures du journal ; latéral : `top`
 négatif = bâbord) : PNG indexé 8 bits (253 couleurs, palette rendue par HydroBridge) ; 400 demande invalide ou voie
 absente, 404 session ou journal inconnu ou introuvable, 500 image impossible (texte du motif) ; images gardées en
-mémoire (32 Mio, 4 journaux ouverts). Autre chemin : 404 ;
+mémoire (32 Mio, 8 journaux ouverts). `&auto=1` (T19j, échelle automatique) : `top` et `bottom` ignorés, ordonnées
+des pings de [`t0`, `t1`] (sinon de la voie entière ; sondeur depuis 0 m au moins) ; ordonnées de l'image (avec ou
+sans `auto`) dans l'en-tête `X-Echo-Range: <top> <bottom>` (m, point décimal) de la réponse. Autre chemin : 404 ;
 autre méthode que `GET` / `HEAD` : 405. En-têtes : `Content-Security-Policy` (rien d'extérieur : scripts, styles
 et connexions vers HydroBridge seulement ; aucun cadre), `Referrer-Policy: no-referrer`, `Cache-Control: no-store`,
 `X-Content-Type-Options: nosniff`. Carte *Direct* (T11b, A-VALIDER Q39 f), sous la ligne « Horloge » : une ligne

@@ -1,0 +1,163 @@
+// OpenBathy - HydroBridge : essai de la logique de l'échogramme de la page web (T19j, A-VALIDER Q62, Q65)
+// Copyright (C) 2026 Marcaurelio Franzetti - SPDX-License-Identifier: GPL-2.0-or-later
+//
+// node test_echoview.js <apps/hydrobridge/web/echoview.js>
+// Axe du temps commun à des journaux d'heures différentes (recalé, daté non recalé, sans date, en direct), vue de
+// départ, bornes et suivi du direct ; échelle de profondeur : zoom autour du pointeur, déplacement, bornes ; gestes à
+// deux doigts et double appui ; disposition gardée (lecture prudente, aller-retour, ordre, déplacements, remise à zéro).
+'use strict';
+
+const path = require('path');
+const E = require(path.resolve(process.argv[2] || path.join(__dirname, '../../apps/hydrobridge/web/echoview.js')));
+
+let fails = 0, checks = 0;
+function check(ok, what) {
+  ++checks;
+  if (!ok) { ++fails; console.error('ÉCHEC : ' + what); }
+}
+const near = (a, b, e) => Math.abs(a - b) <= (e === undefined ? 1e-6 : e);
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// ---- journaux d'essai (réponses « sonar_log » réduites)
+const S = 1e6;
+const T0 = Date.UTC(2026, 10, 26, 10, 0, 0) * 1000;  // µs UTC
+// journal recalé : heure du journal en retard de 12,5 s sur le GNSS, horloge qui dérive de 100 ppm
+const recal = { log: 'a', date_known: true, t0_us: T0 + 100 * S, t1_us: T0 + 400 * S,
+                gnss_t0_us: T0 + 112.5 * S, gnss_t1_us: T0 + 112.5 * S + 300 * S * (1 + 1e-4),
+                channels: [{ channel: 0, chan: 0, ping_s: 0.1, top_m: 0.3, bottom_m: 48.8 }] };
+// sonar en direct : heure GNSS, identité
+const live = { log: 'live:ping', live: true, date_known: true, t0_us: T0 + 350 * S, t1_us: T0 + 500 * S,
+               gnss_t0_us: T0 + 350 * S, gnss_t1_us: T0 + 500 * S,
+               channels: [{ channel: 5, chan: 5, ping_s: 0.2, top_m: -40, bottom_m: 40 }] };
+// journal daté non recalé
+const dated = { log: 'b', date_known: true, t0_us: T0 + 50 * S, t1_us: T0 + 150 * S, gnss_t0_us: null, gnss_t1_us: null,
+                channels: [{ channel: 2, chan: 2, ping_s: 0.05, top_m: 0, bottom_m: 20 }] };
+// journal sans date (heure relative)
+const rel = { log: 'c', date_known: false, t0_us: 0, t1_us: 60 * S, gnss_t0_us: null, gnss_t1_us: null,
+              channels: [{ channel: 0, chan: 0, ping_s: 0.1, top_m: 0, bottom_m: 30 }] };
+
+// ---- axe du temps
+check(E.axisKind(recal) === 'gnss' && E.axisKind(live) === 'gnss' && E.axisKind(dated) === 'log' && E.axisKind(rel) === 'rel',
+      'sorte d\'heure de chaque journal');
+check(near(E.toAxis(recal, recal.t0_us), recal.gnss_t0_us) && near(E.toAxis(recal, recal.t1_us), recal.gnss_t1_us),
+      'bouts du journal recalé sur l\'axe GNSS');
+{
+  const t = recal.t0_us + 123.456789 * S;
+  check(near(E.toLog(recal, E.toAxis(recal, t)), t, 1e-3), 'aller-retour journal → axe → journal (recalé)');
+  check(near(E.toAxis(recal, t) - t, 12.5 * S + 123.456789 * S * 1e-4, 1), 'décalage et dérive appliqués');
+}
+check(E.toAxis(live, live.t0_us + 7) === live.t0_us + 7 && E.toLog(dated, 42) === 42, 'direct et daté : heure telle quelle');
+{
+  // un seul ping : décalage seul
+  const one = Object.assign({}, recal, { t1_us: recal.t0_us, gnss_t1_us: recal.gnss_t0_us });
+  check(near(E.toAxis(one, one.t0_us + 5), one.gnss_t0_us + 5) && near(E.toLog(one, one.gnss_t0_us + 5), one.t0_us + 5),
+        'journal d\'un seul ping');
+}
+check(E.entryKind({ live: true }) === 'gnss' && E.entryKind({ alignment: { hb_navigation: true } }) === 'gnss' &&
+      E.entryKind({ alignment: { hb_navigation: false }, start_utc: '2026-11-26T10:00:00Z' }) === 'log' &&
+      E.entryKind({ alignment: { hb_navigation: false } }) === 'rel', 'sorte d\'heure prévue d\'après la liste');
+check(E.canAdd([], 'rel') && !E.canAdd(['gnss'], 'rel') && !E.canAdd(['rel'], 'gnss') && E.canAdd(['gnss', 'log'], 'log'),
+      'journal sans date montré seul (Q65 d)');
+check(E.axisOf([recal, dated]) === 'gnss' && E.axisOf([dated]) === 'log' && E.axisOf([rel]) === 'rel', 'sorte de l\'axe');
+{
+  const ext = E.extent([recal, live, dated]);
+  check(near(ext.t0, dated.t0_us) && near(ext.t1, live.t1_us), 'étendue commune de journaux d\'heures différentes');
+  check(E.extent([]) === null && E.extent([{ channels: [] }]) === null, 'étendue vide');
+  // la même heure de l'axe tombe au bon ping dans chaque journal
+  const a = T0 + 360 * S;
+  check(near(E.toLog(recal, a), recal.t0_us + (360 - 112.5) * S / (1 + 1e-4), 1) && E.toLog(live, a) === a,
+        'une heure de l\'axe : heure de chaque journal');
+}
+
+// ---- vue du temps
+{
+  const ext = { t0: 0, t1: 1000 * S };
+  check(same(E.clampView({ t0: -50 * S, t1: 50 * S }, ext, S), { t0: 0, t1: 100 * S }), 'vue ramenée au début');
+  check(same(E.clampView({ t0: 980 * S, t1: 1080 * S }, ext, S), { t0: 900 * S, t1: 1000 * S }), 'vue ramenée à la fin');
+  check(same(E.clampView({ t0: 10 * S, t1: 10.1 * S }, ext, 4 * S), { t0: 10 * S, t1: 14 * S }), 'largeur minimale');
+  check(same(E.clampView({ t0: -5000 * S, t1: 5000 * S }, ext, S), { t0: 0, t1: 1000 * S }), 'largeur maximale : tout');
+  check(E.minSpan([recal, live]) === 20 * 0.2 * S && E.minSpan([dated]) === S, '20 pings de la voie la plus lente, 1 s');
+  const z = E.zoomTime({ t0: 0, t1: 100 }, 0.5, 0.25);
+  check(near(z.t0, 12.5) && near(z.t1, 62.5), 'zoom du temps autour du pointeur (point fixe à 25 %)');
+  check(same(E.initialView(ext, false), { t0: 0, t1: 300 * S }), 'vue de départ : 5 premières minutes');
+  check(same(E.initialView({ t0: 0, t1: 100 * S }, false), { t0: 0, t1: 100 * S }), 'vue de départ : tout le journal');
+  check(same(E.initialView(ext, true), { t0: 940 * S, t1: 1000 * S }), 'vue de départ du direct : 60 dernières secondes');
+  check(E.atEnd({ t0: 900 * S, t1: 999.5 * S }, ext) && !E.atEnd({ t0: 800 * S, t1: 900 * S }, ext), 'vue au bout du direct');
+  check(same(E.follow({ t0: 900 * S, t1: 999.5 * S }, { t0: 0, t1: 1010 * S }), { t0: 910.5 * S, t1: 1010 * S }),
+        'suivi du direct : largeur gardée');
+  check(E.overlaps({ t0: 10, t1: 20 }, { t0: 15, t1: 30 }) && !E.overlaps({ t0: 10, t1: 20 }, { t0: 20, t1: 30 }),
+        'vue et étendue');
+}
+
+// ---- profondeur
+{
+  const full = E.fullRange({ chan: 0, top_m: 0.3, bottom_m: 48.8 });
+  check(same(full, { top: 0, bottom: 48.8 }), 'sondeur depuis 0 m');
+  check(same(E.fullRange({ chan: 5, top_m: -40, bottom_m: 40 }), { top: -40, bottom: 40 }), 'latéral : ± portée');
+  // zoom autour du pointeur : la profondeur sous le pointeur ne bouge pas
+  const r = { top: 0, bottom: 21.3 };
+  const at = 0.6, under = E.depthAt(r, at);
+  const z = E.zoomDepth(r, 0.5, at, full);
+  check(near(E.depthAt(z, at), under) && near(z.bottom - z.top, 10.65), 'zoom de la profondeur autour du pointeur');
+  check(same(E.zoomDepth(r, 100, 0.5, full), full), 'zoom arrière borné à la voie entière');
+  const tiny = E.zoomDepth(r, 1e-6, 0.5, full);
+  check(near(tiny.bottom - tiny.top, 0.2) && tiny.top >= 0, 'largeur minimale de la profondeur');
+  check(same(E.panDepth({ top: 10, bottom: 20 }, 5, full), { top: 15, bottom: 25 }), 'déplacement vers le fond');
+  check(same(E.panDepth({ top: 10, bottom: 20 }, -50, full), { top: 0, bottom: 10 }), 'déplacement borné en haut');
+  const p = E.panDepth({ top: 40, bottom: 48 }, 50, full);
+  check(near(p.top, 40.8) && near(p.bottom, 48.8), 'déplacement borné en bas');
+  check(same(E.clampDepth({ top: -100, bottom: 100 }, full), full), 'zoom plus large que la voie : voie entière');
+}
+
+// ---- gestes
+{
+  const P = (x, y) => ({ x, y });
+  check(E.twoFingerMode(P(100, 100), P(100, 200), P(100, 90), P(100, 210)) === 'depth', 'écartement vertical : profondeur');
+  check(E.twoFingerMode(P(100, 100), P(200, 100), P(90, 100), P(210, 100)) === 'time', 'écartement horizontal : temps');
+  check(E.twoFingerMode(P(100, 100), P(200, 100), P(100, 130), P(200, 130)) === 'depth', 'deux doigts déplacés en vertical');
+  check(E.twoFingerMode(P(100, 100), P(200, 100), P(102, 101), P(201, 102)) === null, 'geste trop petit : pas encore choisi');
+  check(E.isDoubleTap({ t: 0, x: 10, y: 10 }, { t: 300, x: 20, y: 20 }) && !E.isDoubleTap({ t: 0, x: 10, y: 10 }, { t: 400, x: 10, y: 10 }) &&
+        !E.isDoubleTap({ t: 0, x: 10, y: 10 }, { t: 100, x: 60, y: 10 }) && !E.isDoubleTap(null, { t: 0, x: 0, y: 0 }),
+        'double appui : 350 ms et 30 px');
+}
+
+// ---- disposition
+{
+  check(E.bandKey('S1', 'jour.sl2', 2) === 'S1/jour.sl2#2' && E.bandKey('S1', 'live:ping', 0) === 'live:ping#0',
+        'clé de bande (direct : sans session)');
+  check(E.defaultHeight(0) === 180 && E.defaultHeight(3) === 140 && E.defaultHeight(4) === 140 && E.defaultHeight(5) === 240,
+        'hauteurs de départ');
+  check(E.clampHeight(10) === 60 && E.clampHeight(5000) === 1000 && E.clampHeight(200.4) === 200, 'hauteur bornée');
+  const L = E.emptyLayout();
+  L.order = ['S/a#0', 'live:p#5'];
+  L.heights['S/a#0'] = 320;
+  L.hidden = ['S/b#2'];
+  L.depth['S/a#0'] = { top: 2, bottom: 12.5 };
+  L.checked.S = ['a', 'b'];
+  L.checked['live:'] = ['live:p'];
+  check(same(E.parseLayout(E.serializeLayout(L)), L), 'disposition relue telle qu\'écrite');
+  check(same(E.parseLayout(null), E.emptyLayout()) && same(E.parseLayout('{pas du json'), E.emptyLayout()) &&
+        same(E.parseLayout('{"v":2,"order":["x"]}'), E.emptyLayout()), 'texte absent, illisible ou d\'une autre version');
+  const bad = E.parseLayout(JSON.stringify({ v: 1, order: ['ok', 3, '', 'ok'], heights: { a: 'x', b: 2000, c: 100 },
+    hidden: 'x', depth: { a: { top: 5, bottom: 1 }, b: { top: 1 }, c: { top: 0, bottom: 4 } }, checked: { S: ['a', 7], T: 'x' } }));
+  check(same(bad.order, ['ok']) && same(bad.heights, { b: 1000, c: 100 }) && same(bad.hidden, []) &&
+        same(bad.depth, { c: { top: 0, bottom: 4 } }) && same(bad.checked, { S: ['a'] }), 'valeurs fausses ignorées');
+  const R = E.resetLayout(L);
+  check(same(R.order, []) && same(R.heights, {}) && same(R.hidden, []) && same(R.depth, {}) && same(R.checked, L.checked),
+        'disposition par défaut : journaux cochés gardés');
+  // ordre : gardé d'abord, nouvelles bandes ensuite
+  check(same(E.orderBands(['a', 'b', 'c', 'd'], ['c', 'x', 'a']), ['c', 'a', 'b', 'd']), 'ordre gardé puis bandes nouvelles');
+  const shown = ['a', 'b', 'c'];
+  check(same(E.moveBy(['x', 'a', 'b', 'c'], shown, 'c', -1), ['a', 'c', 'b', 'x']), 'monter une bande');
+  check(same(E.moveBy([], shown, 'a', 1), ['b', 'a', 'c']), 'descendre une bande (aucun ordre gardé)');
+  check(same(E.moveBy([], shown, 'a', -1), ['a', 'b', 'c']) && same(E.moveBy([], shown, 'c', 1), ['a', 'b', 'c']),
+        'déplacement borné aux bouts');
+  check(same(E.moveTo([], shown, 'a', 2), ['b', 'c', 'a']), 'bande glissée à la fin');
+  check(E.dropIndex([100, 200, 300], 50) === 0 && E.dropIndex([100, 200, 300], 250) === 2 && E.dropIndex([100, 200], 900) === 2,
+        'rang d\'arrivée d\'une bande glissée');
+  check(same(E.sortChannels([{ chan: 4 }, { chan: 0 }, { chan: 9 }, { chan: 5 }, { chan: 3 }]).map((c) => c.chan), [0, 5, 3, 4]),
+        'voies dans l\'ordre des bandes');
+}
+
+console.log(checks + ' contrôles, ' + fails + ' échec(s)');
+process.exit(fails ? 1 : 0);

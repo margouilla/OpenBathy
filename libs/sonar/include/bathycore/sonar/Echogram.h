@@ -79,6 +79,9 @@ struct EchoChannelInfo {
 };
 // Voies présentes (croissantes) d'un journal indexé
 std::vector<EchoChannelInfo> EchogramChannels(const SonarLog& log);
+// Ordonnées des pings de la voie dont l'heure est dans [t0Us, t1Us] (T19j : échelle automatique sur la vue), mêmes
+// règles que EchoChannelInfo::topM / bottomM ; false : aucun ping d'échelle valide dans l'intervalle
+bool EchoRange(const SonarLog& log, uint16_t channel, int64_t t0Us, int64_t t1Us, double& topM, double& bottomM);
 
 struct EchogramRequest {
   uint16_t channel = 0;          // voie du journal
@@ -143,6 +146,8 @@ class LiveEchogram {
   bool Render(const EchogramRequest& rq, EchogramImage& out, std::string& err) const;
   // Ping de la voie le plus proche de t (nullptr : voie vide)
   const LiveEchoPing* Nearest(uint8_t chan, int64_t tUs) const;
+  // Ordonnées des pings de la voie dans [t0Us, t1Us] (comme EchoRange) ; false : aucun ping
+  bool Range(uint8_t chan, int64_t t0Us, int64_t t1Us, double& topM, double& bottomM) const;
   uint64_t Pings() const;    // pings gardés
   size_t Bytes() const { return bytes_; }
   uint64_t Dropped() const { return dropped_; }  // pings oubliés (mémoire)

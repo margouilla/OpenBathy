@@ -85,6 +85,9 @@ class OpenSonar {
               bathycore::sonar::EchogramImage& out, std::string& err) const;
   // Ping de la voie le plus proche de t (µs UTC) ; false si aucun
   bool nearest(const std::string& connection, uint8_t chan, int64_t tUs, bathycore::sonar::LiveEchoPing& out) const;
+  // Ordonnées des pings de la voie entre t0 et t1 (µs UTC, T19j) ; false si aucun
+  bool range(const std::string& connection, uint8_t chan, int64_t t0Us, int64_t t1Us, double& topM,
+             double& bottomM) const;
   std::string error() const;  // envoi de la mosaïque refusé
   std::string session() const;  // session du service (start)
 

@@ -669,6 +669,27 @@ int CheckEchogram(service::Service& svc, const Csv& depth) {
     std::string type, body;
     CHECK(echo.image(q, type, body) == 200 && type == "image/png" && body.size() > 1000 &&
           body.compare(1, 3, "PNG") == 0);
+    // échelle automatique de la vue (T19j) : sondeur de 0 m à la portée la plus longue des 60 s (Ping 1D : portée
+    // réglée par l'appareil), latéral ± 40 m ; même image qu'avec ces ordonnées données
+    {
+      std::snprintf(q, sizeof q, "log=%s&ch=%d&t0=%lld&t1=%lld&w=600&h=200&pal=amber&auto=1", id,
+                    int(ch["channel"].integer()), (long long)(t1 - 60000000), (long long)t1);
+      service::EchoImageRange rg;
+      std::string autoBody;
+      CHECK(echo.image(q, type, autoBody, &rg) == 200 && rg.set && rg.bottomM > rg.topM);
+      CHECK(rg.bottomM <= ch["bottom_m"].num() + 1e-9);
+      if (std::string(id) == "live:ping1d") CHECK(rg.topM == 0 && rg.bottomM > 5);
+      else CHECK(std::fabs(rg.topM + 40) < 1e-6 && std::fabs(rg.bottomM - 40) < 1e-6);
+      std::printf("%s : échelle automatique des 60 dernières secondes %.2f → %.2f m (voie entière %.2f → %.2f m)\n",
+                  id, rg.topM, rg.bottomM, ch["top_m"].num(), ch["bottom_m"].num());
+      std::snprintf(q, sizeof q, "log=%s&ch=%d&t0=%lld&t1=%lld&w=600&h=200&top=%.17g&bottom=%.17g&pal=amber", id,
+                    int(ch["channel"].integer()), (long long)(t1 - 60000000), (long long)t1, rg.topM, rg.bottomM);
+      CHECK(echo.image(q, type, body) == 200 && body == autoBody);
+      // vue sans ping : voie entière
+      std::snprintf(q, sizeof q, "log=%s&ch=%d&t0=%lld&t1=%lld&w=60&h=20&auto=1", id, int(ch["channel"].integer()),
+                    (long long)(t1 + 1000000), (long long)(t1 + 2000000));
+      CHECK(echo.image(q, type, body, &rg) == 200 && std::fabs(rg.bottomM - ch["bottom_m"].num()) < 1e-9);
+    }
     // curseur au milieu de la vue
     c2::Cursor cur;
     CHECK(echo.cursor(std::string(), id, int(ch["channel"].integer()), t1 - 30000000, cur, code, err));
@@ -701,6 +722,7 @@ int CheckEchogram(service::Service& svc, const Csv& depth) {
     CHECK(!echo.cursor(std::string(), "live:ping1d", 3, 0, cur, code, err) && code == "invalid");
     std::string type, body;
     CHECK(echo.image("log=live:inconnu&ch=0&t0=0&t1=10&w=10&h=10&top=0&bottom=1", type, body) == 404);
+    CHECK(echo.image("log=live:ping1d&ch=3&t0=0&t1=10&w=10&h=10&auto=1", type, body) == 400);
   }
   std::printf("Échogramme en direct (journaux, voies, images, curseur) : OK\n");
   return 0;

@@ -104,10 +104,24 @@ input.wide { width: min(100%, 40em); }
    (palette grise, ambre ou nuit rendue par le service : aucun filtre ici) */
 .echo { margin-top: 0; }
 .echo .bar { display: flex; gap: 8px 12px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
-.echo .bands { display: flex; flex-direction: column; gap: 6px; touch-action: none; user-select: none; }
+.echo .bands { display: flex; flex-direction: column; gap: 0; touch-action: none; user-select: none; }
 .echo .band { position: relative; }
-.echo .band .name { position: absolute; left: 6px; top: 4px; z-index: 1; font-size: 13px; padding: 1px 6px;
-                    border-radius: 4px; background: var(--card); opacity: .85; pointer-events: none; }
+.echo .band .name { position: absolute; left: 6px; top: 4px; z-index: 1; font-size: 13px; padding: 1px 4px;
+                    border-radius: 4px; background: var(--card); opacity: .85; display: flex; align-items: center;
+                    gap: 4px; max-width: calc(100% - 70px); }
+.echo .band .name .label { pointer-events: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.echo .band .name button { min-height: 32px; min-width: 32px; padding: 2px 6px; font-size: 13px; }
+/* T19j (A-VALIDER Q65) : prise pour glisser la bande, poignée de hauteur, liste des journaux */
+.echo .band .grip { cursor: grab; touch-action: none; padding: 4px 6px; font-size: 16px; }
+.echo .band.dragging { opacity: .6; outline: 2px dashed var(--accent); }
+.echo .band .hgrip { height: 12px; cursor: ns-resize; touch-action: none; display: flex; align-items: center;
+                     justify-content: center; }
+.echo .band .hgrip::after { content: ""; width: 48px; height: 3px; border-radius: 2px; background: var(--muted); }
+.echo .loglist h3 { margin-top: 4px; }
+.echo .loglist .logrow { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
+.echo .loglist .logrow label { margin: 2px 0; }
+.echo .loglist .sub p { margin: 2px 0; font-size: 14px; }
+.echo .help { font-size: 13px; margin: 4px 0 0; }
 .echo canvas { display: block; width: 100%; border-radius: 4px; background: #000; cursor: crosshair; }
 .echo canvas.time { height: 40px; cursor: grab; background: var(--line); margin-top: 8px; }
 .echo .nav { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }

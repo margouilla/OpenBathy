@@ -114,6 +114,7 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedWeb.cmake)
 set(HB_WEB_FILES
   ${CMAKE_CURRENT_SOURCE_DIR}/web/index.html
   ${CMAKE_CURRENT_SOURCE_DIR}/web/style.css
+  ${CMAKE_CURRENT_SOURCE_DIR}/web/echoview.js
   ${CMAKE_CURRENT_SOURCE_DIR}/web/app.js)
 hb_embed_web(${CMAKE_CURRENT_BINARY_DIR}/WebFiles.cpp ${HB_WEB_FILES})
 
@@ -455,6 +456,10 @@ if(HB_BUILD_TESTS)
   find_program(HB_NODE NAMES node nodejs DOC "Node.js, facultatif (essai hydrobridge_page_js)")
   if(HB_NODE)
     add_test(NAME hydrobridge_page_js COMMAND ${HB_NODE} --check ${CMAKE_CURRENT_SOURCE_DIR}/web/app.js)
+    # logique de l'échogramme de la page (T19j) : axe du temps commun, échelle et zoom de la profondeur, gestes,
+    # disposition gardée par le navigateur
+    add_test(NAME hydrobridge_page_echo COMMAND ${HB_NODE} ${OPENBATHY_ROOT}/tests/hydrobridge/test_echoview.js
+      ${CMAKE_CURRENT_SOURCE_DIR}/web/echoview.js)
   endif()
 
   find_package(Python3 3.10 COMPONENTS Interpreter)
