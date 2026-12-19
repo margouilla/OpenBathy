@@ -47,7 +47,8 @@ tiers figé) · `tests/<libs|hydrobridge|bathyview>/` · `tools/` · `docs/`. Un
 - Linux / macOS : `cmake -S . -B build ; cmake --build build ; ctest --test-dir build`.
 - Avant chaque envoi à la CI d'un changement de BathyView ou de HydroBridge : compiler et essayer aussi sous WSL
   avec `tools/essais-wsl.sh` (`docs/essais-locaux.md`) : `Debian12` (GCC 12), puis `Debian` (GCC 14, Clang 19),
-  0 avertissement ; ASan + UBSan (`… clang san`) pour un changement de code mémoire. Si une distribution manque,
+  0 avertissement ; ASan + UBSan (`… clang san`) pour un changement de code mémoire. Node.js est installé dans les
+  deux Debian (`/usr/bin/node`, essais de la page ; outils des deux distributions : `docs/essais-locaux.md`). Si une distribution manque,
   le dire à l'auteur et ne pas installer de paquets sans son accord.
 
 ## Git

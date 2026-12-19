@@ -13,7 +13,9 @@ supprimée le 2026-12-17 (plus rien n'en dépendait).
 | `Debian` | Debian 13.8 (trixie), Microsoft Store | GCC 14.2, Clang 19.1 | dossier du paquet Store sous `%LOCALAPPDATA%\Packages` |
 
 Sur les deux : `build-essential`, `cmake`, `git`, `clang`, `clang-tidy`, `cppcheck`, `pkg-config`,
-`libwxgtk3.2-dev`, `libgl-dev`, `python3`, et **OpenCPN 5.14.2** par Flatpak (Flathub, `org.opencpn.OpenCPN`,
+`libwxgtk3.2-dev`, `libgl-dev`, `python3`, **Node.js** (`nodejs` de Debian, installé le 2026-12-19 : 18.20 sous
+`Debian12`, 20.19 sous `Debian` ; `/usr/bin/node`, utilisable par toute session, essais `hydrobridge_page_js` et
+`hydrobridge_page_echo` : 86 essais sous WSL au lieu de 84), et **OpenCPN 5.14.2** par Flatpak (Flathub, `org.opencpn.OpenCPN`,
 installé pour tout le système). Utilisateur par défaut : celui de Debian 13 (groupe `sudo`, `/etc/wsl.conf`).
 
 Installer un paquet sans mot de passe : `wsl -d Debian12 -u root -- apt-get install <paquet>`.
