@@ -168,3 +168,5 @@ l'affichage sur PC, estimé sur Raspberry Pi).
 - **2026-12-19** : **essai à l'œil de l'auteur réussi** (Q66, Q67, correction de `libs/c2`) : clic dans une bande du
   direct montré sur la carte ; clic droit sur la mosaïque de l'Omniscan, à bâbord, à tribord et en fin de virage :
   ping de l'Omniscan sur la trace en face du point, bande du direct centrée dans la page.
+- **2026-12-19** : WSL (Debian12 GCC 12, Debian GCC 14, Clang 19 : 84/84, 0 avertissement) ; commit `9ee560a`, **CI
+  verte sur les 9 plateformes** (run 50492298939). Q66 et Q67 closes.

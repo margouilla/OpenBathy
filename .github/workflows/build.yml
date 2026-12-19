@@ -1,6 +1,7 @@
 # OpenBathy - compilation et essais de tout le dépôt (une seule CI, docs/architecture.md § 4)
 #
-# À chaque push sur main, pull request, ou à la main (onglet Actions › Run workflow) :
+# À chaque push sur main ou pull request qui touche autre chose que du texte (docs/, *.md), ou à la main (onglet
+# Actions › Run workflow) :
 # - 0 avertissement exigé dans notre code, partout (libs, HydroBridge, BathyView et leurs essais) ;
 # - libs/ : compilées et essayées dans chaque tâche, fichier > 4 Gio sur les
 #   plateformes 32 bits ;
@@ -11,10 +12,22 @@
 # Aucune publication : pas de release ni de paquet publié (§ 6.2, point 3).
 name: build
 
+# Pas de CI pour un changement de texte seul (docs/, fichiers .md) ; deps/ toujours (empreintes de deps/README.md,
+# licences lues par la compilation). Lancement à la main toujours possible.
 on:
   push:
     branches: [main]
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!**/*.md'
+      - 'deps/**'
   pull_request:
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!**/*.md'
+      - 'deps/**'
   workflow_dispatch:
 
 permissions:
