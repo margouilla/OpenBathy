@@ -156,12 +156,18 @@ struct EchogramService::Impl {
     std::list<std::string>::iterator at;
   };
   // route des pings d'un journal (T16 : ping le plus proche d'un point de la carte)
+  // route d'une voie : voie de référence (ping le plus proche, rayon) ou voie latérale (fauchée, A-VALIDER Q66 b)
+  struct Track {
+    int channel = -1;
+    bool reference = false;  // voie de référence : recherche dans le rayon
+    bool swath = false;      // voie latérale : recherche dans la fauchée
+    std::vector<sonar::EchoRoutePoint> pts;
+  };
   struct Route {
     int64_t size = 0;
     std::string sha256;
     bool navReady = false;  // positions de la navigation de HydroBridge (sinon du journal)
-    int channel = -1;       // voie de référence ; -1 : aucune
-    std::vector<sonar::EchoRoutePoint> pts;
+    std::vector<Track> tracks;  // vide : aucune voie
   };
   std::map<std::string, std::shared_ptr<const Route>> routes;  // chemin du journal → route
   std::map<std::string, Cached> cache;
@@ -566,14 +572,18 @@ struct PingPlacer {
   double lever[3] = {0, 0, 0};
   bool hasLever = false;
 
-  // source : « hydrobridge », « pending » (navigation en lecture), « log », « log_pending », « none »
-  std::string at(const sonar::SonarFrame& f, int64_t tLog, double& lat, double& lon, bool& transducer) const {
+  // source : « hydrobridge », « pending » (navigation en lecture), « log », « log_pending », « none » ; `heading` :
+  // cap de la navigation de HydroBridge (NaN sinon : la fauchée prend la direction de la route, comme la mosaïque)
+  std::string at(const sonar::SonarFrame& f, int64_t tLog, double& lat, double& lon, bool& transducer,
+                 double* heading = nullptr) const {
     std::string src = "none";
     transducer = false;
     lat = lon = std::numeric_limits<double>::quiet_NaN();
+    if (heading) *heading = std::numeric_limits<double>::quiet_NaN();
     if (hbNav) {
       sonar::NavState ns;
       if (ready && tn && tn->At(tLog, ns)) {
+        if (heading) *heading = ns.headingRad;
         double dn = 0, de = 0;
         if (hasLever && std::isfinite(ns.headingRad)) {
           sonar::LeverArmNE(lever, ns.headingRad, ns.rollRad, ns.pitchRad, dn, de);
@@ -603,6 +613,10 @@ int RouteChannel(const std::vector<sonar::EchoChannelInfo>& chs) {
   for (const auto& x : chs)
     if (x.pings > 0) return static_cast<int>(x.channel);
   return -1;
+}
+
+bool IsSideChan(int chan) {
+  return chan == sonar::kChanSideLeft || chan == sonar::kChanSideRight || chan == sonar::kChanSideComposite;
 }
 
 }  // namespace
@@ -741,23 +755,33 @@ bool EchogramService::cursorAt(const std::string& session, double lat, double lo
                                std::string& code, std::string& reason, std::string& err) {
   const auto t0 = std::chrono::steady_clock::now();
   std::string chosen, dir;
-  if (session.empty() || !d_->sessionDir(session, chosen, dir)) {  // session inconnue : celle par défaut
-    if (!d_->sessionDir(std::string(), chosen, dir)) {
-      code = "not_found";
-      reason = "no_logs";
-      err = Tr("aucun journal relu");
-      return false;
-    }
-  }
+  bool haveDir = true;
+  if (session.empty() || !d_->sessionDir(session, chosen, dir))  // session inconnue : celle par défaut
+    haveDir = d_->sessionDir(std::string(), chosen, dir);
+  // candidats de tous les journaux et sonars en direct (A-VALIDER Q66 a 1), par ordre de priorité (Q67 2) : ping d'une
+  // route à moins d'un tiers du rayon (trace visée), sinon ping dont la fauchée latérale couvre le point (Q66 b 1),
+  // sinon ping d'une route dans le rayon ; dans chaque classe, le plus proche du point
   struct Best {
+    bool found = false;
     std::string id;
     int channel = -1;
     int64_t tUs = 0;
     double distM = 0;
-  } best;
-  bool any = false, found = false;
+    bool swath = false;
+  } near, sw, far;
+  bool any = false;
+  auto offer = [&](const std::string& id, int channel, int64_t tUs, double distM, bool swath) {
+    Best& b = swath ? sw : distM <= radiusM / 3 ? near : far;
+    if (b.found && !(distM < b.distM)) return;
+    b.found = true;
+    b.id = id;
+    b.channel = channel;
+    b.tUs = tUs;
+    b.distM = distM;
+    b.swath = swath;
+  };
   std::string lastErr;
-  for (const LogEntry& e : Impl::logsOf(dir)) {
+  for (const LogEntry& e : haveDir ? Impl::logsOf(dir) : std::vector<LogEntry>()) {
     if (e.path.empty()) continue;
     std::string c, er;
     auto ol = d_->openLog(e, c, er);
@@ -786,21 +810,31 @@ bool EchogramService::cursorAt(const std::string& session, double lat, double lo
       rt->size = e.size;
       rt->sha256 = e.sha256;
       rt->navReady = pl.ready;
+      size_t points = 0;
       {
         std::lock_guard<std::mutex> lk(ol->lm);
-        rt->channel = RouteChannel(ol->channels);
-        if (rt->channel >= 0) {
+        const int ref = RouteChannel(ol->channels);
+        for (const auto& ch : ol->channels) {
+          const bool isRef = static_cast<int>(ch.channel) == ref, side = IsSideChan(ch.chan);
+          if (ch.pings == 0 || (!isRef && !side)) continue;
+          Impl::Track tr;
+          tr.channel = static_cast<int>(ch.channel);
+          tr.reference = isRef;
+          tr.swath = side;
           const auto& frames = ol->log.Frames();
-          const std::vector<uint32_t>& idx = ol->log.ChannelFrames(static_cast<uint16_t>(rt->channel));
-          rt->pts.reserve(idx.size());
+          const std::vector<uint32_t>& idx = ol->log.ChannelFrames(ch.channel);
+          tr.pts.reserve(idx.size());
           for (uint32_t k : idx) {
             const sonar::SonarFrame& f = frames[k];
             sonar::EchoRoutePoint p;
             p.tUs = sonar::EchoTimeUs(ol->log, f);
-            bool tr = false;
-            pl.at(f, p.tUs, p.lat, p.lon, tr);
-            rt->pts.push_back(p);
+            bool td = false;
+            pl.at(f, p.tUs, p.lat, p.lon, td, &p.headingRad);
+            if (side) sonar::EchoSwathOf(f.chan, f.UpperM(), f.LowerM(), p.portM, p.starboardM);
+            tr.pts.push_back(p);
           }
+          points += tr.pts.size();
+          rt->tracks.push_back(std::move(tr));
         }
       }
       const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - r0).count();
@@ -808,19 +842,28 @@ bool EchogramService::cursorAt(const std::string& session, double lat, double lo
       if (d_->routes.size() >= 16) d_->routes.clear();  // journaux de plusieurs sessions : refaites à la demande
       d_->routes[e.path] = rt;
       ++d_->st.routes;
-      d_->st.lastRoutePoints = rt->pts.size();
+      d_->st.lastRoutePoints = points;
       d_->st.lastRouteS = sec;
       route = rt;
     }
-    if (route->channel < 0) continue;
-    double dist = 0;
-    const long long k = sonar::EchoNearestPosition(route->pts, lat, lon, found ? best.distM : radiusM, dist);
-    if (k < 0 || (found && dist >= best.distM)) continue;
-    found = true;
-    best.id = e.id;
-    best.channel = route->channel;
-    best.tUs = route->pts[static_cast<size_t>(k)].tUs;
-    best.distM = dist;
+    for (const Impl::Track& tr : route->tracks) {
+      double dist = 0;
+      if (tr.reference) {
+        const long long k = sonar::EchoNearestPosition(tr.pts, lat, lon, radiusM, dist);
+        if (k >= 0) offer(e.id, tr.channel, tr.pts[static_cast<size_t>(k)].tUs, dist, false);
+      }
+      if (tr.swath) {
+        const long long k = sonar::EchoSwathPosition(tr.pts, lat, lon, dist);
+        if (k >= 0) offer(e.id, tr.channel, tr.pts[static_cast<size_t>(k)].tUs, dist, true);
+      }
+    }
+  }
+  // sonars ouverts de l'enregistrement en cours (T19d), quelle que soit la session choisie (comme sonar_logs)
+  const std::shared_ptr<OpenSonar> os = d_->liveSonar();
+  if (os) {
+    if (!os->sources().empty()) any = true;
+    for (const OpenSonarHit& h : os->nearestAt(lat, lon, radiusM))
+      offer(kLiveLogPrefix + h.connection, static_cast<int>(h.chan), h.tUs, h.distM, h.swath);
   }
   if (!any) {
     if (!lastErr.empty()) {
@@ -833,7 +876,8 @@ bool EchogramService::cursorAt(const std::string& session, double lat, double lo
     }
     return false;
   }
-  if (!found) {
+  const Best& best = near.found ? near : sw.found ? sw : far;
+  if (!best.found) {
     code = "not_found";
     reason = "no_ping";
     err = Format(Tr("aucun ping à moins de {0} m"), {std::to_string(std::llround(radiusM))});
@@ -843,6 +887,8 @@ bool EchogramService::cursorAt(const std::string& session, double lat, double lo
   out.origin = "map";
   out.distanceM = best.distM;
   std::lock_guard<std::mutex> lk(d_->m);
+  if (best.swath) ++d_->st.cursorAtSwath;
+  if (IsLiveLog(best.id)) ++d_->st.cursorAtLive;
   d_->st.lastCursorAtS = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
   return true;
 }

@@ -927,11 +927,19 @@ int TestCursorMessages() {
       R"({"type":"cursor","proto":"2.0","session":"s","ping":1,"t_log_us":5})",
       R"({"type":"cursor","proto":"2.0","session":"s","log":"l","ping":1,"t_log_us":5,"position":{"lat":95,"lon":0}})",
       R"({"type":"cursor","proto":"2.0","session":"s","log":"l","ping":1,"t_log_us":5,"position":{"lat":45,"lon":null}})",
-      R"({"type":"cursor","proto":"2.0","session":"s","log":"l","ping":-1,"t_log_us":5})",
+      R"({"type":"cursor","proto":"2.0","session":"s","log":"l","ping":-2,"t_log_us":5})",
       R"({"type":"cursor","proto":"2.0","session":"s","log":"l","ping":1,"t_log_us":5,"depth_m":"x"})"};
   for (const char* x : bad) {
     CHECK(ParseEnvelope(x, j, type, major, err));
     CHECK(!Decode(j, b, err));
+  }
+  // ping d'un sonar en direct (v0.22) : pas de numéro de trame (ping −1), accepté
+  {
+    Cursor lv = c;
+    lv.log = "live:omniscan";
+    lv.ping = -1;
+    lv.alignment = "live";
+    CHECK(ParseEnvelope(Encode(lv), j, type, major, err) && Decode(j, b, err) && b.ping == -1 && b.log == lv.log);
   }
   // cursor_at
   CursorAt a;

@@ -29,7 +29,8 @@
 //      médiane + 4 écarts-types robustes), comparées à la mosaïque des mêmes pings placés avec la navigation vraie
 //      (`truth_nav`) et à la position vraie des échos.
 // 3. Échogramme en direct (service de la page) : journaux « live:<connexion> », voies (0 du Ping 1D, 5 de
-//    l'Omniscan), image PNG, curseur (profondeur, position du transducteur) ; journal inconnu refusé.
+//    l'Omniscan), image PNG, curseur (profondeur, position du transducteur) ; journal inconnu refusé ; ping le plus
+//    proche d'un point de la carte parmi les sonars en direct, clic dans la fauchée de l'Omniscan (A-VALIDER Q66).
 // 4. Vrai direct (--direct <s>, 20 s par défaut, 0 : sauté) : les mêmes écritures envoyées au rythme du levé sur des
 //    connexions du service (NMEA et Ping 1D en UDP, Omniscan en TCP, HydroBridge client) ; sondes avec attributs,
 //    échogramme des deux sonars ; puis le brut de cette session rejoué (×10) : mêmes sondes (heure, position,
@@ -711,6 +712,61 @@ int CheckEchogram(service::Service& svc, const Csv& depth) {
       CHECK(cur.chan == 5 && std::fabs(cur.upperM + 40) < 1e-6 && std::fabs(cur.lowerM - 40) < 1e-6 &&
             cur.samples == 800 && std::fabs(cur.fKHz - 450) < 1e-6);
     }
+    // ping le plus proche d'un point de la carte (T16, A-VALIDER Q66 a 1) : sonars en direct cherchés aussi, sans
+    // journal relu ; sur la position même du ping du curseur : ce ping
+    {
+      c2::Cursor at;
+      std::string reason;
+      CHECK(echo.cursorAt(std::string(), cur.lat, cur.lon, 5, at, code, reason, err));
+      CHECK(at.log == id && at.origin == "map" && at.distanceM < 0.01 && at.chan == cur.chan);
+      CHECK(std::llabs(at.tLogUs - cur.tLogUs) < 2000000 && at.alignment == "live" && at.simulated);
+      // lu par le client du direct (BathyView) : curseur du direct (ping −1) accepté, comme celui d'un clic de la page
+      for (const c2::Cursor* x : {&at, &cur}) {
+        Json cj;
+        std::string type, perr;
+        bool major = false;
+        c2::Cursor back;
+        CHECK(c2::ParseEnvelope(c2::Encode(*x), cj, type, major, perr) && c2::Decode(cj, back, perr));
+        CHECK(back.ping == -1 && back.log == id && back.hasPosition());
+      }
+    }
+  }
+  // Omniscan : clics loin de la route, hors du rayon (A-VALIDER Q66 b 1) : ping dont la fauchée couvre le point ;
+  // cap tiré des positions des pings voisins (± 2 s)
+  {
+    const auto omni = os->sources()[1];
+    CHECK(omni.omniscan && omni.channels.size() == 1);
+    const int64_t tm = (omni.channels[0].t0Us + omni.channels[0].t1Us) / 2;
+    c2::Cursor c0, cm, c1;
+    std::string code, reason;
+    CHECK(echo.cursor(std::string(), "live:omniscan", 5, tm - 2000000, c0, code, err));
+    CHECK(echo.cursor(std::string(), "live:omniscan", 5, tm, cm, code, err));
+    CHECK(echo.cursor(std::string(), "live:omniscan", 5, tm + 2000000, c1, code, err));
+    const double kx = 111194.92664 * std::cos(cm.lat * 3.14159265358979323846 / 180.0);
+    const double hx = (c1.lon - c0.lon) * kx, hy = (c1.lat - c0.lat) * 111194.92664, hn = std::hypot(hx, hy);
+    CHECK(hn > 2);
+    // clics à 10, 15… 35 m de chaque bord : toujours le ping le plus proche (une autre ligne passe peut-être plus
+    // près) ; au moins un clic trouvé dans la fauchée du ping visé, loin du rayon
+    const auto before = echo.stats().cursorAtSwath;
+    int own = 0;
+    c2::Cursor at;
+    for (int side : {-1, 1})
+      for (double off = 10; off <= 35; off += 5) {
+        const double e = side * off * (hy / hn), n = -side * off * (hx / hn);  // tribord (side 1) ou bâbord (−1)
+        CHECK(echo.cursorAt(std::string(), cm.lat + n / 111194.92664, cm.lon + e / kx, 5, at, code, reason, err));
+        CHECK(at.distanceM <= off + 0.5);
+        if (at.log == "live:omniscan" && std::llabs(at.tLogUs - cm.tLogUs) < 1000000) {
+          CHECK(at.chan == 5 && std::fabs(at.distanceM - off) < 2);
+          ++own;
+        }
+        std::printf("Clic à %.0f m %s de l'Omniscan : %s voie %d, %.2f m du ping, %.2f s du ping visé\n", off,
+                    side < 0 ? "à bâbord" : "à tribord", at.log.c_str(), at.chan, at.distanceM,
+                    double(at.tLogUs - cm.tLogUs) * 1e-6);
+      }
+    CHECK(own >= 2 && echo.stats().cursorAtSwath >= before + static_cast<uint64_t>(own));
+    // loin de tout : aucun ping (sonars en direct présents : pas « aucun journal »)
+    CHECK(!echo.cursorAt(std::string(), cm.lat + 0.1, cm.lon, 50, at, code, reason, err));
+    CHECK(code == "not_found" && reason == "no_ping");
   }
   // journal en direct inconnu, voie absente
   {

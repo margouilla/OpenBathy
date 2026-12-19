@@ -186,6 +186,11 @@
   for the tide wait of a HydroBridge journal. Delays are now counted on 64 bits (new `bathyview_time_diffs` test).
   When live data has been waiting for more than a minute without being stored, one line per minute in the OpenCPN
   log says what holds it (database busy, tide, error).
+- **Fix: echogram cursor of a live sonar never shown on the chart.** A cursor on a ping of a live sonar (Omniscan,
+  Ping 1D; no frame number, `ping` −1 since C2 contract v0.22) was refused when read: a click on a live strip of
+  the HydroBridge echogram moved nothing, and "Echogram: nearest ping" only ever showed replayed logs. Accepted now;
+  with HydroBridge's search in live sonars and inside a side-scan swath (A-VALIDER Q66, Q67) the right-click entry
+  finds the ping under the mosaic.
 
 ### 0.1.0-beta.16 (unreleased)
 
@@ -904,6 +909,12 @@ crash of OpenCPN when opening the plugin panel.
   remis sans fin, sans rien au journal ; de même l'attente de la marée d'un journal HydroBridge. Délais comptés sur
   64 bits (nouvel essai `bathyview_time_diffs`). Quand le direct attend depuis plus d'une minute sans être rangé,
   une ligne par minute au journal d'OpenCPN dit ce qui le retient (base occupée, marée, erreur).
+- **Correction : curseur de l'échogramme d'un sonar en direct jamais montré sur la carte.** Un curseur posé sur un
+  ping d'un sonar en direct (Omniscan, Ping 1D ; pas de numéro de trame, `ping` −1 depuis le contrat C2 v0.22) était
+  refusé à la lecture : un clic sur une bande du direct dans l'échogramme de HydroBridge ne déplaçait rien, et
+  « Échogramme : ping le plus proche » ne montrait que les journaux relus. Accepté désormais ; avec la recherche de
+  HydroBridge dans les sonars en direct et dans la fauchée du latéral (A-VALIDER Q66, Q67), l'entrée du clic droit
+  trouve le ping sous la mosaïque.
 
 ### 0.1.0-beta.16 (non publiée)
 

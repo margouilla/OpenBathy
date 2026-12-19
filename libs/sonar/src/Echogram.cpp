@@ -209,6 +209,93 @@ long long EchoNearestPosition(const std::vector<EchoRoutePoint>& route, double l
   return best;
 }
 
+bool EchoSwathOf(uint8_t chan, double upperM, double lowerM, double& portM, double& starboardM) {
+  portM = starboardM = 0;
+  if (!std::isfinite(upperM) || !std::isfinite(lowerM)) return false;
+  double r = 0;
+  if (chan == kChanSideComposite)
+    r = 0.5 * (lowerM - upperM);
+  else if (chan == kChanSideLeft || chan == kChanSideRight)
+    r = std::max(std::fabs(upperM), std::fabs(lowerM));
+  else
+    return false;
+  if (!(r >= 0.5 && r <= 2000)) return false;
+  if (chan != kChanSideRight) portM = r;
+  if (chan != kChanSideLeft) starboardM = r;
+  return true;
+}
+
+long long EchoSwathPosition(const std::vector<EchoRoutePoint>& route, double lat, double lon, double& distM) {
+  constexpr double kDegM = 111194.92664;  // mètres par degré (comme SideScan)
+  constexpr double kGapM = 5.0;           // voisin plus loin : trou de la route, pas de bande jusqu'à lui
+  constexpr double kMinHalfM = 0.25;      // demi-largeur minimale de la bande d'un ping
+  constexpr double kHeadWinM = 5.0, kHeadMinM = 2.0;  // cap tiré de la route (comme la mosaïque)
+  constexpr size_t kHeadMaxPts = 4000;    // pings parcourus de chaque côté pour ce cap (arrêt)
+  distM = std::numeric_limits<double>::quiet_NaN();
+  if (!std::isfinite(lat) || !std::isfinite(lon)) return -1;
+  const double kx = kDegM * std::cos(lat * M_PI / 180.0);
+  // position (m, est et nord) du ping k par rapport au point demandé
+  auto xy = [&](size_t k, double& x, double& y) {
+    const EchoRoutePoint& p = route[k];
+    if (!std::isfinite(p.lat) || !std::isfinite(p.lon)) return false;
+    double dl = p.lon - lon;
+    if (dl > 180) dl -= 360;  // antiméridien
+    if (dl < -180) dl += 360;
+    x = dl * kx;
+    y = (p.lat - lat) * kDegM;
+    return true;
+  };
+  auto heading = [&](size_t k, double xk, double yk, double& h) {
+    if (std::isfinite(route[k].headingRad)) {
+      h = route[k].headingRad;
+      return true;
+    }
+    double ax = xk, ay = yk, bx = xk, by = yk, x = 0, y = 0;
+    for (size_t j = k, n = 0; j-- > 0 && ++n <= kHeadMaxPts;) {
+      if (!xy(j, x, y)) continue;
+      if (std::hypot(x - xk, y - yk) > kHeadWinM) break;
+      ax = x;
+      ay = y;
+    }
+    for (size_t j = k + 1, n = 0; j < route.size() && ++n <= kHeadMaxPts; ++j) {
+      if (!xy(j, x, y)) continue;
+      if (std::hypot(x - xk, y - yk) > kHeadWinM) break;
+      bx = x;
+      by = y;
+    }
+    if (std::hypot(bx - ax, by - ay) < kHeadMinM) return false;
+    h = std::atan2(bx - ax, by - ay);
+    return true;
+  };
+  long long best = -1;
+  double bestD = std::numeric_limits<double>::infinity();
+  for (size_t k = 0; k < route.size(); ++k) {
+    const EchoRoutePoint& p = route[k];
+    if (!(p.portM > 0) && !(p.starboardM > 0)) continue;
+    double x = 0, y = 0, h = 0;
+    if (!xy(k, x, y)) continue;
+    const double d = std::hypot(x, y);
+    if (!(d <= std::max(p.portM, p.starboardM) + kGapM) || d >= bestD || !heading(k, x, y, h)) continue;
+    const double s = std::sin(h), c = std::cos(h);
+    const double along = -x * s - y * c, across = -x * c + y * s;  // point demandé dans le repère du ping (tribord > 0)
+    if (across < -p.portM || across > p.starboardM) continue;
+    double half = kMinHalfM;
+    for (size_t j : {k - 1, k + 1}) {  // k − 1 = SIZE_MAX pour k = 0 : écarté
+      double xj = 0, yj = 0, hj = 0;
+      if (j >= route.size() || !xy(j, xj, yj)) continue;
+      const double gap = std::hypot(xj - x, yj - y);
+      if (gap > kGapM) continue;
+      const double turn = heading(j, xj, yj, hj) ? std::fabs(std::remainder(hj - h, 2 * M_PI)) : 0.0;
+      half = std::max(half, 0.5 * (gap + std::fabs(across) * turn));
+    }
+    if (std::fabs(along) > half) continue;
+    best = static_cast<long long>(k);
+    bestD = d;
+  }
+  if (best >= 0) distM = bestD;
+  return best;
+}
+
 bool RenderEchogramPings(const std::vector<int64_t>& times, uint8_t chan, const EchoPingFn& pingAt,
                          const EchogramRequest& rq, EchogramImage& out, std::string& err) {
   out = EchogramImage();

@@ -756,7 +756,8 @@ bool Decode(const Json& j, Cursor& m, std::string& err) {
   m.session = j["session"].str();
   m.log = j["log"].str();
   m.file = j["file"].str();
-  if (m.session.empty() || m.log.empty() || !IsInt(j["ping"]) || j["ping"].num() < 0 || !IsInt(j["t_log_us"])) {
+  // ping −1 : pas de numéro de trame (ping d'un sonar en direct, v0.22)
+  if (m.session.empty() || m.log.empty() || !IsInt(j["ping"]) || j["ping"].num() < -1 || !IsInt(j["t_log_us"])) {
     err = "cursor : session, journal, ping et heure attendus";
     return false;
   }

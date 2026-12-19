@@ -852,6 +852,43 @@ int Test(const fs::path& base, const std::string& capturePath, const std::string
       CHECK(HttpGet(b.port(), "GET", Url(ot.first, 0, a0, a1 + 1, 200, 100, 0, 20, "amber"), body) == 200);
       CHECK(IsEchoPng(body, 200, 100));
       CHECK(HttpGet(b.port(), "GET", Url(ot.first, 5, a0, a1 + 1, 200, 100, -4, 4, "gray"), body) == 200);
+      // clic dans la fauchée de la voie 5 (A-VALIDER Q66 b 1) : à mi-portée à bâbord du ping du milieu, loin du
+      // rayon ; cap tiré des positions du premier et du dernier ping (petits journaux : route de quelques mètres)
+      {
+        constexpr double kDegM = 111194.92664;
+        auto at = [&](int64_t t, Json& c) {
+          c = Q.call("sonar_cursor", R"("session":"session","log":")" + ot.first + R"(","channel":5,"t_us":)" +
+                                         std::to_string(t));
+          return c["type"].str() == "sonar_cursor" && c["position"].has("lat");
+        };
+        const int64_t am = a0 + (a1 - a0) / 2, da = (a1 - a0) / 2;
+        Json cb, cm, ca;
+        // positions définitives : navigation de la session lue (sinon « pending », position du journal en attendant)
+        for (int k = 0; k < 100; ++k) {
+          CHECK(at(am - da, cb) && at(am, cm) && at(am + da, ca));
+          const std::string src = cm["position"]["source"].str();
+          if (src != "pending" && src != "log_pending") break;
+          SleepMs(100);
+        }
+        const double la = cm["position"]["lat"].num(), lo = cm["position"]["lon"].num();
+        const double kx = kDegM * std::cos(la * 3.14159265358979323846 / 180);
+        const double hx = (ca["position"]["lon"].num() - cb["position"]["lon"].num()) * kx,
+                     hy = (ca["position"]["lat"].num() - cb["position"]["lat"].num()) * kDegM, hn = std::hypot(hx, hy);
+        const double half = 0.25 * (cm["lower_m"].num() - cm["upper_m"].num());  // mi-portée d'un bord
+        if (hn > 2 && half > 1) {
+          char rq[200];
+          std::snprintf(rq, sizeof rq, R"("lat":%.10f,"lon":%.10f,"radius_m":1,"session":"session")",
+                        la + half * (hx / hn) / kDegM, lo - half * (hy / hn) / kx);
+          const Json f = Q.call("cursor_at", rq);
+          std::printf("  %s : clic à %.1f m à bâbord (fauchée) → %s voie %lld à %.2f m %s %s\n", ot.first.c_str(), half,
+                      f["log"].str().c_str(), (long long)f["channel"].integer(), f["distance_m"].num(),
+                      f["code"].str().c_str(), f["message"].str().c_str());
+          CHECK(f["type"].str() == "cursor" && f["channel"].integer() == 5 && std::fabs(f["distance_m"].num() - half) < 2);
+        } else {
+          std::printf("  %s : route de %.1f m, image de %.1f à %.1f m : fauchée non essayée\n", ot.first.c_str(), hn,
+                      cm["upper_m"].num(), cm["lower_m"].num());
+        }
+      }
       std::printf("  %s (%s) : %zu voies, image : OK\n", ot.first.c_str(), ot.second.c_str(),
                   lg["channels"].size());
     }

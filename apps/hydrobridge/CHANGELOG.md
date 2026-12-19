@@ -2,6 +2,21 @@
 
 ## Non publié
 
+### 2026-12-18 — « Échogramme : ping le plus proche » : sonars en direct et fauchée (A-VALIDER Q66)
+
+- L'entrée du clic droit de BathyView cherche aussi les **pings des sonars en direct** (Omniscan, Ping 1D) de
+  l'enregistrement en cours : le curseur se pose sur la bande du direct dans l'échogramme de la page.
+- Un clic **dans la fauchée d'un sonar latéral** (image de la mosaïque, loin de la trace du bateau) trouve le ping
+  qui a insonifié ce point, à bâbord comme à tribord ; le rayon de 24 pixels reste pour les autres voies. Un clic
+  tout près d'une trace (moins de 8 pixels) la vise ; sinon la fauchée l'emporte sur les traces du rayon. Contrat C2 v0.23 (sans champ nouveau ; BathyView inchangé).
+
+*English* — BathyView's "Echogram: nearest ping" also searches the **live sonars** (Omniscan, Ping 1D) of the
+current recording (the cursor lands on the live strip of the page's echogram), and a click **inside a side-scan
+swath** (on the mosaic image, away from the boat's track) finds the ping that insonified that point, port or
+starboard; the 24-pixel radius is kept for the other channels. A click right next to a track (under 8 pixels)
+targets that track; otherwise the swath wins over tracks within the radius.
+C2 contract v0.23 (no new field; BathyView unchanged).
+
 ### 2026-12-18 — affichage de l'échogramme dans la page (T19j, A-VALIDER Q62, Q65)
 
 - Onglet « Échogramme » : **plusieurs journaux et sonars en direct à la fois**, cochés dans la liste « Journaux »

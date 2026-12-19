@@ -30,7 +30,10 @@
 //    de la carte, parmi les journaux relus d'une session) rendent le même curseur (libs/c2 `Cursor`) ; position d'un
 //    ping par une seule fonction (navigation de HydroBridge à l'heure recalée et bras de levier de la recette, sinon
 //    position du journal) ; route de chaque journal (voie de référence : primaire, sinon secondaire, DownScan,
-//    latéral) gardée en mémoire, refaite quand la navigation de la session devient prête ;
+//    latéral) gardée en mémoire, refaite quand la navigation de la session devient prête ; voies latérales en plus :
+//    un clic dans la fauchée d'un ping (portée de chaque bord, en travers du cap) le trouve (A-VALIDER Q66 b) ;
+//    sonars en direct cherchés aussi (route de OpenSonar, Q66 a) ; trace à moins d'un tiers du rayon, puis
+//    fauchée, puis rayon (Q67) ;
 //  - sonars ouverts en direct (T19d) : journaux « live:<connexion> » de l'enregistrement en cours (OpenSonar, pings
 //    gardés en mémoire) ; heure GNSS de la recette « direct » (recalage « live »), position du point de navigation
 //    au ping (transducteur si le décalage de la connexion est réglé) ; images jamais gardées en cache.
@@ -73,6 +76,8 @@ struct EchoStats {
   uint64_t lastRoutePoints = 0;   // points de la dernière route
   double lastRouteS = 0;          // calcul de la dernière route (s)
   double lastCursorAtS = 0;       // dernière recherche du ping le plus proche, routes comprises (s)
+  uint64_t cursorAtSwath = 0;     // pings trouvés dans la fauchée d'un sonar latéral (A-VALIDER Q66 b)
+  uint64_t cursorAtLive = 0;      // pings trouvés parmi les sonars en direct (Q66 a)
 };
 
 // Ordonnées de l'image rendue (T19j : en-tête « X-Echo-Range » de la réponse, page sans autre demande)
@@ -106,9 +111,12 @@ class EchogramService {
   bool cursor(const std::string& session, const std::string& log, int channel, int64_t tUs,
               bathycore::c2::Cursor& out, std::string& code, std::string& err);
   // Curseur de la demande « cursor_at » de la carte (T16) : ping le plus proche de (lat, lon) à moins de `radiusM`
-  // parmi les journaux relus de la session `session` (vide ou inconnue : celle de sonar_logs par défaut) ;
-  // `distanceM` et `origin` = « map » remplis. false : `code` « not_found » (`reason` « no_logs » : aucun journal
-  // relu ou retrouvé ; « no_ping » : aucun ping assez proche) ou « failed » (journaux illisibles), `err` traduit
+  // parmi les journaux relus de la session `session` (vide ou inconnue : celle de sonar_logs par défaut) et les
+  // sonars en direct de l'enregistrement en cours (Q66 a), ou ping latéral dont la fauchée couvre le point (Q66 b,
+  // toute distance). Priorité (Q67 2) : ping à moins d'un tiers du rayon, puis fauchée, puis rayon ; dans chaque
+  // classe, le plus proche. `distanceM` et `origin` = « map » remplis. false : `code`
+  // « not_found » (`reason` « no_logs » : aucun journal relu ou retrouvé, aucun sonar en direct ; « no_ping » : aucun
+  // ping assez proche) ou « failed » (journaux illisibles), `err` traduit
   bool cursorAt(const std::string& session, double lat, double lon, double radiusM, bathycore::c2::Cursor& out,
                 std::string& code, std::string& reason, std::string& err);
   // Image : requête HTTP (`session`, `log`, `ch`, `t0`, `t1` (µs, heure du journal), `w`, `h`, `top`, `bottom` (m),

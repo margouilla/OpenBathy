@@ -57,6 +57,21 @@ abonnés.
   devient prête.
 - Ping le plus proche : distance plane locale (mètres par degré de `libs/sonar`), `libs/sonar`
   `EchoNearestPosition` ; refus au-delà de `radius_m` (0,5 à 5 000 m).
+- **Depuis le 2026-12-18 (A-VALIDER Q66 a 1, b 1, contrat C2 v0.23)** :
+  - **sonars en direct** de l'enregistrement en cours (`OpenSonar`) cherchés aussi, quelle que soit la session : une
+    route par connexion, tenue à jour au fil des pings (pings gardés par l'échogramme en direct et pourvus de
+    navigation ; position = celle du curseur, transducteur si le décalage de la connexion est réglé ; cap de la
+    navigation) ; pings oubliés de l'échogramme retirés de la route. Un ping du direct trouvé : `cursor` sur le
+    journal « live:<connexion> » ; la page pose le curseur sur la bande du direct (vue centrée sur le ping : elle
+    cesse d'avancer seule) ;
+  - **fauchée d'un sonar latéral** : routes en plus pour les voies 3, 4, 5 d'un journal (portée de chaque bord tirée
+    des limites de l'image, `EchoSwathOf`) et la voie 5 de l'Omniscan ; `libs/sonar` `EchoSwathPosition` : ping dont
+    la fauchée couvre le point (en travers du cap ; le long de la route, moitié de l'écart aux pings voisins, élargie
+    en virage, voisin à plus de 5 m ignoré, 0,25 m au moins ; cap inconnu : direction de la route sur ± 5 m comme la
+    mosaïque), quelle que soit sa distance ; plusieurs : le plus proche du point ;
+  - rayon de 24 pixels gardé pour les voies de référence ; entre les candidats de tous les journaux et du direct
+    (A-VALIDER Q67 2) : ping d'une route à moins d'un tiers du rayon (trace visée), sinon fauchée, sinon rayon ; dans
+    chaque classe, le plus proche du point. `no_logs` : ni journal relu, ni sonar en direct.
 - Puis même réponse que `sonar_cursor` sur ce ping (heure, position, profondeur, fond lu, fréquence, portée).
 
 ## BathyView
@@ -135,3 +150,21 @@ l'affichage sur PC, estimé sur Raspberry Pi).
   l'arrêt de HydroBridge, « Retirer le curseur » ; textes anglais et russes. Délais relevés dans `opencpn.log`
   (aller-retour vu par BathyView, ping trouvé) : **1,9 à 3,5 ms** ; « aucun ping » : 1,0 à 1,3 ms.
 - **2026-12-11** : Q53 acceptée par l'auteur ; mesure sur Raspberry Pi reportée.
+- **2026-12-18** : **A-VALIDER Q66 appliquée** (a 1, b 1) : sonars en direct et fauchée latérale (voir « Recherche du
+  ping le plus proche »). `libs/sonar` : `EchoSwathOf`, `EchoSwathPosition`, `EchoRoutePoint` (portées, cap),
+  `LiveEchoPing::headingRad` ; HydroBridge : `OpenSonar::nearestAt` (route par connexion), `EchogramService::cursorAt`
+  (routes par voie, candidats du direct), compteurs `cursorAtSwath`, `cursorAtLive`. Essais : `sonar` (fauchée :
+  bords, portée, fin de ligne, virage, deux lignes, trou, arrêt), `hydrobridge_open_sonar` (ping du direct sans
+  journal relu, clic à bâbord de l'Omniscan à 25 m de la route, aucun ping loin de tout), `hydrobridge_echogram`
+  (clic dans la fauchée de la voie 5 des journaux Humminbird et Garmin).
+- **2026-12-18** : essai à l'œil : un clic sur la mosaïque tombait souvent sur une autre trace dans le rayon
+  (`hds.sl2`, Ping 1D, autre branche), règle « le plus proche » ; **A-VALIDER Q67** tranchée (2) : trace à moins d'un
+  tiers du rayon, puis fauchée, puis rayon. Le curseur de `hds.sl2` « qui recule » suit le vrai trajet du levé T14f
+  (aller-retour à 19 m) : pas un défaut.
+- **2026-12-19** : 2ᵉ essai à l'œil, toujours « seulement `hds.sl2` » : **défaut de `libs/c2`** depuis T19d (contrat
+  v0.22), le décodage d'un `cursor` refusait `ping` −1 (ping du direct) ; BathyView jetait donc le curseur d'un clic
+  dans une bande du direct et la réponse de `cursor_at` sur un ping du direct. Corrigé (BathyView à réinstaller) ;
+  `hds.sl2` (T14f) et le direct (T19d) sont deux levés différents (pas la même route).
+- **2026-12-19** : **essai à l'œil de l'auteur réussi** (Q66, Q67, correction de `libs/c2`) : clic dans une bande du
+  direct montré sur la carte ; clic droit sur la mosaïque de l'Omniscan, à bâbord, à tribord et en fin de virage :
+  ping de l'Omniscan sur la trace en face du point, bande du direct centrée dans la page.

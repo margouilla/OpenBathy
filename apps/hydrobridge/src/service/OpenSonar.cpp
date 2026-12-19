@@ -22,9 +22,11 @@
 #include "bathycore/util/Sha256.h"
 #include "bathycore/util/Text.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
+#include <limits>
 #include <mutex>
 #include <thread>
 
@@ -65,6 +67,8 @@ struct OpenSonar::Impl {
     bool omniscan = false;
     bool simulated = false;
     sonar::LiveEchogram echo;
+    std::vector<sonar::EchoRoutePoint> route;  // pings gardés avec navigation (Q66), dans l'ordre des heures
+    uint8_t routeChan = 0;
     uint64_t pings = 0, noNav = 0;
     std::unique_ptr<LiveMosaicSender> mosaic;  // fil des pings seulement (créée au premier ping placé)
     sonar::LiveSideScanStats mosaicStats;      // copie lisible (m)
@@ -134,6 +138,7 @@ struct OpenSonar::Impl {
       e.navOk = p.hasNav;
       e.lat = p.nav.lat;
       e.lon = p.nav.lon;
+      if (p.hasNav && p.nav.hasHeading) e.headingRad = p.nav.headingDeg * kDegRad;
       if (p.hasNav && p.nav.hasHeading) {  // transducteur : décalage réglé pour la connexion (comme les journaux)
         const auto off = s.recipe.offset.find(x.name);
         if (off != s.recipe.offset.end()) {
@@ -165,7 +170,32 @@ struct OpenSonar::Impl {
         ++x.pings;
         if (!p.hasNav) ++x.noNav;
         x.simulated = x.simulated || p.simulated;
-        if (!e.samples.empty()) x.echo.Push(std::move(e));
+        if (!e.samples.empty()) {
+          sonar::EchoRoutePoint rp;
+          rp.tUs = e.tUs;
+          rp.lat = e.lat;
+          rp.lon = e.lon;
+          rp.headingRad = e.headingRad;
+          sonar::EchoSwathOf(e.chan, e.upperM, e.lowerM, rp.portM, rp.starboardM);
+          const bool nav = e.navOk;
+          const uint8_t chan = e.chan;
+          if (x.echo.Push(std::move(e)) && nav) {
+            if (x.route.empty() || chan != x.routeChan) x.route.clear();  // une voie par connexion
+            x.routeChan = chan;
+            x.route.push_back(rp);
+          }
+          // pings oubliés de l'échogramme (mémoire) : retirés de la route
+          const sonar::LiveEchoPing* oldest = x.echo.Nearest(x.routeChan, std::numeric_limits<int64_t>::min());
+          if (!oldest) {
+            x.route.clear();
+          } else if (!x.route.empty() && x.route.front().tUs < oldest->tUs) {
+            const int64_t t0 = oldest->tUs;
+            x.route.erase(x.route.begin(), std::lower_bound(x.route.begin(), x.route.end(), t0,
+                                                            [](const sonar::EchoRoutePoint& a, int64_t t) {
+                                                              return a.tUs < t;
+                                                            }));
+          }
+        }
       }
       if (p.side && p.hasNav) place(x, p);
     }
@@ -288,6 +318,28 @@ bool OpenSonar::range(const std::string& connection, uint8_t chan, int64_t t0Us,
   for (const auto& p : d_->src)
     if (p && p->name == connection) return p->echo.Range(chan, t0Us, t1Us, topM, bottomM);
   return false;
+}
+
+std::vector<OpenSonarHit> OpenSonar::nearestAt(double lat, double lon, double maxM) const {
+  std::vector<OpenSonarHit> v;
+  std::lock_guard<std::mutex> lk(d_->m);
+  for (const auto& p : d_->src) {
+    if (!p || p->route.empty()) continue;
+    for (const bool sw : {false, true}) {
+      double dist = 0;
+      const long long k = sw ? sonar::EchoSwathPosition(p->route, lat, lon, dist)
+                             : sonar::EchoNearestPosition(p->route, lat, lon, maxM, dist);
+      if (k < 0) continue;
+      OpenSonarHit h;
+      h.connection = p->name;
+      h.chan = p->routeChan;
+      h.tUs = p->route[static_cast<size_t>(k)].tUs;
+      h.distM = dist;
+      h.swath = sw;
+      v.push_back(std::move(h));
+    }
+  }
+  return v;
 }
 
 std::string OpenSonar::session() const { return d_->s.session; }

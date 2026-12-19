@@ -58,7 +58,10 @@ Pour recommencer le direct : arrêter HydroBridge (Ctrl+C), relancer `rejoue_t19
 **Axe du temps commun** (Q62 c)
 4. Les bandes de tous les journaux cochés suivent le même glisser, la même molette, ◀ ▶, « Tout ».
 5. `hds.sl2` (10:00:00 → 10:03:24 UTC) et le direct (à partir de 10:02:40 UTC) : en reculant vers 10:03:00, les trois
-   bandes montrent la même heure ; au-delà de 10:03:24 la bande de `hds.sl2` est vide.
+   bandes montrent la même heure ; au-delà de 10:03:24 la bande de `hds.sl2` est vide. **Deux levés simulés
+   différents** partis du même point : `hds.sl2` = T14f (2 lignes de 280 m à 20 m, vers l'est puis retour à
+   y = −20 m), le direct = T19d (4 lignes de 400 m à 30 m ; le rejeu commence sur la ligne y = −30 m vers l'ouest) ;
+   ils se recouvrent dans le temps, pas sur la carte : le curseur de `hds.sl2` reste au nord de la trace du direct.
 6. Clic sur une bande : un seul trait de curseur, dans **toutes** les bandes ; le cadre du curseur nomme le journal
    (« hds.sl2 · Primaire · n° … · SIMULATION »).
 7. Le direct : vue des 60 dernières secondes qui avance toute seule ; glisser vers le passé l'arrête, revenir au bout
@@ -95,3 +98,23 @@ Pour recommencer le direct : arrêter HydroBridge (Ctrl+C), relancer `rejoue_t19
     sous les bandes traduits.
 
 Rapporter : captures de 5, 9 et 14, et tout ce qui gêne à l'usage (gestes, tailles, textes).
+
+## 3. Ping le plus proche dans le direct et la fauchée (A-VALIDER Q66, 2026-12-18)
+
+Mêmes lancements (§ 0 et 1 ; recompiler d'abord HydroBridge **et BathyView**, `-Installer`, OpenCPN fermé : le
+décodage du curseur d'un ping du direct est dans `libs/c2`), BathyView connecté (point 16), onglet « Échogramme »
+ouvert, `omniscan` coché. 17 bis : un clic sur la bande `omniscan` ou `ping1d` de la page pose le marqueur sur la
+trace verte (« Échogramme hh:mm:ss UTC · SIMULATION »). Attendre que la mosaïque de l'Omniscan soit sur la carte (environ 1 min de rejeu).
+
+18. **Bâbord** : clic droit sur l'image de la mosaïque à **bâbord** de la trace du bateau, loin de toute trace (10 à
+    30 m, à plus de 8 px de la trace de `hds.sl2` qui longe le bord nord), « Échogramme : ping le plus proche » : plus de « aucun ping » ; le marqueur magenta se pose **sur la
+    trace**, en face du point cliqué ; dans la page, la bande de `omniscan` est centrée sur ce ping, le curseur posé,
+    la vue **cesse d'avancer seule** (revenir au bout la relance) ; le cadre du curseur nomme `omniscan`.
+19. **Fin du virage** (après 10:03:24 UTC, hors de `hds.sl2`) : même geste, à bâbord et à tribord, sur la mosaïque
+    du virage : un ping est trouvé, à l'heure du passage du bateau en face du point.
+20. **Viser une trace** (A-VALIDER Q67 2) : clic droit **sur la route** de `hds.sl2` (T14f, au nord de la trace
+    verte, à moins de 8 px ; poser d'abord un curseur dans sa bande pour la repérer) : le ping de `hds.sl2` ; à côté du trait, sur l'image : le ping de l'Omniscan. Clic droit loin de
+    toute mosaïque et de toute trace : « aucun ping à moins de … m », comme avant.
+
+Rapporter : capture de 18 (carte et page), et toute réponse inattendue (ping trop loin du point, ligne voisine choisie
+alors que le point est sur la mosaïque d'une autre).

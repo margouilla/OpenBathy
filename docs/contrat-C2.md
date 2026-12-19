@@ -1,6 +1,6 @@
-# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.22)
+# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.23)
 
-Statut : **v0.22 du 2026-12-12** (sonars au protocole Ping ouverts en direct, T19d).
+Statut : **v0.23 du 2026-12-18** (« ping le plus proche » dans les sonars en direct et la fauchée, A-VALIDER Q66).
 Protocole **2.0** (types ajoutés, compatibles) ; les commandes
 de la page web (types ajoutés, `proto` 2.1) sont décrites à part : [`hydrobridge/interface-commande.md`](hydrobridge/interface-commande.md).
 Implémenté :
@@ -9,6 +9,16 @@ Implémenté :
 produits), découpage en tuiles dans `libs/geo`, transport WebSocket dans `libs/net` (CivetWeb 1.16), service dans
 `apps/hydrobridge/src/service/`, client du direct dans BathyView. `contacts` : pas encore (un `fetch` de contacts
 reçoit seulement `fetch_end`).
+
+Changements de la v0.23 depuis la v0.22 (A-VALIDER Q66 a 1, b 1 ; aucun type ni champ nouveau, protocole 2.0
+inchangé, BathyView inchangé) :
+- **`cursor_at`** (§ 4.3) cherche aussi les **pings des sonars en direct** de l'enregistrement en cours (route de
+  chaque connexion tenue à jour au fil des pings, même position que le curseur ; réponse `log` « live:<connexion> »,
+  `alignment` `live`) et accepte un point **dans la fauchée d'un sonar latéral** (voies 3, 4, 5 des journaux, voie 5
+  de l'Omniscan) : ping dont la portée du bord couvre le point, en travers du cap, à toute distance de la route ;
+  `distance_m` peut alors dépasser `radius_m`. Priorité (A-VALIDER Q67 2) : ping à moins d'un tiers de `radius_m`
+  (trace visée), puis fauchée, puis rayon ; dans chaque classe, le plus proche. `no_logs` : aucun journal relu ni
+  sonar en direct.
 
 Changements de la v0.22 depuis la v0.21 (T19d, A-VALIDER Q60 ; aucun type nouveau, valeurs et sources ajoutées,
 protocole 2.0 inchangé, BathyView inchangé) :
@@ -22,7 +32,7 @@ protocole 2.0 inchangé, BathyView inchangé) :
 - **`cursor`** d'un ping en direct (échogramme en direct de la page) : `log` « live:<connexion> », `alignment`
   **`live`** (heure GNSS de HydroBridge : `t_gnss_us` = `t_log_us`), `ping` **−1** (pas de numéro de trame),
   `position.source` `hydrobridge` (point de navigation au ping ; `transducer` : décalage de la connexion appliqué)
-  ou `none`. `cursor_at` ne cherche pas dans les pings en direct.
+  ou `none`. `cursor_at` ne cherche pas dans les pings en direct (le fait depuis la v0.23).
 
 Changements de la v0.21 depuis la v0.20 (T19b, A-VALIDER Q56 a 1, b 1, c 1 ; règles d'envoi d'un produit qui change,
 aucun champ ni type nouveau, protocole 2.0 inchangé, BathyView inchangé) :
@@ -839,9 +849,16 @@ plus `origin`, `file`, `simulated` et, en réponse à `cursor_at`, `distance_m` 
 - Route de chaque journal : voie de référence (primaire, sinon secondaire, DownScan, latéral), un point par ping,
   placé par la même fonction que la position du curseur ; distance dans le plan local (111 194,93 m par degré de
   latitude, × cos(latitude) en longitude). Ping retenu : le plus proche à moins de `radius_m`.
+- v0.23 : **sonars en direct** de l'enregistrement en cours, quelle que soit la session (comme l'échogramme de la
+  page) : route des pings gardés avec navigation de chaque connexion, même règle. **Fauchée** (voies latérales des
+  journaux, Omniscan en direct) : ping dont la fauchée couvre le point (portée du bord, en travers du cap de la
+  navigation, sinon direction de la route sur ± 5 m ; le long de la route, moitié de l'écart aux pings voisins,
+  élargie en virage, voisin à plus de 5 m ignoré), quelle que soit sa distance ; plusieurs : le plus proche. Entre
+  les candidats de tous les journaux et du direct (Q67 2) : ping d'une route à moins d'un tiers de `radius_m`, sinon
+  fauchée, sinon rayon ; dans chaque classe, le plus proche du point.
 - Réponse : `cursor` (`origin` `map`, `req`, `distance_m`), poussé aussi aux autres abonnés sans `req` ; ou `error`
   avec `req` : `invalid` (position ou rayon hors limites), `not_found` avec `reason` `no_logs` (aucun journal relu ou
-  retrouvé) ou `no_ping` (aucun ping à moins de `radius_m`), `failed` (journal illisible ou changé depuis la
+  retrouvé, ni sonar en direct) ou `no_ping` (aucun ping à moins de `radius_m`), `failed` (journal illisible ou changé depuis la
   recette). Un HydroBridge antérieur à la v0.20 répond `refused`.
 - Accès : lecture libre (§ 4.2, A-VALIDER Q53 e), comme `fetch` et l'échogramme de la page (Q52 f).
 

@@ -854,6 +854,61 @@ int TestEchogram(const fs::path& dir) {
     am[0].lon = 179.9999;
     CHECK(EchoNearestPosition(am, 0, -179.9999, 50, d) == 0 && d < 23);
   }
+  // fauchée d'un sonar latéral (A-VALIDER Q66 b) : portée de chaque bord, ping qui couvre un point
+  {
+    double pm = 0, sm = 0;
+    CHECK(EchoSwathOf(kChanSideComposite, -30, 30, pm, sm) && pm == 30 && sm == 30);
+    CHECK(EchoSwathOf(kChanSideLeft, 0, 25, pm, sm) && pm == 25 && sm == 0);
+    CHECK(EchoSwathOf(kChanSideRight, 0, 25, pm, sm) && pm == 0 && sm == 25);
+    CHECK(!EchoSwathOf(kChanPrimary, 0, 25, pm, sm) && pm == 0 && sm == 0);
+    CHECK(!EchoSwathOf(kChanSideComposite, -0.2, 0.2, pm, sm) && !EchoSwathOf(kChanSideComposite, 0, std::nan(""), pm, sm));
+    const double kDeg = 111194.92664, kx = kDeg * std::cos(48.0 * M_PI / 180);
+    auto at = [&](double x, double y) {  // mètres est et nord de 48° N, 4° O
+      EchoRoutePoint p;
+      p.lat = 48.0 + y / kDeg;
+      p.lon = -4.0 + x / kx;
+      p.portM = p.starboardM = 30;
+      return p;
+    };
+    auto swath = [&](const std::vector<EchoRoutePoint>& r, double x, double y, double& d) {
+      const EchoRoutePoint q = at(x, y);
+      return EchoSwathPosition(r, q.lat, q.lon, d);
+    };
+    // ligne droite vers le nord, un ping tous les 0,2 m, cap tiré de la route
+    std::vector<EchoRoutePoint> line;
+    for (int k = 0; k < 100; ++k) line.push_back(at(0, 0.2 * k));
+    double d = 0;
+    CHECK(swath(line, 20, 10.01, d) == 50 && std::fabs(d - 20) < 0.01);  // tribord
+    CHECK(swath(line, -20, 10.01, d) == 50 && std::fabs(d - 20) < 0.01);  // bâbord
+    CHECK(swath(line, 31, 10, d) == -1 && !std::isfinite(d));             // au-delà de la portée
+    CHECK(swath(line, 5, 22, d) == -1);                                    // après le dernier ping
+    for (auto& p : line) p.headingRad = 0;  // cap donné : même réponse
+    CHECK(swath(line, 20, 10.01, d) == 50);
+    for (auto& p : line) p.starboardM = 0;  // bâbord seul
+    CHECK(swath(line, 20, 10.01, d) == -1 && swath(line, -20, 10.01, d) == 50);
+    // virage de 90° (rayon 20 m, un ping par degré) : point à 25 m vers l'extérieur, entre deux pings
+    std::vector<EchoRoutePoint> turn;
+    for (int k = 0; k <= 90; ++k) {
+      const double a = k * M_PI / 180;
+      turn.push_back(at(20 - 20 * std::cos(a), 20 * std::sin(a)));  // centre (20, 0), vers le nord puis l'est
+    }
+    const double a = 45.3 * M_PI / 180;
+    CHECK(swath(turn, 20 - 45 * std::cos(a), 45 * std::sin(a), d) == 45 && std::fabs(d - 25) < 0.1);
+    CHECK(swath(turn, 20 - 5 * std::cos(a), 5 * std::sin(a), d) >= 0);  // intérieur du virage
+    // deux lignes parallèles à 10 m : le point à 3 m de la première est dans les deux fauchées → la plus proche
+    std::vector<EchoRoutePoint> two;
+    for (int k = 0; k < 100; ++k) two.push_back(at(10, 0.2 * k));
+    for (int k = 0; k < 100; ++k) two.push_back(at(0, 0.2 * (99 - k)));
+    CHECK(swath(two, 3, 10.01, d) == 149 && std::fabs(d - 3) < 0.01);
+    // trou de 20 m dans la route : pas de bande entre les deux pings
+    std::vector<EchoRoutePoint> gap = {at(0, 0), at(0, 0.2), at(0, 0.4), at(0, 20.4), at(0, 20.6), at(0, 20.8)};
+    for (auto& p : gap) p.headingRad = 0;  // route trop courte de chaque côté pour en tirer le cap
+    CHECK(swath(gap, 5, 10, d) == -1 && swath(gap, 5, 0.3, d) >= 0);
+    // à l'arrêt, sans cap : aucun ping
+    std::vector<EchoRoutePoint> still(20, at(0, 0));
+    CHECK(swath(still, 5, 0, d) == -1);
+    CHECK(EchoSwathPosition(std::vector<EchoRoutePoint>(), 48, -4, d) == -1);
+  }
   // palettes : trois palettes distinctes ; nuit : rouge seul ; « sans donnée » et traits distincts des niveaux
   uint8_t gray[kEchoColors * 3], amber[kEchoColors * 3], night[kEchoColors * 3];
   EchoPaletteRgb(EchoPalette::kGray, gray);

@@ -273,7 +273,8 @@ redatés à la cadence des sources, contrat C2 v0.17, A-VALIDER Q44 a), recette
 6. ~~Modification des contacts depuis PersonalDepth~~ → D8 (voir point 8).
 7. ~~Message de curseur entre l'échogramme et la carte~~ → **fait en T16** (2026-12-10, contrat C2 v0.20,
    A-VALIDER Q53) : `cursor` de HydroBridge vers les abonnés (BathyView : marqueur sur la carte ; pages : suivi) et
-   `cursor_at` de BathyView (menu du clic droit : ping le plus proche dans l'échogramme).
+   `cursor_at` de BathyView (menu du clic droit : ping le plus proche dans l'échogramme) ; depuis le 2026-12-18
+   (contrat C2 v0.23, A-VALIDER Q66) aussi dans les sonars en direct et dans la fauchée d'un sonar latéral.
 
 **B. Propres à HydroBridge** :
 1. Nom définitif (vérifier les collisions avant publication).

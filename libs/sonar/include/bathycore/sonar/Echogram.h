@@ -132,6 +132,7 @@ struct LiveEchoPing {
   bool navOk = false;
   double lat = 0, lon = 0;   // position du ping (degrés)
   bool transducer = false;   // position du transducteur (bras de levier appliqué), sinon du point de navigation
+  double headingRad = std::numeric_limits<double>::quiet_NaN();  // cap au ping (fauchée, Q66 b) ; NaN : inconnu
 };
 
 // Échogramme en direct : derniers pings de chaque voie, au plus `maxBytes` d'échantillons en tout (les plus anciens
@@ -166,15 +167,29 @@ class LiveEchogram {
 // Ping de la voie le plus proche de l'heure t (EchoTimeUs) : indice dans log.Frames(), -1 si la voie est absente
 long long EchoNearestFrame(const SonarLog& log, uint16_t channel, int64_t tUs);
 
-// Point d'une route de pings (T16 : curseur partagé avec la carte) : heure du journal (µs), position WGS84 (degrés)
+// Point d'une route de pings (T16 : curseur partagé avec la carte) : heure du journal (µs), position WGS84 (degrés) ;
+// sonar latéral (A-VALIDER Q66 b) : portée de la fauchée de chaque bord (m ; 0 : aucune) et cap (non fini : direction
+// de la route, comme la mosaïque)
 struct EchoRoutePoint {
   int64_t tUs = 0;
   double lat = 0, lon = 0;
+  double portM = 0, starboardM = 0;
+  double headingRad = std::numeric_limits<double>::quiet_NaN();
 };
 // Point de la route le plus proche de (lat, lon) : indice, -1 si la route est vide ou si aucun point n'est à moins de
 // `maxM` mètres ; `distM` : distance (plan local, mètres par degré de libs/sonar). Points de position non finie
 // ignorés. À égalité de distance : le premier.
 long long EchoNearestPosition(const std::vector<EchoRoutePoint>& route, double lat, double lon, double maxM,
                               double& distM);
+
+// Fauchée d'un ping de sonar latéral (Q66 b) : portée de chaque bord tirée des limites de l'image (voie 5 réunie :
+// moitié de l'étendue de chaque côté ; voie 3 bâbord, 4 tribord : un seul bord) ; false (portées nulles) : autre voie
+// ou portée invraisemblable (0,5 à 2 000 m)
+bool EchoSwathOf(uint8_t chan, double upperM, double lowerM, double& portM, double& starboardM);
+// Ping dont la fauchée couvre (lat, lon) (Q66 b) : point à moins de la portée du bord, en travers du cap, et dans la
+// bande du ping le long de la route (moitié de l'écart aux pings voisins, élargie en virage à cette distance ; voisin
+// à plus de 5 m ignoré ; 0,25 m au moins). Plusieurs : le plus proche de la position du ping (`distM`). -1 : aucun.
+// Cap inconnu : direction de la route sur ± 5 m (au moins 2 m entre les extrémités, sinon ping ignoré).
+long long EchoSwathPosition(const std::vector<EchoRoutePoint>& route, double lat, double lon, double& distM);
 
 }  // namespace bathycore::sonar

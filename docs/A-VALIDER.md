@@ -3268,3 +3268,29 @@ Matériel : aucun. Textes nouveaux : seulement en a 2 (traduits en anglais et en
 
 **Réponse de l'auteur (2026-12-18) à Q66** : oui aux recommandations — a 1 (pings des sonars en direct cherchés
 aussi), b 1 (clic dans la fauchée d'un sonar latéral). Travail fait dans une autre session.
+
+## Q67 — 2026-12-18 — Q66 : un clic sur la mosaïque tombe sur une autre trace plus proche (§ 6.2, point 1)
+
+Contexte : Q66 appliquée (a 1, b 1), essayée à l'œil (port 10120, rejeu de T19d). Depuis la correction, toutes les
+demandes trouvent un ping (`opencpn.log` : « ping trouvé »), mais un clic sur l'image de l'Omniscan, loin de sa
+trace, renvoie souvent **un autre ping** : `hds.sl2` (levé T14f, trace à environ 10 m au nord de celle du direct,
+dans le rayon de 24 px ≈ 14 m à 1:2 500), l'autre branche du virage, ou le Ping 1D. La règle appliquée, « le plus
+proche du point l'emporte » (Q66 a 1), fait gagner toute trace dans le rayon contre la fauchée. Mesure (clics à
+20 m de chaque bord, 9 instants) : 8 sur 18 trouvent le ping de l'Omniscan visé ; 10 une autre trace
+(`hds.sl2` 5, Ping 1D 3, autre branche de l'Omniscan 2).
+
+Vu aussi : le curseur de `hds.sl2` « qui recule » quand on avance dans son échogramme suit le vrai trajet de ce levé
+simulé (280 m vers l'est, demi-tour, retour 19 m plus au sud) : pas un défaut.
+
+**Priorité entre la fauchée et le rayon :**
+  1. **Fauchée d'abord** : point sur l'image d'un sonar latéral ⇒ ce ping (plusieurs fauchées : le plus proche de sa
+     route) ; rayon seulement hors de toute fauchée. Un clic sur la trace de `hds.sl2` posée sur la mosaïque donne
+     l'Omniscan.
+  2. **Trace tout près d'abord, puis fauchée, puis rayon** : un ping à moins d'un tiers du rayon (8 px) l'emporte ;
+     sinon la fauchée qui couvre le point ; sinon le plus proche dans le rayon. Viser une trace reste possible.
+  3. Comme aujourd'hui : le plus proche du point.
+  Recommandation : 2 (on clique sur l'image pour la fauchée, sur le trait pour une trace).
+
+Matériel : aucun. Textes : aucun.
+
+**Réponse de l'auteur (2026-12-18) à Q67** : 2 (trace à moins d'un tiers du rayon, puis fauchée, puis rayon).

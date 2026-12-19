@@ -21,7 +21,9 @@
 //  - mosaïque en direct de l'Omniscan : pings avec navigation donnés à LiveSideScan (bras de levier = décalage du
 //    transducteur réglé pour la connexion), produit `mosaic` envoyé comme celui de T19b (LiveMosaicSender : étirement
 //    figé après 300 pings, au plus un envoi par seconde, `final` à la fin de l'enregistrement) ; identifiant stable
-//    tiré de la session et de la connexion. Pings sans navigation : dans l'échogramme seulement.
+//    tiré de la session et de la connexion. Pings sans navigation : dans l'échogramme seulement ;
+//  - route de chaque connexion (A-VALIDER Q66) : position (et fauchée de l'Omniscan) des pings gardés avec navigation,
+//    tenue à jour au fil des pings ; « ping le plus proche » de la carte (T16).
 // Rien n'est écrit sur disque (le brut garde les trames) ; une seule implémentation du calcul (libs/sonar).
 #pragma once
 
@@ -64,6 +66,15 @@ struct OpenSonarSource {
   long long sends = 0;     // envois de la mosaïque
 };
 
+// Ping d'une connexion trouvé près d'un point de la carte (T16, A-VALIDER Q66)
+struct OpenSonarHit {
+  std::string connection;
+  uint8_t chan = 0;      // voie (code C2)
+  int64_t tUs = 0;       // heure du ping (µs UTC)
+  double distM = 0;      // distance du point au ping
+  bool swath = false;    // point dans la fauchée du ping (sonar latéral), sinon près de la route
+};
+
 class OpenSonar {
  public:
   // `clock` : heure de la recette (monotone en direct, heure rejouée en rejeu) ; `sink` : envoi des tuiles hors verrou
@@ -88,6 +99,10 @@ class OpenSonar {
   // Ordonnées des pings de la voie entre t0 et t1 (µs UTC, T19j) ; false si aucun
   bool range(const std::string& connection, uint8_t chan, int64_t t0Us, int64_t t1Us, double& topM,
              double& bottomM) const;
+  // Pings de chaque connexion près de (lat, lon) (A-VALIDER Q66 a 1, b 1) : le plus proche de la route des pings gardés
+  // (position du ping, celle du curseur) à moins de `maxM` m, et le ping dont la fauchée latérale couvre le point
+  // (toute distance, `swath`) ; zéro, un ou deux par connexion (le choix entre eux : EchogramService::cursorAt)
+  std::vector<OpenSonarHit> nearestAt(double lat, double lon, double maxM) const;
   std::string error() const;  // envoi de la mosaïque refusé
   std::string session() const;  // session du service (start)
 
