@@ -3327,3 +3327,8 @@ aberrants « surface » à moins de 1,5 m). Ce qui est jugé aujourd'hui : `e2` 
   Recommandation : 1.
 
 Matériel : aucun. Textes : aucun.
+
+**Réponse de l'auteur (2026-12-21) à Q68** : oui aux recommandations — a 1 (HS-3 : portée manuelle `range_m` du
+Ping 1D dans HydroSim, l'échelle automatique restant le défaut), b 1 (accent dans le nom d'un set corrigé dans
+HydroSim). Changements faits par l'auteur dans une session à part sur HydroSim ; ensuite, ici : `range_m` = 35 m dans
+`tools/make_t19d_data.py`, données de T19d refaites, valeur de `e2` jugée dans `hydrobridge_open_sonar`.

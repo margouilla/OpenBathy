@@ -713,6 +713,22 @@ int CheckMosaic(const std::vector<c2::TileBatch>& got, const std::string& produc
 }
 
 // ---------------------------------------------------------------- 3. échogramme en direct
+// Ping 1D : tous les pings dans l'échogramme, pings sans fond compris (A-VALIDER Q60 g). À appeler après l'arrêt de
+// l'enregistrement : avant, les derniers pings attendent encore leur navigation (le tout dernier, jusqu'à l'arrêt)
+int CheckPingCount(const std::vector<service::OpenSonarSource>& srcs, const Csv& depth) {
+  size_t n = 0;
+  for (size_t r = 0; r < depth.rows.size(); ++r) n += depth.str(r, "device") == "ping1d";
+  for (const auto& s : srcs)
+    if (!s.omniscan) {
+      std::printf("Pings du Ping 1D dans l'échogramme après l'arrêt : %llu (%zu dans la vérité)\n",
+                  (unsigned long long)s.pings, n);
+      CHECK(s.pings == n);
+      return 0;
+    }
+  CHECK(!"Ping 1D absent");
+  return 1;
+}
+
 int CheckEchogram(service::Service& svc, const Csv& depth) {
   const std::shared_ptr<service::OpenSonar> os = svc.openSonar();
   CHECK(os);
@@ -727,12 +743,6 @@ int CheckEchogram(service::Service& svc, const Csv& depth) {
                 s.productId.empty() ? "" : " ; mosaïque en direct");
     CHECK(s.channels[0].chan == (s.omniscan ? 5 : 0));
     CHECK(s.omniscan == !s.productId.empty());
-    // Ping 1D : tous les pings dans l'échogramme, pings sans fond compris (A-VALIDER Q60 g)
-    if (!s.omniscan) {
-      size_t n = 0;
-      for (size_t r = 0; r < depth.rows.size(); ++r) n += depth.str(r, "device") == "ping1d";
-      CHECK(s.pings + 10 >= n);
-    }
   }
   service::EchogramService echo(nullptr);
   echo.setLive([&svc] { return svc.openSonar(); });
@@ -1223,6 +1233,7 @@ int TestCross(const fs::path& base, const fs::path& crossDir, int nmeaPort) {
   CHECK(os);
   svc.stopRecording();  // mosaïque finie : dernier envoi `final`
   live.sources = os->sources();
+  if (r == 0) r = CheckPingCount(live.sources, T.depth);
   CHECK(WaitFor([&] { return col.finalCount() >= 1; }, 20000));
   std::this_thread::sleep_for(std::chrono::milliseconds(500));
   col.finish();
@@ -1324,7 +1335,10 @@ int Run(const std::vector<std::string>& args) {
               std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
   const std::string productId = service::OpenSonarProductId(svc.session(), "omniscan");
   int r = CheckEchogram(svc, depth);
+  const auto os = svc.openSonar();
+  CHECK(os);
   svc.stopRecording();  // mosaïque finie : dernier envoi `final`
+  if (r == 0) r = CheckPingCount(os->sources(), depth);
   CHECK(WaitFor([&] { return col.finalCount() >= 1; }, 20000));
   // sondes : toutes reçues (dernier lot fermé à la fin de l'enregistrement)
   std::this_thread::sleep_for(std::chrono::milliseconds(500));
