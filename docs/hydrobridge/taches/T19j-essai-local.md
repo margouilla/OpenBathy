@@ -30,7 +30,7 @@ Attendu : « Tous les essais de l'échogramme réussis ».
 
 ## 1. Lancer (deux fenêtres PowerShell)
 
-Fenêtre 1 — le levé simulé (attend HydroBridge, puis 2 min 35 s de flux) :
+Fenêtre 1 — le levé simulé (attend HydroBridge, puis 8 min 10 s de flux, données refaites le 2026-12-19) :
 
 ```powershell
 python -I -B tools\rejoue_t19d.py --nmea 10115
@@ -57,7 +57,7 @@ Pour recommencer le direct : arrêter HydroBridge (Ctrl+C), relancer `rejoue_t19
 
 **Axe du temps commun** (Q62 c)
 4. Les bandes de tous les journaux cochés suivent le même glisser, la même molette, ◀ ▶, « Tout ».
-5. `hds.sl2` (10:00:00 → 10:03:24 UTC) et le direct (à partir de 10:02:40 UTC) : en reculant vers 10:03:00, les trois
+5. `hds.sl2` (10:00:00 → 10:03:24 UTC) et le direct (à partir de 10:03:10 UTC depuis le 2026-12-19) : en reculant vers 10:03:15, les trois
    bandes montrent la même heure ; au-delà de 10:03:24 la bande de `hds.sl2` est vide. **Deux levés simulés
    différents** partis du même point : `hds.sl2` = T14f (2 lignes de 280 m à 20 m, vers l'est puis retour à
    y = −20 m), le direct = T19d (4 lignes de 400 m à 30 m ; le rejeu commence sur la ligne y = −30 m vers l'ouest) ;

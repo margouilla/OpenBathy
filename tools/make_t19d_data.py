@@ -18,13 +18,21 @@
 sets/essai_ping_cibles.json (HS-1) est lu, copié et réduit en mémoire ; chaque écriture d'une sortie est horodatée par
 une enveloppe posée sur `Engine._write` dans ce processus seulement (comme la table PACKET de make_t14d_data.py).
 
-Réduction (tout le reste du set est gardé : fond, cibles, trajectoire, navire, graine, Ping 1D à 10 pings/s, 200 points) :
+Réglages du set (A-VALIDER Q60 g ; tout le reste est gardé : fond, cibles, lignes du levé, navire, graine, Ping 1D à
+10 pings/s, 200 points) :
   - sorties réseau remplacées par des fichiers (rien ne part sur le réseau) ;
-  - Omniscan : OMNI_POINTS points par bord au lieu de 1 000 (taille des données ; portée 40 m, 5 pings/s) ;
+  - vitesse SPEED_KN nœuds au lieu de 6 (vitesse d'un levé au sonar latéral) et Omniscan à OMNI_RATE_HZ pings/s au
+    lieu de 5 (permis à 40 m de portée : aller-retour 53 ms) : quatre fois plus d'échos par passage sur une cible,
+    pour que roche_B (2,5 m) et bloc_C (1 m) donnent une tache jugeable sur la mosaïque ;
+  - Omniscan : OMNI_POINTS points par bord au lieu de 1 000 (taille des données ; portée 40 m) ;
+  - Ping 1D : aération du set (`faults.aeration` de HydroSim, sondes perdues seulement) : pings « sans fond »
+    (distance 0, confiance 0, portée maximale de l'appareil), par rafales quand le pilonnement est vif ;
   - HS75 : GGA et HDT à NAV_HZ Hz (au lieu de 10) ; vérité de navigation à TRUTH_NAV_HZ Hz ;
   - fenêtre gardée : WIN_START à WIN_END s du levé, plus les trames de démarrage de chaque sortie (annonce
-    « HydroSim SIMULATED DATA », version, type d'appareil ; $PHBSIM) ; dans la fenêtre : roche_B vue vers l'ouest
-    (≈ 168 s), bloc_C (≈ 201 s), épave_A à bâbord (≈ 224 s) puis survolée par les deux sonars (≈ 308 s).
+    « HydroSim SIMULATED DATA », version, type d'appareil ; $PHBSIM) ; dans la fenêtre : roche_B (≈ 196 et 337 s),
+    bloc_C (≈ 402 et 672 s), épave_A (≈ 447 s, puis survolée par les deux sonars ≈ 620 s).
+Le 2ᵉ écho (e2, au double de la profondeur) reste hors de portée : l'échelle du Ping 1D de HydroSim est toujours
+automatique (1,4 × profondeur arrondie aux 10 pieds supérieurs) ; il faut un mode manuel dans HydroSim (A-VALIDER).
 
 Écrit dans tests/libs/data/sonar/t19d (données SIMULÉES) :
   simule_ping1d_t19d.bin       octets émis par le Ping 1D (protocole Ping), dans l'ordre
@@ -59,10 +67,16 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 DATA = os.path.join(ROOT, "tests", "libs", "data", "sonar", "t19d")
 SESSION = "T19D"
-WIN_START = 160.0
-WIN_END = 315.0
+WIN_START = 190.0
+WIN_END = 680.0
 DURATION = WIN_END + 1.0
 OMNI_POINTS = 400
+OMNI_RATE_HZ = 10.0
+SPEED_KN = 3.0
+# aération du Ping 1D (HydroSim, Faults.aeration) : rafales de 0,5 à 2 s de sondes perdues ; probabilité qu'une
+# rafale commence à un ping = gain × (|vitesse de pilonnement| − seuil) ; pilonnement du set : ±0,25 m en 5,8 s
+AERATION = {"enabled": True, "gain": 0.04, "heave_rate_mps": 0.15, "hs_gain": 0.0, "burst_s": [0.5, 2.0],
+            "deep_fraction": 0.0}
 NAV_HZ = 5.0
 TRUTH_NAV_HZ = 5.0
 FILES = {"ping1d_udp": "simule_ping1d_t19d.bin", "omniscan_tcp": "simule_omniscan450_t19d.bin",
@@ -75,17 +89,22 @@ def reduced_set(hydrosim: str) -> dict:
     d["name"] = "Essai T19d"
     d["description"] = (
         "OpenBathy T19d (sonars ouverts en direct) : copie réduite du set essai_ping_cibles.json de HydroSim (HS-1) ; "
-        "Omniscan {} points par bord ; GGA et HDT à {:.0f} Hz ; sorties réseau remplacées par des fichiers, fenêtre "
-        "de {:.0f} à {:.0f} s gardée (tools/make_t19d_data.py). Données SIMULÉES.".format(
-            OMNI_POINTS, NAV_HZ, WIN_START, WIN_END))
+        "{:.0f} nœuds ; Omniscan {:.0f} pings/s, {} points par bord ; aération du Ping 1D (pings sans fond) ; GGA et "
+        "HDT à {:.0f} Hz ; sorties réseau remplacées par des fichiers, fenêtre de {:.0f} à {:.0f} s gardée "
+        "(tools/make_t19d_data.py). Données SIMULÉES.".format(
+            SPEED_KN, OMNI_RATE_HZ, OMNI_POINTS, NAV_HZ, WIN_START, WIN_END))
     d["simulation"]["truth_nav_rate_hz"] = TRUTH_NAV_HZ
+    d["trajectory"]["speed_kn"] = SPEED_KN
     for o in d["outputs"]:
         o.pop("record_file", None)
         o["transport"] = {"type": "file", "path": FILES[o["id"]]}
     for dev in d["devices"]:
+        if dev["id"] == "ping1d":
+            dev.setdefault("faults", {})["aeration"] = dict(AERATION)
         for c in dev.get("connections", []):
             if dev["id"] == "omniscan":
                 c["num_results"] = OMNI_POINTS
+                c["ping_rate_hz"] = OMNI_RATE_HZ
             if dev["id"] == "hs75":
                 for m in c.get("messages", []):
                     if m["code"] in ("GPGGA", "GPHDT"):
@@ -181,9 +200,12 @@ def readme(files: dict, version: str) -> bytes:
             SESSION),
         "- Fenêtre : {:.0f} à {:.0f} s du levé (heure simulée ; 0 s = 2026-11-26 10:00:00 UTC), plus les trames de "
         "démarrage de chaque sortie (t = 0).".format(WIN_START, WIN_END),
-        "- Ping 1D : 115 kHz, distance 1212 et profil 1300 (200 points), 10 pings/s, voie UDP 9090 de HydroSim.",
+        "- Navire à {:.0f} nœuds (lignes du set inchangées).".format(SPEED_KN),
+        "- Ping 1D : 115 kHz, distance 1212 et profil 1300 (200 points), 10 pings/s, voie UDP 9090 de HydroSim ; "
+        "aération du set (pings sans fond : distance 0, confiance 0). Échelle automatique de HydroSim (1,4 × "
+        "profondeur) : le 2ᵉ écho est hors de portée.",
         "- Omniscan 450 SS : os_ping_params 2197 et os_mono_profile 2198 (bâbord voie 0, tribord voie 1), portée "
-        "40 m, {} points par bord, 5 pings/s, voie TCP 51200.".format(OMNI_POINTS),
+        "40 m, {} points par bord, {:.0f} pings/s, voie TCP 51200.".format(OMNI_POINTS, OMNI_RATE_HZ),
         "- NMEA 0183 du HS75 : GGA et HDT à {:.0f} Hz, RMC et ZDA à 1 Hz, $PHBSIM.".format(NAV_HZ),
         "- `index_t19d.tsv` : heure de chaque écriture, pour rejouer les flux à leur rythme.",
         "- Vérité réduite à la fenêtre : `truth_nav` ({:.0f} Hz, ± 1 s), `truth_depth` (Ping 1D), "

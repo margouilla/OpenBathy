@@ -13,7 +13,8 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// test_open_sonar --data <tests/libs/data/sonar/t19d> --dir <d> [--vitesse <x>] [--garder]
+// test_open_sonar --data <tests/libs/data/sonar/t19d> --dir <d> [--vitesse <x>] [--direct <s>] [--garder]
+// test_open_sonar --croise <sortie de tools/croise_t19d.py> --dir <d> [--nmea <port>] [--garder]
 // Données SIMULÉES préparées dans le dépôt (tools/make_t19d_data.py : set essai_ping_cibles réduit de HydroSim, Ping 1D
 // en UDP, Omniscan 450 en TCP, NMEA 0183 du HS75 ; jamais DATAtest) et leur vérité.
 // 1. Brut fabriqué comme le direct l'écrit : écritures de `index_t19d.tsv` à leur heure (horloge monotone de
@@ -22,19 +23,25 @@
 //    l'Omniscan (bras de levier du set ramenés au point GNSS).
 // 2. Rejeu servi (×--vitesse, 10 par défaut) par le service : la recette « direct » 0.12 décode les pings des
 //    morceaux du brut (rejeu = direct). Client de libs/c2 :
-//    - sondes du Ping 1D : voie 0, 115 kHz, bi / e1 / e2 présents ; profondeur comparée à `truth_depth`
-//      (seabed_below_surface_m), position comparée à celle du transducteur, ping par ping ;
+//    - sondes du Ping 1D : voie 0, 115 kHz, bi et e1 présents ; profondeur comparée à `truth_depth`
+//      (seabed_below_surface_m), position comparée à celle du transducteur, ping par ping ; pings sans fond
+//      (distance 0) : ni sonde ni attribut ; e2 inconnu quand le 2e écho sort du profil, connu quand il y entre ;
 //    - mosaïque en direct de l'Omniscan (LiveSideScan) : tuiles reçues (dernière version), produit `final` à la fin de
-//      l'enregistrement ; cibles de `truth_sidescan` retrouvées sur la mosaïque comme T14d (tache brillante,
-//      médiane + 4 écarts-types robustes), comparées à la mosaïque des mêmes pings placés avec la navigation vraie
-//      (`truth_nav`) et à la position vraie des échos.
+//      l'enregistrement ; les trois cibles de `truth_sidescan` (épave, roche, bloc ; au moins 10 échos chacune)
+//      retrouvées sur la mosaïque comme T14d (tache brillante, médiane + 4 écarts-types robustes ; bloc par ses
+//      ombres), comparées à la mosaïque des mêmes pings placés avec la navigation vraie (`truth_nav`, étirement figé
+//      comme celui du service) et à la position vraie des échos.
 // 3. Échogramme en direct (service de la page) : journaux « live:<connexion> », voies (0 du Ping 1D, 5 de
 //    l'Omniscan), image PNG, curseur (profondeur, position du transducteur) ; journal inconnu refusé ; ping le plus
-//    proche d'un point de la carte parmi les sonars en direct, clic dans la fauchée de l'Omniscan (A-VALIDER Q66).
+//    proche d'un point de la carte parmi les sonars en direct, clic dans la fauchée de l'Omniscan (A-VALIDER Q66) ;
+//    pings sans fond comptés dans l'échogramme.
 // 4. Vrai direct (--direct <s>, 20 s par défaut, 0 : sauté) : les mêmes écritures envoyées au rythme du levé sur des
 //    connexions du service (NMEA et Ping 1D en UDP, Omniscan en TCP, HydroBridge client) ; sondes avec attributs,
 //    échogramme des deux sonars ; puis le brut de cette session rejoué (×10) : mêmes sondes (heure, position,
 //    profondeur, bi, e1, e2) et mêmes pings que le direct (rejeu = direct).
+// 5. Essai croisé (--croise <dossier>, en local, pas dans CTest) : vrais flux de HydroSim (tools/croise_t19d.py) reçus
+//    par le service pendant un enregistrement ; mêmes contrôles qu'en 2 et 3 contre la vérité de HydroSim, puis
+//    rejeu = direct (guide : docs/hydrobridge/taches/T19d-essai-croise.md).
 // Les fichiers sont effacés à la fin (gardés en cas d'échec ou avec --garder).
 
 #include "app/Config.h"
@@ -367,8 +374,9 @@ void Local(double lat0, double lon0, double lat, double lon, double& e, double& 
 }
 
 // Tache brillante dans un carré de ± `half` m autour de (lat, lon) : pixels au-dessus de médiane + 4 écarts-types
-// robustes (au plus 254), centre de gravité pondéré par l'excès
-Spot Locate(const std::vector<Px>& all, double lat, double lon, double half) {
+// robustes (au plus 254), centre de gravité pondéré par l'excès ; `shadow` : tache sombre (ombre portée), pixels
+// sous médiane − 2 écarts-types robustes (au moins 2), pondérés par le manque
+Spot Locate(const std::vector<Px>& all, double lat, double lon, double half, bool shadow = false) {
   struct P {
     double e, n;
     float v;
@@ -389,10 +397,10 @@ Spot Locate(const std::vector<Px>& all, double lat, double lon, double half) {
   std::nth_element(v.begin(), v.begin() + v.size() / 2, v.end());
   const double sig = 1.4826 * v[v.size() / 2];
   // niveaux 1 à 255 des tuiles (étirement figé) : une cible brillante sature, seuil ramené sous 255
-  const double th = std::min(med + 4 * sig, 254.0);
+  const double th = shadow ? std::max(med - 2 * sig, 2.0) : std::min(med + 4 * sig, 254.0);
   double sw = 0, se = 0, sn = 0;
   for (const auto& p : pts) {
-    const double w = p.v - th;
+    const double w = shadow ? th - p.v : p.v - th;
     if (w <= 0) continue;
     sw += w;
     se += w * p.e;
@@ -434,51 +442,115 @@ struct TruthNav {
   }
 };
 
-// Mosaïque de référence : pings de l'Omniscan décodés du fichier, placés avec la navigation vraie (heure de
-// l'écriture qui finit la trame), bras de levier du set par rapport au point de référence
-int ReferenceMosaic(const std::vector<Write>& idx, const std::string& omni, const TruthNav& nav,
-                    std::vector<Px>& out) {
+// Mosaïque de référence : pings de l'Omniscan décodés des octets émis, placés avec la navigation vraie à l'heure de
+// l'appareil (HydroSim : ms depuis le début du levé, `startUs`), bras de levier du set par rapport au point de
+// référence ; étirement figé comme celui du service (LiveMosaicSender : 2–98 % des pixels quand 300 pings sont
+// placés), qui fait les niveaux des tuiles
+int ReferenceMosaic(const std::string& omni, int64_t startUs, const TruthNav& nav, std::vector<Px>& out,
+                    sonar::SideScanInfo& stretch) {
   sonar::LiveSideScanOptions o;
   for (int k = 0; k < 3; ++k) o.lever[k] = kOmniLever[k];
   sonar::LiveSideScan L(o);
   sonar::PingStream ps;
-  double t = 0;
+  bool frozen = false;
   sonar::PingDecoder::Sinks sk;
   sk.side = [&](const sonar::PingSideScan& p) {
-    const int64_t tUs = (kStartNs / 1000) + static_cast<int64_t>(std::llround(t * 1e6));
+    const int64_t tUs = startUs + static_cast<int64_t>(p.timestampMs) * 1000;
     sonar::LivePing lp = p.ToLive(tUs);
     lp.navOk = nav.at(tUs, lp.nav);
     L.Push(lp);
+    if (!frozen && L.Stats().placed >= 300) L.Stretch(stretch), frozen = true;
   };
-  for (const Write& w : idx) {
-    if (w.output != "omniscan_tcp") continue;
-    t = w.t;
-    ps.Push(reinterpret_cast<const uint8_t*>(omni.data() + w.pos), size_t(w.size), sk);
-  }
+  ps.Push(reinterpret_cast<const uint8_t*>(omni.data()), omni.size(), sk);
   ps.Flush(sk);
   L.Finish();
-  CHECK(L.Stats().placed > 500);
+  CHECK(L.Stats().placed > 500 && frozen);
   L.Mosaic().forEach([&](double lon, double lat, float v) { out.push_back({lat, lon, v}); });
   std::printf("Mosaïque de référence (navigation vraie) : %lld pings placés, %zu pixels\n", L.Stats().placed,
               out.size());
   return 0;
 }
 
+// Vérité de HydroSim et pings tels qu'émis : données de T19d (tests/libs/data/sonar/t19d) ou dossier de résultats de
+// HydroSim d'un essai croisé (tools/croise_t19d.py)
+struct Truth {
+  Csv depth, side;
+  TruthNav nav;
+  std::vector<sonar::PingEcho> echoes;  // Ping 1D : un par ligne « ping1d » de truth_depth, dans l'ordre
+  std::vector<Px> ref;                  // mosaïque de référence (navigation vraie)
+  sonar::SideScanInfo stretch;          // son étirement figé
+};
+
+int LoadTruth(const fs::path& depthCsv, const fs::path& sideCsv, const fs::path& navCsv, const std::string& ping1d,
+              const std::string& omni, Truth& T) {
+  Csv navT;
+  CHECK(LoadCsv(depthCsv, T.depth));
+  CHECK(LoadCsv(sideCsv, T.side));
+  CHECK(LoadCsv(navCsv, navT));
+  CHECK(!T.depth.rows.empty());
+  // début du levé (t_sim = 0) : t_us − t_sim, à la seconde (HydroSim part d'une seconde entière dans les deux cas)
+  const int64_t startUs =
+      static_cast<int64_t>(std::llround((T.depth.num(0, "t_us") - T.depth.num(0, "t_sim") * 1e6) * 1e-6)) * 1000000;
+  {
+    sonar::PingDecoder::Sinks sk;
+    sk.echo = [&](const sonar::PingEcho& e) { T.echoes.push_back(e); };
+    sonar::PingStream ps;
+    ps.Push(reinterpret_cast<const uint8_t*>(ping1d.data()), ping1d.size(), sk);
+    ps.Flush(sk);
+  }
+  for (size_t r = 0; r < navT.rows.size(); ++r) {
+    T.nav.t.push_back(static_cast<int64_t>(navT.num(r, "t_us")));
+    T.nav.lat.push_back(navT.num(r, "lat"));
+    T.nav.lon.push_back(navT.num(r, "lon"));
+    T.nav.hdg.push_back(navT.num(r, "heading_deg"));
+    T.nav.roll.push_back(navT.num(r, "roll_deg"));
+    T.nav.pitch.push_back(navT.num(r, "pitch_deg"));
+  }
+  // contrôle de la convention des bras de levier : transducteur de l'Omniscan de la vérité retrouvé à partir de la
+  // navigation vraie et du bras de levier du set (point de référence)
+  {
+    double sum = 0;
+    int n = 0;
+    for (size_t r = 0; r < T.side.rows.size(); ++r) {
+      sonar::NavState s;
+      if (!T.nav.at(static_cast<int64_t>(T.side.num(r, "t_us")), s)) continue;
+      double dn = 0, de = 0;
+      sonar::LeverArmNE(kOmniLever, s.headingRad, s.rollRad, s.pitchRad, dn, de);
+      sum += Dist(T.side.num(r, "transducer_lat"), T.side.num(r, "transducer_lon"), s.lat + dn / kDegM,
+                  s.lon + de / (kDegM * std::cos(s.lat * kDeg)));
+      ++n;
+    }
+    std::printf("Bras de levier de l'Omniscan (navigation vraie) : écart moyen au transducteur vrai %.3f m (%d)\n",
+                sum / std::max(1, n), n);
+    CHECK(n > 50 && sum / n < 0.1);
+  }
+  return ReferenceMosaic(omni, startUs, T.nav, T.ref, T.stretch);
+}
+
 // ---------------------------------------------------------------- 2. sondes du Ping 1D
-int CheckSoundings(const std::vector<c2::LiveSounding>& got, const Csv& truth) {
+// `echoes` : pings du Ping 1D décodés du fichier, dans l'ordre des lignes « ping1d » de la vérité (un par ligne)
+int CheckSoundings(const std::vector<c2::LiveSounding>& got, const Csv& truth,
+                   const std::vector<sonar::PingEcho>& echoes) {
   CHECK(!got.empty());
   // vérité par heure (µs) : ping le plus proche à moins de 50 ms
   // (pings aberrants de la vérité, colonne `outlier` : appariés mais écartés des écarts)
   std::vector<std::pair<int64_t, size_t>> tt;
-  size_t outliers = 0;
+  std::map<size_t, size_t> echoOf;  // ligne de la vérité → ping décodé
+  size_t outliers = 0, noBottom = 0;
   for (size_t r = 0; r < truth.rows.size(); ++r)
     if (truth.str(r, "device") == "ping1d") {
+      echoOf[r] = tt.size();
       tt.push_back({static_cast<int64_t>(truth.num(r, "t_us")), r});
       outliers += !truth.str(r, "outlier").empty();
+      noBottom += truth.str(r, "measured_m").empty();
     }
+  CHECK(echoes.size() == tt.size());
   std::sort(tt.begin(), tt.end());
   std::vector<double> dz, dzm, dh, dt;
-  size_t attrs = 0, withE2 = 0, matched = 0, matchedOut = 0, early = 0;
+  size_t attrs = 0, withE2 = 0, matched = 0, matchedOut = 0, early = 0, onNoBottom = 0;
+  // e2 (A-VALIDER Q60 d 1) : connu quand la fenêtre du 2e écho (2 × fond + 0,30 m) est dans le profil, inconnu
+  // sinon ; jugé à 0,5 m près de ce bord (fond lu sur l'image ≈ distance de l'appareil)
+  size_t e2Out = 0, e2OutBad = 0, e2In = 0, e2InBad = 0;
   // premières secondes : sondes datées à l'heure du PC (+1,7 s dans l'essai) tant que l'horloge GNSS n'est pas
   // établie (règle de la recette depuis T08, A-VALIDER Q16) : écartées de l'appariement
   const int64_t firstOk = tt.empty() ? 0 : tt.front().first + 3000000;
@@ -502,6 +574,15 @@ int CheckSoundings(const std::vector<c2::LiveSounding>& got, const Csv& truth) {
     }
     if (best == SIZE_MAX || bd > 50000) continue;
     ++matched;
+    // ping sans fond (distance 0) : ni sonde ni attribut
+    if (truth.str(best, "measured_m").empty()) {
+      ++onNoBottom;
+      continue;
+    }
+    const sonar::PingEcho& e = echoes[echoOf[best]];
+    const double e2End = 2.0 * e.distanceM + 0.30;
+    if (e2End > e.lowerM + 0.5) ++e2Out, e2OutBad += std::isfinite(s.e2);
+    if (e2End < e.lowerM - 0.5) ++e2In, e2InBad += !std::isfinite(s.e2);
     if (!truth.str(best, "outlier").empty()) {
       ++matchedOut;
       continue;
@@ -531,7 +612,12 @@ int CheckSoundings(const std::vector<c2::LiveSounding>& got, const Csv& truth) {
   std::printf("  profondeur sous la surface − (measured_m + transducer_down_m) : moyenne %+.3f m, |écart| médian "
               "%.3f m, 95 %% %.3f m, max %.3f m\n", meanM, pct(adzm, 0.5), pct(adzm, 0.95), pct(adzm, 1.0));
   std::printf("  position − transducteur vrai : médiane %.2f m, 95 %% %.2f m\n", pct(dh, 0.5), pct(dh, 0.95));
-  CHECK(got.size() >= tt.size() * 9 / 10);
+  std::printf("  pings sans fond : %zu dans la vérité, %zu appariés à une sonde ; e2 : %zu pings au 2e écho hors de "
+              "portée (%zu avec e2), %zu dans la portée (%zu sans e2)\n", noBottom, onNoBottom, e2Out, e2OutBad, e2In,
+              e2InBad);
+  CHECK(noBottom >= 50 && onNoBottom == 0);
+  CHECK(got.size() + noBottom >= tt.size() * 95 / 100 && got.size() <= tt.size() - noBottom);
+  CHECK(e2Out > got.size() / 2 && e2OutBad == 0 && e2InBad == 0);
   CHECK(attrs == got.size());
   CHECK(early < 40 && matched + early >= got.size() * 95 / 100);
   // immersion fixe : le pilonnement (±0,25 m dans le set) n'est pas compensé ; mesure de l'appareil retrouvée
@@ -544,7 +630,7 @@ int CheckSoundings(const std::vector<c2::LiveSounding>& got, const Csv& truth) {
 
 // ---------------------------------------------------------------- 2. mosaïque en direct de l'Omniscan
 int CheckMosaic(const std::vector<c2::TileBatch>& got, const std::string& productId, const Csv& side,
-                std::vector<Px> ref, double lo, double hi) {
+                std::vector<Px> ref, double lo, double hi, bool replay = true) {
   // référence ramenée aux niveaux des tuiles par l'étirement du produit (MosaicToRaster)
   CHECK(hi > lo);
   for (Px& p : ref)
@@ -555,7 +641,7 @@ int CheckMosaic(const std::vector<c2::TileBatch>& got, const std::string& produc
   bool fin = false;
   for (const auto& b : got) {
     if (b.product != productId) continue;
-    CHECK(b.kind == "mosaic" && b.simulated && b.replay && !fin);
+    CHECK(b.kind == "mosaic" && b.simulated && b.replay == replay && !fin);
     CHECK(level < 0 || b.level == level);
     CHECK(b.seq == int64_t(batches) + 1);
     level = b.level;
@@ -600,25 +686,29 @@ int CheckMosaic(const std::vector<c2::TileBatch>& got, const std::string& produc
     T& x = kv.second;
     x.lat /= x.n;
     x.lon /= x.n;
-    const double half = kv.first == "epave_A" ? 15.0 : 8.0;
-    const Spot sl = Locate(live, x.lat, x.lon, half), sr = Locate(ref, x.lat, x.lon, half);
+    // carré de recherche à la taille de la cible ; bloc_C (cube de 1 m) : son écho est plus faible que le flanc
+    // éclairé du haut-fond voisin (15 m au nord), il est cherché par ses ombres (une par passage, de part et d'autre)
+    const bool epave = kv.first == "epave_A", shadow = kv.first == "bloc_C";
+    const double half = epave ? 8.0 : shadow ? 4.0 : 5.0;
+    const Spot sl = Locate(live, x.lat, x.lon, half, shadow), sr = Locate(ref, x.lat, x.lon, half, shadow);
     if (!sl.ok || !sr.ok) {
       std::printf("%-8s %6d | tache introuvable (%s)\n", kv.first.c_str(), x.n,
                   !sl.ok && !sr.ok ? "deux mosaïques" : !sl.ok ? "mosaïque en direct" : "référence");
-      CHECK(x.n < 10);  // bloc_C (2 pings), roche_B (4 pings) : tache trop petite pour être sûre
+      CHECK(x.n < 10);  // moins de 10 échos : tache trop petite pour être sûre
       continue;
     }
     const double lr = Dist(sr.lat, sr.lon, sl.lat, sl.lon), le = Dist(x.lat, x.lon, sl.lat, sl.lon),
                  re = Dist(x.lat, x.lon, sr.lat, sr.lon);
-    std::printf("%-8s %6d | %8.2f m                   | %8.2f m                   | %8.2f m\n", kv.first.c_str(), x.n,
-                lr, le, re);
+    std::printf("%-8s %6d | %8.2f m                   | %8.2f m                   | %8.2f m%s\n", kv.first.c_str(), x.n,
+                lr, le, re, shadow ? " (ombres)" : "");
     if (x.n >= 10) {
       CHECK(lr < 1.5);  // bruit du GNSS du set : 0,6 m (comme T14d)
       CHECK(le < re + 1.5);
       ++checked;
     }
   }
-  CHECK(checked >= 1);  // epave_A (78 échos des deux bords)
+  // les trois cibles jugées (A-VALIDER Q60 g : données refaites, au moins 10 échos par cible)
+  CHECK(checked == 3);
   return 0;
 }
 
@@ -637,6 +727,12 @@ int CheckEchogram(service::Service& svc, const Csv& depth) {
                 s.productId.empty() ? "" : " ; mosaïque en direct");
     CHECK(s.channels[0].chan == (s.omniscan ? 5 : 0));
     CHECK(s.omniscan == !s.productId.empty());
+    // Ping 1D : tous les pings dans l'échogramme, pings sans fond compris (A-VALIDER Q60 g)
+    if (!s.omniscan) {
+      size_t n = 0;
+      for (size_t r = 0; r < depth.rows.size(); ++r) n += depth.str(r, "device") == "ping1d";
+      CHECK(s.pings + 10 >= n);
+    }
   }
   service::EchogramService echo(nullptr);
   echo.setLive([&svc] { return svc.openSonar(); });
@@ -710,7 +806,7 @@ int CheckEchogram(service::Service& svc, const Csv& depth) {
       CHECK(Dist(tlat, tlon, cur.lat, cur.lon) < 2.5 && cur.chan == 0 && cur.fKHz == 115 && cur.ping == -1);
     } else {
       CHECK(cur.chan == 5 && std::fabs(cur.upperM + 40) < 1e-6 && std::fabs(cur.lowerM - 40) < 1e-6 &&
-            cur.samples == 800 && std::fabs(cur.fKHz - 450) < 1e-6);
+            cur.samples == int(ch["samples"].integer()) && std::fabs(cur.fKHz - 450) < 1e-6);
     }
     // ping le plus proche d'un point de la carte (T16, A-VALIDER Q66 a 1) : sonars en direct cherchés aussi, sans
     // journal relu ; sur la position même du ping du curseur : ce ping
@@ -887,9 +983,64 @@ int Finish(service::Service& svc, Collector& col, Served& out) {
   return 0;
 }
 
+// Rejeu (×10) du brut d'une session enregistrée en direct : mêmes sondes (heure, position, profondeur, bi, e1, e2) et
+// mêmes pings que le direct (rejeu = direct)
+int ReplayEqualsLive(const fs::path& base, const fs::path& sess, const std::string& name, Served& live) {
+  std::vector<std::string> raw;
+  std::string err;
+  CHECK(cli::FindSessionFiles(sess.u8string(), raw, err));
+  cli::RawSessionInfo s;
+  CHECK(cli::OpenRawSession(raw, s, err));
+  auto feed = std::make_shared<service::ReplayFeed>(cli::MakeReplayFeed(s, nullptr));
+  feed->speed = 10;
+  service::ServiceOptions ro;
+  ro.replay = feed;
+  ro.raw.hbVersion = "0.0.0-essai";
+  ro.raw.simulated = true;
+  ro.journalDir = (base / name).u8string();
+  fs::create_directories(ro.journalDir);
+  ro.recipe = s.recipe;
+  ro.forward.enabled = false;
+  ro.wsAddress = "127.0.0.1";
+  ro.wsPort = 0;
+  service::Service rsv;
+  CHECK(rsv.start(ro));
+  Collector rcol;
+  rcol.start(rsv.wsPort());
+  CHECK(WaitFor([&] { return rcol.cl.view().hasStatus; }, 10000));
+  CHECK(WaitFor([&] { return rsv.replayFinished(); }, 300000));
+  Served rep;
+  if (Finish(rsv, rcol, rep)) return 1;
+  rsv.stop();
+  CHECK(rep.sources.size() == 2 && rep.sources[0].pings == live.sources[0].pings &&
+        rep.sources[1].pings == live.sources[1].pings);
+  std::printf("Rejeu du brut du direct : %zu sondes (direct : %zu), pings %llu et %llu (direct : %llu et %llu)\n",
+              rep.soundings.size(), live.soundings.size(), (unsigned long long)rep.sources[0].pings,
+              (unsigned long long)rep.sources[1].pings, (unsigned long long)live.sources[0].pings,
+              (unsigned long long)live.sources[1].pings);
+  CHECK(rep.soundings.size() == live.soundings.size());
+  const auto key = [](const c2::LiveSounding& a, const c2::LiveSounding& b) { return a.t_us < b.t_us; };
+  std::sort(live.soundings.begin(), live.soundings.end(), key);
+  std::sort(rep.soundings.begin(), rep.soundings.end(), key);
+  for (size_t k = 0; k < live.soundings.size(); ++k) {
+    const c2::LiveSounding &a = live.soundings[k], &b = rep.soundings[k];
+    CHECK(a.t_us == b.t_us && a.lat == b.lat && a.lon == b.lon && a.z == b.z && a.flags == b.flags);
+    CHECK(a.bi == b.bi && a.e1 == b.e1 && (a.e2 == b.e2 || (std::isnan(a.e2) && std::isnan(b.e2))));
+  }
+  std::printf("Rejeu = direct : OK\n");
+  return 0;
+}
+
 int TestDirect(const fs::path& base, const std::vector<Write>& idx, const std::map<std::string, std::string>& files,
                double seconds) {
-  const double tEnd = 160.0 + seconds;
+  // début de la fenêtre des données : première écriture après les trames de démarrage (t = 0)
+  double tStart = 0;
+  for (const Write& w : idx)
+    if (w.t >= 1) {
+      tStart = w.t;
+      break;
+    }
+  const double tEnd = tStart + seconds;
   int portO = 0;
   Sock lo = Listener(portO);
   CHECK(lo != kNoSock);
@@ -946,7 +1097,7 @@ int TestDirect(const fs::path& base, const std::vector<Write>& idx, const std::m
   size_t sent = 0;
   for (const Write& w : idx) {
     if (w.t > tEnd) break;
-    const double at = w.t < 1 ? 0.0 : w.t - 160.0 + 0.5;
+    const double at = w.t < 1 ? 0.0 : w.t - tStart + 0.5;
     std::this_thread::sleep_until(w0 + std::chrono::microseconds(static_cast<int64_t>(at * 1e6)));
     const char* d = files.at(w.output).data() + w.pos;
     if (w.output == "omniscan_tcp") {
@@ -975,55 +1126,130 @@ int TestDirect(const fs::path& base, const std::vector<Write>& idx, const std::m
   for (const auto& x : live.soundings) CHECK(x.chan == 0 && x.fkhz == 115 && std::isfinite(x.bi) && x.simulated());
   CHECK(live.sources.size() == 2 && live.sources[0].pings == rc.pingEchoes && live.sources[1].pings == rc.pingSide);
 
-  // rejeu du brut de cette session : mêmes sondes
-  std::vector<std::string> raw;
-  std::string err;
-  CHECK(cli::FindSessionFiles(sess.u8string(), raw, err));
-  cli::RawSessionInfo s;
-  CHECK(cli::OpenRawSession(raw, s, err));
-  auto feed = std::make_shared<service::ReplayFeed>(cli::MakeReplayFeed(s, nullptr));
-  feed->speed = 10;
-  service::ServiceOptions ro;
-  ro.replay = feed;
-  ro.raw.hbVersion = "0.0.0-essai";
-  ro.raw.simulated = true;
-  ro.journalDir = (base / "direct_rejeu").u8string();
-  fs::create_directories(ro.journalDir);
-  ro.recipe = s.recipe;
-  ro.forward.enabled = false;
-  ro.wsAddress = "127.0.0.1";
-  ro.wsPort = 0;
-  service::Service rsv;
-  CHECK(rsv.start(ro));
-  Collector rcol;
-  rcol.start(rsv.wsPort());
-  CHECK(WaitFor([&] { return rcol.cl.view().hasStatus; }, 10000));
-  CHECK(WaitFor([&] { return rsv.replayFinished(); }, 300000));
-  Served rep;
-  if (Finish(rsv, rcol, rep)) return 1;
-  rsv.stop();
-  CHECK(rep.sources.size() == 2 && rep.sources[0].pings == live.sources[0].pings &&
-        rep.sources[1].pings == live.sources[1].pings);
-  std::printf("Rejeu du brut du direct : %zu sondes (direct : %zu), pings %llu et %llu (direct : %llu et %llu)\n",
-              rep.soundings.size(), live.soundings.size(), (unsigned long long)rep.sources[0].pings,
-              (unsigned long long)rep.sources[1].pings, (unsigned long long)live.sources[0].pings,
-              (unsigned long long)live.sources[1].pings);
-  CHECK(rep.soundings.size() == live.soundings.size());
-  const auto key = [](const c2::LiveSounding& a, const c2::LiveSounding& b) { return a.t_us < b.t_us; };
-  std::sort(live.soundings.begin(), live.soundings.end(), key);
-  std::sort(rep.soundings.begin(), rep.soundings.end(), key);
-  for (size_t k = 0; k < live.soundings.size(); ++k) {
-    const c2::LiveSounding &a = live.soundings[k], &b = rep.soundings[k];
-    CHECK(a.t_us == b.t_us && a.lat == b.lat && a.lon == b.lon && a.z == b.z && a.flags == b.flags);
-    CHECK(a.bi == b.bi && a.e1 == b.e1 && (a.e2 == b.e2 || (std::isnan(a.e2) && std::isnan(b.e2))));
+  return ReplayEqualsLive(base, sess, "direct_rejeu", live);
+}
+
+// ---------------------------------------------------------------- 5. essai croisé avec HydroSim (en local)
+// Le service reçoit les vrais flux de HydroSim pendant un enregistrement : NMEA 0183 en UDP `nmeaPort`, Ping 1D en
+// UDP 9090, Omniscan 450 en TCP 51200 (HydroBridge client du serveur de HydroSim). tools/croise_t19d.py attend la
+// connexion de l'Omniscan, diffuse le levé en temps réel puis écrit `<dossier>/FIN` (dossier de résultats de
+// HydroSim : vérité, octets émis). Sondes, attributs, mosaïque et échogramme en direct jugés comme en 2 et 3 ; puis
+// rejeu du brut = direct.
+int TestCross(const fs::path& base, const fs::path& crossDir, int nmeaPort) {
+  std::vector<io::ConnectionConfig> cfg(3);
+  cfg[0].name = "gnss";
+  cfg[0].kind = io::ConnectionKind::Udp;
+  cfg[0].format = io::ConnectionFormat::Nmea0183;
+  cfg[0].port = nmeaPort;
+  cfg[1].name = "ping1d";
+  cfg[1].kind = io::ConnectionKind::Udp;
+  cfg[1].format = io::ConnectionFormat::Ping1d;
+  cfg[1].port = 9090;
+  cfg[2].name = "omniscan";
+  cfg[2].kind = io::ConnectionKind::Tcp;
+  cfg[2].format = io::ConnectionFormat::Omniscan450;
+  cfg[2].port = 51200;
+  for (auto& c : cfg) {
+    c.address = "127.0.0.1";
+    c.retryNs = 300000000;
+    c.silenceNs = 60LL * 1000000000LL;
   }
-  std::printf("Rejeu = direct : OK\n");
-  return 0;
+  std::error_code ec;
+  fs::remove(crossDir / "FIN", ec);
+  const fs::path sess = base / "croise";
+  fs::create_directories(sess);
+  service::ServiceOptions so;
+  so.raw.dir = sess.u8string();
+  so.raw.hbVersion = "0.0.0-essai";
+  so.raw.simulated = true;
+  so.raw.hydrosimSession = "T19D-CROISE";
+  so.raw.registryJson = Registry();
+  so.connections = cfg;
+  so.recipe = DirectOptions();
+  so.forward.enabled = false;
+  so.wsAddress = "127.0.0.1";
+  so.wsPort = 0;
+  service::Service svc;
+  if (!svc.start(so)) std::printf("  %s\n", svc.error().c_str());
+  CHECK(svc.error().empty());
+  Collector col;
+  col.start(svc.wsPort());
+  CHECK(WaitFor([&] { return col.cl.view().hasStatus; }, 10000));
+  std::printf("Essai croisé : HydroBridge écoute NMEA UDP %d, Ping 1D UDP 9090 et se connecte à l'Omniscan TCP "
+              "127.0.0.1:51200 ; lancer tools/croise_t19d.py --sortie %s\n", nmeaPort, crossDir.u8string().c_str());
+  std::fflush(stdout);
+  // fin du levé : FIN écrit par l'outil (au plus 3 h)
+  const auto w0 = std::chrono::steady_clock::now();
+  auto shown = w0;
+  while (!fs::exists(crossDir / "FIN")) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    const auto now = std::chrono::steady_clock::now();
+    CHECK(now - w0 < std::chrono::hours(3));
+    if (now - shown >= std::chrono::seconds(60)) {
+      shown = now;
+      const process::RecipeCounters rc = svc.recipeCounters();
+      std::printf("  %4.0f s : %llu pings du Ping 1D (%llu sans fond), %llu pings de l'Omniscan, %zu sondes reçues\n",
+                  std::chrono::duration<double>(now - w0).count(), (unsigned long long)rc.pingEchoes,
+                  (unsigned long long)rc.pingNoBottom, (unsigned long long)rc.pingSide,
+                  static_cast<size_t>(col.cl.view().received));
+      std::fflush(stdout);
+    }
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds(1500));  // dernières attentes de navigation
+  std::string runDir;
+  CHECK(ReadAll(crossDir / "FIN", runDir));
+  while (!runDir.empty() && (runDir.back() == '\n' || runDir.back() == '\r')) runDir.pop_back();
+  const fs::path run = fs::u8path(runDir);
+  std::string ping1d, omni;
+  CHECK(ReadAll(run / "ping1d.bin", ping1d) && ReadAll(run / "omniscan450.bin", omni));
+  Truth T;
+  if (LoadTruth(run / "truth_depth.csv", run / "truth_sidescan.csv", run / "truth_nav.csv", ping1d, omni, T)) return 1;
+  const process::RecipeCounters rc = svc.recipeCounters();
+  std::printf("Direct reçu de HydroSim : %llu pings du Ping 1D (%llu avec attributs, %llu sans fond), %llu pings de "
+              "l'Omniscan, %llu oubliés\n", (unsigned long long)rc.pingEchoes, (unsigned long long)rc.pingAttributes,
+              (unsigned long long)rc.pingNoBottom, (unsigned long long)rc.pingSide,
+              (unsigned long long)rc.sonarDropped);
+  CHECK(rc.sonarDropped == 0);
+  for (const auto& c : svc.connections()) {
+    std::printf("  connexion %-8s : %llu octets, %llu messages, %llu sommes fausses, %llu octets perdus, %llu pertes\n",
+                c.name.c_str(), (unsigned long long)c.bytes, (unsigned long long)c.sentences,
+                (unsigned long long)c.badChecksum, (unsigned long long)c.discardedBytes, (unsigned long long)c.losses);
+    CHECK(c.bytes > 0 && c.badChecksum == 0 && c.discardedBytes == 0);
+  }
+  int r = CheckEchogram(svc, T.depth);
+  const std::string productId = service::OpenSonarProductId(svc.session(), "omniscan");
+  Served live;
+  const auto os = svc.openSonar();
+  CHECK(os);
+  svc.stopRecording();  // mosaïque finie : dernier envoi `final`
+  live.sources = os->sources();
+  CHECK(WaitFor([&] { return col.finalCount() >= 1; }, 20000));
+  std::this_thread::sleep_for(std::chrono::milliseconds(500));
+  col.finish();
+  col.cl.copyReceived(0, live.soundings);
+  const c2::ClientView v = col.cl.view();
+  col.cl.stop();
+  svc.stop();
+  CHECK(v.lost == 0 && v.refused == 0 && v.tilesLost == 0);
+  bool found = false;
+  for (const auto& p : v.status.products)
+    if (p.id == productId) {
+      found = true;
+      CHECK(p.hasStretch && p.isFinal && p.simulated && p.kind == "mosaic" && p.log == "omniscan" && p.chan == 5 &&
+            p.fkhz == 450);
+    }
+  CHECK(found);
+  if (r == 0) r = CheckSoundings(live.soundings, T.depth, T.echoes);
+  if (r == 0) r = CheckMosaic(col.got, productId, T.side, T.ref, T.stretch.lo, T.stretch.hi, false);
+  if (r == 0) r = ReplayEqualsLive(base, sess, "croise_rejeu", live);
+  if (r == 0) std::printf("Essai croisé avec HydroSim réussi\n");
+  return r;
 }
 
 int Run(const std::vector<std::string>& args) {
-  std::string dataDir, dir;
+  std::string dataDir, dir, crossDir;
   double speed = 0, direct = 20;
+  int nmeaPort = 10115;
   bool keep = false;
   for (const auto& a : args) keep = keep || a == "--garder";
   for (size_t i = 1; i + 1 < args.size(); ++i) {
@@ -1031,9 +1257,12 @@ int Run(const std::vector<std::string>& args) {
     else if (args[i] == "--dir") dir = args[i + 1];
     else if (args[i] == "--vitesse") speed = std::strtod(args[i + 1].c_str(), nullptr);
     else if (args[i] == "--direct") direct = std::strtod(args[i + 1].c_str(), nullptr);
+    else if (args[i] == "--croise") crossDir = args[i + 1];
+    else if (args[i] == "--nmea") nmeaPort = std::atoi(args[i + 1].c_str());
   }
-  if (dataDir.empty() || dir.empty()) {
-    std::printf("usage : test_open_sonar --data <t19d> --dir <d> [--vitesse <x>] [--garder]\n");
+  if ((dataDir.empty() && crossDir.empty()) || dir.empty()) {
+    std::printf("usage : test_open_sonar --data <t19d> --dir <d> [--vitesse <x>] [--direct <s>] [--garder]\n"
+                "        test_open_sonar --croise <sortie de croise_t19d.py> --dir <d> [--nmea <port>] [--garder]\n");
     return 2;
   }
   if (!(speed > 0)) speed = 10;
@@ -1042,6 +1271,13 @@ int Run(const std::vector<std::string>& args) {
   std::error_code ec;
   fs::remove_all(base, ec);
   fs::create_directories(base);
+  if (!crossDir.empty()) {
+    fs::create_directories(fs::u8path(crossDir));
+    const int r = TestCross(base, fs::u8path(crossDir), nmeaPort);
+    if (r == 0 && !keep) fs::remove_all(base, ec);
+    else std::printf("Gardés : %s\n", base.u8string().c_str());
+    return r;
+  }
 
   std::vector<Write> idx;
   std::map<std::string, std::string> files;
@@ -1049,39 +1285,11 @@ int Run(const std::vector<std::string>& args) {
   CHECK(ReadAll(data / "simule_nmea_t19d.nmea", files["nmea0183_udp"]));
   CHECK(ReadAll(data / "simule_ping1d_t19d.bin", files["ping1d_udp"]));
   CHECK(ReadAll(data / "simule_omniscan450_t19d.bin", files["omniscan_tcp"]));
-  Csv depth, side, navCsv;
-  CHECK(LoadCsv(data / "truth_depth_t19d.csv", depth));
-  CHECK(LoadCsv(data / "truth_sidescan_t19d.csv", side));
-  CHECK(LoadCsv(data / "truth_nav_t19d.csv", navCsv));
-  TruthNav nav;
-  for (size_t r = 0; r < navCsv.rows.size(); ++r) {
-    nav.t.push_back(static_cast<int64_t>(navCsv.num(r, "t_us")));
-    nav.lat.push_back(navCsv.num(r, "lat"));
-    nav.lon.push_back(navCsv.num(r, "lon"));
-    nav.hdg.push_back(navCsv.num(r, "heading_deg"));
-    nav.roll.push_back(navCsv.num(r, "roll_deg"));
-    nav.pitch.push_back(navCsv.num(r, "pitch_deg"));
-  }
-  // contrôle de la convention des bras de levier : transducteur de l'Omniscan de la vérité retrouvé à partir de la
-  // navigation vraie et du bras de levier du set (point de référence)
-  {
-    double sum = 0;
-    int n = 0;
-    for (size_t r = 0; r < side.rows.size(); ++r) {
-      sonar::NavState s;
-      if (!nav.at(static_cast<int64_t>(side.num(r, "t_us")), s)) continue;
-      double dn = 0, de = 0;
-      sonar::LeverArmNE(kOmniLever, s.headingRad, s.rollRad, s.pitchRad, dn, de);
-      sum += Dist(side.num(r, "transducer_lat"), side.num(r, "transducer_lon"), s.lat + dn / kDegM,
-                  s.lon + de / (kDegM * std::cos(s.lat * kDeg)));
-      ++n;
-    }
-    std::printf("Bras de levier de l'Omniscan (navigation vraie) : écart moyen au transducteur vrai %.3f m (%d)\n",
-                sum / std::max(1, n), n);
-    CHECK(n > 50 && sum / n < 0.1);
-  }
-  std::vector<Px> ref;
-  if (ReferenceMosaic(idx, files["omniscan_tcp"], nav, ref)) return 1;
+  Truth T;
+  if (LoadTruth(data / "truth_depth_t19d.csv", data / "truth_sidescan_t19d.csv", data / "truth_nav_t19d.csv",
+                files["ping1d_udp"], files["omniscan_tcp"], T))
+    return 1;
+  const Csv &depth = T.depth, &side = T.side;
 
   const fs::path sess = base / "session";
   std::vector<std::string> raw;
@@ -1128,18 +1336,15 @@ int Run(const std::vector<std::string>& args) {
   svc.stop();
   CHECK(v.lost == 0 && v.refused == 0 && v.tilesLost == 0);
   bool found = false;
-  double lo = 0, hi = 0;
   for (const auto& p : v.status.products)
     if (p.id == productId) {
       found = true;
-      lo = p.lo;
-      hi = p.hi;
-      CHECK(p.hasStretch);
+      CHECK(p.hasStretch);  // étirement d'affichage des niveaux (pas celui qui fait les niveaux des tuiles)
       CHECK(p.isFinal && p.simulated && p.kind == "mosaic" && p.log == "omniscan" && p.chan == 5 && p.fkhz == 450);
     }
   CHECK(found);
-  if (r == 0) r = CheckSoundings(sd, depth);
-  if (r == 0) r = CheckMosaic(col.got, productId, side, ref, lo, hi);
+  if (r == 0) r = CheckSoundings(sd, depth, T.echoes);
+  if (r == 0) r = CheckMosaic(col.got, productId, side, T.ref, T.stretch.lo, T.stretch.hi);
   if (r == 0 && direct > 0) r = TestDirect(base, idx, files, direct);
   if (r == 0) {
     if (!keep) fs::remove_all(base, ec);

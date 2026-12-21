@@ -32,6 +32,9 @@ wsl -d Debian   -- bash tools/essais-wsl.sh clang san    # Clang 19 avec ASan et
 wsl -d Debian   -- bash tools/essais-wsl.sh gcc -- -R test_core   # options de ctest après --
 ```
 
+Deux séries à la fois dans la **même** distribution (GCC et Clang) : donner à chacune son dossier temporaire
+(`TMPDIR`), car `bathyview_core` écrit dans `/tmp` sous des noms fixes et les deux séries se gênent.
+
 `tools/essais-wsl.sh` compile HydroBridge et BathyView (sans GDAL, comme la CI) dans `~/ob-deb<12|13>-<gcc|clang>[-san]`.
 Il compile dans le système de fichiers Linux, beaucoup plus rapide que `/mnt/d`. Il applique la règle de la CI
 (**0 avertissement hors `/_deps/`**, journal `build.log`), puis lance `ctest`. Le code de sortie est non nul en cas

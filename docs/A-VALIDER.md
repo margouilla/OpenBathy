@@ -3294,3 +3294,36 @@ simulé (280 m vers l'est, demi-tour, retour 19 m plus au sud) : pas un défaut.
 Matériel : aucun. Textes : aucun.
 
 **Réponse de l'auteur (2026-12-18) à Q67** : 2 (trace à moins d'un tiers du rayon, puis fauchée, puis rayon).
+
+## Q68 — 2026-12-19 — T19d, suite : le 2ᵉ écho du Ping 1D n'est pas atteignable avec HydroSim (demande HS-3) (§ 6.1)
+
+Contexte : données de T19d refaites avec HydroSim 0.9.15 (Q60 g 1, branche `t19d-suite`) : fenêtre de 190 à 680 s,
+navire à 3 nœuds et Omniscan à 10 pings/s (roche_B 26 échos, bloc_C 13, épave 323), aération du Ping 1D (193 pings
+sans fond sur 4 900). Roche, bloc et pings sans fond sont maintenant **jugés** dans `hydrobridge_open_sonar` et dans
+l'essai croisé. **`e2` ne l'est pas** : HydroSim n'a pas de réglage de portée pour le Ping 1D, son échelle est
+toujours automatique (`pingdev.py` : `auto_range_m`, 1,4 × profondeur arrondie aux 10 pieds supérieurs, plafonnée à
+`max_range_m`) ; le 2ᵉ écho (au double de la profondeur) n'entre dans le profil que par moins de 3 m d'eau environ.
+Dans les nouvelles données : 0 ping au 2ᵉ écho atteignable hors aberrants (les 12 qui l'atteignent sont des
+aberrants « surface » à moins de 1,5 m). Ce qui est jugé aujourd'hui : `e2` **inconnu** sur les 4 664 sondes dont le
+2ᵉ écho sort du profil (Q60 d 1). Rien n'a été inventé.
+
+**a) Demande HS-3 à HydroSim** (session à part, sur HydroSim) :
+  1. **Mode manuel du Ping 1D** : dans la connexion `ping` d'un appareil `ping1d`, `"range_m"` (et facultatif
+     `"scan_start_m"`, 0 par défaut) : échelle fixe du profil au lieu de l'échelle automatique, comme le mode manuel
+     de l'appareil réel (portée réglée par l'utilisateur dans Ping Viewer) ; `scan_start` / `scan_length` des
+     messages `distance` (1212) et `profile` (1300) portent ce réglage ; une distance au-delà de la portée : pas de
+     fond (distance 0, confiance 0) ; vérité inchangée. Puis `tools/make_t19d_data.py` règle `range_m` = 35 m (fond
+     de 11 à 17 m : 2ᵉ écho dans le profil) et l'essai juge `e2` : présent sur les pings où il est dans le profil, au-dessus
+     du niveau qui le précède (traîne du 1er écho).
+  2. Ne rien demander : `e2` jugé le jour où un appareil réel (ou un journal réel du Ping 1D) est disponible.
+  Recommandation : 1 (prérequis noté pour la reprise de l'essai de `e2` ; la portée automatique reste le défaut).
+
+**b) Défaut vu dans HydroSim** (pas un besoin d'OpenBathy) : un nom de set avec un accent (« Essai croisé T19d »)
+  arrête HydroSim à la première phrase `$PHBSIM` (`encoders/nmea0183.py`, `frame` : `encode("ascii")`,
+  `UnicodeEncodeError`). Contourné ici par un nom sans accent (`tools/croise_t19d.py`).
+  1. **Corriger dans HydroSim** : accents remplacés (ou retirés) dans `$PHBSIM`, ou refus du set par
+     `hydrosim check` avec un message clair.
+  2. Laisser tel quel.
+  Recommandation : 1.
+
+Matériel : aucun. Textes : aucun.

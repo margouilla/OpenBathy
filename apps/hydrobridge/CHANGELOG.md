@@ -2,6 +2,25 @@
 
 ## Non publié
 
+### 2026-12-19 — sonars ouverts en direct : données d'essai refaites, essai croisé avec HydroSim (T19d, A-VALIDER Q60 g)
+
+- Essais seulement, aucun changement du programme. Données SIMULÉES de T19d refaites avec HydroSim 0.9.15
+  (`tools/make_t19d_data.py`) : fenêtre de 190 à 680 s, navire à 3 nœuds, Omniscan à 10 pings/s, pings sans fond
+  du Ping 1D (aération du set). `hydrobridge_open_sonar` juge maintenant ce qui n'était qu'affiché : roche (26 échos)
+  et bloc (13 échos, par ses ombres) retrouvés sur la mosaïque en direct comme l'épave ; pings sans fond sans sonde
+  ni attribut mais dans l'échogramme ; `e2` inconnu quand le 2ᵉ écho sort du profil (sa valeur attend une portée
+  manuelle du Ping 1D dans HydroSim, A-VALIDER Q68). Mosaïque de référence de l'essai ramenée aux niveaux des tuiles
+  par l'étirement figé du service (et non celui de l'affichage).
+- Essai croisé, en local : `test_open_sonar --croise` reçoit les vrais flux de HydroSim (`tools/croise_t19d.py` :
+  Ping 1D en UDP 9090, Omniscan 450 en TCP 51200, NMEA en UDP) pendant un enregistrement et juge sondes, attributs,
+  échogramme et mosaïque en direct contre la vérité de HydroSim, puis rejeu = direct
+  (`docs/hydrobridge/taches/T19d-essai-croise.md`).
+
+*English* — Tests only, no program change. T19d SIMULATED test data regenerated with HydroSim 0.9.15: longer window,
+3 kn, Omniscan at 10 pings/s, Ping 1D no-bottom pings. `hydrobridge_open_sonar` now judges the rock and the block on
+the live mosaic, no-bottom pings and unknown `e2` beyond the profile. Local cross test against HydroSim's real
+network streams (`test_open_sonar --croise`, `tools/croise_t19d.py`).
+
 ### 2026-12-18 — « Échogramme : ping le plus proche » : sonars en direct et fauchée (A-VALIDER Q66)
 
 - L'entrée du clic droit de BathyView cherche aussi les **pings des sonars en direct** (Omniscan, Ping 1D) de
