@@ -2,6 +2,14 @@
 
 ## Non publié
 
+### 2026-12-21 — Ping 1D : 2ᵉ écho (`e2`) juste à grande portée (A-VALIDER Q68)
+
+- `e2` n'est plus nul à tort quand la portée du Ping 1D est grande (profil de 200 points). Les deux nouvelles bornes
+  sont enregistrées avec les réglages du traitement (`e2_lead_min_samples`, `e2_base_min_samples`).
+- `hydrobridge_open_sonar` et l'essai croisé jugent la valeur de `e2` contre le modèle de HydroSim et la dureté vraie.
+
+*English* — Ping 1D `e2` is no longer wrongly zero at long range; tests now judge its value against true hardness.
+
 ### 2026-12-19 — sonars ouverts en direct : données d'essai refaites, essai croisé avec HydroSim (T19d, A-VALIDER Q60 g)
 
 - Essais seulement, aucun changement du programme. Données SIMULÉES de T19d refaites avec HydroSim 0.9.15

@@ -193,6 +193,7 @@ void JsonSoundings(JsonWriter& w, const SoundingReport& r) {
   w.key("check").value("device_depth").key("pick_tol_m").value(o.pickTolM).key("pick_tol_frac").value(o.pickTolFrac);
   w.key("bi_window_m").value(o.biWindowM).key("e1_window_m").value(o.e1WindowM);
   w.key("e2_window_m").value(o.e2WindowM).key("e2_lead_m").value(o.e2LeadM).key("e2_base_m").value(o.e2BaseM);
+  w.key("e2_lead_min_samples").value(o.e2LeadMinSamples).key("e2_base_min_samples").value(o.e2BaseMinSamples);
   w.endObject();
   // normalisation (A-VALIDER Q46 d 1) : étape nommée ; valeurs brutes recalculables depuis le journal
   w.key("normalization").beginObject().key("step").value("depth_slope").key("enabled").value(o.normalize);

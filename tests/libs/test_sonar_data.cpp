@@ -189,9 +189,18 @@ int TestT19d(const std::string& dir) {
   CHECK(maxDiffMm <= 1);
   // pings sans fond : quelques pour cent, par rafales (Q60 g)
   CHECK(noBottom >= 50 && noBottom * 10 < static_cast<int>(echoes.size()));
-  // 2e écho hors de portée : échelle automatique de HydroSim (1,4 × profondeur), jamais le double de la distance
+  // portée manuelle de 35 m (A-VALIDER Q68) : 2e écho dans le profil, sauf aux plus grandes profondeurs
   int reachE2 = 0;
-  for (const auto& e : echoes) reachE2 += !std::isnan(e.distanceM) && e.lowerM >= 2.0 * e.distanceM;
+  for (const auto& e : echoes) {
+    CHECK(e.upperM == 0.0 && std::fabs(e.lowerM - 35.0) < 1e-6);
+    reachE2 += !std::isnan(e.distanceM) && e.lowerM >= 2.0 * e.distanceM + 0.3;
+  }
+  CHECK(reachE2 * 10 > static_cast<int>(echoes.size()) * 9);
+  Table bottom;  // dureté vraie : une ligne par ping
+  CHECK(ReadCsv(dir + "/truth_bottom_t19d.csv", bottom) && bottom.size() == depth.size());
+  for (size_t k = 0; k < bottom.size(); ++k)
+    CHECK(bottom[k].at("t_us") == depth[k].at("t_us") && Num(bottom[k], "hardness") >= 0 &&
+          Num(bottom[k], "hardness") <= 1);
   // passage sur l'épave : fond vrai remonté de plus de 2 m sous le Ping 1D
   double minBed = 1e9, before = 0;
   for (const auto& r : depth) {

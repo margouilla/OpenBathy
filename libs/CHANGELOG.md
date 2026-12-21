@@ -2,6 +2,17 @@
 
 ## Non publié
 
+### 2026-12-21 — `sonar` : `e2` juste sur un profil grossier (A-VALIDER Q68)
+
+- `PingBottom` : les fenêtres du 2ᵉ écho ne sont plus plus fines que les échantillons (`e2LeadMinSamples` 1,
+  `e2BaseMinSamples` 3). Avec les 200 points du Ping 1D sur 35 m (17,5 cm par échantillon), le niveau de base tombait
+  sur le début du 2ᵉ écho : `e2` nul sur 23 % des pings de l'essai, 0,2 % maintenant. Inchangé sous 5 cm par
+  échantillon (ouverture) et 8,3 cm (base) : journaux de sondeurs.
+- Données de T19d refaites avec HydroSim 0.9.16 (portée du Ping 1D 35 m) ; dureté vraie du fond ajoutée.
+
+*English* — `PingBottom`: second-echo windows are never finer than the samples; `e2` was zero for 23 % of Ping 1D
+pings at 35 m range (0.2 % now). T19d test data regenerated with a 35 m Ping 1D range and true bottom hardness.
+
 ### 2026-12-19 — `sonar` : données d'essai de T19d refaites (A-VALIDER Q60 g)
 
 - Essais seulement. `sonar_data_t19d` contrôle les données refaites (fenêtre de 190 à 680 s, Omniscan à 10 pings/s,

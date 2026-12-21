@@ -13,9 +13,9 @@
 # GNU General Public License for more details.
 #
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Essai croisé de T19d (A-VALIDER Q60 g) : HydroSim (0.9.5 ou plus, non modifié : son moteur est importé) diffuse en
+"""Essai croisé de T19d (A-VALIDER Q60 g) : HydroSim (0.9.16 ou plus, non modifié : son moteur est importé) diffuse en
 temps réel, sur le réseau local, les flux du set sets/essai_ping_cibles.json avec les réglages des données de T19d
-(tools/make_t19d_data.py : SPEED_KN, OMNI_RATE_HZ, aération du Ping 1D) :
+(tools/make_t19d_data.py : SPEED_KN, OMNI_RATE_HZ, portée et aération du Ping 1D) :
   NMEA 0183 du HS75 en UDP (--nmea, 10115 par défaut : 10110 est souvent pris par OpenCPN),
   Ping 1D en UDP 9090, Omniscan 450 SS en serveur TCP 51200 (HydroBridge s'y connecte),
   sans autre réduction (Omniscan 1 000 points par bord, GGA et HDT à 10 Hz).
@@ -66,6 +66,8 @@ def network_set(hydrosim: str, nmea_port: int) -> dict:
         if dev["id"] == "ping1d":
             dev.setdefault("faults", {})["aeration"] = dict(t19d.AERATION)
         for c in dev.get("connections", []):
+            if dev["id"] == "ping1d":
+                c["range_m"] = t19d.PING1D_RANGE_M
             if dev["id"] == "omniscan":
                 c["ping_rate_hz"] = t19d.OMNI_RATE_HZ
     return d
@@ -105,6 +107,7 @@ def main() -> int:
     start = datetime.now(timezone.utc).replace(microsecond=0)
     eng = Engine(data, out_dir=out, start_utc=start)
     eng.session = SESSION
+    hardness = t19d.record_hardness()
     srv = server_socket(eng, "omniscan_tcp")
     print("HydroSim {} — SIMULATION : attente de HydroBridge sur TCP 127.0.0.1:51200 (Omniscan 450)…".format(
         hs_version), flush=True)
@@ -123,6 +126,10 @@ def main() -> int:
             print("  levé en cours…", flush=True)
 
     eng.run(duration_s=a.duree, fast=False, status_cb=status, status_period_s=1.0)
+    with open(os.path.join(eng.run_dir, "truth_depth.csv"), encoding="utf-8", newline="") as fh:
+        bottom = t19d.bottom_csv(fh.read(), hardness)
+    with open(os.path.join(eng.run_dir, "truth_bottom.csv"), "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(bottom)
     with open(fin, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(eng.run_dir + "\n")
     print("fin du levé simulé ; vérité dans {}".format(eng.run_dir), flush=True)

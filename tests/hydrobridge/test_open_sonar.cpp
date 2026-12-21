@@ -68,6 +68,7 @@
 #include "bathycore/util/Text.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -475,16 +476,20 @@ int ReferenceMosaic(const std::string& omni, int64_t startUs, const TruthNav& na
 // HydroSim d'un essai croisé (tools/croise_t19d.py)
 struct Truth {
   Csv depth, side;
+  std::vector<double> hard;             // dureté vraie du fond, un par ping du Ping 1D (truth_bottom)
   TruthNav nav;
   std::vector<sonar::PingEcho> echoes;  // Ping 1D : un par ligne « ping1d » de truth_depth, dans l'ordre
   std::vector<Px> ref;                  // mosaïque de référence (navigation vraie)
   sonar::SideScanInfo stretch;          // son étirement figé
 };
 
-int LoadTruth(const fs::path& depthCsv, const fs::path& sideCsv, const fs::path& navCsv, const std::string& ping1d,
+int LoadTruth(const fs::path& depthCsv, const fs::path& bottomCsv, const fs::path& sideCsv, const fs::path& navCsv, const std::string& ping1d,
               const std::string& omni, Truth& T) {
   Csv navT;
   CHECK(LoadCsv(depthCsv, T.depth));
+  Csv bottom;
+  CHECK(LoadCsv(bottomCsv, bottom));
+  for (size_t r = 0; r < bottom.rows.size(); ++r) T.hard.push_back(bottom.num(r, "hardness"));
   CHECK(LoadCsv(sideCsv, T.side));
   CHECK(LoadCsv(navCsv, navT));
   CHECK(!T.depth.rows.empty());
@@ -530,7 +535,7 @@ int LoadTruth(const fs::path& depthCsv, const fs::path& sideCsv, const fs::path&
 // ---------------------------------------------------------------- 2. sondes du Ping 1D
 // `echoes` : pings du Ping 1D décodés du fichier, dans l'ordre des lignes « ping1d » de la vérité (un par ligne)
 int CheckSoundings(const std::vector<c2::LiveSounding>& got, const Csv& truth,
-                   const std::vector<sonar::PingEcho>& echoes) {
+                   const std::vector<sonar::PingEcho>& echoes, const std::vector<double>& hard) {
   CHECK(!got.empty());
   // vérité par heure (µs) : ping le plus proche à moins de 50 ms
   // (pings aberrants de la vérité, colonne `outlier` : appariés mais écartés des écarts)
@@ -544,13 +549,15 @@ int CheckSoundings(const std::vector<c2::LiveSounding>& got, const Csv& truth,
       outliers += !truth.str(r, "outlier").empty();
       noBottom += truth.str(r, "measured_m").empty();
     }
-  CHECK(echoes.size() == tt.size());
+  CHECK(echoes.size() == tt.size() && hard.size() == tt.size());
   std::sort(tt.begin(), tt.end());
   std::vector<double> dz, dzm, dh, dt;
   size_t attrs = 0, withE2 = 0, matched = 0, matchedOut = 0, early = 0, onNoBottom = 0;
   // e2 (A-VALIDER Q60 d 1) : connu quand la fenêtre du 2e écho (2 × fond + 0,30 m) est dans le profil, inconnu
   // sinon ; jugé à 0,5 m près de ce bord (fond lu sur l'image ≈ distance de l'appareil)
   size_t e2Out = 0, e2OutBad = 0, e2In = 0, e2InBad = 0;
+  std::vector<std::array<double, 3>> e2v;  // dureté vraie, e2 reçu (dB), e2 du modèle de HydroSim (dB)
+  size_t e2Zero = 0, noAttr = 0, noAttrBad = 0;
   // premières secondes : sondes datées à l'heure du PC (+1,7 s dans l'essai) tant que l'horloge GNSS n'est pas
   // établie (règle de la recette depuis T08, A-VALIDER Q16) : écartées de l'appariement
   const int64_t firstOk = tt.empty() ? 0 : tt.front().first + 3000000;
@@ -580,12 +587,27 @@ int CheckSoundings(const std::vector<c2::LiveSounding>& got, const Csv& truth,
       continue;
     }
     const sonar::PingEcho& e = echoes[echoOf[best]];
+    if (!std::isfinite(s.bi)) {
+      ++noAttr;
+      std::printf("  sonde sans attribut : distance %.2f m (vérité : « %s »)\n", e.distanceM,
+                  truth.str(best, "outlier").c_str());
+      noAttrBad += truth.str(best, "outlier").empty();
+      continue;
+    }
     const double e2End = 2.0 * e.distanceM + 0.30;
     if (e2End > e.lowerM + 0.5) ++e2Out, e2OutBad += std::isfinite(s.e2);
     if (e2End < e.lowerM - 0.5) ++e2In, e2InBad += !std::isfinite(s.e2);
     if (!truth.str(best, "outlier").empty()) {
       ++matchedOut;
       continue;
+    }
+    if (std::isfinite(s.e2)) {
+      // amplitude moyenne du 2e écho de HydroSim (encoders/sl2.py) sur les 0,30 m qui suivent 2 × fond, sans bruit
+      const double h = hard[echoOf[best]];
+      const double decay = 1.5 * (0.25 + 1.2 * (1 - h)) * std::pow(200.0 / 115.0, 0.3);
+      const double a2 = 0.22 * (0.55 + 0.4 * h) * decay / 0.30 * (1 - std::exp(-0.30 / decay));
+      if (s.e2 < 1e-6f) ++e2Zero;  // plancher : 2e écho perdu
+      e2v.push_back({h, 10 * std::log10(double(s.e2)), 20 * std::log10(a2)});
     }
     dz.push_back(double(s.z) - truth.num(best, "seabed_below_surface_m"));
     // même mesure que l'appareil : distance mesurée + immersion vraie du transducteur (pilonnement compris)
@@ -617,8 +639,29 @@ int CheckSoundings(const std::vector<c2::LiveSounding>& got, const Csv& truth,
               e2InBad);
   CHECK(noBottom >= 50 && onNoBottom == 0);
   CHECK(got.size() + noBottom >= tt.size() * 95 / 100 && got.size() <= tt.size() - noBottom);
-  CHECK(e2Out > got.size() / 2 && e2OutBad == 0 && e2InBad == 0);
-  CHECK(attrs == got.size());
+  // part des pings au 2e écho dans le profil : contrôlée sur les données de T19d par `sonar_data_t19d` ; dans l'essai
+  // croisé, elle change avec la marée simulée (départ à l'heure du PC)
+  CHECK(e2In > 1000 && e2OutBad == 0 && e2InBad == 0);
+  // valeur de e2 (A-VALIDER Q68) : contre le modèle de HydroSim et la dureté vraie ; un ping seul est bruité
+  // (chatoiement de ±20 %, 2 ou 3 échantillons de 17,5 cm) : médianes par tranches de dureté
+  std::sort(e2v.begin(), e2v.end());
+  std::vector<double> diff, med;
+  for (const auto& x : e2v) diff.push_back(x[1] - x[2]);
+  for (size_t k = 0; k < 4; ++k) {
+    std::vector<double> v, m;
+    for (size_t i = e2v.size() * k / 4; i < e2v.size() * (k + 1) / 4; ++i) v.push_back(e2v[i][1]), m.push_back(e2v[i][2]);
+    med.push_back(pct(v, 0.5));
+    std::printf("  e2, dureté vraie %.2f à %.2f : médiane %.2f dB (modèle de HydroSim %.2f dB)\n",
+                e2v[e2v.size() * k / 4][0], e2v[e2v.size() * (k + 1) / 4 - 1][0], med.back(), pct(m, 0.5));
+  }
+  std::printf("  e2 : %zu valeurs, %zu nulles, écart médian au modèle %+.2f dB (5 %% %+.2f, 95 %% %+.2f)\n", e2v.size(),
+              e2Zero, pct(diff, 0.5), pct(diff, 0.05), pct(diff, 0.95));
+  CHECK(e2v.size() > 1000 && e2Zero * 100 < e2v.size());
+  CHECK(std::fabs(pct(diff, 0.5)) < 2.0);
+  CHECK(med[0] < med[1] && med[1] < med[2] && med[2] < med[3] && med[3] - med[0] > 1.0);
+  // sans attribut : seulement des échos aberrants (surface, trop près pour des échantillons de 17,5 cm ; double, au
+  // bord du profil)
+  CHECK(attrs + noAttr == got.size() && noAttrBad == 0 && noAttr < 20);
   CHECK(early < 40 && matched + early >= got.size() * 95 / 100);
   // immersion fixe : le pilonnement (±0,25 m dans le set) n'est pas compensé ; mesure de l'appareil retrouvée
   CHECK(std::fabs(meanM) < 0.1 && pct(adzm, 0.95) < 0.4 && pct(adzm, 1.0) < 0.6);
@@ -1032,12 +1075,16 @@ int ReplayEqualsLive(const fs::path& base, const fs::path& sess, const std::stri
   const auto key = [](const c2::LiveSounding& a, const c2::LiveSounding& b) { return a.t_us < b.t_us; };
   std::sort(live.soundings.begin(), live.soundings.end(), key);
   std::sort(rep.soundings.begin(), rep.soundings.end(), key);
+  // attribut absent (NaN) des deux côtés : égal (sondes sans attribut : échos aberrants)
+  const auto same = [](float x, float y) { return x == y || (std::isnan(x) && std::isnan(y)); };
+  size_t noAttr = 0;
   for (size_t k = 0; k < live.soundings.size(); ++k) {
     const c2::LiveSounding &a = live.soundings[k], &b = rep.soundings[k];
     CHECK(a.t_us == b.t_us && a.lat == b.lat && a.lon == b.lon && a.z == b.z && a.flags == b.flags);
-    CHECK(a.bi == b.bi && a.e1 == b.e1 && (a.e2 == b.e2 || (std::isnan(a.e2) && std::isnan(b.e2))));
+    CHECK(same(a.bi, b.bi) && same(a.e1, b.e1) && same(a.e2, b.e2));
+    noAttr += std::isnan(a.bi);
   }
-  std::printf("Rejeu = direct : OK\n");
+  std::printf("Rejeu = direct : OK (dont %zu sondes sans attribut)\n", noAttr);
   return 0;
 }
 
@@ -1133,7 +1180,11 @@ int TestDirect(const fs::path& base, const std::vector<Write>& idx, const std::m
   CHECK(rc.pingEchoes >= uint64_t(seconds * 9) && rc.pingAttributes >= rc.pingEchoes * 9 / 10);
   CHECK(rc.pingSide >= uint64_t(seconds * 4) && rc.sonarDropped == 0);
   CHECK(live.soundings.size() >= size_t(seconds * 8));
-  for (const auto& x : live.soundings) CHECK(x.chan == 0 && x.fkhz == 115 && std::isfinite(x.bi) && x.simulated());
+  for (const auto& x : live.soundings) CHECK(x.chan == 0 && x.fkhz == 115 && x.simulated());
+  // sans attribut : échos aberrants de surface seulement (jugés un par un dans CheckSoundings)
+  size_t noAttr = 0;
+  for (const auto& x : live.soundings) noAttr += !std::isfinite(x.bi);
+  CHECK(noAttr * 100 <= live.soundings.size());
   CHECK(live.sources.size() == 2 && live.sources[0].pings == rc.pingEchoes && live.sources[1].pings == rc.pingSide);
 
   return ReplayEqualsLive(base, sess, "direct_rejeu", live);
@@ -1213,7 +1264,7 @@ int TestCross(const fs::path& base, const fs::path& crossDir, int nmeaPort) {
   std::string ping1d, omni;
   CHECK(ReadAll(run / "ping1d.bin", ping1d) && ReadAll(run / "omniscan450.bin", omni));
   Truth T;
-  if (LoadTruth(run / "truth_depth.csv", run / "truth_sidescan.csv", run / "truth_nav.csv", ping1d, omni, T)) return 1;
+  if (LoadTruth(run / "truth_depth.csv", run / "truth_bottom.csv", run / "truth_sidescan.csv", run / "truth_nav.csv", ping1d, omni, T)) return 1;
   const process::RecipeCounters rc = svc.recipeCounters();
   std::printf("Direct reçu de HydroSim : %llu pings du Ping 1D (%llu avec attributs, %llu sans fond), %llu pings de "
               "l'Omniscan, %llu oubliés\n", (unsigned long long)rc.pingEchoes, (unsigned long long)rc.pingAttributes,
@@ -1250,7 +1301,7 @@ int TestCross(const fs::path& base, const fs::path& crossDir, int nmeaPort) {
             p.fkhz == 450);
     }
   CHECK(found);
-  if (r == 0) r = CheckSoundings(live.soundings, T.depth, T.echoes);
+  if (r == 0) r = CheckSoundings(live.soundings, T.depth, T.echoes, T.hard);
   if (r == 0) r = CheckMosaic(col.got, productId, T.side, T.ref, T.stretch.lo, T.stretch.hi, false);
   if (r == 0) r = ReplayEqualsLive(base, sess, "croise_rejeu", live);
   if (r == 0) std::printf("Essai croisé avec HydroSim réussi\n");
@@ -1297,7 +1348,7 @@ int Run(const std::vector<std::string>& args) {
   CHECK(ReadAll(data / "simule_ping1d_t19d.bin", files["ping1d_udp"]));
   CHECK(ReadAll(data / "simule_omniscan450_t19d.bin", files["omniscan_tcp"]));
   Truth T;
-  if (LoadTruth(data / "truth_depth_t19d.csv", data / "truth_sidescan_t19d.csv", data / "truth_nav_t19d.csv",
+  if (LoadTruth(data / "truth_depth_t19d.csv", data / "truth_bottom_t19d.csv", data / "truth_sidescan_t19d.csv", data / "truth_nav_t19d.csv",
                 files["ping1d_udp"], files["omniscan_tcp"], T))
     return 1;
   const Csv &depth = T.depth, &side = T.side;
@@ -1357,7 +1408,7 @@ int Run(const std::vector<std::string>& args) {
       CHECK(p.isFinal && p.simulated && p.kind == "mosaic" && p.log == "omniscan" && p.chan == 5 && p.fkhz == 450);
     }
   CHECK(found);
-  if (r == 0) r = CheckSoundings(sd, depth, T.echoes);
+  if (r == 0) r = CheckSoundings(sd, depth, T.echoes, T.hard);
   if (r == 0) r = CheckMosaic(col.got, productId, side, T.ref, T.stretch.lo, T.stretch.hi);
   if (r == 0 && direct > 0) r = TestDirect(base, idx, files, direct);
   if (r == 0) {

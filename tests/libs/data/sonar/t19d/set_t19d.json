@@ -1,7 +1,7 @@
 {
   "schema": "hydrosim-set/1",
   "name": "Essai T19d",
-  "description": "OpenBathy T19d (sonars ouverts en direct) : copie réduite du set essai_ping_cibles.json de HydroSim (HS-1) ; 3 nœuds ; Omniscan 10 pings/s, 400 points par bord ; aération du Ping 1D (pings sans fond) ; GGA et HDT à 5 Hz ; sorties réseau remplacées par des fichiers, fenêtre de 190 à 680 s gardée (tools/make_t19d_data.py). Données SIMULÉES.",
+  "description": "OpenBathy T19d (sonars ouverts en direct) : copie réduite du set essai_ping_cibles.json de HydroSim (HS-1) ; 3 nœuds ; Omniscan 10 pings/s, 400 points par bord ; portée du Ping 1D 35 m, aération (pings sans fond) ; GGA et HDT à 5 Hz ; sorties réseau remplacées par des fichiers, fenêtre de 190 à 680 s gardée (tools/make_t19d_data.py). Données SIMULÉES.",
   "catalog": "data/marine_equipments.db",
   "seed": 2026,
   "simulation": {
@@ -273,7 +273,8 @@
           "profile_points": 200,
           "frequency_khz": 115,
           "src_device_id": 1,
-          "dst_device_id": 0
+          "dst_device_id": 0,
+          "range_m": 35.0
         }
       ]
     },

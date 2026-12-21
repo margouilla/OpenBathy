@@ -213,9 +213,12 @@ void PingBottom(const uint8_t* s, int n, double upperM, double lowerM, double de
     if (window(pick, pick + o.e1WindowM, true, m)) out.e1Raw = static_cast<float>(std::max(m - noise, kMinEnergy));
     // 2e écho : au-dessus du niveau juste avant lui (traîne du 1er écho, longue sur fond meuble, et bruit)
     // (en amplitude : la traîne et le 2e écho s'ajoutent en amplitude, leur produit fausserait l'énergie)
+    // fenêtres jamais plus fines que les échantillons : le début du 2e écho n'est connu qu'à un échantillon près
     double base = 0;
-    if (window(2 * pick - o.e2LeadM, 2 * pick + o.e2WindowM, false, m) &&
-        window(2 * pick - o.e2LeadM - o.e2BaseM, 2 * pick - o.e2LeadM, false, base)) {
+    const double lead = std::max(o.e2LeadM, o.e2LeadMinSamples * dr);
+    const double baseLen = std::max(o.e2BaseM, o.e2BaseMinSamples * dr);
+    if (window(2 * pick - lead, 2 * pick + o.e2WindowM, false, m) &&
+        window(2 * pick - lead - baseLen, 2 * pick - lead, false, base)) {
       const double a2 = std::max(m - base, 0.0);
       out.e2Raw = static_cast<float>(std::max(a2 * a2, kMinEnergy));
     }

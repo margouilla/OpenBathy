@@ -53,6 +53,8 @@ struct BottomOptions {
   double e2WindowM = 0.30;    // 2e écho, après 2 × portée du fond
   double e2LeadM = 0.05;      // 2e écho : ouverture avant 2 × portée du fond
   double e2BaseM = 0.25;      // 2e écho : niveau de base mesuré juste avant (traîne du 1er écho)
+  int e2LeadMinSamples = 1;   // … ouverture d'au moins 1 échantillon et base d'au moins 3 : profil grossier
+  int e2BaseMinSamples = 3;   // (Ping 1D : 200 points, 17,5 cm à 35 m), sinon la base tombe sur le 2e écho
   double pickTolM = 0.30;     // fond lu / profondeur de l'appareil : écart admis (m)…
   double pickTolFrac = 0.10;  // … ou fraction de la profondeur, la plus grande des deux
   bool normalize = true;      // normalisation selon la profondeur (A-VALIDER Q46 d 1)

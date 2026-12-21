@@ -177,6 +177,8 @@ std::string DirectRecipeJson(const process::RecipeOptions& o) {
   j.key("attributes").beginObject().key("method").value("PingBottom").key("normalize").value(false);
   j.key("bi_window_m").value(o.bottom.biWindowM).key("e1_window_m").value(o.bottom.e1WindowM);
   j.key("e2_window_m").value(o.bottom.e2WindowM).key("e2_lead_m").value(o.bottom.e2LeadM);
+  j.key("e2_lead_min_samples").value(o.bottom.e2LeadMinSamples);
+  j.key("e2_base_min_samples").value(o.bottom.e2BaseMinSamples);
   j.key("e2_base_m").value(o.bottom.e2BaseM).key("pick_tol_m").value(o.bottom.pickTolM);
   j.key("pick_tol_frac").value(o.bottom.pickTolFrac).endObject().endObject();
   j.key("ignored").beginObject();

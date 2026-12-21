@@ -14,7 +14,7 @@
 #
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Flux SIMULÉS de T19d (sonars ouverts en direct : sondes du Ping 1D, échogramme et mosaïque en direct de l'Omniscan
-450 SS), écrits par HydroSim (0.9.5 ou plus), qui n'est pas modifié : son moteur est importé ; son set
+450 SS), écrits par HydroSim (0.9.16 ou plus), qui n'est pas modifié : son moteur est importé ; son set
 sets/essai_ping_cibles.json (HS-1) est lu, copié et réduit en mémoire ; chaque écriture d'une sortie est horodatée par
 une enveloppe posée sur `Engine._write` dans ce processus seulement (comme la table PACKET de make_t14d_data.py).
 
@@ -31,8 +31,8 @@ Réglages du set (A-VALIDER Q60 g ; tout le reste est gardé : fond, cibles, lig
   - fenêtre gardée : WIN_START à WIN_END s du levé, plus les trames de démarrage de chaque sortie (annonce
     « HydroSim SIMULATED DATA », version, type d'appareil ; $PHBSIM) ; dans la fenêtre : roche_B (≈ 196 et 337 s),
     bloc_C (≈ 402 et 672 s), épave_A (≈ 447 s, puis survolée par les deux sonars ≈ 620 s).
-Le 2ᵉ écho (e2, au double de la profondeur) reste hors de portée : l'échelle du Ping 1D de HydroSim est toujours
-automatique (1,4 × profondeur arrondie aux 10 pieds supérieurs) ; il faut un mode manuel dans HydroSim (A-VALIDER).
+Le 2ᵉ écho (e2, au double de la profondeur) est dans le profil : portée manuelle du Ping 1D (`range_m` =
+PING1D_RANGE_M, HydroSim 0.9.16 ou plus : demande HS-3, A-VALIDER Q68).
 
 Écrit dans tests/libs/data/sonar/t19d (données SIMULÉES) :
   simule_ping1d_t19d.bin       octets émis par le Ping 1D (protocole Ping), dans l'ordre
@@ -42,6 +42,7 @@ automatique (1,4 × profondeur arrondie aux 10 pieds supérieurs) ; il faut un m
                                (pour rejouer les flux à leur rythme)
   truth_nav_t19d.csv, truth_depth_t19d.csv, truth_sidescan_t19d.csv : vérité de HydroSim réduite à la fenêtre
                                (colonnes telles quelles) ; truth_targets_t19d.csv : les cibles
+  truth_bottom_t19d.csv        dureté vraie du fond (0 à 1) sous chaque ping du Ping 1D, relevée au calcul du profil
   set_t19d.json                copie réduite du set
   LISEZMOI.md                  version de HydroSim, fenêtre, empreintes SHA-256
 
@@ -73,6 +74,7 @@ DURATION = WIN_END + 1.0
 OMNI_POINTS = 400
 OMNI_RATE_HZ = 10.0
 SPEED_KN = 3.0
+PING1D_RANGE_M = 35.0
 # aération du Ping 1D (HydroSim, Faults.aeration) : rafales de 0,5 à 2 s de sondes perdues ; probabilité qu'une
 # rafale commence à un ping = gain × (|vitesse de pilonnement| − seuil) ; pilonnement du set : ±0,25 m en 5,8 s
 AERATION = {"enabled": True, "gain": 0.04, "heave_rate_mps": 0.15, "hs_gain": 0.0, "burst_s": [0.5, 2.0],
@@ -89,10 +91,10 @@ def reduced_set(hydrosim: str) -> dict:
     d["name"] = "Essai T19d"
     d["description"] = (
         "OpenBathy T19d (sonars ouverts en direct) : copie réduite du set essai_ping_cibles.json de HydroSim (HS-1) ; "
-        "{:.0f} nœuds ; Omniscan {:.0f} pings/s, {} points par bord ; aération du Ping 1D (pings sans fond) ; GGA et "
+        "{:.0f} nœuds ; Omniscan {:.0f} pings/s, {} points par bord ; portée du Ping 1D {:.0f} m, aération (pings sans fond) ; GGA et "
         "HDT à {:.0f} Hz ; sorties réseau remplacées par des fichiers, fenêtre de {:.0f} à {:.0f} s gardée "
         "(tools/make_t19d_data.py). Données SIMULÉES.".format(
-            SPEED_KN, OMNI_RATE_HZ, OMNI_POINTS, NAV_HZ, WIN_START, WIN_END))
+            SPEED_KN, OMNI_RATE_HZ, OMNI_POINTS, PING1D_RANGE_M, NAV_HZ, WIN_START, WIN_END))
     d["simulation"]["truth_nav_rate_hz"] = TRUTH_NAV_HZ
     d["trajectory"]["speed_kn"] = SPEED_KN
     for o in d["outputs"]:
@@ -102,6 +104,8 @@ def reduced_set(hydrosim: str) -> dict:
         if dev["id"] == "ping1d":
             dev.setdefault("faults", {})["aeration"] = dict(AERATION)
         for c in dev.get("connections", []):
+            if dev["id"] == "ping1d":
+                c["range_m"] = PING1D_RANGE_M
             if dev["id"] == "omniscan":
                 c["num_results"] = OMNI_POINTS
                 c["ping_rate_hz"] = OMNI_RATE_HZ
@@ -110,6 +114,29 @@ def reduced_set(hydrosim: str) -> dict:
                     if m["code"] in ("GPGGA", "GPHDT"):
                         m["rate_hz"] = NAV_HZ
     return d
+
+
+def record_hardness() -> list:
+    """Dureté du fond donnée par HydroSim à chaque profil du Ping 1D, dans l'ordre (enveloppe de ce processus)."""
+    import hydrosim.pingdev as pingdev  # noqa: PLC0415
+    got = []
+    orig = pingdev.seabed_hardness
+
+    def hardness(bs45):
+        got.append(orig(bs45))
+        return got[-1]
+
+    pingdev.seabed_hardness = hardness
+    return got
+
+
+def bottom_csv(truth_depth: str, hardness: list) -> str:
+    """t_us, t_sim, dureté : une ligne par ping du Ping 1D (même ordre que truth_depth)."""
+    rows = [r for r in csv.DictReader(io.StringIO(truth_depth)) if r["device"] == "ping1d"]
+    if len(rows) != len(hardness):
+        raise RuntimeError("{} pings dans truth_depth, {} duretés".format(len(rows), len(hardness)))
+    return "t_us,t_sim,hardness\n" + "".join(
+        "{},{},{:.4f}\n".format(r["t_us"], r["t_sim"], h) for r, h in zip(rows, hardness))
 
 
 def csv_window(text: str, keep) -> bytes:
@@ -152,6 +179,7 @@ def run_set(hydrosim: str) -> dict:
                 writes.append((t, out.id, bytes(payload)))
 
         eng._write = write
+        hardness = record_hardness()
         eng.run(duration_s=DURATION, fast=True)
         run = eng.run_dir
         truth = {}
@@ -182,6 +210,8 @@ def run_set(hydrosim: str) -> dict:
     files["truth_nav_t19d.csv"] = csv_window(
         truth["truth_nav.csv"], lambda r: WIN_START - margin <= float(r["t_sim"]) <= WIN_END + margin)
     files["truth_depth_t19d.csv"] = csv_window(truth["truth_depth.csv"], lambda r: in_win(float(r["t_sim"])))
+    files["truth_bottom_t19d.csv"] = csv_window(
+        bottom_csv(truth["truth_depth.csv"], hardness), lambda r: in_win(float(r["t_sim"])))
     files["truth_sidescan_t19d.csv"] = csv_window(truth["truth_sidescan.csv"], lambda r: in_win(float(r["t_sim"])))
     files["truth_targets_t19d.csv"] = csv_window(truth["truth_targets.csv"], lambda r: True)
     files["set_t19d.json"] = set_text.encode("utf-8")
@@ -202,13 +232,14 @@ def readme(files: dict, version: str) -> bytes:
         "démarrage de chaque sortie (t = 0).".format(WIN_START, WIN_END),
         "- Navire à {:.0f} nœuds (lignes du set inchangées).".format(SPEED_KN),
         "- Ping 1D : 115 kHz, distance 1212 et profil 1300 (200 points), 10 pings/s, voie UDP 9090 de HydroSim ; "
-        "aération du set (pings sans fond : distance 0, confiance 0). Échelle automatique de HydroSim (1,4 × "
-        "profondeur) : le 2ᵉ écho est hors de portée.",
+        "aération du set (pings sans fond : distance 0, confiance 0). Portée manuelle de {:.0f} m : "
+        "le 2ᵉ écho est dans le profil.".format(PING1D_RANGE_M),
         "- Omniscan 450 SS : os_ping_params 2197 et os_mono_profile 2198 (bâbord voie 0, tribord voie 1), portée "
         "40 m, {} points par bord, {:.0f} pings/s, voie TCP 51200.".format(OMNI_POINTS, OMNI_RATE_HZ),
         "- NMEA 0183 du HS75 : GGA et HDT à {:.0f} Hz, RMC et ZDA à 1 Hz, $PHBSIM.".format(NAV_HZ),
         "- `index_t19d.tsv` : heure de chaque écriture, pour rejouer les flux à leur rythme.",
         "- Vérité réduite à la fenêtre : `truth_nav` ({:.0f} Hz, ± 1 s), `truth_depth` (Ping 1D), "
+        "`truth_bottom` (dureté du fond sous le Ping 1D), "
         "`truth_sidescan` (Omniscan : cible vue, bord, portée oblique, ombre), `truth_targets`.".format(TRUTH_NAV_HZ),
         "- Essai de contrôle sans HydroSim : `sonar_data_t19d` (`tests/libs/test_sonar_data.cpp`).",
         "",
