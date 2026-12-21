@@ -7,8 +7,8 @@ NMEA 0183 en UDP, Ping 1D en UDP, Omniscan 450 SS en TCP (HydroBridge se connect
 
 Usage : rejoue_t19d.py [--data <dossier t19d>] [--hote 127.0.0.1] [--nmea 10110] [--ping1d 9090] [--omniscan 51200]
                        [--vitesse 1]
-Les trames de démarrage (t = 0) partent dès que HydroBridge est connecté au port de l'Omniscan, puis le levé de 160 à
-315 s (2 min 35 s à la vitesse 1). Aucune donnée réelle ; rien n'est écrit.
+Les trames de démarrage (t = 0) partent dès que HydroBridge est connecté au port de l'Omniscan, puis la fenêtre du levé
+gardée par tools/make_t19d_data.py (190 à 680 s : 8 min 10 s à la vitesse 1). Aucune donnée réelle ; rien n'est écrit.
 """
 import argparse
 import pathlib
@@ -40,6 +40,7 @@ def main():
             continue
         t, out, pos, size = line.split('\t')
         writes.append((float(t), out, int(pos), int(size)))
+    start = min(w[0] for w in writes if w[0] >= 1)  # début de la fenêtre (après les trames de démarrage)
 
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -54,7 +55,7 @@ def main():
     sent = 0
     last = -1
     for t, out, pos, size in writes:
-        at = 0.0 if t < 1 else (t - 160.0 + 0.5) / a.vitesse
+        at = 0.0 if t < 1 else (t - start + 0.5) / a.vitesse
         d = t0 + at - time.monotonic()
         if d > 0:
             time.sleep(d)
@@ -64,7 +65,7 @@ def main():
         else:
             udp.sendto(b, (a.hote, a.nmea if out == 'nmea0183_udp' else a.ping1d))
         sent += 1
-        if int(t) // 10 != last and t >= 160:
+        if int(t) // 10 != last and t >= start:
             last = int(t) // 10
             print(f'  levé {t:6.1f} s, {sent} écritures', flush=True)
     print(f'fin du levé simulé : {sent} écritures', flush=True)

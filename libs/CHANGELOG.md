@@ -2,6 +2,14 @@
 
 ## Non publié
 
+### 2026-12-19 — `sonar` : données d'essai de T19d refaites (A-VALIDER Q60 g)
+
+- Essais seulement. `sonar_data_t19d` contrôle les données refaites (fenêtre de 190 à 680 s, Omniscan à 10 pings/s,
+  au moins 10 échos par cible, pings sans fond du Ping 1D : distance 0 et confiance 0, à l'aération de la vérité).
+
+*English* — Tests only: `sonar_data_t19d` checks the regenerated T19d data (longer window, 10 pings/s, at least 10
+echoes per target, Ping 1D no-bottom pings).
+
 ### 2026-12-12 — `sonar` : journaux XTF et EdgeTech JSF (T19g)
 
 - `SonarLog` lit les journaux **XTF** (eXtended Triton Format) et **EdgeTech JSF** (reconnus par leur contenu ;

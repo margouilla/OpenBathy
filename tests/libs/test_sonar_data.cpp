@@ -121,7 +121,7 @@ bool NmeaChecksumOk(const std::string& l) {
 
 // ============================================================================ T19d
 int TestT19d(const std::string& dir) {
-  constexpr double kStart = 160.0, kEnd = 315.0;
+  constexpr double kStart = 190.0, kEnd = 680.0;  // fenêtre de tools/make_t19d_data.py (A-VALIDER Q60 g)
   std::map<std::string, std::string> files = {{"ping1d_udp", "simule_ping1d_t19d.bin"},
                                               {"omniscan_tcp", "simule_omniscan450_t19d.bin"},
                                               {"nmea0183_udp", "simule_nmea_t19d.nmea"}};
@@ -178,8 +178,8 @@ int TestT19d(const std::string& dir) {
     const double m = Num(depth[k], "measured_m");
     const double t = Num(depth[k], "t_sim");
     CHECK(std::fabs(t - idx["ping1d_udp"][k + 1].t) < 0.0015);  // ping écrit à l'heure de sa vérité
-    if (std::isnan(m)) {
-      CHECK(std::isnan(e.distanceM));
+    if (std::isnan(m)) {  // ping sans fond (aération du set) : distance 0, confiance 0, profil sans écho de fond
+      CHECK(std::isnan(e.distanceM) && e.confidence == 0 && depth[k].at("outlier") == "aeration_loss");
       ++noBottom;
       continue;
     }
@@ -187,12 +187,17 @@ int TestT19d(const std::string& dir) {
     maxDiffMm = std::max(maxDiffMm, d);
   }
   CHECK(maxDiffMm <= 1);
+  // pings sans fond : quelques pour cent, par rafales (Q60 g)
+  CHECK(noBottom >= 50 && noBottom * 10 < static_cast<int>(echoes.size()));
+  // 2e écho hors de portée : échelle automatique de HydroSim (1,4 × profondeur), jamais le double de la distance
+  int reachE2 = 0;
+  for (const auto& e : echoes) reachE2 += !std::isnan(e.distanceM) && e.lowerM >= 2.0 * e.distanceM;
   // passage sur l'épave : fond vrai remonté de plus de 2 m sous le Ping 1D
   double minBed = 1e9, before = 0;
   for (const auto& r : depth) {
     const double t = Num(r, "t_sim");
-    if (t >= 305.5 && t <= 306.5) before = Num(r, "seabed_below_surface_m");
-    if (t >= 307.5 && t <= 309.5) minBed = std::min(minBed, Num(r, "seabed_below_surface_m"));
+    if (t >= 612.5 && t <= 613.5) before = Num(r, "seabed_below_surface_m");
+    if (t >= 614.5 && t <= 620.5) minBed = std::min(minBed, Num(r, "seabed_below_surface_m"));
   }
   CHECK(before - minBed > 2.0);
   const double p1Hz = (echoes.size() - 1) / (Num(depth.back(), "t_sim") - Num(depth.front(), "t_sim"));
@@ -219,7 +224,7 @@ int TestT19d(const std::string& dir) {
     byMs[static_cast<int64_t>(s.timestampMs)] = k;
   }
   const double p2Hz = (sides.size() - 1) / ((sides.back().timestampMs - sides.front().timestampMs) / 1000.0);
-  CHECK(std::fabs(p2Hz - 5.0) < 0.05);
+  CHECK(std::fabs(p2Hz - 10.0) < 0.1);
   // cibles : chacune vue au moins une fois avec son ombre ; écho au-dessus du fond à la portée vraie
   std::set<std::string> ids, seen;
   for (const auto& r : targets) ids.insert(r.at("id"));
@@ -242,7 +247,7 @@ int TestT19d(const std::string& dir) {
     if (!r.at("shadow_end_m").empty()) seen.insert(id);
   }
   CHECK(seen == ids);
-  for (const auto& id : ids) CHECK(strong[id] >= 1);
+  for (const auto& id : ids) CHECK(strong[id] >= 1 && sightings[id] >= 10);  // tache jugeable (Q60 g)
   // NMEA : sommes justes, annonce de simulation, position à 5 Hz
   int gga = 0, phbsim = 0;
   for (const auto& l : Lines(data["nmea0183_udp"])) {
@@ -252,9 +257,10 @@ int TestT19d(const std::string& dir) {
   }
   CHECK(phbsim >= 1 && std::abs(gga - static_cast<int>((kEnd - kStart) * 5.0)) <= 6);
   CHECK(Num(nav.front(), "t_sim") <= kStart && Num(nav.back(), "t_sim") >= kEnd);
-  std::printf("T19d : Ping 1D %zu pings (%.2f pings/s, %d sans fond, distance = vérité à %d mm près, épave survolée : "
-              "fond remonté de %.1f m) ; Omniscan %zu pings (%.2f pings/s, 2 × 400 points) ; cibles vues :",
-              echoes.size(), p1Hz, noBottom, maxDiffMm, before - minBed, sides.size(), p2Hz);
+  std::printf("T19d : Ping 1D %zu pings (%.2f pings/s, %d sans fond, %d dont la portée atteint le 2e écho, distance = "
+              "vérité à %d mm près, épave survolée : fond remonté de %.1f m) ; Omniscan %zu pings (%.2f pings/s, 2 × 400 "
+              "points) ; cibles vues :",
+              echoes.size(), p1Hz, noBottom, reachE2, maxDiffMm, before - minBed, sides.size(), p2Hz);
   for (const auto& id : ids) std::printf(" %s %d (%d nets)", id.c_str(), sightings[id], strong[id]);
   std::printf(" ; %d GGA\n", gga);
   return 0;
