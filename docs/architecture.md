@@ -62,7 +62,7 @@ catalogue d'OpenCPN, annonce) avant ce choix ; le dépôt reste public (code, CI
 - **V3 — en cours** (depuis le 2026-12-11, tâche T19) : **faits** T19a mosaïque incrémentale, T19b mosaïque en
   direct, T19f journaux Humminbird et Garmin `.RSD`, T19c protocole Ping (Ping 1D, Omniscan 450 SS : connexion, brut,
   état), T19g journaux XTF et EdgeTech JSF (HydroBridge `sonar`, import d'imagerie de BathyView), T19d sonars ouverts en direct (sondes, échogramme,
-  mosaïque), T19j affichage de l'échogramme (plusieurs journaux sur un axe du temps GNSS, zoom de la profondeur) ; **à faire** T19e contacts, T19h exports recherche, T19i classification
+  mosaïque), T19j affichage de l'échogramme (plusieurs journaux sur un axe du temps GNSS, zoom de la profondeur), T19e contacts (repérés dans l'échogramme, rangés et validés dans BathyView) ; **à faire** T19e, suite (loupe, contour : A-VALIDER Q70), T19h exports recherche, T19i classification
   des fonds (non supervisée, plus tard).
 
 ### 2.2 État de BathyView
@@ -96,7 +96,7 @@ Le découpage reste réversible : les fonctions sont des bibliothèques communes
   estime, attributs de fond facultatifs `bi`, `e1`, `e2`, `chan`, `f_khz`, recette). Fichier `.hbj` (entête avec
   version, taille d'enregistrement et masque ; ordre croissant par flux ; champ absent = inconnu). En direct :
   **messages JSON sur le réseau local** (HydroBridge → BathyView : `status`, `soundings`, `tiles`, `contacts`,
-  `cursor`…). Détail : [`contrat-C2.md`](contrat-C2.md) v0.21 (WebSocket, protocole 2.0, types ajoutés compatibles) ;
+  `cursor`…). Détail : [`contrat-C2.md`](contrat-C2.md) v0.24 (WebSocket, protocole 2.0, types ajoutés compatibles) ;
   commandes de la page web : [`hydrobridge/interface-commande.md`](hydrobridge/interface-commande.md) (protocole 2.1).
 - **Base (C3)** : tuiles `.pdb` (surfaces), `.pdi` (imagerie, couches d'attributs de fond, couverture,
   contacts). **BathyView est le seul écrivain de la base**, y compris pour la mosaïque en direct reçue de

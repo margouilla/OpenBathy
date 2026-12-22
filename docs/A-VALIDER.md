@@ -3332,3 +3332,183 @@ Matériel : aucun. Textes : aucun.
 Ping 1D dans HydroSim, l'échelle automatique restant le défaut), b 1 (accent dans le nom d'un set corrigé dans
 HydroSim). Changements faits par l'auteur dans une session à part sur HydroSim ; ensuite, ici : `range_m` = 35 m dans
 `tools/make_t19d_data.py`, données de T19d refaites, valeur de `e2` jugée dans `hydrobridge_open_sonar`.
+
+## Q69 — 2026-12-21 — T19e : contacts, détails d'interface que Q56 f ne fixe pas (§ 6.2, points 1 et 4)
+
+Contexte : Q56 f 1 fixe le principe (clic droit sur la voie latérale → « Contact ici », type, nom, note, taille par
+l'ombre, vignette, validation dans BathyView, export GPX). Rien n'est codé : aujourd'hui, un `fetch` de contacts ne
+renvoie que `fetch_end`, le bouton droit agit comme le gauche dans l'échogramme (il pose le curseur), et BathyView
+ignore les messages `contacts`. Les formats, les fichiers et la table de la base sont techniques (`docs/DECISIONS.md`).
+
+Précision à attendre de la hauteur par l'ombre : formule appliquée aux ombres **vraies** de HydroSim
+(`truth_sidescan`, donc avant toute erreur de lecture à l'écran), hauteur médiane de tous les pings, puis du ping le
+plus favorable :
+
+| Cible (hauteur vraie) | T19e : pings, médiane, maximum | T19d : pings, médiane, maximum |
+|---|---|---|
+| épave_A (3 m) | 8 : 2,72 m, 2,78 m | 237 : 2,52 m, 3,10 m |
+| roche_B (2 m) | 3 : 1,59 m, 1,81 m | 26 : 1,54 m, 1,85 m |
+| bloc_C (1 m) | 1 : 0,78 m | 13 : 0,80 m, 0,91 m |
+
+La hauteur est donc plutôt **sous-estimée de 10 à 25 %**. Dans T19e, le bloc n'a d'ombre vraie que sur **un** ping.
+
+**a) Menu du clic droit sur une bande latérale** (journal ou direct).
+  1. **Petit menu de la page** : « Contact ici… » et « Curseur ici » ; sur un contact déjà posé : « Modifier le
+     contact… », « Supprimer le contact… ». Au doigt : **appui long** (0,6 s sans bouger). Autres voies : seulement
+     « Curseur ici ». Appareil non appairé : « Contact ici… » grisé avec « Appairer cet appareil pour ajouter un
+     contact » (le contrat réserve déjà les éditions aux appareils appairés ; la lecture reste libre).
+  2. Le clic droit ouvre directement la fenêtre, sans menu.
+  Recommandation : 1.
+
+**b) Fenêtre « Contact ici ».** Elle montre dans tous les cas : heure, position, bord et distance, « hauteur du sonar
+au-dessus du fond », « SIMULATION » s'il y a lieu ; elle demande type (épave, roche, structure, autre), nom et note.
+  1. **Fenêtre avec loupe** : image agrandie de l'échogramme autour du point (environ ± 10 m et ± 20 pings), où se
+     mesure l'ombre (point c) ; longueur et largeur en champs facultatifs, saisis à la main. En direct, l'image de la
+     fenêtre est figée et la vue cesse d'avancer (comme un curseur, Q66 a). Type au départ : « autre ». Nom vide
+     accepté : « Contact 1 », « Contact 2 »…
+  2. Fenêtre sans loupe : mesure sur la bande elle-même, fenêtre à côté.
+  Recommandation : 1 (une bande de 240 px montre 80 m : une ombre de 2 m n'y fait que 6 px).
+
+**c) Mesure de l'ombre.**
+  1. **Deux traits à placer dans la loupe**, « début de l'ombre » et « fin de l'ombre », sur le ping cliqué ; ombre
+     grisée entre les deux ; longueur et hauteur calculées pendant le glissement : « Ombre 6,3 m → hauteur ≈ 2,7 m ».
+     Tant que les traits ne sont pas placés : « ombre non mesurée », aucune hauteur envoyée.
+  2. Comme 1, mais les traits sont **proposés** par HydroBridge (zone sombre derrière l'écho), à corriger.
+  3. Longueur de l'ombre saisie en mètres.
+  Recommandation : 1 (aucune valeur que l'utilisateur n'a pas mesurée ; 2 pourra venir avec la détection, Q56 f 3).
+  Dans les trois cas, la hauteur est écrite avec « ≈ ». Sans hauteur du sonar au-dessus du fond : « hauteur
+  impossible : fond non trouvé ».
+
+**d) Contact sans navigation de HydroBridge.**
+  1. **Journal non recalé : accepté**, à la position du journal, avec « position du journal » dans la fenêtre et dans
+     la note envoyée ; ping **sans aucune position : refusé** (« ping sans position »).
+  2. Refusé sans navigation de HydroBridge.
+  Recommandation : 1.
+
+**e) Modifier et supprimer dans HydroBridge.**
+  1. **Même fenêtre** pour modifier (tout sauf le point ; pour le déplacer : supprimer et refaire) ; suppression après
+     confirmation : « Supprimer le contact « Épave ? » ? Il sera aussi retiré de BathyView. » Pas d'annulation.
+  2. Comme 1, plus déplacement du point dans la loupe.
+  Recommandation : 1.
+
+**f) Liste des contacts dans la page.**
+  1. **Sous les bandes de l'onglet « Échogramme »**, contacts de la session choisie : nom, type, heure, hauteur,
+     journal, boutons « Voir » (coche le journal et centre la vue), « Modifier », « Supprimer » ; au-dessus, « Exporter
+     GPX ». Sur les bandes latérales : petit symbole et nom à la place du contact, avec une case « Contacts » à côté
+     de « Fonds ».
+  2. Un onglet « Contacts » à part.
+  Recommandation : 1 (on repère et on relit au même endroit).
+
+**g) Contenu du GPX de HydroBridge.** HydroBridge ne connaît pas les choix faits dans BathyView (D8).
+  1. **Tous les contacts de la session**, un point (`wpt`) chacun : nom, type, heure, note, hauteur estimée ; nom
+     précédé de « SIMULATION » s'il y a lieu. Un contact **rejeté dans BathyView y figure donc aussi** ; la page le
+     dit sous le bouton.
+  2. Comme 1, plus un export GPX dans BathyView (contacts validés seulement), à faire avec T19h.
+  Recommandation : 2 (T19e livre le premier ; le second va avec les autres exports).
+
+**h) Quels contacts partent vers BathyView.** Aujourd'hui HydroBridge ne sert que la session en cours (ou la
+dernière), alors que la page permet de relire une session plus ancienne.
+  1. **Session servie, plus toute session où un contact est ajouté ou modifié** depuis la page : le contact part tout
+     de suite si BathyView est connecté, sinon à sa prochaine connexion.
+  2. Contacts de la session servie seulement ; ceux d'une ancienne session par GPX.
+  3. Contacts de toutes les sessions du dossier des données, à chaque connexion.
+  Recommandation : 1 (un contact posé en relisant un ancien levé arrive sur la carte, sans tout renvoyer).
+
+**i) Symboles sur la carte de BathyView.** Ils ne doivent pas se confondre avec ceux des cartes officielles.
+  1. **Pastille ronde de 22 px à halo blanc avec un dessin par type** (coque, rocher, carré, point) ; la couleur et le
+     bord donnent l'état : **proposé** orange, bord en tirets ; **validé** vert, bord plein ; **rejeté** gris, barré.
+     Couleurs de nuit : session à part, comme Q53 j.
+  2. Symboles des cartes marines (INT 1) pour l'épave et la roche.
+  Recommandation : 1 (un contact personnel n'est pas une donnée officielle ; l'état se lit aussi sans les couleurs).
+
+**j) Étiquettes sur la carte.**
+  1. **Nom et hauteur** (« Épave ? · ≈ 2,7 m »), « · SIMULATION » s'il y a lieu, à partir de l'échelle 1:20 000 ;
+     en dessous, symboles seuls. Unités d'OpenCPN (m ou pieds).
+  2. Toujours affichées. 3. Jamais ; détail dans la fenêtre seulement.
+  Recommandation : 1.
+
+**k) Valider ou rejeter dans BathyView.**
+  1. **Fenêtre « Contacts »**, non modale comme « Éditer les sondes », ouverte par le bouton « Contacts… » de l'onglet
+     « Données » ou par l'entrée « Contacts… » du clic droit sur la carte (contact le plus proche sélectionné, à moins de
+     24 px). Liste : nom, type, état, hauteur, date, session ; vignette, position et note du contact choisi ; boutons
+     « Valider », « Rejeter », « Remettre à proposé », « Centrer ». Nom, type et note non modifiables ici.
+  2. Comme 1, plus un double-clic sur le symbole de la carte.
+  3. Entrées « Valider » et « Rejeter » directement dans le menu du clic droit.
+  Recommandation : 1 (le double-clic sert déjà au tracé des zones et à OpenCPN).
+
+**l) Affichage des contacts rejetés.**
+  1. **Cachés de la carte**, toujours dans la liste (grisés) ; cases « Contacts » (cochée) et « Contacts rejetés »
+     (décochée) dans l'onglet « Données ».
+  2. Toujours sur la carte, grisés et barrés.
+  Recommandation : 1.
+
+**m) Contact changé ou supprimé par HydroBridge après votre choix.**
+  1. **Changé** : nouvelles valeurs affichées, votre choix gardé, « modifié depuis votre choix » dans la liste.
+     **Supprimé** : retiré s'il était « proposé » ; s'il était validé ou rejeté, **gardé** avec « supprimé dans
+     HydroBridge », et un bouton « Retirer » dans la fenêtre.
+  2. Supprimé : toujours retiré, même validé.
+  Recommandation : 1 (rien de ce que vous avez décidé ne disparaît par un geste fait sur un autre appareil). La
+  confirmation du point e devient alors : « Il sera aussi retiré de BathyView, sauf s'il y a été validé ou rejeté. »
+
+**n) Vignette.**
+  1. **Carré de la mosaïque, 128 × 128 px** autour du contact (environ 13 m de côté au pas de 0,10 m), nord en haut ;
+     montrée dans les fenêtres, pas sur la carte. En direct, la mosaïque suit de 13 pings : la vignette arrive un peu
+     après le contact. Sans mosaïque : « pas de vignette (mosaïque absente) ».
+  2. Comme 1, plus une vignette tirée de l'échogramme quand la mosaïque manque.
+  Recommandation : 1.
+
+**o) Textes** : ceux cités ci-dessus, en français, traduits en anglais et en russe.
+  1. **Tels quels.** 2. À reprendre.
+  Recommandation : 1.
+
+Matériel : aucun. HydroSim : rien à lui demander pour l'instant (HS-4 reste mise de côté).
+
+- **Recommandation d'ensemble** : a 1, b 1, c 1, d 1, e 1, f 1, g 2, h 1, i 1, j 1, k 1, l 1, m 1, n 1, o 1.
+
+**Réponse de l'auteur (2026-12-21) à Q69** : oui aux recommandations — a 1, b 1, c 1, d 1, e 1, f 1, g 2 (GPX de
+HydroBridge maintenant ; GPX des contacts validés de BathyView avec T19h), h 1, i 1, j 1, k 1, l 1, m 1, n 1, o 1.
+
+## Q70 — 2026-12-22 — T19e : zoom et déplacement dans la loupe, dessin de l'objet (§ 6.2, points 1 et 4)
+
+Contexte : essai à l'œil de T19e réussi (page et BathyView). Demandes de l'auteur pour la fenêtre « Contact ici » /
+« Modifier le contact » de la page : zoomer et dézoomer la loupe, déplacer la zone zoomée ; **dessiner** l'objet en
+plus de le pointer, pour l'affiner. Aujourd'hui la loupe est figée (environ ± 10 m et ± 20 pings autour du point) ;
+dans la loupe, un clic pose un trait d'ombre et un glissement déplace le trait le plus proche. Longueur et largeur se
+saisissent à la main. Corrigé au passage (technique) : lignes vides dans les vignettes tirées d'une mosaïque calculée
+après coup (pixels laissés vides par le découpage en tuiles, désormais comblés comme dans la base de BathyView).
+
+**a) Zoom et déplacement dans la loupe.**
+  1. **Mêmes gestes que les bandes** : molette = zoom autour du pointeur (Maj + molette : profondeur seule) ;
+     glisser **hors d'un trait** = déplacer la vue ; clic sans bouger = poser un trait, glisser un trait = le déplacer
+     (comme aujourd'hui) ; au doigt : deux doigts pour zoomer et déplacer. Boutons « + », « − » et « Vue de départ ».
+     Image redemandée au service après chaque changement, comme dans les bandes. Limites : de quelques pings sur 2 m
+     jusqu'à ± 60 s et toute la portée.
+  2. Boutons « + », « − » et flèches seulement (aucun geste nouveau).
+  Recommandation : 1.
+
+**b) Dessin de l'objet.** Mode choisi par deux boutons au-dessus de la loupe : « Ombre » (aujourd'hui) et « Contour ».
+  1. **Contour** : clics successifs dans la loupe = sommets d'un polygone autour de l'écho de l'objet (double-clic ou
+     clic sur le premier sommet pour fermer ; glisser un sommet pour le déplacer ; « Effacer le contour »). Chaque
+     sommet est placé au sol par le service (même calcul que le point du contact). Le contour **remplace** alors :
+     la **position** du contact (centre du contour), **longueur et largeur** (plus grand côté et plus petit côté du
+     rectangle le plus serré autour du contour, champs toujours modifiables à la main). Le contour est gardé avec le
+     contact, **envoyé à BathyView** (champ `outline` du message `contacts`, contrat C2 v0.24, protocole 2.0
+     inchangé), dessiné sur la carte autour de la pastille à partir de 1:5 000 (même couleur que la pastille, trait fin)
+     et écrit dans le GPX (description). Le pointage seul reste possible.
+  2. **Deux traits de mesure** (« longueur », « largeur ») au lieu d'un polygone : remplissent les champs, sans contour
+     gardé ni envoyé à BathyView ; position inchangée.
+  3. Contour dans la page seulement (longueur, largeur et position), non envoyé à BathyView.
+  Recommandation : 1. Limite à connaître : l'image est déformée (temps en abscisse, distance oblique en
+  ordonnée) ; le contour au sol dépend de la vitesse et du cap aux pings des sommets, et la hauteur du sonar ne
+  corrige pas un fond en pente. Essai : contour de l'épave de T19d (20 × 5 m) comparé à `truth_targets`.
+
+**c) Quand.**
+  1. **D'abord clore T19e** tel qu'essayé (WSL, commit, envoi, CI), puis a et b en « T19e, suite » (même session si
+     possible), avec un nouvel essai à l'œil.
+  2. Tout ensemble avant le commit.
+  Recommandation : 1 (T19e essayée et bonne : la garder à part ; la suite touche le contrat et BathyView).
+
+- **Recommandation d'ensemble** : a 1, b 1, c 1.
+
+**Réponse de l'auteur (2026-12-22) à Q70** : oui aux recommandations — a 1, b 1, c 1. Hauteur de l'épave non enregistrée
+pendant son essai à l'œil : l'auteur revérifie (« Enregistrer » cliqué ou non).

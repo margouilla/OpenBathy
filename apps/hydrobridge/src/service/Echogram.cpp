@@ -15,10 +15,12 @@
 
 #include "service/Echogram.h"
 
+#include "service/Imagery.h"
 #include "service/OpenSonar.h"
 #include "service/SonarRecipe.h"
 
 #include "bathycore/sonar/BottomAttributes.h"
+#include "bathycore/sonar/Contact.h"
 #include "bathycore/sonar/Echogram.h"
 #include "bathycore/sonar/SonarLog.h"
 #include "bathycore/util/FileOpen.h"
@@ -199,8 +201,8 @@ struct EchogramService::Impl {
     stopNav = false;
   }
 
-  // Sessions qui ont au moins une recette « sonar » : nom du dossier → chemin
-  std::map<std::string, std::string> sessions() const {
+  // Sessions qui ont au moins une recette « sonar » (`contacts` : ou des contacts, T19e) : nom du dossier → chemin
+  std::map<std::string, std::string> sessions(bool contacts) const {
     std::map<std::string, std::string> out;
     std::string data, cur;
     {
@@ -215,6 +217,8 @@ struct EchogramService::Impl {
           out[d.filename().u8string()] = d.u8string();
           return;
         }
+      if (contacts && util::FileSize((d / "contacts" / "contacts.json").u8string()) >= 0)
+        out[d.filename().u8string()] = d.u8string();
     };
     std::error_code ec;
     if (!data.empty())
@@ -227,7 +231,8 @@ struct EchogramService::Impl {
   // Dossier d'une session désignée par son nom ; `name` vide : celle du service si elle a des journaux, sinon la
   // plus récente (noms datés)
   bool sessionDir(const std::string& name, std::string& chosen, std::string& dir) const {
-    const std::map<std::string, std::string> all = sessions();
+    std::map<std::string, std::string> all = sessions(!name.empty());
+    if (name.empty() && all.empty()) all = sessions(true);  // aucun journal relu : session qui a des contacts
     if (name.empty()) {
       std::string cur;
       {
@@ -459,7 +464,7 @@ void EchogramService::writeLogs(JsonWriter& w, const std::string& session) {
       w.key("mosaic").value(!x.productId.empty()).endObject();
     }
   w.endArray();
-  const std::map<std::string, std::string> all = d_->sessions();
+  const std::map<std::string, std::string> all = d_->sessions(true);
   std::string chosen, dir;
   const bool found = d_->sessionDir(session, chosen, dir);
   w.key("sessions").beginArray();
@@ -890,6 +895,144 @@ bool EchogramService::cursorAt(const std::string& session, double lat, double lo
   if (best.swath) ++d_->st.cursorAtSwath;
   if (IsLiveLog(best.id)) ++d_->st.cursorAtLive;
   d_->st.lastCursorAtS = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+  return true;
+}
+
+std::string EchogramService::sessionPath(const std::string& name) const {
+  std::string chosen, dir;
+  return !name.empty() && d_->sessionDir(name, chosen, dir) ? dir : std::string();
+}
+
+double EchogramService::slantOf(int chan, double upperM, double lowerM, double yM) {
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  if (!IsSideChan(chan) || !std::isfinite(yM) || !(lowerM > upperM)) return nan;
+  if (yM < upperM - 1e-6 || yM > lowerM + 1e-6) return nan;
+  if (chan == sonar::kChanSideComposite) return yM - 0.5 * (upperM + lowerM);
+  return chan == sonar::kChanSideLeft ? -std::fabs(yM) : std::fabs(yM);
+}
+
+bool EchogramService::contactPoint(const std::string& session, const std::string& log, int channel, int64_t tUs,
+                                   double yM, EchoContactPoint& out, std::string& code, std::string& err) {
+  constexpr size_t kHeadPings = 400;  // pings de chaque côté pour la direction de la route
+  out = EchoContactPoint();
+  if (!cursor(session, log, channel, tUs, out.ping, code, err)) return false;
+  const c2::Cursor& c = out.ping;
+  out.slantM = slantOf(c.chan, c.upperM, c.lowerM, yM);
+  if (!std::isfinite(out.slantM)) {
+    code = "invalid";
+    err = Tr("un contact se place sur une voie latérale");
+    return false;
+  }
+  if (c.positionSource == "pending" || c.positionSource == "log_pending") {
+    code = "pending";
+    err = Tr("navigation de la session en cours de lecture");
+    return false;
+  }
+  out.tUs = c.tGnssUs >= 0 ? c.tGnssUs : c.tLogUs;
+  out.logPosition = c.positionSource == "log";
+  // pings voisins : route (cap) et hauteur au-dessus du fond
+  std::vector<sonar::EchoRoutePoint> route;
+  size_t at = 0;
+  double altitude = 0;
+  if (IsLiveLog(log)) {
+    const std::shared_ptr<OpenSonar> os = d_->liveSonar();
+    const std::vector<sonar::LiveEchoPing> near =
+        os ? os->around(c.file, static_cast<uint8_t>(channel), c.tLogUs, kHeadPings) : std::vector<sonar::LiveEchoPing>();
+    if (!os || near.empty()) {
+      code = "invalid";
+      err = Format(Tr("journal inconnu : {0}"), {log});
+      return false;
+    }
+    std::vector<sonar::SidePing> pings;
+    for (size_t k = 0; k < near.size(); ++k) {
+      if (near[k].tUs == c.tLogUs) at = k;
+      sonar::EchoRoutePoint p;
+      p.tUs = near[k].tUs;
+      p.lat = near[k].navOk ? near[k].lat : std::numeric_limits<double>::quiet_NaN();
+      p.lon = near[k].navOk ? near[k].lon : std::numeric_limits<double>::quiet_NaN();
+      p.headingRad = near[k].headingRad;
+      route.push_back(p);
+    }
+    for (size_t k = at > size_t(sonar::kAltitudeHalfPings) ? at - sonar::kAltitudeHalfPings : 0;
+         k < near.size() && k <= at + sonar::kAltitudeHalfPings; ++k) {
+      sonar::SidePing s;
+      s.chan = near[k].chan;
+      s.samples = near[k].samples.data();
+      s.n = static_cast<int>(near[k].samples.size());
+      s.upperM = near[k].upperM;
+      s.lowerM = near[k].lowerM;
+      s.depthM = near[k].deviceM;
+      pings.push_back(s);
+    }
+    sonar::SideAltitude(pings, altitude, out.altitudeFromImage);
+    out.sessionId = os->session();
+    out.productId = OpenSonarProductId(out.sessionId, c.file);
+    out.recipe = "direct";
+  } else {
+    std::string dir;
+    LogEntry e;
+    if (!d_->findLog(session, log, dir, e, code, err)) return false;
+    auto ol = d_->openLog(e, code, err);
+    if (!ol) return false;
+    sonar::TimeAlignResult r;
+    sonar::TimeAlignOptions o;
+    service::ParseSonarAlignment(e.j, r, o);
+    const PingPlacer pl = CursorWork::Placer(*d_, dir, e.j, r);
+    std::lock_guard<std::mutex> lk(ol->lm);
+    const auto& frames = ol->log.Frames();
+    const std::vector<uint32_t>& idx = ol->log.ChannelFrames(static_cast<uint16_t>(channel));
+    const size_t k0 = static_cast<size_t>(
+        std::find_if(idx.begin(), idx.end(), [&](uint32_t f) { return static_cast<int64_t>(frames[f].index) == c.ping; }) -
+        idx.begin());
+    if (k0 >= idx.size()) {
+      code = "invalid";
+      err = Tr("voie absente du journal");
+      return false;
+    }
+    for (size_t k = k0 > kHeadPings ? k0 - kHeadPings : 0; k < idx.size() && k <= k0 + kHeadPings; ++k) {
+      if (k == k0) at = route.size();
+      const sonar::SonarFrame& f = frames[idx[k]];
+      sonar::EchoRoutePoint p;
+      p.tUs = sonar::EchoTimeUs(ol->log, f);
+      bool td = false;
+      pl.at(f, p.tUs, p.lat, p.lon, td, &p.headingRad);
+      route.push_back(p);
+    }
+    std::vector<std::vector<uint8_t>> copies;  // le journal n'a qu'un tampon : échantillons copiés
+    std::vector<sonar::SidePing> pings;
+    for (size_t k = k0 > size_t(sonar::kAltitudeHalfPings) ? k0 - sonar::kAltitudeHalfPings : 0;
+         k < idx.size() && k <= k0 + sonar::kAltitudeHalfPings; ++k) {
+      const sonar::SonarFrame& f = frames[idx[k]];
+      const uint8_t* s = ol->log.Samples(f);
+      copies.emplace_back(s ? std::vector<uint8_t>(s, s + f.samples) : std::vector<uint8_t>());
+      sonar::SidePing p;
+      p.chan = f.chan;
+      p.n = static_cast<int>(copies.back().size());
+      p.upperM = f.UpperM();
+      p.lowerM = f.LowerM();
+      p.depthM = f.DepthM();
+      pings.push_back(p);
+    }
+    for (size_t k = 0; k < pings.size(); ++k) pings[k].samples = copies[k].empty() ? nullptr : copies[k].data();
+    sonar::SideAltitude(pings, altitude, out.altitudeFromImage);
+    out.sessionId = e.j["session"].str();
+    out.dir = dir;
+    out.productId = StableUuid("hydrobridge/mosaic/" + out.sessionId + "/" + e.sha256);
+    out.recipe = "sonar";
+  }
+  out.altitudeM = altitude;
+  double heading = 0;
+  if (!c.hasPosition()) {
+    code = "no_position";
+    err = Tr("ping sans position");
+    return false;
+  }
+  if (!sonar::EchoRouteHeading(route, at, heading) ||
+      !sonar::ContactPosition(c.lat, c.lon, heading, out.slantM, out.altitudeM, out.lat, out.lon, out.groundM)) {
+    code = "no_position";
+    err = Tr("cap inconnu à ce ping : position du contact impossible");
+    return false;
+  }
   return true;
 }
 

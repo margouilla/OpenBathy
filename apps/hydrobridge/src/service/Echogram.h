@@ -86,6 +86,22 @@ struct EchoImageRange {
   double topM = 0, bottomM = 0;
 };
 
+// Point d'une voie latérale désigné dans l'échogramme (contact, T19e)
+struct EchoContactPoint {
+  bathycore::c2::Cursor ping;  // ping le plus proche de l'heure demandée (position du transducteur, heures)
+  std::string sessionId;       // UUID de la session
+  std::string dir;             // dossier de la session ; vide : sonar en direct (celui de l'enregistrement)
+  std::string productId;       // mosaïque du journal ou du sonar en direct (vignette)
+  std::string recipe;          // recette de la position
+  int64_t tUs = 0;             // heure GNSS du ping (µs UTC), sinon heure du journal
+  double lat = 0, lon = 0;     // position du contact
+  double slantM = 0;           // distance oblique signée (bâbord < 0)
+  double groundM = 0;          // distance au sol (≥ 0)
+  double altitudeM = 0;        // hauteur du sonar au-dessus du fond ; NaN : fond non trouvé
+  bool altitudeFromImage = false;
+  bool logPosition = false;    // position du journal (sans navigation de HydroBridge)
+};
+
 class EchogramService {
  public:
   explicit EchogramService(EchoNavLoader navLoader = nullptr);
@@ -119,6 +135,17 @@ class EchogramService {
   // ping assez proche) ou « failed » (journaux illisibles), `err` traduit
   bool cursorAt(const std::string& session, double lat, double lon, double radiusM, bathycore::c2::Cursor& out,
                 std::string& code, std::string& reason, std::string& err);
+  // Contact (T19e) : point d'ordonnée `yM` (m, comme l'image) du ping de la voie latérale le plus proche de `tUs`.
+  // Position : transducteur + distance au sol en travers du cap (cap de la navigation, sinon direction de la route) ;
+  // hauteur au-dessus du fond : pings voisins, comme la mosaïque. false : `code` « invalid » (voie non latérale, point
+  // hors de l'image), « no_position » (ping sans position ou sans cap), « pending » (navigation en lecture : à
+  // redemander) ou « failed »
+  bool contactPoint(const std::string& session, const std::string& log, int channel, int64_t tUs, double yM,
+                    EchoContactPoint& out, std::string& code, std::string& err);
+  // Distance oblique signée de l'ordonnée `yM` d'un ping latéral ; NaN : voie non latérale ou hors de l'image
+  static double slantOf(int chan, double upperM, double lowerM, double yM);
+  // Dossier d'une session désignée par son nom (sonar_logs) ; vide : inconnue
+  std::string sessionPath(const std::string& name) const;
   // Image : requête HTTP (`session`, `log`, `ch`, `t0`, `t1` (µs, heure du journal), `w`, `h`, `top`, `bottom` (m),
   // `pal` (gray | amber | night), `lines` (0 | 1), `auto` (0 | 1 ; 1 : échelle automatique de T19j, `top` et
   // `bottom` ignorés : ordonnées des pings de [t0, t1], sinon de la voie entière ; sondeur depuis 0 m au moins))

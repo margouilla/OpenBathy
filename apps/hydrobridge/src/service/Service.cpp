@@ -205,8 +205,8 @@ struct Service::Impl {
     int64_t req = -1;  // -1 : resume (pas de fetch_end)
     bool resolved = false;
     int64_t next = 1, last = 0;
-    bool endOnly = false;  // fetch_end seul (fetch sans soundings ni tiles)
-    bool noEnd = false;    // fetch avec soundings et tiles : fetch_end envoyé par la tâche des tuiles
+    bool endOnly = false;  // fetch_end seul (fetch vide)
+    bool noEnd = false;    // fetch avec soundings et tiles ou contacts : fetch_end envoyé par la dernière tâche
   };
   // Tuiles d'un produit d'imagerie à envoyer à un client (T14e) : poussée (abonnement « tiles »), resume, fetch
   struct TileJob {
@@ -217,6 +217,13 @@ struct Service::Impl {
     bool hasBox = false;
     double box[4] = {0, 0, 0, 0};
     std::string rev;    // version du produit au moment de la demande ; vide : celle du moment de l'envoi
+    bool noEnd = false;  // fetch avec contacts : fetch_end envoyé par leur tâche
+  };
+  // fetch de contacts (T19e)
+  struct ContactJob {
+    std::string product;
+    int64_t next = 1;
+    int64_t req = -1;
   };
   struct Client {
     bool hello = false;
@@ -226,6 +233,8 @@ struct Service::Impl {
     std::string resumeSession;
     std::map<int, int64_t> resume;
     std::map<std::string, int64_t> resumeTiles;
+    std::map<std::string, int64_t> cpos;  // contacts : produit → dernier seq envoyé (ou reçu avant : resume)
+    std::deque<ContactJob> cjobs;
     std::deque<Job> jobs;
     std::deque<Job> sjobs;  // sondes des journaux d'écran poussées (T14f) : après le rejeu servi, comme les tuiles
     std::deque<TileJob> tjobs;
@@ -334,7 +343,10 @@ struct Service::Impl {
   // sondes des journaux d'écran de la session `rec` (T14f) ; remplacées par setSoundingSets, oubliées de même
   std::vector<std::shared_ptr<const SoundingSet>> sets;
 
-  mutable std::mutex m;  // clients, stats, err
+  std::vector<ContactSetPtr> contacts;  // recM (T19e)
+
+  mutable std::mutex m;  // clients, stats, err, csent
+  std::map<std::string, int64_t> csent;  // produit → dernier seq envoyé à un abonné
   std::condition_variable cv;
   std::map<net::WsServer::ClientId, Client> clients;
   ServiceStats st;
@@ -405,6 +417,7 @@ struct Service::Impl {
       cl.resumeSession = h.resumeSession;
       cl.resume = h.resumeSoundings;
       cl.resumeTiles = h.resumeTiles;
+      cl.cpos = h.resumeContacts;
       ++st.hellos;
       cv.notify_all();
       return;
@@ -416,7 +429,8 @@ struct Service::Impl {
         return;
       }
       const std::string cur = currentSession();
-      if (cur.empty() || f.session != cur) {
+      const bool contactsOnly = f.hasContacts && !f.hasSoundings && !f.hasTiles;  // servis pour toute session
+      if (!contactsOnly && (cur.empty() || f.session != cur)) {
         refuse("session", Format(Tr("session inconnue : {0}"), {f.session}), f.req, false);
         return;
       }
@@ -433,17 +447,18 @@ struct Service::Impl {
         job.stream = f.stream;
         job.fromSeq = f.fromSeq;
         job.fromT = f.fromSeq >= 0 ? -1 : f.fromT;
-        job.noEnd = f.hasTiles;
-      } else if (!f.hasTiles) {
-        job.endOnly = true;  // contacts : pas encore servis
+        job.noEnd = f.hasTiles || f.hasContacts;
       }
-      if (f.hasSoundings || !f.hasTiles) it->second.jobs.push_back(job);
+      job.endOnly = !f.hasSoundings;
+      if (f.hasSoundings || (!f.hasTiles && !f.hasContacts)) it->second.jobs.push_back(job);
+      if (f.hasContacts) it->second.cjobs.push_back({f.contactsProduct, 1, f.req});
       if (f.hasTiles) {  // toutes les tuiles du produit qui touchent l'emprise demandée, puis fetch_end
         TileJob t;
         t.session = f.session;
         t.product = f.tilesProduct;
         t.req = f.req;
         t.replay = true;
+        t.noEnd = f.hasContacts;
         t.hasBox = f.tilesHasBbox;
         for (int k = 0; k < 4; ++k) t.box[k] = f.tilesBbox[k];
         it->second.tjobs.push_back(t);
@@ -472,9 +487,23 @@ struct Service::Impl {
     s.hbVersion = o.raw.hbVersion;
     s.host = o.raw.hostId;
     s.state = "idle";
-    if (!rec) return c2::Encode(s);
+    if (rec) s.session = rec->store.session();
+    const auto addContacts = [&] {
+      for (const auto& k : contacts) {
+        c2::StatusProduct p;
+        p.id = k->product;
+        p.kind = "contacts";
+        p.simulated = k->simulated();
+        p.seq = k->seq;
+        if (k->session != s.session) p.session = k->session;
+        s.products.push_back(p);
+      }
+    };
+    if (!rec) {
+      addContacts();
+      return c2::Encode(s);
+    }
     Rec& r = *rec;
-    s.session = r.store.session();
     const std::string jn = r.store.journalName();
     if (!jn.empty()) {
       s.hasJournal = true;
@@ -482,6 +511,7 @@ struct Service::Impl {
       s.journalRecords = r.store.records();
     }
     for (const auto& p : products) s.products.push_back(p->info);
+    addContacts();
     for (const auto& set : sets)
       for (const auto& st : set->streams) s.streams.push_back(st.info);
     if (!r.active) return c2::Encode(s);
@@ -715,7 +745,7 @@ struct Service::Impl {
           }
         }
         if (done) {
-          if (job.req >= 0) send(c, c2::Encode(c2::FetchEnd{job.req}));
+          if (job.req >= 0 && !job.noEnd) send(c, c2::Encode(c2::FetchEnd{job.req}));
           continue;
         }
         sendTileBatch(c, *p, job);
@@ -724,6 +754,124 @@ struct Service::Impl {
       std::lock_guard<std::mutex> lk(m);
       auto it = clients.find(c);
       if (it != clients.end() && !it->second.tjobs.empty()) more = true;
+    }
+    return more;
+  }
+
+  // Changement de numéro `seq` ≥ `from` le plus ancien d'un produit : message et vignette ; false : il n'y en a plus
+  static bool NextContact(const ContactSet& s, int64_t from, int64_t req, bool replay, int64_t& seq,
+                          std::vector<net::WsMessage>& out) {
+    const StoredContact* at = nullptr;
+    const std::string* gone = nullptr;
+    seq = std::numeric_limits<int64_t>::max();
+    for (const auto& x : s.contacts)
+      if (x.seq >= from && x.seq < seq) {
+        seq = x.seq;
+        at = &x;
+      }
+    for (const auto& kv : s.deleted)
+      if (kv.second >= from && kv.second < seq) {
+        seq = kv.second;
+        gone = &kv.first;
+      }
+    if (!at && !gone) return false;
+    c2::Contacts m;
+    m.session = s.session;
+    m.product = s.product;
+    m.seq = seq;
+    m.req = req;
+    m.replay = replay;
+    out.clear();
+    c2::Contact c;
+    if (gone) {
+      m.remove = true;
+      c.id = *gone;
+    } else {
+      c = WireContact(*at);
+      if (!at->thumb.empty()) c.thumbBin = 1;
+    }
+    m.contacts.push_back(c);
+    out.push_back({false, c2::Encode(m)});
+    if (c.thumbBin) out.push_back({true, c2::EncodeBinary(1, at->thumb)});
+    return true;
+  }
+
+  // Contacts (recM tenu) : changements pas encore envoyés à chaque abonné, puis fetch ; rend vrai s'il en reste
+  bool serveContacts() {
+    bool more = false;
+    std::vector<net::WsServer::ClientId> ids;
+    {
+      std::lock_guard<std::mutex> lk(m);
+      for (const auto& kv : clients)
+        if (kv.second.hello && !kv.second.needStatus) ids.push_back(kv.first);
+    }
+    const auto sendMsgs = [&](net::WsServer::ClientId c, std::vector<net::WsMessage>& msgs) {
+      const bool ok = ws.sendAll(c, std::move(msgs));
+      std::lock_guard<std::mutex> lk(m);
+      ++(ok ? st.contactMessages : st.closedSlow);
+      return ok;
+    };
+    for (auto c : ids) {
+      bool push = false;
+      std::map<std::string, int64_t> pos;
+      std::deque<ContactJob> jobs;
+      {
+        std::lock_guard<std::mutex> lk(m);
+        auto it = clients.find(c);
+        if (it == clients.end()) continue;
+        push = it->second.subs.count("contacts") != 0;
+        pos = it->second.cpos;
+        if (!it->second.cjobs.empty()) {  // fetch : après ses sondes et ses tuiles
+          const int64_t req = it->second.cjobs.front().req;
+          bool waiting = false;
+          for (const auto& j : it->second.jobs) waiting = waiting || j.req == req;
+          for (const auto& j : it->second.tjobs) waiting = waiting || j.req == req;
+          if (waiting) more = true;
+          else jobs.swap(it->second.cjobs);
+        }
+      }
+      std::vector<net::WsMessage> msgs;
+      int64_t seq = 0;
+      bool open = true;
+      if (push)
+        for (const auto& s : contacts) {
+          int64_t& p = pos[s->product];
+          if (p > s->seq) p = 0;  // fichier reparti de zéro : tout renvoyé
+          const bool resumed = p > 0;
+          while (open && NextContact(*s, p + 1, -1, resumed, seq, msgs)) {
+            if (ws.queued(c) >= o.replayHighWater) {
+              more = true;
+              break;
+            }
+            open = sendMsgs(c, msgs);
+            if (open) p = seq;
+          }
+        }
+      while (open && !jobs.empty()) {
+        ContactJob& j = jobs.front();
+        const ContactSet* s = nullptr;
+        for (const auto& k : contacts)
+          if (k->product == j.product) s = k.get();
+        if (!s || !NextContact(*s, j.next, j.req, true, seq, msgs)) {
+          send(c, c2::Encode(c2::FetchEnd{j.req}));
+          jobs.pop_front();
+          continue;
+        }
+        if (ws.queued(c) >= o.replayHighWater) {
+          more = true;
+          break;
+        }
+        open = sendMsgs(c, msgs);
+        j.next = seq + 1;
+      }
+      std::lock_guard<std::mutex> lk(m);
+      auto it = clients.find(c);
+      if (it == clients.end() || it->second.needStatus) continue;  // nouveau hello entre-temps : sa reprise
+      if (push) {
+        it->second.cpos = pos;
+        for (const auto& kv : pos) csent[kv.first] = std::max(csent[kv.first], kv.second);
+      }
+      it->second.cjobs.insert(it->second.cjobs.begin(), jobs.begin(), jobs.end());
     }
     return more;
   }
@@ -888,6 +1036,7 @@ struct Service::Impl {
       broadcast("journal", c2::Encode(jm));
       lastJournalMsg = now;
     }
+    serveContacts();
     if (rec) serveJobs();
   }
 
@@ -1338,6 +1487,30 @@ int64_t Service::replayClockNs() const {
 std::vector<std::shared_ptr<const ImageryProduct>> Service::products() const {
   std::lock_guard<std::mutex> lk(d_->recM);
   return d_->products;
+}
+
+bool Service::readProduct(const std::string& id, const std::function<void(const ImageryProduct&)>& f) const {
+  std::lock_guard<std::mutex> lk(d_->recM);
+  for (const auto& p : d_->products)
+    if (p->info.id == id) {
+      f(*p);
+      return true;
+    }
+  return false;
+}
+
+void Service::setContacts(std::vector<ContactSetPtr> list) {
+  std::lock_guard<std::mutex> lk(d_->recM);
+  if (list == d_->contacts) return;
+  d_->contacts = std::move(list);
+  std::lock_guard<std::mutex> lk2(d_->m);
+  d_->statusDirty = true;
+  d_->cv.notify_all();
+}
+
+std::map<std::string, int64_t> Service::contactsSent() const {
+  std::lock_guard<std::mutex> lk(d_->m);
+  return d_->csent;
 }
 
 bool Service::tilesPending() const {

@@ -2,6 +2,24 @@
 
 ## Non publié
 
+### 2026-12-22 — contacts du sonar latéral (T19e, A-VALIDER Q69)
+
+- Échogramme de la page : clic droit (au doigt, appui long) sur une bande latérale, sur journal et en direct :
+  « Contact ici… », « Curseur ici » ; sur un contact : « Modifier le contact… », « Supprimer le contact… ». Fenêtre
+  avec loupe : heure, position (« position du journal » si le journal n'est pas recalé), bord et distance, hauteur du
+  sonar au-dessus du fond ; ombre mesurée par deux traits, hauteur calculée (h × ombre / (distance + ombre)) ; type,
+  nom, longueur, largeur, note. En direct, la vue s'arrête tant que la fenêtre est ouverte.
+- Liste « Contacts » sous les bandes (Voir, Modifier, Supprimer), case « Contacts » ; symboles sur les bandes.
+  « Exporter GPX » (`/contacts.gpx`, « SIMULATION » devant le nom d'un contact simulé). Ajout, modification et
+  suppression : appareils appairés ; lecture libre.
+- Contacts gardés avec la session (`contacts/contacts.json`, vignettes PNG) et envoyés à BathyView (message
+  `contacts`, contrat C2 v0.24) avec leur vignette tirée de la mosaïque ; `rejeu --servir` sert aussi ceux de la
+  session. Commandes `contact_list`, `contact_measure`, `contact_save`, `contact_delete`, message `contacts_changed`.
+- Textes en anglais et en russe.
+
+*English* — Side-scan contacts: right-click (long press) in the echogram, window with a magnifier and shadow
+measurement (height by the shadow), list, GPX export; kept with the session and sent to BathyView with a thumbnail.
+
 ### 2026-12-21 — Ping 1D : 2ᵉ écho (`e2`) juste à grande portée (A-VALIDER Q68)
 
 - `e2` n'est plus nul à tort quand la portée du Ping 1D est grande (profil de 200 points). Les deux nouvelles bornes

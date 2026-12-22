@@ -114,6 +114,17 @@ class BathyRenderer {
     bool hoverOn = false;           // tracé en cours : trait du dernier sommet au curseur
     wxRealPoint hover;
   };
+  // Contacts du sonar latéral (T19e, A-VALIDER Q69 i et j) : pastille ronde de 22 pixels à halo blanc, dessin par type
+  // (coque, rocher, carré, point) ; proposé : orange, bord en tirets ; validé : vert, bord plein ; rejeté : gris barré
+  struct ContactMark {
+    double lat = 0, lon = 0;
+    int kind = 3;   // 0 épave, 1 roche, 2 structure, 3 autre
+    int state = 0;  // pd::ContactState
+    bool selected = false;
+    wxString label;  // vide : symbole seul
+  };
+  void RenderContactsGL(PlugIn_ViewPort* vp, const std::vector<ContactMark>& marks, int fontSize);
+  void RenderContactsDC(wxDC& dc, PlugIn_ViewPort* vp, const std::vector<ContactMark>& marks, int fontSize);
   void RenderEditGL(PlugIn_ViewPort* vp, const EditOverlay& o);
   void RenderEditDC(wxDC& dc, PlugIn_ViewPort* vp, const EditOverlay& o);
   // Position du curseur pour l'étiquette de lecture (on=false : masquée)
@@ -176,6 +187,7 @@ class BathyRenderer {
                                        const std::vector<pd::LayerPtr>& layers,
                                        const DisplaySettings& s);
   static void FormatDepth(float z, int decimals, wxString& ip, wxString& dp);
+  void GLLabelBox(float x, float y, const wxString& t);  // fond sombre, texte clair ; (x, y) : milieu gauche
   void DrawGLText(float x, float y, const wxString& t, float scale, bool center);
   float GLTextWidth(const wxString& t, float scale);
   void EnsureGlyphs(const wxString& t);

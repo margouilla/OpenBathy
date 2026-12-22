@@ -1029,6 +1029,16 @@ int CmdReplayServe(const Parsed& p, const CliContext& c, const RawSessionInfo& s
     for (const auto& set : cat.soundingSets())
       c.out(Format(Tr("sondes d'un journal d'écran servies après le rejeu : {0}, {1} sondes"),
                    {set->file, std::to_string(set->soundings)}));
+    // contacts de la session (T19e) : servis dès la connexion, avec leur session d'origine
+    if (!s.files.empty()) {
+      auto set = std::make_shared<service::ContactSet>();
+      std::string cerr;
+      if (!service::LoadContactSet(bathycore::util::U8Path(s.files.front()).parent_path().u8string(), *set, cerr)) c.err(cerr);
+      else if (!set->contacts.empty() || !set->deleted.empty()) {
+        c.out(Format(Tr("contacts servis : {0}"), {std::to_string(set->contacts.size())}));
+        svc.setContacts({set});
+      }
+    }
     if (!cat.soundingSets().empty()) svc.setSoundingSets(svc.session(), cat.soundingSets());
     catalogAll = cat.products();
   }

@@ -16,7 +16,7 @@
 // Une seule implémentation des messages pour HydroBridge (écrivain) et BathyView (lecteur) : écriture par
 // bathycore::util::JsonWriter, lecture par bathycore::util::Json. Messages de cette version : hello, status,
 // soundings, journal, session_end, tiles (T14e : texte et binaires joints, § 4.4), fetch, fetch_end, error, cursor et
-// cursor_at (T16 : curseur partagé entre l'échogramme et la carte, contrat v0.20) (contacts : plus tard).
+// cursor_at (T16 : curseur partagé entre l'échogramme et la carte, contrat v0.20), contacts (T19e, vignettes PNG jointes).
 // Règles de lecture (§ 4.1, § 4.3) : champs et types inconnus ignorés ; majeure de `proto` différente de 2 refusée ;
 // lot de sondes sans `zref`, colonnes de longueurs différentes ou `dt` décroissant refusés.
 // Valeurs inconnues : NaN pour les réels, -1 pour les entiers (colonne présente, valeur `null`).
@@ -42,6 +42,10 @@ constexpr int kDefaultPort = 10120;
 constexpr const char* kPath = "/v2";
 constexpr size_t kMaxBatch = 2000;  // sondes par message (§ 4.3)
 constexpr size_t kMaxTilesPerMessage = 64;  // tuiles par message `tiles` (§ 4.3, point 14 du § 8 : T14e)
+constexpr size_t kMaxContactsPerMessage = 64;    // contacts par message `contacts` (T19e)
+constexpr size_t kMaxThumbBytes = 256 * 1024;    // vignette PNG d'un contact
+constexpr int kMaxThumbSide = 512;               // côté d'une vignette (pixels)
+constexpr size_t kMaxLabelBytes = 400, kMaxNoteBytes = 8000;  // nom et note d'un contact (octets UTF-8)
 constexpr size_t kBinHeader = 8;            // entête d'un message binaire joint (§ 4.4)
 constexpr size_t kTileBytes = 256 * 256;    // tuile : 256 × 256 niveaux de 8 bits
 
@@ -55,6 +59,7 @@ struct Hello {
   std::string resumeSession;
   std::map<int, int64_t> resumeSoundings;  // flux → dernier seq reçu
   std::map<std::string, int64_t> resumeTiles;  // produit → dernier seq reçu (T14e)
+  std::map<std::string, int64_t> resumeContacts;  // produit → dernier seq reçu, toutes sessions (T19e)
 };
 
 // ---- status (HydroBridge → BathyView)
@@ -115,6 +120,7 @@ struct StatusProduct {
   int64_t tiles = 0;              // tuiles du produit
   int64_t seq = 0;                // dernier seq des messages `tiles` du produit
   bool isFinal = false;           // le produit ne changera plus
+  std::string session;            // contacts d'une autre session que celle du status (T19e) ; vide : la même
 };
 struct Status {
   std::string hbVersion;
@@ -183,7 +189,34 @@ struct Tiles {
   int64_t req = -1;               // réponse à fetch : numéro de la demande
 };
 
-// ---- fetch (BathyView → HydroBridge) ; contacts : pas encore servis (fetch_end seul)
+// ---- contacts (HydroBridge → BathyView, T19e) : contacts ajoutés, modifiés (upsert) ou retirés (delete)
+struct Contact {
+  std::string id;               // UUID
+  int64_t t = 0;                // µs UTC du ping
+  double lat = 0, lon = 0;      // WGS84
+  std::string kind = "other";   // wreck | rock | structure | other
+  std::string label, note;
+  double lengthM = std::numeric_limits<double>::quiet_NaN();  // dimensions (m) ; NaN : inconnues (null)
+  double widthM = std::numeric_limits<double>::quiet_NaN();
+  double heightM = std::numeric_limits<double>::quiet_NaN();  // estimée par l'ombre
+  std::string origin = "operator";                             // operator | detection
+  std::string state = "proposed";                              // proposed | validated | rejected
+  double confidence = std::numeric_limits<double>::quiet_NaN();  // 0 à 1 ; NaN : absente (null)
+  std::string recipe;           // vide : absente
+  bool simulated = false;
+  int thumbBin = 0;             // vignette PNG jointe : numéro du binaire (1, 2…) ; 0 : pas de vignette
+  double thumbBox[4] = {0, 0, 0, 0};  // ouest, sud, est, nord
+};
+struct Contacts {
+  std::string session, product;
+  int64_t seq = 0;              // croît à chaque changement du produit ; pas forcément de 1 (§ 4.3)
+  bool remove = false;          // op « delete » : seul l'identifiant des contacts est écrit
+  std::vector<Contact> contacts;
+  bool replay = false;
+  int64_t req = -1;             // réponse à fetch : numéro de la demande
+};
+
+// ---- fetch (BathyView → HydroBridge)
 struct Fetch {
   std::string session;
   int64_t req = 0;
@@ -195,6 +228,8 @@ struct Fetch {
   std::string tilesProduct;
   bool tilesHasBbox = false;
   double tilesBbox[4] = {0, 0, 0, 0};
+  bool hasContacts = false;  // T19e : tous les contacts d'un produit (de toute session servie)
+  std::string contactsProduct;
 };
 struct FetchEnd {
   int64_t req = 0;
@@ -256,6 +291,7 @@ std::string Encode(const Soundings& m);
 std::string Encode(const Journal& m);
 std::string Encode(const SessionEnd& m);
 std::string Encode(const Tiles& m);
+std::string Encode(const Contacts& m);
 std::string Encode(const Fetch& m);
 std::string Encode(const FetchEnd& m);
 std::string Encode(const Error& m);
@@ -275,6 +311,9 @@ bool Decode(const util::Json& j, Journal& m, std::string& err);
 bool Decode(const util::Json& j, SessionEnd& m, std::string& err);
 // tiles : niveau 0 à 30, x et y dans le niveau, bin = 1, 2… dans l'ordre (un binaire par tuile), bbox de 4 nombres
 bool Decode(const util::Json& j, Tiles& m, std::string& err);
+// contacts : identifiants UUID distincts ; upsert : position, heure, type et valeurs dans leurs limites, vignettes
+// numérotées 1, 2… dans l'ordre ; un message refusé l'est en entier
+bool Decode(const util::Json& j, Contacts& m, std::string& err);
 bool Decode(const util::Json& j, Fetch& m, std::string& err);
 bool Decode(const util::Json& j, FetchEnd& m, std::string& err);
 bool Decode(const util::Json& j, Error& m, std::string& err);
@@ -291,6 +330,8 @@ bool DecodeBinary(const std::string& msg, uint32_t& bin, std::string& payload, s
 bool CompressTile(const uint8_t* px, std::string& out, int level = 6);
 // Décompression contrôlée (adler32 vérifié, exactement 65 536 octets) ; false sinon
 bool InflateTile(const std::string& payload, std::vector<uint8_t>& px);
+// Vignette de contact (T19e) : PNG à couleurs indexées lisible (libs/util), au plus kMaxThumbBytes et kMaxThumbSide
+bool CheckThumb(const std::string& png, std::string& err);
 // Tuiles Web Mercator qui touchent l'emprise (ouest, sud, est, nord) au niveau z
 bool TileInBox(int z, int64_t x, int64_t y, const double box[4]);
 

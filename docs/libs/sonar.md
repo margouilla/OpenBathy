@@ -6,7 +6,7 @@ tâche T14a ([`../hydrobridge/taches/T14-v2-sonar.md`](../hydrobridge/taches/T14
 BathyView (venu de PersonalDepth) repris **à l'identique**, pour servir aussi à HydroBridge en V2 (conception de
 HydroBridge v0.3, § 7.2 à § 7.4).
 
-## Contenu (T14a à T14d, T14f, T14g, T19a, T19b, T19c, T19d, T19f, T19g)
+## Contenu (T14a à T14d, T14f, T14g, T19a à T19g)
 
 | En-tête | Fonctions | Ce qu'elles font |
 |---|---|---|
@@ -349,6 +349,20 @@ Utilisé par HydroBridge (`service::SonarLive`, mosaïque en direct sur relectur
 seconde. Mesures (journal HydroSim du set T14d, ± 40 m, 5 pings/s, pas 0,10 m, PC, MSVC x64) : 1,1 ms par tuile pour
 le calcul, 2,7 ms pour la compression zlib (HydroBridge) ; 5,9 tuiles envoyées par seconde de levé (chaque tuile
 20 fois en moyenne pendant qu'elle se remplit) ; `LiveSideScan::Push` 0,5 ms par ping.
+
+## `Contact` : position, hauteur par l'ombre, vignette (T19e)
+
+| Fonction | Ce qu'elle fait |
+|---|---|
+| `SideAltitude` | hauteur du sonar au-dessus du fond sur des pings voisins (`kAltitudeHalfPings` = 12 de chaque côté) : médiane lue sur l'image (au moins 5 pings), sinon profondeur de l'écran |
+| `ContactPosition` | point de l'image → position : transducteur, cap, distance oblique signée (bâbord < 0), distance au sol √(r² − h²) (0 dans la colonne d'eau) |
+| `ShadowHeight` | hauteur = h × longueur de l'ombre / (distance + ombre), distances obliques d'un même bord (fond supposé plat) ; NaN si h est inconnue ou si les limites ne conviennent pas |
+| `CutMosaicThumb` | carré de la mosaïque autour du contact (tuiles Web Mercator, nord en haut, étirement de la mosaïque) ; pixel vide entre deux pixels remplis comblé par leur moyenne, le long des lignes puis des colonnes (trous de `TileRaster8`) |
+| `EchoRouteHeading`, `LiveEchogram::Around` (`Echogram.h`) | cap d'un point de la route (sur ± 5 m) ; pings voisins d'une voie en direct |
+
+Écarts mesurés (points et ombres pris dans la vérité de HydroSim) : position à 3,5 à 4,0 m sur le journal de T19e
+(position du journal, non recalée), 1,2 m en direct (T19d) ; hauteur 10 à 25 % sous la vraie (fond en pente,
+ombre plus courte que l'objet n'est haut).
 
 ## Ce qui reste dans BathyView (et pourquoi)
 

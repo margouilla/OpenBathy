@@ -1,14 +1,30 @@
-# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.23)
+# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.24)
 
-Statut : **v0.23 du 2026-12-18** (« ping le plus proche » dans les sonars en direct et la fauchée, A-VALIDER Q66).
+Statut : **v0.24 du 2026-12-22** (contacts du sonar latéral, T19e, A-VALIDER Q69).
 Protocole **2.0** (types ajoutés, compatibles) ; les commandes
 de la page web (types ajoutés, `proto` 2.1) sont décrites à part : [`hydrobridge/interface-commande.md`](hydrobridge/interface-commande.md).
 Implémenté :
 `hello`, `status` (avec `products`), `soundings`, `journal`, `session_end`, `tiles` et ses binaires joints,
-`fetch` (sondes, tuiles), `fetch_end`, `error`, `cursor`, `cursor_at` — messages dans `libs/c2` (une seule implémentation pour les deux
+`fetch` (sondes, tuiles, contacts), `fetch_end`, `error`, `cursor`, `cursor_at`, `contacts` — messages dans `libs/c2` (une seule implémentation pour les deux
 produits), découpage en tuiles dans `libs/geo`, transport WebSocket dans `libs/net` (CivetWeb 1.16), service dans
-`apps/hydrobridge/src/service/`, client du direct dans BathyView. `contacts` : pas encore (un `fetch` de contacts
-reçoit seulement `fetch_end`).
+`apps/hydrobridge/src/service/`, client du direct dans BathyView.
+
+Changements de la v0.24 depuis la v0.23 (T19e, A-VALIDER Q69 ; ajouts compatibles, protocole 2.0 inchangé) :
+- **`contacts`** servi (§ 4.3) : contacts repérés dans l'échogramme de la page (`origin` `operator`), un produit
+  `contacts` par session (UUID stable tiré de « hydrobridge/contacts/<session> »). Champ `session` du message : la
+  session du contact quand ce n'est pas celle du `status`. Partent vers les abonnés à « contacts » : ceux de la session
+  servie, et ceux de toute session où un contact est ajouté, modifié ou supprimé depuis la page (A-VALIDER Q69 h).
+  Un message par contact ; vignette PNG jointe (§ 4.4), à couleurs indexées, au plus 512 × 512 pixels et 256 Kio ;
+  `size_m` : `[longueur, largeur, hauteur]`, `null` pour une valeur inconnue ; `recipe` facultative (`sonar`,
+  `direct`). Au plus 64 contacts par message ; nom ≤ 400 octets, note ≤ 8 000.
+- **`seq` des contacts** : croît à chaque changement du produit, **pas forcément de 1** (pas de `fetch` sur un trou :
+  un `resume` ou un `fetch` rend l'état présent, sans l'historique). `resume.contacts` (produit → dernier `seq`) :
+  contacts changés depuis ; `seq` du client plus grand que celui du produit (session recréée) : tout renvoyé.
+  `fetch.contacts` accepté pour toute session servie. Le client applique les messages dans l'ordre d'arrivée ; le
+  rangement est idempotent.
+- **`status.products`** : produit `contacts` avec `seq` (dernier) et `session`, présent même au repos.
+- Lecture (`libs/c2`) : message sans binaire mal formé ignoré ; message annonçant des vignettes mal formé, ou
+  vignette illisible : connexion fermée puis reprise par `resume`.
 
 Changements de la v0.23 depuis la v0.22 (A-VALIDER Q66 a 1, b 1 ; aucun type ni champ nouveau, protocole 2.0
 inchangé, BathyView inchangé) :
@@ -796,8 +812,13 @@ hausse de `order_refused`, au plus une fois toutes les 5 s).
 ```
 - `delete` ne porte que `id` ; un contact « rejected » n'est pas retiré.
 - BathyView range le contact et sa vignette dans sa base ; les validations / rejets faits dans BathyView restent
-  dans **sa** surcouche (UUID, D8) et ne reviennent pas à HydroBridge.
-- `seq` : compteur propre au produit.
+  dans **sa** surcouche (UUID, D8) et ne reviennent pas à HydroBridge. Une mise à jour ne change pas ce choix ; un
+  contact supprimé par HydroBridge reste dans BathyView s'il y a été validé ou rejeté (A-VALIDER Q69 m).
+- `seq` : compteur propre au produit, croissant, pas forcément de 1 (v0.24) ; `session` : session du contact quand
+  elle diffère de celle du `status` ; `size_m` : `null` pour une valeur inconnue ; `state` toujours `proposed` (v0.24).
+- Vignette (v0.24) : PNG à couleurs indexées, carré de la mosaïque autour du contact (128 × 128 pixels, nord en
+  haut), au plus 512 × 512 pixels et 256 Kio ; absente tant que la mosaïque ne couvre pas le contact, envoyée ensuite
+  dans un nouveau message.
 
 **`fetch`** (BathyView → HydroBridge) : redemande de ce qui manque.
 ```json

@@ -7,6 +7,7 @@
 //  - vue du temps : bornes, zoom autour d'un point, vue de départ, suivi du direct ;
 //  - profondeur de chaque bande : zoom autour du pointeur, déplacement, bornes ;
 //  - gestes à deux doigts (profondeur ou temps) et double appui ;
+//  - contacts (T19e) : loupe, traits de l'ombre, contact sous le pointeur, champs saisis ;
 //  - disposition gardée par le navigateur (ordre, hauteurs, voies cachées, zoom de profondeur, journaux cochés) :
 //    lecture prudente (toute valeur fausse est ignorée), écriture.
 // Aucun texte affiché ici (les textes sont dans app.js, traduits).
@@ -209,10 +210,60 @@
     return chs.filter((c) => ORDER.includes(c.chan)).sort((a, b) => ORDER.indexOf(a.chan) - ORDER.indexOf(b.chan));
   }
 
+  // ---------------------------------------------------------------- contacts (T19e, A-VALIDER Q69)
+  const LOUPE_M = 10, LOUPE_PINGS = 20;  // demi-largeurs de la loupe
+  function isSide(chan) { return chan >= 3 && chan <= 5; }
+  // Ordonnée sur la bande d'une distance oblique signée (bâbord < 0), et inversement
+  function slantToY(ch, s) {
+    if (ch.chan === 5) return s;
+    return ch.bottom_m <= 0 ? -Math.abs(s) : Math.abs(s);
+  }
+  function yToSlant(ch, y) {
+    if (ch.chan === 5) return y;
+    return ch.chan === 3 ? -Math.abs(y) : Math.abs(y);
+  }
+  // Loupe autour de (heure du journal `t`, ordonnée `y`) : ± 20 pings, ± 10 m gardés dans l'étendue de la voie
+  function loupe(ch, t, y) {
+    const half = LOUPE_PINGS * Math.max(0.01, ch.ping_s || 0.1) * 1e6;
+    const r = clampDepth({ top: y - LOUPE_M, bottom: y + LOUPE_M }, { top: ch.top_m, bottom: ch.bottom_m });
+    return { t0: Math.round(t - half), t1: Math.round(t + half), top: r.top, bottom: r.bottom };
+  }
+  // Trait de l'ombre posé ou déplacé à l'ordonnée `y`, du même bord que le contact `y0` : premier appui « début »,
+  // deuxième « fin », ensuite le trait le plus proche (`grab` : celui déjà tenu) ; rend { start, end, grab }
+  function placeShadow(m, y, y0, grab) {
+    if (y0 < 0) y = Math.min(y, -0.01); else y = Math.max(y, 0.01);
+    const r = { start: m.start, end: m.end, grab };
+    if (!grab) {
+      if (r.start === null) r.grab = 'start';
+      else if (r.end === null) r.grab = 'end';
+      else r.grab = Math.abs(y - r.start) <= Math.abs(y - r.end) ? 'start' : 'end';
+    }
+    r[r.grab] = y;
+    return r;
+  }
+  // Contact sous le pointeur : le plus proche de (x, y) à moins de `rad` parmi `marks` ({x, y, …}) ; null sinon
+  function hit(marks, x, y, rad) {
+    let best = null, bd = rad;
+    for (const m of marks) { const d = Math.hypot(m.x - x, m.y - y); if (d <= bd) { best = m; bd = d; } }
+    return best;
+  }
+  // Contacts montrés : session choisie, et ceux des sonars en direct de la liste
+  function contactsShown(list, session, liveIds) {
+    return list.filter((c) => c.session === session || liveIds.includes(c.log));
+  }
+  // Longueur ou largeur saisie : null si vide, NaN si invalide (0 à 1000 m, virgule acceptée)
+  function parseSize(text) {
+    const s = String(text).trim().replace(',', '.');
+    if (!s) return null;
+    const v = /^[0-9]*\.?[0-9]+$/.test(s) ? Number(s) : NaN;
+    return v > 0 && v <= 1000 ? v : NaN;
+  }
+
   const api = { axisKind, entryKind, toAxis, toLog, canAdd, axisOf, extent, minSpan, clampView, zoomTime, initialView,
                 atEnd, follow, overlaps, fullRange, clampDepth, zoomDepth, panDepth, depthAt, twoFingerMode,
                 isDoubleTap, logKey, bandKey, defaultHeight, clampHeight, emptyLayout, parseLayout, serializeLayout,
-                resetLayout, orderBands, moveTo, moveBy, dropIndex, sortChannels, H_MIN, H_MAX, LIVE_SPAN };
+                resetLayout, orderBands, moveTo, moveBy, dropIndex, sortChannels, isSide, slantToY, yToSlant,
+                loupe, placeShadow, hit, contactsShown, parseSize, H_MIN, H_MAX, LIVE_SPAN };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.HbEcho = api;
 })(typeof window === 'object' ? window : globalThis);

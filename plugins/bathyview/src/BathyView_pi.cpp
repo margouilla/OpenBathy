@@ -44,6 +44,7 @@
 #include "BathyDialog.h"
 #include "ImportDialog.h"
 #include "DataDialog.h"
+#include "ContactDialog.h"
 #include "SoundingEditDialog.h"
 #include "core/SoundingEdits.h"
 #include "TideChart.h"
@@ -142,6 +143,7 @@ int BathyView_pi::Init() {
   // bascule l'affichage
   m_ctxMenuId = AddCanvasContextMenuItem(new wxMenuItem(nullptr, wxID_ANY, U8("BathyView…")), this);
   UpdateCursorMenu(false);  // curseur de l'échogramme de HydroBridge (T16), visible quand le direct est connecté
+  UpdateContactsMenu(false);
 
   m_timer = std::make_unique<Ticker>(this);
   m_timer->Start(250);
@@ -164,6 +166,7 @@ bool BathyView_pi::DeInit() {
   m_live.reset();
   if (m_ctxMenuId >= 0) RemoveCanvasContextMenuItem(m_ctxMenuId);
   if (m_ctxCursorId >= 0) RemoveCanvasContextMenuItem(m_ctxCursorId);
+  if (m_ctxContactsId >= 0) RemoveCanvasContextMenuItem(m_ctxContactsId);
   if (m_timer) m_timer->Stop();
   m_timer.reset();
   if (m_cursorRefresh) m_cursorRefresh->Stop();
@@ -181,6 +184,7 @@ bool BathyView_pi::DeInit() {
   // jour, désinstallation) -> appel de code disparu et plantage.
   m_events.reset();
   if (m_chart) { m_chart->Hide(); delete m_chart; m_chart = nullptr; }
+  if (m_contactDlg) { m_contactDlg->Hide(); delete m_contactDlg; m_contactDlg = nullptr; }
   if (m_dlg) { m_dlg->Hide(); delete m_dlg; m_dlg = nullptr; }
   for (auto& l : m_layers) l->cancel();
   m_layers.clear();  // attend la fin des threads de chargement
@@ -217,6 +221,7 @@ void BathyView_pi::ShowPreferencesDialog(wxWindow*) { ShowPanel(); }
 
 void BathyView_pi::OnContextMenuItemCallback(int id) {
   if (id == m_ctxMenuId) ShowPanel();
+  if (id == m_ctxContactsId) ShowContacts(ContactNear(m_curLat, m_curLon));
   if (id == m_ctxCursorId) AskCursorAt(m_curLat, m_curLon);  // position du clic droit (dernière du curseur)
 }
 
@@ -407,6 +412,7 @@ static int64_t SinceMs(const wxLongLong& now, const wxLongLong& t) {
 void BathyView_pi::OnTick() {
   PerfLogTick();
   UpdateLive();
+  ContactsTick();  // avant les tuiles : courte écriture
   LiveStoreTick();
   LiveImageryTick();
   LiveBottomTick();
@@ -418,6 +424,9 @@ void BathyView_pi::OnTick() {
   }
   if (UpdateLanguage()) {  // langue changée : fenêtres reconstruites dans la nouvelle langue
     UpdateCursorMenu(true);
+    UpdateContactsMenu(true);
+    const bool ctShown = m_contactDlg && m_contactDlg->IsShown();
+    if (m_contactDlg) { m_contactDlg->Destroy(); m_contactDlg = nullptr; }
     const bool dlgShown = m_dlg && m_dlg->IsShown(), chartShown = m_chart && m_chart->IsShown();
     wxPoint pos = m_dlg ? m_dlg->GetPosition() : wxDefaultPosition;
     if (m_chart) { m_chart->Destroy(); m_chart = nullptr; }
@@ -434,6 +443,7 @@ void BathyView_pi::OnTick() {
       m_dlg->Show();
     }
     if (chartShown) ShowTideChart();
+    if (ctShown) ShowContacts(m_contactSel);
     RequestRefresh(GetOCPNCanvasWindow());
   }
   if (UpdateUnits()) {  // unités changées dans les options d'OpenCPN
@@ -444,6 +454,7 @@ void BathyView_pi::OnTick() {
     UpdateTide(false);
     UpdateCursorText();
     if (m_dlg) m_dlg->RefreshUnits();
+    if (m_contactDlg) m_contactDlg->RefreshAll();
     RequestRefresh(GetOCPNCanvasWindow());
   }
   bool changed = false, loading = false;
@@ -478,7 +489,23 @@ void BathyView_pi::FinishDbJob() {
   m_dbThread.join();
   if (m_liveJob || m_liveImgJob || m_liveBottomJob) m_liveWaitMs = wxGetLocalTimeMillis();  // passage du direct fini
   {
-    if (m_dbJobKind == DbKind::Imagery) {
+    if (m_contactJob) {  // contacts rangés (T19e) : images inchangées, vue gardée
+      const std::shared_ptr<ContactJob> r = m_contactJob;
+      m_contactJob.reset();
+      m_contactErr.clear();
+      if (!r->ok) {  // base illisible ou protégée : nouvel essai dans 30 s, messages gardés
+        std::lock_guard<std::mutex> lk(m_dbMx);
+        m_contactErr = m_dbErr.empty() ? r->err : m_dbErr;
+        m_contactTryMs = wxGetLocalTimeMillis() + 30000;
+      }
+      if (r->ok) {
+        m_contactBase.swap(r->all);
+        m_contactHold.erase(m_contactHold.begin(), m_contactHold.begin() + (std::ptrdiff_t)std::min(r->n, m_contactHold.size()));
+      } else {
+        wxLogMessage("BathyView : contacts : %s", wxString::FromUTF8(m_contactErr.c_str()));
+      }
+      RebuildContacts();
+    } else if (m_dbJobKind == DbKind::Imagery) {
       m_imgSources = m_imgSourcesNew;
       ++m_imgEpoch;
     } else {
@@ -1145,8 +1172,11 @@ bool BathyView_pi::RenderOverlayMultiCanvas(wxDC& dc, PlugIn_ViewPort* vp, int c
   const bool live = (LiveVisible() || RejectedNoteShown()) && (m_hostHasChartsPriority ? priority == OVERLAY_OVER_UI
                                                               : (priority == OVERLAY_LEGACY || priority == -1));
   if (layers.empty() && img.empty()) {
+    // contacts (T19e) : montrés même sans couche, dans la passe des cartes
+    const bool ct = ShouldDraw(priority) && ContactsVisible();
+    if (ct) RenderContacts(&dc, vp);
     if (live) RenderLive(&dc, vp);
-    return live;
+    return live || ct;
   }
   if (priority == OVERLAY_OVER_UI && m_hostHasChartsPriority) {
     if (live) RenderLive(&dc, vp);
@@ -1185,6 +1215,7 @@ bool BathyView_pi::RenderOverlayMultiCanvas(wxDC& dc, PlugIn_ViewPort* vp, int c
   }
   m_lastPpd = (layers.empty() ? m_imgRenderer : m_renderer)->LastPixelsPerDegLon();
   m_lastRenderGL = false;
+  RenderContacts(&dc, vp);  // T19e : au-dessus des couches, sous les fenêtres d'OpenCPN
   if (live) RenderLive(&dc, vp);
   return true;
 }
@@ -1202,8 +1233,11 @@ bool BathyView_pi::RenderGLOverlayMultiCanvas(wxGLContext*, PlugIn_ViewPort* vp,
   const bool live = (LiveVisible() || RejectedNoteShown()) && (m_hostHasChartsPriority ? priority == OVERLAY_OVER_UI
                                                               : (priority == OVERLAY_LEGACY || priority == -1));
   if (layers.empty() && img.empty()) {
+    // contacts (T19e) : montrés même sans couche, dans la passe des cartes
+    const bool ct = ShouldDraw(priority) && ContactsVisible();
+    if (ct) RenderContacts(nullptr, vp);
     if (live) RenderLive(nullptr, vp);
-    return live;
+    return live || ct;
   }
   if (priority == OVERLAY_OVER_UI && m_hostHasChartsPriority) {
     if (live) RenderLive(nullptr, vp);
@@ -1242,6 +1276,7 @@ bool BathyView_pi::RenderGLOverlayMultiCanvas(wxGLContext*, PlugIn_ViewPort* vp,
   }
   m_lastPpd = (layers.empty() ? m_imgRenderer : m_renderer)->LastPixelsPerDegLon();
   m_lastRenderGL = true;
+  RenderContacts(nullptr, vp);  // T19e : au-dessus des couches, sous les fenêtres d'OpenCPN
   if (live) RenderLive(nullptr, vp);
   // nouvelle vue en préparation : images suivantes demandées tout de suite
   const bool pending = (m_renderer->Pending() && !m_renderer->PendingDone()) ||
@@ -1420,6 +1455,8 @@ void BathyView_pi::SaveConfig() {
   c->Write("ImportInterpMode", m_set.importInterpMethod);
   c->Write("InterpShow", m_set.interpShow);
   c->Write("RejectedShow", m_set.rejectedShow);
+  c->Write("ContactsShow", m_set.contactsShow);
+  c->Write("ContactsRejected", m_set.contactsRejected);
   c->Write("InterpDistinct", m_set.interpDistinct);
   c->Write("ImportFormat", W8(m_set.importFormat.c_str()));
   c->Write("ImportWaterOn", m_set.importWaterOn);
@@ -1599,6 +1636,8 @@ void BathyView_pi::LoadConfig() {
     m_set.importInterpMethod = std::max(0, std::min(3, m_set.importInterpMethod));
     c->Read("InterpShow", &m_set.interpShow, m_set.interpShow);
     c->Read("RejectedShow", &m_set.rejectedShow, m_set.rejectedShow);
+    c->Read("ContactsShow", &m_set.contactsShow, m_set.contactsShow);
+    c->Read("ContactsRejected", &m_set.contactsRejected, m_set.contactsRejected);
     c->Read("InterpDistinct", &m_set.interpDistinct, m_set.interpDistinct);
   }
   c->Read("ImportNodataOn", &m_set.importNodataOn, m_set.importNodataOn);
@@ -1687,6 +1726,13 @@ void BathyView_pi::DbOpen() {
   WaitLiveJob();
   m_dbSources.clear();
   m_dbCells.clear();
+  if (!m_dbBusy) {  // contacts reçus et pas encore rangés : gardés pour la nouvelle base
+    m_contactBase.clear();
+    m_contactChoices = pd::ContactChoices();
+    m_contactChoicesOk = true;
+    m_contactErr.clear();
+    RebuildContacts();
+  }
   m_imgSources.clear();
   ++m_imgEpoch;
   if (m_set.dbFolder.empty() || m_dbBusy) return;
@@ -1696,6 +1742,9 @@ void BathyView_pi::DbOpen() {
     if (idb.open(m_set.dbFolder, ie, 0, DbKind::Imagery)) {
       idb.pruneEmptyCells();  // fichiers vides restés d'un retrait (fichier alors ouvert ailleurs)
       m_imgSources = idb.sources();
+      LoadContacts(&idb);
+    } else {
+      LoadContacts(nullptr);
     }
   }
   BathyDb db;
@@ -4494,6 +4543,11 @@ bool BathyView_pi::SimSourceShown() const {
                          d.latMin <= m_vpBox[3]))
         return true;
     }
+  if (ContactsVisible())  // contact simulé dans la vue (T19e)
+    for (const auto& c : m_contacts)
+      if (c.simulated && ContactShown(c) &&
+          (!m_vpValid || (c.lon >= m_vpBox[0] && c.lon <= m_vpBox[1] && c.lat >= m_vpBox[2] && c.lat <= m_vpBox[3])))
+        return true;
   if (!BathyNeeded()) return false;
   for (const auto& d : m_dbSources) {
     if (!d.visible || !IsSimulatedSource(d)) continue;
@@ -4541,8 +4595,8 @@ bathycore::c2::ClientOptions BathyView_pi::LiveClientOptions() const {
   o.version = std::to_string(PLUGIN_VERSION_MAJOR) + "." + std::to_string(PLUGIN_VERSION_MINOR) + "." +
               std::to_string(PLUGIN_VERSION_PATCH);
   o.clientId = m_set.liveClientId;
-  // tiles : imagerie de HydroBridge (T14e) ; cursor : curseur de l'échogramme (T16)
-  o.subscribe = {"status", "soundings", "journal", "tiles", "cursor"};
+  // tiles : imagerie de HydroBridge (T14e) ; cursor : curseur de l'échogramme (T16) ; contacts : T19e
+  o.subscribe = {"status", "soundings", "journal", "tiles", "cursor", "contacts"};
   return o;
 }
 
@@ -5211,4 +5265,208 @@ void BathyView_pi::DbRemoveSoundingEdit(const std::string& uuid, wxWindow* paren
   }
   if (params.empty() || DbBusy() || !removeOnly()) return;
   DbImport(params, "", replace);
+}
+
+// ======================================================= contacts du sonar latéral (T19e)
+// A-VALIDER Q69 : reçus de HydroBridge (contrat C2, abonnement « contacts »), montrés tout de suite, rangés dans la base
+// d'imagerie dès qu'elle est libre ; validés ou rejetés par l'utilisateur, rien n'est écrit chez HydroBridge
+namespace {
+constexpr double kContactLabelScale = 20000;  // étiquettes à partir de 1:20 000
+constexpr double kContactPickPx = 24;
+int ContactKindIndex(const std::string& k) { return k == "wreck" ? 0 : k == "rock" ? 1 : k == "structure" ? 2 : 3; }
+}  // namespace
+
+void BathyView_pi::LoadContacts(BathyDb* db) {
+  std::string err;
+  m_contactBase.clear();
+  m_contactErr.clear();
+  if (db && !db->contacts(m_contactBase, err)) m_contactErr = err;
+  err.clear();
+  m_contactChoicesOk = m_contactChoices.load(m_set.dbFolder, err);
+  if (!m_contactChoicesOk) m_contactErr = err;
+  RebuildContacts();
+}
+
+void BathyView_pi::RebuildContacts() {
+  m_contacts = m_contactBase;
+  for (const ContactUpdate& u : m_contactHold) ApplyContactUpdate(m_contacts, u, m_contactChoices);
+  if (m_contactDlg) m_contactDlg->RefreshAll();
+  RequestRefresh(GetOCPNCanvasWindow());
+}
+
+void BathyView_pi::ContactsTick() {
+  if (m_live && m_set.liveOn) {
+    std::vector<bathycore::c2::ContactBatch> got;
+    m_live->takeContacts(got);
+    for (const auto& b : got) {
+      ContactUpdate u;
+      u.remove = b.remove;
+      for (size_t k = 0; k < b.contacts.size(); ++k) {
+        const bathycore::c2::Contact& c = b.contacts[k];
+        DbContact d;
+        d.uuid = c.id;
+        d.session = b.session;
+        d.product = b.product;
+        d.t = c.t;
+        d.lat = c.lat;
+        d.lon = c.lon;
+        d.kind = c.kind;
+        d.name = c.label;
+        d.note = c.note;
+        d.lengthM = c.lengthM;
+        d.widthM = c.widthM;
+        d.heightM = c.heightM;
+        d.simulated = c.simulated;
+        if (k < b.thumbs.size() && !b.thumbs[k].empty()) {
+          d.thumb = b.thumbs[k];
+          std::copy(c.thumbBox, c.thumbBox + 4, d.box);
+        }
+        u.contacts.push_back(std::move(d));
+      }
+      m_contactHold.push_back(std::move(u));
+    }
+    if (!got.empty()) RebuildContacts();
+  }
+  // rangement : base d'imagerie libre, choix lisibles (un contact supprimé et choisi doit être gardé)
+  if (m_contactHold.empty() || m_contactJob || m_liveJob || m_liveImgJob || m_liveBottomJob || m_dbBusy ||
+      m_dbThread.joinable() || !ContactsEditable())
+    return;
+  const wxLongLong now = wxGetLocalTimeMillis();
+  if (SinceMs(now, m_contactTryMs) < 1000) return;
+  m_contactTryMs = now;
+  auto job = std::make_shared<ContactJob>();
+  job->n = m_contactHold.size();
+  const std::vector<ContactUpdate> updates = m_contactHold;
+  const ContactChoices choices = m_contactChoices;
+  job->err = pd::tr("échec");
+  m_contactJob = job;
+  m_dbJobQuiet = true;
+  StartDbJob(pd::tr("Contacts"),
+             [job, updates, choices](BathyDb& db, std::string& err, const DbProgress&) {
+               job->ok = db.applyContacts(updates, choices, err, &job->all);
+               job->err = err;
+               return job->ok;
+             },
+             DbKind::Imagery);
+  if (!m_dbThread.joinable()) m_contactJob.reset();
+}
+
+bool BathyView_pi::ContactShown(const DbContact& c) const {
+  return m_set.contactsRejected || m_contactChoices.state(c.uuid) != ContactState::Rejected;
+}
+
+bool BathyView_pi::ContactsVisible() const { return m_set.shown && m_set.contactsShow && !m_contacts.empty(); }
+
+void BathyView_pi::RenderContacts(wxDC* dc, PlugIn_ViewPort* vp) {
+  if (!m_renderer || !ContactsVisible()) return;
+  const bool labels = vp->chart_scale > 0 && vp->chart_scale <= kContactLabelScale;
+  std::vector<BathyRenderer::ContactMark> marks;
+  for (const DbContact& c : m_contacts) {
+    if (!ContactShown(c)) continue;
+    BathyRenderer::ContactMark m;
+    m.lat = c.lat;
+    m.lon = c.lon;
+    m.kind = ContactKindIndex(c.kind);
+    m.state = (int)m_contactChoices.state(c.uuid);
+    m.selected = m_contactDlg && m_contactDlg->IsShown() && c.uuid == m_contactSel;
+    if (labels)
+      m.label = wxString::FromUTF8(ContactLabel(c, m_set.depthK, m_set.depthUnit.ToStdString(wxConvUTF8)).c_str());
+    marks.push_back(m);
+  }
+  if (dc) m_renderer->RenderContactsDC(*dc, vp, marks, m_set.fontSize);
+  else m_renderer->RenderContactsGL(vp, marks, m_set.fontSize);
+}
+
+std::string BathyView_pi::ContactNear(double lat, double lon) const {
+  std::string best;
+  if (!ContactsVisible()) return best;
+  double bd = kContactPickPx;
+  for (const CanvasVp& cv : m_canvasVp) {
+    if (!cv.ok) continue;
+    PlugIn_ViewPort vp = cv.vp;
+    wxPoint2DDouble at;
+    GetDoubleCanvasPixLL(&vp, &at, lat, lon);
+    if (at.m_x < 0 || at.m_y < 0 || at.m_x > vp.pix_width || at.m_y > vp.pix_height) continue;
+    for (const DbContact& c : m_contacts) {
+      if (!ContactShown(c)) continue;
+      wxPoint2DDouble p;
+      GetDoubleCanvasPixLL(&vp, &p, c.lat, c.lon);
+      const double d = std::hypot(p.m_x - at.m_x, p.m_y - at.m_y);
+      if (d < bd) {
+        bd = d;
+        best = c.uuid;
+      }
+    }
+  }
+  return best;
+}
+
+void BathyView_pi::UpdateContactsMenu(bool rebuild) {
+  if (rebuild && m_ctxContactsId >= 0) {  // langue changée : texte refait
+    RemoveCanvasContextMenuItem(m_ctxContactsId);
+    m_ctxContactsId = -1;
+  }
+  if (m_ctxContactsId < 0)
+    m_ctxContactsId = AddCanvasContextMenuItem(new wxMenuItem(nullptr, wxID_ANY, U8("Contacts…")), this);
+}
+
+void BathyView_pi::ShowContacts(const std::string& select) {
+  if (!m_contactDlg) m_contactDlg = new ContactDialog(GetOCPNCanvasWindow(), this);
+  if (!select.empty()) m_contactSel = select;
+  m_contactDlg->RefreshAll();
+  m_contactDlg->Show();
+  m_contactDlg->Raise();
+  RequestRefresh(GetOCPNCanvasWindow());
+}
+
+void BathyView_pi::SelectContact(const std::string& uuid) {
+  if (uuid == m_contactSel) return;
+  m_contactSel = uuid;
+  RequestRefresh(GetOCPNCanvasWindow());
+}
+
+void BathyView_pi::ContactsShowChanged() {
+  SaveConfig();
+  RequestRefresh(GetOCPNCanvasWindow());
+}
+
+bool BathyView_pi::SaveContactChoices(wxWindow* parent) {
+  std::string err;
+  if (m_contactChoices.save(m_set.dbFolder, err)) return true;
+  wxMessageBox(W8(err.c_str()), "BathyView", wxOK | wxICON_WARNING, parent);
+  return false;
+}
+
+void BathyView_pi::SetContactState(const std::string& uuid, ContactState s, wxWindow* parent) {
+  if (!ContactsEditable()) return;
+  for (const DbContact& c : m_contacts) {
+    if (c.uuid != uuid) continue;
+    const ContactChoices before = m_contactChoices;
+    m_contactChoices.set(c, s);
+    if (!SaveContactChoices(parent)) m_contactChoices = before;
+    break;
+  }
+  RebuildContacts();
+}
+
+// Contact supprimé dans HydroBridge : le choix oublié, le message « supprimé » le retire de la base
+void BathyView_pi::DropContact(const std::string& uuid, wxWindow* parent) {
+  if (!ContactsEditable()) return;
+  const ContactChoices before = m_contactChoices;
+  m_contactChoices.forget(uuid);
+  if (!SaveContactChoices(parent)) {
+    m_contactChoices = before;
+    return;
+  }
+  ContactUpdate u;
+  u.remove = true;
+  u.contacts.resize(1);
+  u.contacts[0].uuid = uuid;
+  m_contactHold.push_back(std::move(u));
+  RebuildContacts();
+}
+
+void BathyView_pi::CenterOnContact(const std::string& uuid) {
+  for (const DbContact& c : m_contacts)
+    if (c.uuid == uuid) JumpToPosition(c.lat, c.lon, m_vpPpm > 0 ? m_vpPpm : 1.0);
 }

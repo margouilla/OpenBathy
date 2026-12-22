@@ -157,6 +157,7 @@ add_library(bathycore_sonar STATIC
   sonar/include/bathycore/sonar/LiveSideScan.h
   sonar/include/bathycore/sonar/LiveTiles.h
   sonar/include/bathycore/sonar/PingProtocol.h
+  sonar/include/bathycore/sonar/Contact.h
   sonar/src/SideScanCore.h
   sonar/src/SonarLogFormats.h
   sonar/src/SonarLog.cpp
@@ -173,7 +174,8 @@ add_library(bathycore_sonar STATIC
   sonar/src/SideScanCore.cpp
   sonar/src/LiveTiles.cpp
   sonar/src/LiveSideScan.cpp
-  sonar/src/PingProtocol.cpp)
+  sonar/src/PingProtocol.cpp
+  sonar/src/Contact.cpp)
 target_include_directories(bathycore_sonar PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/sonar/include)
 target_link_libraries(bathycore_sonar PUBLIC bathycore::util bathycore::geo)
 set_target_properties(bathycore_sonar PROPERTIES POSITION_INDEPENDENT_CODE ON

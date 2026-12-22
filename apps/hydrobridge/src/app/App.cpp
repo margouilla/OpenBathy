@@ -21,10 +21,12 @@
 #include "io/Connection.h"
 #include "io/Message.h"
 #include "io/Transport.h"
+#include "service/Contacts.h"
 #include "service/Service.h"
 
 #include "bathycore/c2/Messages.h"
 #include "bathycore/net/WebSocket.h"
+#include "bathycore/sonar/Contact.h"
 #include "bathycore/util/FileOpen.h"
 #include "bathycore/util/Json.h"
 #include "bathycore/util/JsonWriter.h"
@@ -41,6 +43,7 @@
 #include <deque>
 #include <filesystem>
 #include <functional>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <thread>
@@ -311,6 +314,293 @@ struct App::Impl {
       cur.origin = "echogram";
       shareCursor(cur, c);
     }
+    return true;
+  }
+
+  // ---------------------------------------------------------------- contacts (T19e, A-VALIDER Q69)
+  service::ContactBook contacts;
+  std::mutex thumbM;  // thumbCat, growing
+  service::MosaicCatalog thumbCat;  // mosaïques d'une session relue qui n'est pas celle du service
+  struct Growing {  // vignette d'un contact en direct : refaite tant que la mosaïque se remplit autour de lui
+    std::string dir;
+    size_t filled = 0;
+    int64_t untilNs = 0;
+  };
+  std::map<std::string, Growing> growing;  // identifiant du contact
+
+  // Lieux relus, contacts à servir donnés au service, numéros envoyés notés
+  void syncContacts() {
+    std::string data, cur;
+    {
+      std::lock_guard<std::mutex> lk(cfgM);
+      data = cfg.dataDir;
+      cur = sessionDir;
+    }
+    std::vector<std::string> notes;
+    contacts.setPlaces(data, cur, &notes);
+    for (const auto& n : notes) log("warning", [n] { return n; });
+    contacts.markSent(svc.contactsSent());
+    svc.setContacts(contacts.served());
+  }
+
+  // Vignette tirée de la mosaïque `product` : celle du service, sinon celle rangée dans la session relue `dir`
+  bool cutThumb(const std::string& product, const std::string& dir, const std::string& session, double lat, double lon,
+                std::string& png, double box[4], size_t& filled) {
+    bool ok = false;
+    const auto cut = [&](const service::ImageryProduct& p) { ok = service::ContactThumb(p, lat, lon, png, box, filled); };
+    if (svc.readProduct(product, cut)) return ok;
+    if (dir.empty() || session.empty() || session == svc.session()) return false;
+    std::lock_guard<std::mutex> lk(thumbM);
+    thumbCat.scan((bathycore::util::U8Path(dir) / "sonar").u8string(), session, false);
+    for (const auto& p : thumbCat.products())
+      if (p->info.id == product) cut(*p);
+    return ok;
+  }
+
+  // Vignettes arrivées après le contact (fil du minuteur) : mosaïque en direct (elle suit de quelques pings, puis se
+  // remplit autour du contact pendant une minute) ou calculée après coup
+  void refreshThumbs() {
+    const int64_t now = MonoNs();
+    bool changed = false;
+    for (const auto& set : contacts.served())
+      for (const auto& s : set->contacts) {
+        size_t before = 0;
+        {
+          std::lock_guard<std::mutex> lk(thumbM);
+          auto it = growing.find(s.c.id);
+          if (it != growing.end()) {
+            before = it->second.filled;
+            if (now > it->second.untilNs) growing.erase(it);
+          } else if (!s.thumb.empty()) {
+            continue;
+          }
+        }
+        std::string png, err;
+        double box[4];
+        size_t filled = 0;
+        if (!cutThumb(s.mosaic, std::string(), std::string(), s.c.lat, s.c.lon, png, box, filled)) continue;
+        if (!s.thumb.empty() && double(filled) < 1.05 * double(before)) continue;
+        if (!contacts.setThumb(set->dir, s.c.id, png, box, err)) {
+          if (!err.empty()) log("error", [err] { return err; });
+          continue;
+        }
+        changed = true;
+        std::lock_guard<std::mutex> lk(thumbM);
+        auto it = growing.find(s.c.id);
+        if (it != growing.end()) it->second.filled = filled;
+      }
+    if (changed) contactsChanged();
+  }
+
+  // Changement : service (BathyView) et autres pages prévenus
+  void contactsChanged() {
+    syncContacts();
+    JsonWriter w;
+    begin(w, "contacts_changed", -1);
+    w.endObject();
+    svc.publish("state", w.str());
+  }
+
+  static void writeContact(JsonWriter& w, const service::ContactSet& set, const service::StoredContact& s) {
+    const bathycore::c2::Contact& c = s.c;
+    w.beginObject().key("session").value(set.name).key("id").value(c.id).key("t_us").value(c.t);
+    w.key("lat").value(c.lat).key("lon").value(c.lon).key("kind").value(c.kind).key("label").value(c.label);
+    w.key("note").value(c.note).key("length_m").value(c.lengthM).key("width_m").value(c.widthM);
+    w.key("height_m").value(c.heightM).key("simulated").value(c.simulated).key("log").value(s.log);
+    w.key("file").value(s.file).key("channel").value(s.channel).key("chan").value(s.chan);
+    w.key("t_log_us").value(s.tLogUs).key("slant_m").value(s.slantM).key("altitude_m").value(s.altitudeM);
+    w.key("shadow_start_m").value(s.shadowStartM).key("shadow_end_m").value(s.shadowEndM);
+    w.key("log_position").value(s.logPosition).key("thumb").value(!s.thumb.empty()).key("seq").value(s.seq);
+    w.endObject();
+  }
+
+  // Nombre facultatif d'une demande : absent ou null → NaN ; false : autre chose qu'un nombre fini
+  static bool optNumber(const Json& j, double& v) {
+    v = std::numeric_limits<double>::quiet_NaN();
+    if (j.type() == Json::Number) v = j.num();
+    return j.isNull() || (j.type() == Json::Number && std::isfinite(v));
+  }
+
+  // Texte saisi : espaces des bouts et caractères de commande (sauf fin de ligne si `lines`) retirés
+  static std::string cleanText(const std::string& s, bool lines) {
+    std::string o;
+    for (char ch : s) {
+      const unsigned char u = static_cast<unsigned char>(ch);
+      if (u == 0x7f || (u < 0x20 && !(lines && ch == '\n'))) {
+        if (ch == '\t') o += ' ';
+        continue;
+      }
+      o += ch;
+    }
+    const auto a = o.find_first_not_of(" \n"), b = o.find_last_not_of(" \n");
+    return a == std::string::npos ? std::string() : o.substr(a, b - a + 1);
+  }
+
+  bool contactCommand(uint64_t c, const bathycore::net::WsPeer& peer, const std::string& type, const Json& j,
+                      int64_t req) {
+    const bool save = type == "contact_save", del = type == "contact_delete";
+    if (!save && !del && type != "contact_list" && type != "contact_measure") return false;
+    if ((save || del) && !authorized(c, peer)) {
+      sendError(c, "refused", Tr("commande refusée : appareil non appairé (code d'appairage demandé)"), req);
+      return true;
+    }
+    echoPlaces();
+    syncContacts();
+    const std::string session = j["session"].str(), id = j["id"].str();
+    JsonWriter w;
+    begin(w, type.c_str(), req);
+    if (type == "contact_list") {  // session choisie, et celle de l'enregistrement (sonars en direct)
+      std::string cur;
+      {
+        std::lock_guard<std::mutex> lk(cfgM);
+        cur = sessionDir;
+      }
+      const service::ContactSetPtr a = contacts.findByName(session), b = cur.empty() ? nullptr : contacts.find(cur);
+      w.key("session").value(session).key("contacts").beginArray();
+      if (a)
+        for (const auto& s : a->contacts) writeContact(w, *a, s);
+      if (b && b != a)
+        for (const auto& s : b->contacts) writeContact(w, *b, s);
+      w.endArray().endObject();
+      svc.sendTo(c, w.str());
+      return true;
+    }
+    service::ContactSetPtr set = id.empty() ? nullptr : contacts.findByName(session);
+    const service::StoredContact* old = nullptr;
+    if (set)
+      for (const auto& s : set->contacts)
+        if (s.c.id == id) old = &s;
+    if (!id.empty() && !old) {
+      sendError(c, "not_found", Tr("contact inconnu (supprimé sur un autre appareil ?)"), req);
+      return true;
+    }
+    std::string err;
+    if (del) {
+      if (!old) {
+        sendError(c, "invalid", Tr("demande de contact invalide"), req);
+        return true;
+      }
+      const std::string label = old->c.label;
+      if (!contacts.remove(set->dir, id, err)) {
+        sendError(c, "failed", err, req);
+        return true;
+      }
+      log("info", [label] { return std::string(Format(Tr("contact supprimé : {0}"), {label})); });
+      w.endObject();
+      svc.sendTo(c, w.str());
+      contactsChanged();
+      return true;
+    }
+    // mesure et rangement : point du ping (nouveau contact) ou contact existant (le point ne change pas)
+    service::StoredContact s;
+    std::string dir, sid;
+    if (!optNumber(j["shadow_start_m"], s.shadowStartM) || !optNumber(j["shadow_end_m"], s.shadowEndM)) {
+      sendError(c, "invalid", Tr("demande de contact invalide"), req);
+      return true;
+    }
+    service::EchoContactPoint pt;
+    if (old) {
+      const double a = s.shadowStartM, b = s.shadowEndM;
+      s = *old;
+      s.shadowStartM = a;
+      s.shadowEndM = b;
+      dir = set->dir;
+      sid = set->session;
+    } else {
+      std::string code;
+      const Json &t = j["t_us"], &y = j["y_m"], &ch = j["channel"];
+      if (t.type() != Json::Number || y.type() != Json::Number || ch.type() != Json::Number) {
+        sendError(c, "invalid", Tr("demande de contact invalide"), req);
+        return true;
+      }
+      if (!echo->contactPoint(session, j["log"].str(), static_cast<int>(ch.integer()), static_cast<int64_t>(t.integer()),
+                              y.num(), pt, code, err)) {
+        sendError(c, code, err, req);
+        return true;
+      }
+      dir = pt.dir;
+      sid = pt.sessionId;
+      if (dir.empty()) {  // sonar en direct : dossier de l'enregistrement
+        std::lock_guard<std::mutex> lk(cfgM);
+        dir = sessionDir;
+      }
+      if (sid.empty() || dir.empty()) {
+        sendError(c, "failed", Tr("session du journal inconnue"), req);
+        return true;
+      }
+      s.c.t = std::max<int64_t>(0, pt.tUs);
+      s.c.lat = pt.lat;
+      s.c.lon = pt.lon;
+      s.c.recipe = pt.recipe;
+      s.c.simulated = pt.ping.simulated;
+      s.log = j["log"].str();
+      s.file = pt.ping.file;
+      s.channel = pt.ping.channel;
+      s.chan = pt.ping.chan;
+      s.tLogUs = pt.ping.tLogUs;
+      s.slantM = pt.slantM;
+      s.altitudeM = pt.altitudeM;
+      s.logPosition = pt.logPosition;
+      s.mosaic = pt.productId;
+    }
+    // ombre : les deux traits ou aucun, du même bord que le contact
+    const bool shadow = std::isfinite(s.shadowStartM) && std::isfinite(s.shadowEndM);
+    if (!shadow) s.shadowStartM = s.shadowEndM = std::numeric_limits<double>::quiet_NaN();
+    if (shadow && std::fabs(s.shadowStartM) > std::fabs(s.shadowEndM)) std::swap(s.shadowStartM, s.shadowEndM);
+    if (shadow && s.slantM * s.shadowStartM < 0) {
+      sendError(c, "invalid", Tr("ombre de l'autre bord que le contact"), req);
+      return true;
+    }
+    s.c.heightM = shadow ? bathycore::sonar::ShadowHeight(s.altitudeM, s.shadowStartM, s.shadowEndM)
+                         : std::numeric_limits<double>::quiet_NaN();
+    if (!save) {
+      const double h = std::isfinite(s.altitudeM) ? s.altitudeM : 0.0;
+      w.key("t_us").value(s.c.t).key("t_log_us").value(s.tLogUs).key("lat").value(s.c.lat).key("lon").value(s.c.lon);
+      w.key("slant_m").value(s.slantM);
+      w.key("ground_m").value(std::sqrt(std::max(0.0, s.slantM * s.slantM - h * h)));
+      w.key("altitude_m").value(s.altitudeM).key("height_m").value(s.c.heightM);
+      w.key("shadow_m").value(shadow ? std::fabs(s.shadowEndM - s.shadowStartM) : std::numeric_limits<double>::quiet_NaN());
+      w.key("log_position").value(s.logPosition).key("simulated").value(s.c.simulated);
+      w.key("upper_m").value(pt.ping.upperM).key("lower_m").value(pt.ping.lowerM);
+      w.endObject();
+      svc.sendTo(c, w.str());
+      return true;
+    }
+    s.c.kind = j["kind"].str();
+    s.c.label = cleanText(j["label"].str(), false);
+    s.c.note = cleanText(j["note"].str(), true);
+    if ((s.c.kind != "wreck" && s.c.kind != "rock" && s.c.kind != "structure" && s.c.kind != "other") ||
+        !optNumber(j["length_m"], s.c.lengthM) || !optNumber(j["width_m"], s.c.widthM) ||
+        (std::isfinite(s.c.lengthM) && !(s.c.lengthM > 0 && s.c.lengthM <= 1000)) ||
+        (std::isfinite(s.c.widthM) && !(s.c.widthM > 0 && s.c.widthM <= 1000))) {
+      sendError(c, "invalid", Tr("demande de contact invalide"), req);
+      return true;
+    }
+    if (s.c.label.size() > bathycore::c2::kMaxLabelBytes || s.c.note.size() > bathycore::c2::kMaxNoteBytes - 200) {
+      sendError(c, "invalid", Tr("nom ou note trop long"), req);
+      return true;
+    }
+    size_t filled = 0;
+    if (s.thumb.empty()) cutThumb(s.mosaic, dir, sid, s.c.lat, s.c.lon, s.thumb, s.c.thumbBox, filled);
+    if (!contacts.put(dir, sid, s, err)) {
+      sendError(c, "failed", err, req);
+      return true;
+    }
+    if (!old && s.log.rfind(service::kLiveLogPrefix, 0) == 0) {
+      std::lock_guard<std::mutex> lk(thumbM);
+      growing[s.c.id] = {dir, filled, MonoNs() + 60000000000LL};
+    }
+    const std::string label = s.c.label;
+    const bool isNew = old == nullptr;
+    log("info", [label, isNew] {
+      return std::string(Format(isNew ? Tr("contact ajouté : {0}") : Tr("contact modifié : {0}"), {label}));
+    });
+    w.key("contact");
+    set = contacts.find(dir);
+    writeContact(w, *set, s);
+    w.endObject();
+    svc.sendTo(c, w.str());
+    contactsChanged();
     return true;
   }
 
@@ -762,7 +1052,7 @@ struct App::Impl {
       svc.sendTo(c, configText(authorized(c, peer), req));
       return;
     }
-    if (echoCommand(c, type, j, req)) return;
+    if (echoCommand(c, type, j, req) || contactCommand(c, peer, type, j, req)) return;
     if (type == "whoami") {
       const bool ok = authorized(c, peer);
       const bool local = ok && o.localTrusted && (peer.ip == "127.0.0.1" || peer.ip == "::1");
@@ -1177,6 +1467,8 @@ struct App::Impl {
       }
       if (now >= nextMosaicScan) {
         scanMosaics();
+        refreshThumbs();
+        syncContacts();
         nextMosaicScan = now + 5000000000LL;
       }
     }
@@ -1251,6 +1543,35 @@ struct App::Impl {
           if (*p == ',') *p = '.';
         rs.headers.emplace_back("X-Echo-Range", b);
       }
+      return;
+    }
+    if (rq.path == "/contacts.gpx" || rq.path == "/contact.png") {  // contacts d'une session (T19e) : lecture libre
+      syncContacts();
+      const service::ContactSetPtr set = contacts.findByName(service::QueryValue(rq.query, "session"));
+      if (rq.path == "/contact.png") {
+        const std::string id = service::QueryValue(rq.query, "id");
+        if (set)
+          for (const auto& s : set->contacts)
+            if (s.c.id == id && !s.thumb.empty()) {
+              rs.status = 200;
+              rs.contentType = "image/png";
+              rs.body = s.thumb;
+              return;
+            }
+      } else if (set) {
+        Language l = ServiceLanguage();
+        ParseLanguage(service::QueryValue(rq.query, "lang"), l);
+        ScopedLanguage sl(l);
+        rs.status = 200;
+        rs.contentType = "application/gpx+xml; charset=utf-8";
+        rs.body = service::ContactsGpx(*set);
+        std::string name;  // nom du dossier réduit à des caractères sûrs dans l'entête
+        for (char ch : set->name) name += std::isalnum(static_cast<unsigned char>(ch)) || ch == '-' || ch == '_' ? ch : '_';
+        rs.headers.push_back({"Content-Disposition", "attachment; filename=\"contacts_" + name + ".gpx\""});
+        return;
+      }
+      rs.status = 404;
+      rs.body = "404";
       return;
     }
     const std::string path = rq.path == "/" ? std::string("/index.html") : rq.path;

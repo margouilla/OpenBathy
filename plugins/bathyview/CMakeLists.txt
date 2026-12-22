@@ -97,7 +97,7 @@ add_library(pd_core STATIC
   src/core/Refmar.cpp src/core/TideGauge.cpp src/core/NoaaCoops.cpp src/core/Catalog.cpp
   src/core/NetCdf.cpp src/core/NcConvert.cpp src/core/TideUnits.cpp src/core/LiveGrid.cpp
   src/core/HbjCloud.cpp src/core/BottomLayers.cpp src/core/LiveCursor.cpp src/core/FileImport.cpp
-  src/core/SpikeFilter.cpp src/core/SoundingEdits.cpp)
+  src/core/SpikeFilter.cpp src/core/SoundingEdits.cpp src/core/Contacts.cpp)
 target_include_directories(pd_core PUBLIC src)
 # catalogue des données externes intégré (data/catalog.json -> tableau d'octets)
 file(READ ${CMAKE_CURRENT_SOURCE_DIR}/data/catalog.json PD_CATALOG_HEX HEX)
@@ -174,7 +174,7 @@ if(PD_BUILD_PLUGIN)
     add_library(BathyView_pi SHARED
       src/BathyView_pi.cpp src/BathyRenderer.cpp src/BathyDialog.cpp src/ImportDialog.cpp src/DataDialog.cpp src/TideChart.cpp src/TextFormatDialog.cpp
       src/WaterLevelDialog.cpp src/ExternalDataDialog.cpp src/GaugeDialog.cpp src/GaugeManager.cpp
-      src/SoundingEditDialog.cpp)
+      src/SoundingEditDialog.cpp src/ContactDialog.cpp)
     target_link_libraries(BathyView_pi PRIVATE pd_core bathycore::c2 ocpn::api
                           ${wxWidgets_LIBRARIES} OpenGL::GL)
     # seuls create_pi et destroy_pi sont exportés (DECL_EXP)

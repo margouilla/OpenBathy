@@ -53,6 +53,7 @@
 #define PLUGIN_VERSION_PATCH 0
 
 class BathyDialog;
+class ContactDialog;
 class SoundingEditDialog;
 class DataDialog;
 class TideChartDialog;
@@ -98,6 +99,8 @@ struct DisplaySettings {
   bool interpShow = true;     // zones interpolées de la base affichées
   bool interpDistinct = true; // … et éclaircies (distinguées des zones mesurées)
   bool rejectedShow = false;  // couche « Sondes rejetées » (T20, A-VALIDER Q64 d) : masquée par défaut
+  bool contactsShow = true;       // contacts du sonar latéral (T19e, A-VALIDER Q69 l)
+  bool contactsRejected = false;  // … et ceux que l'utilisateur a rejetés
   int bannerPos = 0;          // 0 bas centré, 1 haut centré, 2 bas gauche, 3 libre
   float bannerFx = 0.5f, bannerFy = 0.85f;  // position libre : centre (fraction du canevas)
   bool bannerLock = false;    // bandeau non déplaçable à la souris
@@ -369,6 +372,19 @@ class BathyView_pi : public opencpn_plugin_118 {
   void StartEditDraw();
   void CancelEditDraw();
   void RejectedShowChanged();  // couche « Sondes rejetées » affichée / masquée
+  // Contacts du sonar latéral (T19e, A-VALIDER Q69) : reçus de HydroBridge, montrés tout de suite, rangés dans la base
+  // d'imagerie en tâche de fond ; choix de l'utilisateur dans BathyView_contacts.json
+  const std::vector<pd::DbContact>& Contacts() const { return m_contacts; }
+  const pd::ContactChoices& ContactChoicesRef() const { return m_contactChoices; }
+  bool ContactsEditable() const { return m_contactChoicesOk && !m_set.dbFolder.empty(); }
+  std::string ContactsError() const { return m_contactErr; }
+  const std::string& SelectedContact() const { return m_contactSel; }
+  void SetContactState(const std::string& uuid, pd::ContactState s, wxWindow* parent);
+  void DropContact(const std::string& uuid, wxWindow* parent);  // supprimé dans HydroBridge : « Retirer »
+  void CenterOnContact(const std::string& uuid);
+  void ShowContacts(const std::string& select = std::string());  // fenêtre « Contacts » (non modale)
+  void SelectContact(const std::string& uuid);                   // mis en évidence sur la carte
+  void ContactsShowChanged();
   bool KeyboardEventHook(wxKeyEvent& event) override;  // Échap : tracé annulé
   void DbEditMeta(const std::vector<int64_t>& ids, const std::string& date, const std::string& group,
                   const std::string& params = std::string());                    // arrêt de l'opération en cours
@@ -502,6 +518,7 @@ class BathyView_pi : public opencpn_plugin_118 {
   wxBitmap m_icon;
   int m_toolId = -1;
   int m_ctxMenuId = -1;  // menu contextuel de la carte : « BathyView… »
+  int m_ctxContactsId = -1;  // menu contextuel : « Contacts… » (T19e)
   int m_ctxCursorId = -1;  // menu contextuel : « Échogramme : ping le plus proche » (T16)
   bool m_ctxCursorViz = true;  // visibilité appliquée
   int64_t m_cursorReq = -1;    // demande cursor_at en cours (-1 : aucune)
@@ -745,6 +762,30 @@ class BathyView_pi : public opencpn_plugin_118 {
   double m_perfViewMs = 0, m_perfViewMaxMs = 0;
   wxLongLong m_perfViewStart = 0, m_perfLast = 0;
   void PerfLogTick();
+  // Contacts (T19e) : m_contacts = m_contactBase (base) + m_contactHold (messages reçus, pas encore rangés)
+  std::vector<pd::DbContact> m_contactBase, m_contacts;
+  std::vector<pd::ContactUpdate> m_contactHold;
+  pd::ContactChoices m_contactChoices;
+  bool m_contactChoicesOk = true;  // fichier des choix lisible (sinon jamais réécrit)
+  std::string m_contactErr, m_contactSel;
+  struct ContactJob {
+    size_t n = 0;  // messages de m_contactHold rangés par ce passage
+    bool ok = false;
+    std::string err;
+    std::vector<pd::DbContact> all;
+  };
+  std::shared_ptr<ContactJob> m_contactJob;
+  wxLongLong m_contactTryMs = 0;
+  ContactDialog* m_contactDlg = nullptr;
+  void LoadContacts(pd::BathyDb* db);  // à l'ouverture de la base (nul : base illisible)
+  void ContactsTick();
+  void RebuildContacts();
+  bool ContactShown(const pd::DbContact& c) const;
+  bool ContactsVisible() const;
+  bool SaveContactChoices(wxWindow* parent);
+  std::string ContactNear(double lat, double lon) const;  // à moins de 24 pixels ; vide sinon
+  void RenderContacts(wxDC* dc, PlugIn_ViewPort* vp);      // dc nul : OpenGL
+  void UpdateContactsMenu(bool rebuild);
   // Édition des sondes (T20) : fenêtre, zone tracée, points de vue des canevas (souris -> position)
   SoundingEditDialog* m_editDlg = nullptr;
   int m_editState = 0;

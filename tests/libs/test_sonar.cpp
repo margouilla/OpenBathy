@@ -31,6 +31,8 @@
 //         test_sonar --dump <journal>   (trames en texte, pour tools/sonarlog_check.py)
 
 #include "bathycore/sonar/BottomAttributes.h"
+#include "bathycore/geo/WebMerc.h"
+#include "bathycore/sonar/Contact.h"
 #include "bathycore/sonar/Echogram.h"
 #include "bathycore/sonar/LiveSideScan.h"
 #include "bathycore/sonar/LogDepths.h"
@@ -52,6 +54,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -1285,7 +1288,79 @@ int TestFormats(const fs::path& dir) {
   return 0;
 }
 
+// Contacts (T19e) : hauteur par l'ombre, position, hauteur du sonar, vignette tirée de tuiles ; PNG indexé relu, PNG
+// abîmés refusés
+int TestContactMath() {
+  const double kNan = std::numeric_limits<double>::quiet_NaN();
+  // objet de 2 m à 20 m de distance au sol, sonar à 10 m : l'ombre finit à 25 m au sol ; en oblique, même rapport
+  const double top = 20.0, end = 25.0, h = 10.0;
+  const double s0 = std::hypot(top, h), s1 = std::hypot(end, h);
+  CHECK(std::fabs(ShadowHeight(h, 20, 25) - 2.0) < 1e-12);
+  CHECK(std::fabs(ShadowHeight(h, s0, s1) - h * (s1 - s0) / s1) < 1e-12 && ShadowHeight(h, -s0, -s1) == ShadowHeight(h, s0, s1));
+  CHECK(std::isnan(ShadowHeight(kNan, 20, 25)) && std::isnan(ShadowHeight(0, 20, 25)) && std::isnan(ShadowHeight(h, 25, 20)));
+  CHECK(std::isnan(ShadowHeight(h, -20, 25)) && std::isnan(ShadowHeight(h, 0, 25)) && std::isnan(ShadowHeight(h, 20, kNan)));
+  // position : cap nord, 30 m obliques à tribord, 18 m d'eau → 24 m à l'est ; bâbord → ouest
+  double la = 0, lo = 0, g = 0;
+  CHECK(ContactPosition(48, -4, 0, 30, 18, la, lo, g) && std::fabs(g - 24) < 1e-9 && std::fabs(la - 48) < 1e-12);
+  CHECK(std::fabs((lo + 4) * 111194.92664 * std::cos(48 * 3.14159265358979323846 / 180) - 24) < 1e-6);
+  CHECK(ContactPosition(48, -4, 0, -30, kNan, la, lo, g) && g == 30 && lo < -4);
+  CHECK(ContactPosition(48, -4, 0, 10, 18, la, lo, g) && g == 0 && std::fabs(lo + 4) < 1e-12);  // colonne d'eau
+  CHECK(!ContactPosition(kNan, -4, 0, 30, 18, la, lo, g) && !ContactPosition(48, -4, kNan, 30, 18, la, lo, g));
+  // hauteur du sonar : sans image, profondeur de l'écran ; rien : refusé
+  std::vector<SidePing> pings(9);
+  for (auto& p : pings) p.depthM = 12;
+  double alt = 0;
+  bool img = true;
+  CHECK(SideAltitude(pings, alt, img) && std::fabs(alt - 12) < 1e-6 && !img);
+  CHECK(!SideAltitude(std::vector<SidePing>(3), alt, img) && !SideAltitude({}, alt, img));
+  // vignette : une tuile sur deux colonnes, valeur = parité de la tuile ; hors des tuiles : 0
+  const int level = 20;
+  double gx = 0, gy = 0;
+  bathycore::geo::LonLatToPixel(level, -4.49, 48.38, gx, gy);
+  const int64_t tx = int64_t(gx) / 256, ty = int64_t(gy) / 256;
+  const std::vector<uint8_t> full(256 * 256, 100);
+  const ThumbTileFn one = [&](int64_t x, int64_t y) { return x == tx && y == ty ? full.data() : nullptr; };
+  MosaicThumb t;
+  CHECK(CutMosaicThumb(level, one, 48.38, -4.49, 0.1, 64, 0, 200, t) && t.center && t.px.size() == 64 * 64);
+  CHECK(t.px[32 * 64 + 32] >= 126 && t.px[32 * 64 + 32] <= 130 && t.filled > 0);
+  CHECK(t.bbox[0] < -4.49 && t.bbox[2] > -4.49 && t.bbox[1] < 48.38 && t.bbox[3] > 48.38);
+  CHECK(CutMosaicThumb(level, one, 48.40, -4.49, 0.1, 64, 0, 200, t) && !t.center && t.filled == 0);
+  // colonne et rangée vides (TileRaster8, pixel Web Mercator plus fin que celui de la mosaïque) : comblées ; bord gardé
+  std::vector<uint8_t> holed(full);
+  const int hx = int(int64_t(gx) % 256), hy = int(int64_t(gy) % 256);
+  for (int k = 0; k < 256; ++k) holed[size_t(k) * 256 + size_t(hx)] = holed[size_t(hy) * 256 + size_t(k)] = 0;
+  for (int k = 0; k < 256; ++k) holed[size_t(k) * 256 + 255] = 0;
+  const ThumbTileFn two = [&](int64_t x, int64_t y) { return x == tx && y == ty ? holed.data() : nullptr; };
+  CHECK(hx > 0 && hx < 254 && hy > 0 && hy < 255);
+  MosaicThumb t2;
+  CHECK(CutMosaicThumb(level, two, 48.38, -4.49, 0.1, 64, 0, 200, t2) && t2.center && t2.filled > 0);
+  CutMosaicThumb(level, one, 48.38, -4.49, 0.1, 64, 0, 200, t);
+  size_t differ = 0;
+  for (size_t k = 0; k < t.px.size(); ++k) differ += t.px[k] != t2.px[k];
+  CHECK(differ < 64 * 2);  // la colonne 255 (bord de la tuile, sans voisine à droite) reste vide
+  CHECK(!CutMosaicThumb(level, nullptr, 48.38, -4.49, 0.1, 64, 0, 200, t) && !CutMosaicThumb(level, one, 48.38, -4.49, 0, 64, 0, 200, t));
+  // PNG indexé : aller-retour, puis chaque octet abîmé et chaque longueur tronquée refusés sans débordement
+  std::vector<uint8_t> px(40 * 30), rgb(3 * 7), px2, rgb2;
+  for (size_t k = 0; k < px.size(); ++k) px[k] = uint8_t((k * k + k / 40) % 7);
+  for (size_t k = 0; k < rgb.size(); ++k) rgb[k] = uint8_t(11 * k);
+  std::string png, err;
+  int w = 0, ht = 0;
+  CHECK(bathycore::util::EncodePngIndexed(40, 30, px.data(), rgb.data(), 7, png));
+  CHECK(bathycore::util::DecodePngIndexed(png, 64, w, ht, px2, rgb2, err) && w == 40 && ht == 30 && px2 == px && rgb2 == rgb);
+  CHECK(!bathycore::util::DecodePngIndexed(png, 32, w, ht, px2, rgb2, err));  // plus grand que permis
+  CHECK(!bathycore::util::DecodePngIndexed(png + "x", 64, w, ht, px2, rgb2, err));
+  for (size_t k = 0; k < png.size(); ++k) {
+    std::string bad = png;
+    bad[k] = char(bad[k] ^ 0x5a);
+    CHECK(!bathycore::util::DecodePngIndexed(bad, 64, w, ht, px2, rgb2, err));
+    CHECK(!bathycore::util::DecodePngIndexed(png.substr(0, k), 64, w, ht, px2, rgb2, err));
+  }
+  std::printf("Contacts : ombre, position, hauteur du sonar, vignette, PNG abîmés (%zu essais) : OK\n", 2 * png.size());
+  return 0;
+}
+
 int Run(const fs::path& dir) {
+  if (TestContactMath()) return 1;
   std::error_code ec;
   fs::remove_all(dir, ec);
   fs::create_directories(dir);

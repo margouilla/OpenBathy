@@ -192,6 +192,16 @@
   with HydroBridge's search in live sonars and inside a side-scan swath (A-VALIDER Q66, Q67) the right-click entry
   finds the ping under the mosaic.
 
+- **Side-scan contacts** (task T19e, C2 contract v0.24, A-VALIDER Q69): contacts marked in the HydroBridge echogram
+  are received with their thumbnail, shown at once and stored in the imagery database (`.pdi`, `contacts` table).
+  Chart: round 22 px marker with a white halo, symbol by type (hull, rock, square, dot); proposed orange with a
+  dashed edge, accepted green, rejected grey and struck through (hidden unless "Rejected contacts" is ticked);
+  label "Wreck · ≈ 2.7 m" from 1:20,000. "Contacts…" (Data tab, or chart right-click, nearest contact selected):
+  list, thumbnail, position, note; "Accept", "Reject", "Set back to proposed", "Centre"; "Remove" for a contact
+  deleted in HydroBridge that you had accepted or rejected. Choices are kept by UUID in `BathyView_contacts.json`
+  next to the database and are never overwritten by an update ("changed since your choice"); nothing is written
+  back to HydroBridge. Texts in English and Russian.
+
 ### 0.1.0-beta.16 (unreleased)
 
 - Text files over 2 GB (XYZ, GPX) and archives: file size read in 64 bits on
@@ -915,6 +925,16 @@ crash of OpenCPN when opening the plugin panel.
   « Échogramme : ping le plus proche » ne montrait que les journaux relus. Accepté désormais ; avec la recherche de
   HydroBridge dans les sonars en direct et dans la fauchée du latéral (A-VALIDER Q66, Q67), l'entrée du clic droit
   trouve le ping sous la mosaïque.
+
+- **Contacts du sonar latéral** (tâche T19e, contrat C2 v0.24, A-VALIDER Q69) : les contacts repérés dans
+  l'échogramme de HydroBridge sont reçus avec leur vignette, montrés tout de suite et rangés dans la base d'imagerie
+  (`.pdi`, table `contacts`). Carte : pastille ronde de 22 px à halo blanc, dessin par type (coque, rocher, carré,
+  point) ; proposé orange à bord en tirets, validé vert, rejeté gris barré (caché sauf case « Contacts rejetés ») ;
+  étiquette « Épave · ≈ 2,7 m » à partir de 1:20 000. « Contacts… » (onglet Données, ou clic droit sur la carte,
+  contact le plus proche choisi) : liste, vignette, position, note ; « Valider », « Rejeter », « Remettre à
+  proposé », « Centrer » ; « Retirer » pour un contact supprimé dans HydroBridge que vous aviez validé ou rejeté.
+  Choix gardés par UUID dans `BathyView_contacts.json` à côté de la base, jamais écrasés par une mise à jour
+  (« modifié depuis votre choix ») ; rien n'est écrit chez HydroBridge. Textes en anglais et en russe.
 
 ### 0.1.0-beta.16 (non publiée)
 

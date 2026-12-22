@@ -225,12 +225,49 @@ bool EchoSwathOf(uint8_t chan, double upperM, double lowerM, double& portM, doub
   return true;
 }
 
+bool EchoRouteHeading(const std::vector<EchoRoutePoint>& route, size_t k, double& headingRad) {
+  constexpr double kDegM = 111194.92664;  // mètres par degré (comme SideScan)
+  constexpr double kHeadWinM = 5.0, kHeadMinM = 2.0;
+  constexpr size_t kHeadMaxPts = 4000;    // pings parcourus de chaque côté (arrêt)
+  if (k >= route.size()) return false;
+  const EchoRoutePoint& p = route[k];
+  if (std::isfinite(p.headingRad)) {
+    headingRad = p.headingRad;
+    return true;
+  }
+  if (!std::isfinite(p.lat) || !std::isfinite(p.lon)) return false;
+  const double kx = kDegM * std::cos(p.lat * M_PI / 180.0);
+  auto xy = [&](size_t j, double& x, double& y) {  // m (est, nord) par rapport au ping k
+    if (!std::isfinite(route[j].lat) || !std::isfinite(route[j].lon)) return false;
+    double dl = route[j].lon - p.lon;
+    if (dl > 180) dl -= 360;  // antiméridien
+    if (dl < -180) dl += 360;
+    x = dl * kx;
+    y = (route[j].lat - p.lat) * kDegM;
+    return true;
+  };
+  double ax = 0, ay = 0, bx = 0, by = 0, x = 0, y = 0;
+  for (size_t j = k, n = 0; j-- > 0 && ++n <= kHeadMaxPts;) {
+    if (!xy(j, x, y)) continue;
+    if (std::hypot(x, y) > kHeadWinM) break;
+    ax = x;
+    ay = y;
+  }
+  for (size_t j = k + 1, n = 0; j < route.size() && ++n <= kHeadMaxPts; ++j) {
+    if (!xy(j, x, y)) continue;
+    if (std::hypot(x, y) > kHeadWinM) break;
+    bx = x;
+    by = y;
+  }
+  if (std::hypot(bx - ax, by - ay) < kHeadMinM) return false;
+  headingRad = std::atan2(bx - ax, by - ay);
+  return true;
+}
+
 long long EchoSwathPosition(const std::vector<EchoRoutePoint>& route, double lat, double lon, double& distM) {
   constexpr double kDegM = 111194.92664;  // mètres par degré (comme SideScan)
   constexpr double kGapM = 5.0;           // voisin plus loin : trou de la route, pas de bande jusqu'à lui
   constexpr double kMinHalfM = 0.25;      // demi-largeur minimale de la bande d'un ping
-  constexpr double kHeadWinM = 5.0, kHeadMinM = 2.0;  // cap tiré de la route (comme la mosaïque)
-  constexpr size_t kHeadMaxPts = 4000;    // pings parcourus de chaque côté pour ce cap (arrêt)
   distM = std::numeric_limits<double>::quiet_NaN();
   if (!std::isfinite(lat) || !std::isfinite(lon)) return -1;
   const double kx = kDegM * std::cos(lat * M_PI / 180.0);
@@ -245,28 +282,6 @@ long long EchoSwathPosition(const std::vector<EchoRoutePoint>& route, double lat
     y = (p.lat - lat) * kDegM;
     return true;
   };
-  auto heading = [&](size_t k, double xk, double yk, double& h) {
-    if (std::isfinite(route[k].headingRad)) {
-      h = route[k].headingRad;
-      return true;
-    }
-    double ax = xk, ay = yk, bx = xk, by = yk, x = 0, y = 0;
-    for (size_t j = k, n = 0; j-- > 0 && ++n <= kHeadMaxPts;) {
-      if (!xy(j, x, y)) continue;
-      if (std::hypot(x - xk, y - yk) > kHeadWinM) break;
-      ax = x;
-      ay = y;
-    }
-    for (size_t j = k + 1, n = 0; j < route.size() && ++n <= kHeadMaxPts; ++j) {
-      if (!xy(j, x, y)) continue;
-      if (std::hypot(x - xk, y - yk) > kHeadWinM) break;
-      bx = x;
-      by = y;
-    }
-    if (std::hypot(bx - ax, by - ay) < kHeadMinM) return false;
-    h = std::atan2(bx - ax, by - ay);
-    return true;
-  };
   long long best = -1;
   double bestD = std::numeric_limits<double>::infinity();
   for (size_t k = 0; k < route.size(); ++k) {
@@ -275,7 +290,7 @@ long long EchoSwathPosition(const std::vector<EchoRoutePoint>& route, double lat
     double x = 0, y = 0, h = 0;
     if (!xy(k, x, y)) continue;
     const double d = std::hypot(x, y);
-    if (!(d <= std::max(p.portM, p.starboardM) + kGapM) || d >= bestD || !heading(k, x, y, h)) continue;
+    if (!(d <= std::max(p.portM, p.starboardM) + kGapM) || d >= bestD || !EchoRouteHeading(route, k, h)) continue;
     const double s = std::sin(h), c = std::cos(h);
     const double along = -x * s - y * c, across = -x * c + y * s;  // point demandé dans le repère du ping (tribord > 0)
     if (across < -p.portM || across > p.starboardM) continue;
@@ -285,7 +300,7 @@ long long EchoSwathPosition(const std::vector<EchoRoutePoint>& route, double lat
       if (j >= route.size() || !xy(j, xj, yj)) continue;
       const double gap = std::hypot(xj - x, yj - y);
       if (gap > kGapM) continue;
-      const double turn = heading(j, xj, yj, hj) ? std::fabs(std::remainder(hj - h, 2 * M_PI)) : 0.0;
+      const double turn = EchoRouteHeading(route, j, hj) ? std::fabs(std::remainder(hj - h, 2 * M_PI)) : 0.0;
       half = std::max(half, 0.5 * (gap + std::fabs(across) * turn));
     }
     if (std::fabs(along) > half) continue;
@@ -525,6 +540,17 @@ bool LiveEchogram::Render(const EchogramRequest& rq, EchogramImage& out, std::st
         return true;
       },
       rq, out, err);
+}
+
+std::vector<LiveEchoPing> LiveEchogram::Around(uint8_t chan, int64_t tUs, size_t half) const {
+  std::vector<LiveEchoPing> out;
+  const LiveEchoPing* c = Nearest(chan, tUs);
+  if (!c) return out;
+  const auto& d = ch_.at(chan).pings;
+  size_t k = 0;
+  while (k < d.size() && &d[k] != c) ++k;
+  for (size_t j = k > half ? k - half : 0; j < d.size() && j <= k + half; ++j) out.push_back(d[j]);
+  return out;
 }
 
 const LiveEchoPing* LiveEchogram::Nearest(uint8_t chan, int64_t tUs) const {

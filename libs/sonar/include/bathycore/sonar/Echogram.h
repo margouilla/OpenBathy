@@ -147,6 +147,8 @@ class LiveEchogram {
   bool Render(const EchogramRequest& rq, EchogramImage& out, std::string& err) const;
   // Ping de la voie le plus proche de t (nullptr : voie vide)
   const LiveEchoPing* Nearest(uint8_t chan, int64_t tUs) const;
+  // Pings de la voie autour du plus proche de t : `half` de chaque côté au plus (T19e : hauteur au-dessus du fond)
+  std::vector<LiveEchoPing> Around(uint8_t chan, int64_t tUs, size_t half) const;
   // Ordonnées des pings de la voie dans [t0Us, t1Us] (comme EchoRange) ; false : aucun ping
   bool Range(uint8_t chan, int64_t t0Us, int64_t t1Us, double& topM, double& bottomM) const;
   uint64_t Pings() const;    // pings gardés
@@ -181,6 +183,10 @@ struct EchoRoutePoint {
 // ignorés. À égalité de distance : le premier.
 long long EchoNearestPosition(const std::vector<EchoRoutePoint>& route, double lat, double lon, double maxM,
                               double& distM);
+
+// Cap au point k de la route : celui du point, sinon direction de la route sur ± 5 m (comme la mosaïque ; au moins 2 m
+// entre les extrémités) ; false : inconnu
+bool EchoRouteHeading(const std::vector<EchoRoutePoint>& route, size_t k, double& headingRad);
 
 // Fauchée d'un ping de sonar latéral (Q66 b) : portée de chaque bord tirée des limites de l'image (voie 5 réunie :
 // moitié de l'étendue de chaque côté ; voie 3 bâbord, 4 tribord : un seul bord) ; false (portées nulles) : autre voie

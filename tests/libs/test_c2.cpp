@@ -28,6 +28,7 @@
 #include "bathycore/geo/WebMerc.h"
 #include "bathycore/net/WebSocket.h"
 #include "bathycore/util/Json.h"
+#include "bathycore/util/Png.h"
 #include "bathycore/util/Zlib.h"
 
 #include <atomic>
@@ -1067,6 +1068,202 @@ int TestCursorClient() {
   return 0;
 }
 
+// ---------------------------------------------------------------- 5. contacts (T19e)
+std::string ThumbPng(int seed, int side = 128) {
+  std::vector<uint8_t> px(size_t(side) * size_t(side)), rgb(768);
+  for (size_t k = 0; k < px.size(); ++k) px[k] = uint8_t((k * 7 + size_t(seed)) % 251);
+  for (size_t k = 0; k < rgb.size(); ++k) rgb[k] = uint8_t(k / 3);
+  std::string png;
+  util::EncodePngIndexed(side, side, px.data(), rgb.data(), 256, png);
+  return png;
+}
+
+Contact MakeContact(int n) {
+  Contact c;
+  char id[40];
+  std::snprintf(id, sizeof id, "9b1c0000-0000-4000-8000-%012d", n);
+  c.id = id;
+  c.t = 1794393012400000LL + n;
+  c.lat = 48.379580412;
+  c.lon = -4.490690023;
+  c.kind = "wreck";
+  c.label = "Épave « ? » \"1\"";
+  c.note = "ligne 1\nligne 2";
+  c.lengthM = 14;
+  c.heightM = 2.71;
+  c.recipe = "sonar";
+  c.simulated = true;
+  return c;
+}
+
+Contacts MakeContacts(const std::string& product, int64_t seq, int n, bool thumb) {
+  Contacts m;
+  m.session = "S";
+  m.product = product;
+  m.seq = seq;
+  Contact c = MakeContact(n);
+  if (thumb) {
+    c.thumbBin = 1;
+    c.thumbBox[0] = -4.4908, c.thumbBox[1] = 48.3795, c.thumbBox[2] = -4.4906, c.thumbBox[3] = 48.3797;
+  }
+  m.contacts.push_back(c);
+  return m;
+}
+
+int TestContactsMessages() {
+  Json j;
+  std::string type, err;
+  bool major = false;
+  Contacts m = MakeContacts("P", 4, 1, true), r;
+  m.contacts.push_back(MakeContact(2));
+  m.replay = true;
+  m.req = 3;
+  const std::string text = Encode(m);
+  CHECK(ParseEnvelope(text, j, type, major, err) && type == "contacts" && Decode(j, r, err));
+  CHECK(r.session == "S" && r.product == "P" && r.seq == 4 && !r.remove && r.replay && r.req == 3);
+  CHECK(r.contacts.size() == 2 && r.contacts[0].thumbBin == 1 && r.contacts[1].thumbBin == 0);
+  const Contact &a = m.contacts[0], &b = r.contacts[0];
+  CHECK(b.id == a.id && b.t == a.t && b.kind == a.kind && b.label == a.label && b.note == a.note);
+  CHECK(std::fabs(b.lat - a.lat) < 1e-9 && std::fabs(b.lon - a.lon) < 1e-9);
+  CHECK(b.lengthM == 14 && std::isnan(b.widthM) && b.heightM == 2.71 && std::isnan(b.confidence));
+  CHECK(b.origin == "operator" && b.state == "proposed" && b.recipe == "sonar" && b.simulated);
+  CHECK(std::fabs(b.thumbBox[1] - 48.3795) < 1e-9);
+  // suppression : seul l'identifiant
+  Contacts d = MakeContacts("P", 5, 1, true);
+  d.remove = true;
+  const std::string dt = Encode(d);
+  CHECK(dt.find("\"contacts\":[{\"id\":\"" + a.id + "\"}]") != std::string::npos);
+  CHECK(ParseEnvelope(dt, j, type, major, err) && Decode(j, r, err) && r.remove && r.contacts.size() == 1);
+  // messages abîmés : refusés en entier
+  const auto refused = [&](const std::string& from, const std::string& to) {
+    std::string t = text;
+    const size_t at = t.find(from);
+    if (at == std::string::npos) return false;
+    t.replace(at, from.size(), to);
+    return ParseEnvelope(t, j, type, major, err) && !Decode(j, r, err) && err.compare(0, 8, "contacts") == 0;
+  };
+  CHECK(refused("\"upsert\"", "\"merge\""));
+  CHECK(refused("\"lat\":48.", "\"lat\":148."));
+  CHECK(refused("\"lat\":48.379580412", "\"lat\":null"));
+  CHECK(refused(a.id, "pas-un-uuid"));
+  CHECK(refused(a.id, m.contacts[1].id));  // identifiant répété
+  CHECK(refused("[14,null,2.71]", "[14,2.71]"));
+  CHECK(refused("[14,null,2.71]", "[14,-1,2.71]"));
+  CHECK(refused("\"bin\":1", "\"bin\":2"));
+  CHECK(refused("\"proposed\"", "\"douteux\""));
+  CHECK(refused("\"confidence\":null", "\"confidence\":1.5"));
+  CHECK(refused("\"seq\":4", "\"seq\":-4"));
+  CHECK(refused("ligne 1", std::string(kMaxNoteBytes + 1, 'x')));
+  // hello et fetch
+  Hello h, h2;
+  h.hasResume = true;
+  h.resumeContacts["P"] = 4;
+  CHECK(ParseEnvelope(Encode(h), j, type, major, err) && Decode(j, h2, err) && h2.resumeContacts.at("P") == 4);
+  Fetch f, f2;
+  f.session = "S";
+  f.req = 8;
+  f.hasContacts = true;
+  f.contactsProduct = "P";
+  CHECK(ParseEnvelope(Encode(f), j, type, major, err) && Decode(j, f2, err));
+  CHECK(f2.hasContacts && f2.contactsProduct == "P" && !f2.hasTiles && !f2.hasSoundings);
+  // vignette : PNG relu à l'identique ; tout octet changé est refusé, toute coupure aussi
+  const std::string png = ThumbPng(1, 16);
+  int w = 0, hh = 0;
+  std::vector<uint8_t> px, rgb;
+  CHECK(util::DecodePngIndexed(png, 16, w, hh, px, rgb, err) && w == 16 && hh == 16 && rgb.size() == 768);
+  for (size_t k = 0; k < px.size(); ++k) CHECK(px[k] == uint8_t((k * 7 + 1) % 251));
+  CHECK(!util::DecodePngIndexed(png, 15, w, hh, px, rgb, err));
+  for (size_t k = 0; k < png.size(); ++k) {
+    std::string bad = png;
+    bad[k] = char(bad[k] ^ 0x41);
+    CHECK(!CheckThumb(bad, err));
+    CHECK(!CheckThumb(png.substr(0, k), err));
+  }
+  CHECK(CheckThumb(png, err) && !CheckThumb(png + "x", err) && !CheckThumb(ThumbPng(1, kMaxThumbSide + 1), err));
+  std::printf("messages contacts, vignettes PNG : OK (vignette 128 × 128 : %zu octets)\n", ThumbPng(1).size());
+  return 0;
+}
+
+int TestContactsClient() {
+  FakeHb hb;
+  std::string err, msg, type;
+  CHECK(hb.start(err));
+  Client cl;
+  ClientOptions o;
+  o.host = "127.0.0.1";
+  o.port = hb.srv.port();
+  o.retryMs = 200;
+  o.subscribe = {"status", "contacts"};
+  cl.start(o);
+  CHECK(hb.wait(1, msg));
+  Status st;
+  st.session = "autre";  // contacts d'une autre session que celle du service : gardés aussi (Q69 h 1)
+  st.state = "live";
+  StatusProduct p;
+  p.id = "P";
+  p.kind = "contacts";
+  p.seq = 3;
+  p.session = "S";
+  st.products.push_back(p);
+  hb.send(Encode(st));
+  CHECK(WaitFor([&] { return cl.view().state == LinkState::Connected; }));
+  CHECK(cl.view().status.products[0].session == "S" && cl.view().status.products[0].seq == 3);
+  const std::string png = ThumbPng(3);
+  const auto withThumb = [&](int64_t seq, int n, const std::string& image) {
+    return std::vector<net::WsMessage>{{false, Encode(MakeContacts("P", seq, n, true))}, {true, EncodeBinary(1, image)}};
+  };
+  hb.sendAll(withThumb(2, 1, png));
+  hb.send(Encode(MakeContacts("P", 5, 2, false)));  // seq sauté : contact remplacé entre-temps, pas un trou
+  Contacts d = MakeContacts("P", 6, 1, false);
+  d.remove = true;
+  hb.send(Encode(d));
+  CHECK(WaitFor([&] { return cl.view().contactMessages == 3; }));
+  std::vector<ContactBatch> got;
+  CHECK(cl.takeContacts(got) == 3 && cl.view().fetches == 0);
+  CHECK(got[0].seq == 2 && got[0].session == "S" && got[0].thumbs[0] == png && got[0].contacts[0].simulated);
+  CHECK(got[1].seq == 5 && got[1].thumbs.size() == 1 && got[1].thumbs[0].empty());
+  CHECK(got[2].remove && got[2].contacts[0].id == got[0].contacts[0].id);
+  // message refusé sans vignette annoncée : ignoré, connexion gardée
+  const uint64_t c0 = cl.view().connects;
+  std::string bad = Encode(MakeContacts("P", 7, 3, false));
+  bad.replace(bad.find("upsert"), 6, "upzert");
+  hb.send(bad);
+  CHECK(WaitFor([&] { return cl.view().contactsRefused == 1; }));
+  CHECK(cl.view().connects == c0 && cl.takeContacts(got) == 0);
+  // vignette abîmée : contact non gardé, connexion fermée, reprise au dernier seq reçu en entier
+  std::string broken = png;
+  broken[broken.size() / 2] = char(broken[broken.size() / 2] ^ 0x10);
+  hb.sendAll(withThumb(8, 4, broken));
+  CHECK(WaitFor([&] { return cl.view().connects > c0; }));
+  CHECK(hb.wait(2, msg));
+  Json j;
+  bool major = false;
+  Hello h;
+  CHECK(ParseEnvelope(msg, j, type, major, err) && type == "hello" && Decode(j, h, err));
+  CHECK(h.hasResume && h.resumeContacts.size() == 1 && h.resumeContacts.at("P") == 6 && cl.takeContacts(got) == 0);
+  hb.send(Encode(st));
+  CHECK(WaitFor([&] { return cl.view().state == LinkState::Connected; }));
+  hb.sendAll(withThumb(8, 4, png));
+  CHECK(WaitFor([&] { return cl.view().contactMessages == 4; }));
+  CHECK(cl.takeContacts(got) == 1 && got[0].thumbs[0] == png);
+  // vignette annoncée jamais envoyée : connexion fermée
+  const uint64_t c1 = cl.view().connects;
+  hb.sendAll({{false, Encode(MakeContacts("P", 9, 5, true))}, {false, Encode(st)}});
+  CHECK(WaitFor([&] { return cl.view().connects > c1; }));
+  CHECK(hb.wait(3, msg));
+  CHECK(ParseEnvelope(msg, j, type, major, err) && Decode(j, h, err) && h.resumeContacts.at("P") == 8);
+  hb.send(Encode(st));
+  CHECK(WaitFor([&] { return cl.view().state == LinkState::Connected; }));
+  CHECK(cl.takeContacts(got) == 0 && cl.fetchContacts("S", "P"));
+  CHECK(hb.wait(4, msg));
+  Fetch f;
+  CHECK(ParseEnvelope(msg, j, type, major, err) && type == "fetch" && Decode(j, f, err) && f.contactsProduct == "P");
+  cl.stop();
+  hb.srv.stop();
+  std::printf("client du direct : contacts, vignettes, suppression, reprise : OK\n");
+  return 0;
+}
+
 }  // namespace
 
 int main() {
@@ -1080,6 +1277,8 @@ int main() {
   if (TestTilesClient()) return 1;
   if (TestCursorMessages()) return 1;
   if (TestCursorClient()) return 1;
+  if (TestContactsMessages()) return 1;
+  if (TestContactsClient()) return 1;
   std::printf("c2 : tous les essais réussis\n");
   return 0;
 }

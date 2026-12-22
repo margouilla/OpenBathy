@@ -2,6 +2,17 @@
 
 ## Non publié
 
+### 2026-12-22 — contacts (T19e, A-VALIDER Q69)
+
+- `c2` : message `contacts` (ajout ou modification, suppression, vignette PNG jointe et contrôlée), `fetch` et
+  `resume` des contacts, `status.products` des contacts ; client : `takeContacts`, `fetchContacts` (contrat v0.24).
+- `sonar` : `Contact` (hauteur du sonar au-dessus du fond, position d'un point de l'image, hauteur par l'ombre,
+  vignette tirée des tuiles de la mosaïque, trous du découpage comblés), `EchoRouteHeading`, `LiveEchogram::Around`.
+- `util` : `DecodePngIndexed` (PNG à couleurs indexées relu et contrôlé : CRC, zlib, taille).
+
+*English* — `contacts` message with PNG thumbnails, fetch and resume; contact position, height by the shadow and
+thumbnail in `sonar`; indexed PNG decoder in `util`.
+
 ### 2026-12-21 — `sonar` : `e2` juste sur un profil grossier (A-VALIDER Q68)
 
 - `PingBottom` : les fenêtres du 2ᵉ écho ne sont plus plus fines que les échantillons (`e2LeadMinSamples` 1,

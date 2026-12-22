@@ -1072,6 +1072,11 @@ void BathyDialog::RefreshPalette() {
   m_bannerLock->SetValue(s.bannerLock);
   m_interpShow->SetValue(s.interpShow);
   if (m_rejShow) m_rejShow->SetValue(s.rejectedShow);
+  if (m_ctShow) {
+    m_ctShow->SetValue(s.contactsShow);
+    m_ctRejected->SetValue(s.contactsRejected);
+    m_ctRejected->Enable(s.contactsShow);
+  }
   m_interpDistinct->SetValue(s.interpDistinct);
   m_interpDistinct->Enable(s.interpShow);
   m_bannerLock->Enable(s.banner);
@@ -1767,6 +1772,29 @@ wxSizer* BathyDialog::BuildImageryBox(wxWindow* p) {
   for (wxButton* b : {m_imgVis, m_imgZoom}) br->Add(b, 0, wxRIGHT, 2);
   br->Add(m_imgDel, 0);
   src->Add(br, 0, wxEXPAND | wxALL, 4);
+  // contacts du sonar latéral (T19e, A-VALIDER Q69 k et l)
+  auto* cr = new wxBoxSizer(wxHORIZONTAL);
+  m_ctShow = new wxCheckBox(ib, wxID_ANY, U8("Contacts"));
+  m_ctShow->SetToolTip(U8("Épaves, roches et objets repérés dans l'échogramme de HydroBridge, rangés avec la base"));
+  m_ctRejected = new wxCheckBox(ib, wxID_ANY, U8("Contacts rejetés"));
+  m_ctShow->SetValue(s.contactsShow);
+  m_ctRejected->SetValue(s.contactsRejected);
+  m_ctRejected->Enable(s.contactsShow);
+  auto* cb = new wxButton(ib, wxID_ANY, U8("Contacts…"));
+  cr->Add(m_ctShow, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
+  cr->Add(m_ctRejected, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
+  cr->AddStretchSpacer();
+  cr->Add(cb, 0);
+  src->Add(cr, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 4);
+  const auto ctChanged = [this](wxCommandEvent&) {
+    m_pi->Settings().contactsShow = m_ctShow->GetValue();
+    m_pi->Settings().contactsRejected = m_ctRejected->GetValue();
+    m_ctRejected->Enable(m_ctShow->GetValue());
+    m_pi->ContactsShowChanged();
+  };
+  m_ctShow->Bind(wxEVT_CHECKBOX, ctChanged);
+  m_ctRejected->Bind(wxEVT_CHECKBOX, ctChanged);
+  cb->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { m_pi->ShowContacts(); });
   // réglages lus à l'import seulement : réimporter pour les appliquer à une
   // image déjà dans la base (l'affichage se règle dans l'onglet Affichage)
   auto* rr = new wxBoxSizer(wxHORIZONTAL);

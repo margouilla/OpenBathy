@@ -96,6 +96,9 @@ class OpenSonar {
               bathycore::sonar::EchogramImage& out, std::string& err) const;
   // Ping de la voie le plus proche de t (µs UTC) ; false si aucun
   bool nearest(const std::string& connection, uint8_t chan, int64_t tUs, bathycore::sonar::LiveEchoPing& out) const;
+  // Pings de la voie autour du plus proche de t, `half` de chaque côté (T19e : hauteur au-dessus du fond, cap)
+  std::vector<bathycore::sonar::LiveEchoPing> around(const std::string& connection, uint8_t chan, int64_t tUs,
+                                                     size_t half) const;
   // Ordonnées des pings de la voie entre t0 et t1 (µs UTC, T19j) ; false si aucun
   bool range(const std::string& connection, uint8_t chan, int64_t t0Us, int64_t t1Us, double& topM,
              double& bottomM) const;

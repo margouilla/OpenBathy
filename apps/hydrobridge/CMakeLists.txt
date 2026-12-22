@@ -100,6 +100,8 @@ add_library(hb_service STATIC
   src/service/SonarRecipe.cpp
   src/service/Echogram.h
   src/service/Echogram.cpp
+  src/service/Contacts.h
+  src/service/Contacts.cpp
   src/service/SonarLive.h
   src/service/SonarLive.cpp
   src/service/OpenSonar.h
@@ -451,6 +453,15 @@ if(HB_BUILD_TESTS)
     --autre ${OPENBATHY_ROOT}/tests/libs/data/sonar/simule_gen_9xx.DAT
     --autre ${OPENBATHY_ROOT}/tests/libs/data/sonar/simule_gen.RSD)
   set_tests_properties(hydrobridge_echogram PROPERTIES TIMEOUT 600)
+
+  # contacts (T19e) : commandes de la page (mesure, ajout, modification, suppression), GPX relu, client de libs/c2,
+  # reprise après redémarrage ; épave, roche et bloc comparés à la vérité de HydroSim, sur journal et en direct
+  add_executable(test_contacts ${OPENBATHY_ROOT}/tests/hydrobridge/test_contacts.cpp)
+  target_link_libraries(test_contacts PRIVATE hb_cli)
+  add_test(NAME hydrobridge_contacts COMMAND test_contacts --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_contacts
+    --capture ${_hb_d}/hydrosim_n2k_t14f.tsv --t19e ${OPENBATHY_ROOT}/tests/libs/data/sonar/t19e
+    --t19d ${OPENBATHY_ROOT}/tests/libs/data/sonar/t19d)
+  set_tests_properties(hydrobridge_contacts PROPERTIES TIMEOUT 300)
 
   # page web : syntaxe du JavaScript (Node.js, s'il est là ; présent sur les machines de la CI)
   find_program(HB_NODE NAMES node nodejs DOC "Node.js, facultatif (essai hydrobridge_page_js)")

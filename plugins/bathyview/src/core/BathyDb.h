@@ -21,6 +21,7 @@
 //   sources    : métadonnées de chaque source (répétées dans chaque fichier touché)
 //   src_tiles  : sondes de chaque source, pixel par pixel (plus faible sonde du
 //                pixel, valeur exacte), à son niveau natif puis en pyramide
+//   contacts   : contacts du sonar latéral (T19e ; fichiers d'imagerie `.pdi` seulement), dans la cellule du point
 //   merged     : surface fusionnée (une valeur par pixel, celle de la source
 //                prioritaire, et le numéro de cette source), tous niveaux
 // Une tuile (z, x, y) est rangée dans le fichier du carré qui contient son centre.
@@ -35,6 +36,7 @@
 #include <tuple>
 #include <vector>
 
+#include "Contacts.h"
 #include "Datum.h"
 #include "LandMask.h"
 #include "PointCloud.h"
@@ -231,6 +233,13 @@ class BathyDb {
                      const DbProgress& progress = nullptr);
   // supprime les fichiers de cellule sans source (après un retrait) ; nombre supprimé
   int pruneEmptyCells();
+
+  // Contacts du sonar latéral (T19e, base d'imagerie) : tous ceux de la base, dans l'ordre de leur heure
+  bool contacts(std::vector<DbContact>& out, std::string& err);
+  // Messages de HydroBridge appliqués dans leur ordre (ApplyContactUpdate) ; tout ou rien par fichier ; `all`
+  // (facultatif) : contacts de la base après l'opération
+  bool applyContacts(const std::vector<ContactUpdate>& updates, const ContactChoices& choices, std::string& err,
+                     std::vector<DbContact>* all = nullptr);
   bool setVisible(const std::vector<int64_t>& ids, bool visible, DbPriority prio,
                   std::string& err, const DbProgress& progress = nullptr);
   bool setGroup(const std::vector<int64_t>& ids, const std::string& group, std::string& err);
@@ -312,6 +321,7 @@ class BathyDb {
   void rollbackAll();
 
  private:
+  bool writeContact(const std::string& uuid, const DbContact* c, std::string& err);  // c nul : retiré
   DbCell* cellFor(int z, int x, int y, bool create, std::string& err);
   DbCell* cellByName(const std::string& name, bool create, std::string& err);
   std::vector<DbCell*> allCells(std::string& err);

@@ -178,6 +178,7 @@
       else if (m.type === 'log') { log.push(m); if (log.length > 200) log.shift(); renderLog(); }
       else if (m.type === 'config') onConfig(m);
       else if (m.type === 'cursor') echoShared(m);
+      else if (m.type === 'contacts_changed') contactsLoad();
     };
     ws.onclose = () => {
       connected = false;
@@ -983,7 +984,7 @@
                  checked: [], view: null, pal: load(ECHO_PAL_KEY) === 'gray' ? 'gray' : 'amber', lines: true,
                  cursor: null, bands: [], timer: null, built: false, opened: false, mapCursor: null, follow: null,
                  liveTimer: null, liveBusy: false, layout: EV.parseLayout(load(ECHO_LAYOUT_KEY)), saveTimer: null,
-                 alignEls: new Map(), timeBar: null };
+                 alignEls: new Map(), timeBar: null, contacts: [], showContacts: true, selected: '', dlg: null };
 
   function echoSave(now) {
     clearTimeout(echo.saveTimer);
@@ -1053,6 +1054,7 @@
     call('sonar_logs', { session: echo.session }).then((r) => {
       if (r.type !== 'sonar_logs') { echo.msg = r.message || ''; echoRender(); return; }
       const sessionChanged = (r.session || '') !== echo.session || !echo.loaded;
+      setTimeout(contactsLoad, 0);  // une fois la session choisie
       echo.loaded = true;
       echo.sessions = r.sessions || [];
       echo.session = r.session || '';
@@ -1122,7 +1124,7 @@
 
   // Sonars en direct : voies relues ; vue décalée jusqu'au dernier ping si son bord droit était au bout
   function echoLiveTick() {
-    if (tab !== 'echogram' || !connected || echo.liveBusy) return;
+    if (tab !== 'echogram' || !connected || echo.liveBusy || echo.dlg) return;
     const ids = echo.checked.filter((id) => id.startsWith(ECHO_LIVE_IDS));
     if (!ids.length) return;
     echo.liveBusy = true;
@@ -1179,6 +1181,7 @@
     const t = EV.toAxis(info, m.t_log_us);
     const span = echo.view ? echo.view.t1 - echo.view.t0 : EV.LIVE_SPAN;
     echo.view = { t0: t - span / 2, t1: t + span / 2 };
+    if (m.contact) { echo.selected = m.contact; echoDraw(false); return; }  // « Voir » de la liste des contacts
     echo.cursor = { t, log: m.log, chan: m.chan, info: m };
     echoDraw(false);
     echoCursorText();
@@ -1295,9 +1298,13 @@
     const lines = el('input', { type: 'checkbox' });
     lines.checked = echo.lines;
     lines.addEventListener('change', () => { echo.lines = lines.checked; echoDraw(true); });
+    const marks = el('input', { type: 'checkbox' });
+    marks.checked = echo.showContacts;
+    marks.addEventListener('change', () => { echo.showContacts = marks.checked; echoDraw(false); });
     parts.push(el('div', { class: 'bar' },
       echo.sessions.length ? lbl(T('Session'), sess) : null,
       lbl(T('Palette'), pal), lbl(lines, T("Fonds (écran : trait plein ; lu sur l'image : pointillé)")),
+      lbl(marks, T('Contacts')),
       el('button', { type: 'button', onclick: echoOpen }, T('Actualiser')),
       el('button', { type: 'button', onclick: () => {
         echo.layout = EV.resetLayout(echo.layout);
@@ -1350,8 +1357,10 @@
         el('button', { type: 'button', title: T('Écran suivant (flèche droite)'), onclick: () => echoShift(1) }, '▶')));
       parts.push(el('div', { id: 'echoCursor', class: 'cursor' }));
     }
+    parts.push(el('div', { id: 'contactBox', class: 'contacts' }));
     card.replaceChildren(...parts);
     echo.built = true;
+    contactsRender();
     if (list.length) { echoCursorText(); echoDraw(false); }  // largeur des bandes lue tout de suite
   }
 
@@ -1567,6 +1576,7 @@
       ctx.textBaseline = 'top';
       ctx.fillText(T('tribord'), 6 * dpr, y0 + 3 * dpr);
     }
+    contactsPaint(b, ctx, W, H, dpr, ink);
     if (echo.cursor) {  // curseur : trait vertical sur toutes les bandes, à la même heure de l'axe
       const x = (echo.cursor.t - v.t0) / span * W;
       if (x >= 0 && x <= W) { ctx.globalAlpha = 1; ctx.fillRect(Math.round(x), 0, Math.max(1, Math.round(dpr)), H); }
@@ -1582,7 +1592,25 @@
     const pts = new Map();
     let start = null, two = null, lastTap = null;
     const at = (e) => ({ x: e.clientX, y: e.clientY });
+    // clic droit, ou appui long de 0,6 s sans bouger : menu (T19e, Q69 a)
+    let hold = null;
+    const stopHold = () => { clearTimeout(hold); hold = null; };
+    cv.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      if (e.pointerType !== 'touch' && !pts.size) contactMenu(band, e.clientX, e.clientY);
+    });
     cv.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      stopHold();
+      if (e.pointerType !== 'mouse' && !pts.size)
+        hold = setTimeout(() => {
+          hold = null;
+          if (!start || start.moved || pts.size !== 1) return;
+          const p = [...pts.values()][0];
+          start = null;  // ni curseur ni glissement au lever du doigt
+          contactMenu(band, p.x, p.y);
+        }, 600);
+      else if (pts.size) stopHold();
       cv.setPointerCapture(e.pointerId);
       pts.set(e.pointerId, at(e));
       if (pts.size === 1) {
@@ -1619,7 +1647,7 @@
       }
       if (!start || !start.view) return;
       const dx = e.clientX - start.x, dy = e.clientY - start.y;
-      if (Math.hypot(dx, dy) > 4) start.moved = true;
+      if (Math.hypot(dx, dy) > (e.pointerType === 'mouse' ? 4 : 8)) { start.moved = true; stopHold(); }
       if (!start.moved) return;
       if (start.shift) {  // Maj + glisser : profondeur
         const span = start.depth.bottom - start.depth.top;
@@ -1632,6 +1660,7 @@
     });
     const up = (e) => {
       if (!pts.has(e.pointerId)) return;
+      stopHold();
       pts.delete(e.pointerId);
       if (pts.size > 0) { start = null; return; }
       if (two) { two = null; lastTap = null; echoSave(true); return; }
@@ -1717,6 +1746,306 @@
       call('cursor_clear');
     } }, T('Retirer le curseur'));
     box.replaceChildren(kv(rows), el('div', { class: 'bar' }, clear));
+  }
+
+  // ---------------------------------------------------------------- contacts (T19e, A-VALIDER Q69)
+  // Clic droit ou appui long sur une bande latérale : menu ; fenêtre avec loupe (ombre mesurée par deux traits, hauteur
+  // calculée par le service) ; liste sous les bandes ; symboles sur les bandes. Ajout, modification et suppression :
+  // appareils appairés ; lecture libre.
+  function kindName(k) {
+    return { wreck: T('Épave'), rock: T('Roche'), structure: T('Structure'), other: T('Autre') }[k] || k;
+  }
+  function approx(v) { return '≈ ' + numFmt(v, 1) + ' m'; }
+  function posText(lat, lon) {
+    return numFmt(Math.abs(lat), 6) + '° ' + (lat >= 0 ? T('N') : T('S')) + ' ' + numFmt(Math.abs(lon), 6) + '° ' +
+      (lon >= 0 ? T('E') : T('O'));
+  }
+  function contactsLoad() {
+    if (!echo.opened || !connected) return;
+    const session = echo.session;
+    call('contact_list', { session }).then((r) => {
+      if (r.type !== 'contact_list' || session !== echo.session) return;
+      echo.contacts = r.contacts;
+      contactsRender();
+      for (const b of echo.bands) if (echo.view) echoPaint(b);
+    });
+  }
+  function contactsVisible() {
+    return EV.contactsShown(echo.contacts, echo.session, echo.entries.filter((e) => e.live).map((e) => e.id));
+  }
+  function contactEntry(c) {
+    const e = echoEntry(c.log);
+    return e && e.found && (e.live || c.session === echo.session) ? e : null;
+  }
+  function contactsRender() {
+    const box = $('contactBox');
+    if (!box) return;
+    const list = contactsVisible();
+    const parts = [el('h3', null, T('Contacts'))];
+    if (!list.length) {
+      parts.push(el('p', { class: 'muted' }, T('Aucun contact : clic droit (ou appui long) sur une bande latérale.')));
+      box.replaceChildren(...parts);
+      return;
+    }
+    const names = [...new Set(list.map((c) => c.session))];
+    parts.push(el('div', { class: 'bar' }, names.map((n) => el('a', { class: 'btn', download: '',
+      href: 'contacts.gpx?' + new URLSearchParams({ session: n, lang }).toString() },
+    T('Exporter GPX') + (names.length > 1 ? ' · ' + n : '')))));
+    parts.push(el('p', { class: 'muted help' }, T('Le fichier contient tous les contacts de la session, aussi ceux rejetés dans BathyView.')));
+    const may = canCommand();
+    const rows = list.map((c) => el('tr', c.id === echo.selected ? { class: 'sel' } : null,
+      el('td', null, c.label + (c.simulated ? ' · ' + T('SIMULATION') : '')), el('td', null, kindName(c.kind)),
+      el('td', null, utcFmt(c.t_us) + (c.log_position ? '' : ' UTC')),
+      el('td', { class: 'num' }, c.height_m === null ? '—' : approx(c.height_m)), el('td', null, c.file),
+      el('td', null, el('button', { type: 'button', disabled: !contactEntry(c), onclick: () => contactSee(c) }, T('Voir')), ' ',
+        el('button', { type: 'button', disabled: !may, onclick: () => contactDialog(null, c) }, T('Modifier')), ' ',
+        el('button', { type: 'button', class: 'danger', disabled: !may, onclick: () => contactDelete(c) }, T('Supprimer')))));
+    parts.push(el('table', null, el('tr', null, [T('Nom'), T('Type'), T('Heure'), T('Hauteur'), T('Journal'), ''].map((h) => el('th', null, h))), rows));
+    box.replaceChildren(...parts);
+  }
+  // journal du contact coché, vue centrée sur lui
+  function contactSee(c) {
+    if (!contactEntry(c)) return;
+    const m = { contact: c.id, log: c.log, session: echo.session, t_log_us: c.t_log_us, chan: c.chan };
+    const info = echo.infos.get(c.log);
+    const key = EV.bandKey(echo.session, c.log, c.channel);
+    if (echo.layout.hidden.includes(key)) {  // voie cachée : remontrée
+      echo.layout.hidden = echo.layout.hidden.filter((k) => k !== key);
+      echoSave(true);
+      echo.built = false;
+      echoRender();
+    }
+    if (info) {
+      echoApply(m);
+    } else {
+      echo.follow = m;
+      echoSetChecked(echo.checked.concat([c.log]), c.log);
+      echoKeepChecked();
+      for (const x of [...echo.infos.keys()]) if (!echo.checked.includes(x)) echo.infos.delete(x);
+      echoLoad(echo.checked, false);
+    }
+    contactsRender();
+  }
+  function contactDelete(c) {
+    if (!confirm(F(T("Supprimer le contact « {0} » ? Il sera aussi retiré de BathyView, sauf s'il y a été validé ou rejeté."), c.label))) return;
+    call('contact_delete', { session: c.session, id: c.id }).then((r) => { showCmdError(r); contactsLoad(); });
+  }
+  // place des contacts sur une bande (pixels du canevas)
+  function contactMarks(b, W, H) {
+    if (!echo.showContacts || !echo.view || !EV.isSide(b.ch.chan)) return [];
+    const v = echo.view, d = echoDepth(b), out = [];
+    for (const c of contactsVisible()) {
+      if (c.log !== b.id || c.channel !== b.ch.channel || (c.session !== echo.session && !b.info.live)) continue;
+      const x = (EV.toAxis(b.info, c.t_log_us) - v.t0) / (v.t1 - v.t0) * W;
+      const y = (EV.slantToY(b.ch, c.slant_m) - d.top) / (d.bottom - d.top) * H;
+      if (x >= 0 && x <= W && y >= 0 && y <= H) out.push({ x, y, c });
+    }
+    return out;
+  }
+  function contactsPaint(b, ctx, W, H, dpr, ink) {
+    const night = document.documentElement.dataset.theme === 'night';
+    ctx.globalAlpha = 1;
+    ctx.textBaseline = 'middle';
+    for (const m of contactMarks(b, W, H)) {
+      const r = (m.c.id === echo.selected ? 9 : 6) * dpr;
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, r, 0, 2 * Math.PI);
+      ctx.lineWidth = 4 * dpr;
+      ctx.strokeStyle = '#000';
+      ctx.stroke();
+      ctx.lineWidth = 2 * dpr;
+      ctx.strokeStyle = night ? ink : '#ff9d2e';
+      ctx.stroke();
+      const right = m.x < W * 0.7;
+      ctx.textAlign = right ? 'left' : 'right';
+      const tx = m.x + (right ? 1 : -1) * (r + 5 * dpr);
+      ctx.lineWidth = 3 * dpr;
+      ctx.strokeStyle = '#000';
+      ctx.strokeText(m.c.label, tx, m.y);
+      ctx.fillStyle = night ? ink : '#ffffff';
+      ctx.fillText(m.c.label, tx, m.y);
+    }
+    ctx.fillStyle = ink;
+  }
+
+  let menuEl = null;
+  function menuClose() { if (menuEl) { menuEl.remove(); menuEl = null; } }
+  document.addEventListener('pointerdown', (e) => { if (menuEl && !menuEl.contains(e.target)) menuClose(); }, true);
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape') menuClose(); });
+  window.addEventListener('scroll', menuClose, true);
+  function contactMenu(band, cx, cy) {
+    menuClose();
+    if (!echo.view) return;
+    const cv = band.cv, r = cv.getBoundingClientRect(), k = cv.width / Math.max(1, r.width);
+    const fx = (cx - r.left) / r.width, fy = (cy - r.top) / r.height;
+    const t = echo.view.t0 + fx * (echo.view.t1 - echo.view.t0), d = echoDepth(band), y = d.top + fy * (d.bottom - d.top);
+    const may = canCommand(), items = [];
+    const item = (text, f, off) => el('button', { type: 'button', disabled: off, onclick: () => { menuClose(); f(); } }, text);
+    const on = EV.hit(contactMarks(band, cv.width, cv.height), (cx - r.left) * k, (cy - r.top) * k, 16 * k);
+    if (on) {
+      items.push(item(T('Modifier le contact…'), () => contactDialog(null, on.c), !may));
+      items.push(item(T('Supprimer le contact…'), () => contactDelete(on.c), !may));
+    } else if (EV.isSide(band.ch.chan)) {
+      items.push(item(T('Contact ici…'), () => contactDialog({ band, t: Math.round(EV.toLog(band.info, t)), y }, null), !may));
+    }
+    if (EV.isSide(band.ch.chan) && !may)
+      items.push(el('p', { class: 'muted' }, T('Appairer cet appareil pour ajouter un contact')));
+    items.push(item(T('Curseur ici'), () => echoCursor(band, t)));
+    menuEl = el('div', { class: 'menu' }, items);
+    document.body.append(menuEl);
+    menuEl.style.left = Math.max(4, Math.min(cx, window.innerWidth - menuEl.offsetWidth - 4)) + 'px';
+    menuEl.style.top = Math.max(4, Math.min(cy, window.innerHeight - menuEl.offsetHeight - 4)) + 'px';
+  }
+
+  // Fenêtre « Contact ici » (`at` : bande, heure du journal, ordonnée) ou « Modifier le contact » (`old`)
+  function contactDialog(at, old) {
+    if (echo.dlg) return;
+    let band = at ? at.band : null;
+    if (old && contactEntry(old)) {  // loupe d'un contact existant : si son journal est lu
+      const info = echo.infos.get(old.log);
+      const ch = info && info.channels.find((c) => c.channel === old.channel);
+      if (ch) band = { id: old.log, info, ch };
+    }
+    const session = echo.session;
+    const p = { t: old ? old.t_log_us : at.t, y: old ? (band ? EV.slantToY(band.ch, old.slant_m) : 0) : at.y };
+    let m = { start: null, end: null }, data = null, img = null, grab = null, lp = null, busy = false, again = false, gone = false;
+    if (old && band && old.shadow_start_m !== null)
+      m = { start: EV.slantToY(band.ch, old.shadow_start_m), end: EV.slantToY(band.ch, old.shadow_end_m) };
+    const cv = el('canvas', { class: 'loupe', width: '640', height: '400' });
+    const facts = el('div'), shadow = el('p', { class: 'shadow' }), msg = el('p', { class: 'errors' });
+    const kind = el('select', null, ['wreck', 'rock', 'structure', 'other'].map((k) => el('option', { value: k }, kindName(k))));
+    kind.value = old ? old.kind : 'other';
+    const name = el('input', { maxlength: '80', value: old ? old.label : '', placeholder: T('Contact 1, Contact 2…') });
+    const note = el('textarea', { rows: '2', maxlength: '1000' });
+    note.value = old ? old.note : '';
+    const len = el('input', { class: 'n', inputmode: 'decimal', value: old && old.length_m !== null ? fieldFmt(old.length_m) : '' });
+    const wid = el('input', { class: 'n', inputmode: 'decimal', value: old && old.width_m !== null ? fieldFmt(old.width_m) : '' });
+    const clear = el('button', { type: 'button', onclick: () => { m = { start: null, end: null }; paint(); measure(); } }, T("Effacer l'ombre"));
+    const ok = el('button', { type: 'button', class: 'primary', disabled: true, onclick: save1 }, T('Enregistrer'));
+    const dlg = el('dialog', { class: 'contact' },
+      el('h2', null, old ? T('Modifier le contact') : T('Contact ici')), facts,
+      band ? [cv, el('p', { class: 'muted help' }, T("Ombre : cliquer dans la loupe au début puis à la fin de l'ombre ; glisser un trait pour le déplacer.")),
+        el('div', { class: 'bar' }, shadow, clear)] : el('p', { class: 'muted' }, T('Loupe absente : journal non coché ou introuvable.')),
+      old ? (old.thumb ? el('img', { class: 'thumb', alt: T('Vignette'), src: 'contact.png?' + new URLSearchParams({ session: old.session, id: old.id, s: old.seq }).toString() })
+        : el('p', { class: 'muted' }, T('pas de vignette (mosaïque absente)'))) : null,
+      el('div', { class: 'fields' }, lbl(T('Type'), kind), lbl(T('Nom'), name), lbl(T('Longueur (m)'), len), lbl(T('Largeur (m)'), wid)),
+      el('label', { class: 'note' }, T('Note'), note), msg,
+      el('div', { class: 'actions' }, el('button', { type: 'button', onclick: () => dlg.close() }, T('Annuler')), ok));
+    dlg.addEventListener('close', () => { gone = true; echo.dlg = null; if (img) img.close(); dlg.remove(); });
+    echo.dlg = dlg;  // en direct, la vue n'avance plus tant que la fenêtre est ouverte
+    document.body.append(dlg);
+    dlg.showModal();
+
+    function request() {
+      const has = band && m.start !== null && m.end !== null;
+      const q = { shadow_start_m: has ? EV.yToSlant(band.ch, m.start) : null, shadow_end_m: has ? EV.yToSlant(band.ch, m.end) : null };
+      if (old) {
+        if (!band) { q.shadow_start_m = old.shadow_start_m; q.shadow_end_m = old.shadow_end_m; }  // sans loupe : mesure gardée
+        return Object.assign(q, { session: old.session, id: old.id });
+      }
+      return Object.assign(q, { session, log: band.id, channel: band.ch.channel, t_us: p.t, y_m: p.y });
+    }
+    // mesure par le service, une demande à la fois (la dernière position des traits l'emporte)
+    function measure() {
+      if (busy) { again = true; return; }
+      busy = true;
+      call('contact_measure', request()).then((r) => {
+        busy = false;
+        if (gone) return;
+        if (r.type !== 'contact_measure') {
+          msg.textContent = r.message || '';
+          ok.disabled = true;
+          if (r.code === 'pending') setTimeout(() => { if (!gone) measure(); }, 1000);  // navigation en lecture
+          return;
+        }
+        msg.textContent = '';
+        ok.disabled = false;
+        data = r;
+        show();
+        if (again) { again = false; measure(); }
+      });
+    }
+    function show() {
+      const r = data;
+      const rows = [[T('Heure'), utcFmt(r.t_us, true) + (r.log_position ? ' ' + T('(heure du journal)') : ' UTC')],
+        [T('Position'), posText(r.lat, r.lon) + (r.log_position ? ' · ' + T('position du journal') : '')],
+        [T('Bord et distance'), (r.slant_m < 0 ? T('bâbord') : T('tribord')) + ' · ' + numFmt(r.ground_m, 1) + ' m'],
+        [T('Hauteur du sonar au-dessus du fond'), r.altitude_m === null ? T('fond non trouvé') : numFmt(r.altitude_m, 1) + ' m']];
+      facts.replaceChildren(kv(rows), r.simulated ? el('p', { class: 'simtag' }, T('SIMULATION')) : '');
+      if (r.shadow_m === null) shadow.textContent = T('ombre non mesurée');
+      else if (r.height_m === null) shadow.textContent = F(T('Ombre {0} m'), numFmt(r.shadow_m, 1)) + ' · ' + T('hauteur impossible : fond non trouvé');
+      else shadow.textContent = F(T('Ombre {0} m → hauteur ≈ {1} m'), numFmt(r.shadow_m, 1), numFmt(r.height_m, 1));
+    }
+    function save1() {
+      const a = EV.parseSize(len.value), b = EV.parseSize(wid.value);
+      if (Number.isNaN(a) || Number.isNaN(b)) { msg.textContent = T('Longueur ou largeur invalide (en mètres, 1000 au plus)'); return; }
+      ok.disabled = true;
+      call('contact_save', Object.assign(request(), { kind: kind.value, label: name.value, note: note.value, length_m: a, width_m: b })).then((r) => {
+        if (gone) return;
+        if (r.type !== 'contact_save') { msg.textContent = r.message || ''; ok.disabled = false; return; }
+        echo.selected = r.contact.id;
+        dlg.close();
+        contactsLoad();
+      });
+    }
+    const yAt = (e) => { const r = cv.getBoundingClientRect(); return lp.top + (e.clientY - r.top) / r.height * (lp.bottom - lp.top); };
+    function paint() {
+      if (!band) return;
+      const ctx = cv.getContext('2d'), W = cv.width, H = cv.height;
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, W, H);
+      if (img) { ctx.imageSmoothingEnabled = false; ctx.drawImage(img, 0, 0, W, H); }
+      const Y = (y) => (y - lp.top) / (lp.bottom - lp.top) * H, X = (p.t - lp.t0) / (lp.t1 - lp.t0) * W;
+      const night = document.documentElement.dataset.theme === 'night', c1 = night ? '#c0331f' : '#4fc3f7', c2 = night ? '#c0661c' : '#ff9d2e';
+      if (m.start !== null && m.end !== null) {
+        ctx.fillStyle = 'rgba(160,160,160,.45)';
+        const a = Y(m.start), b = Y(m.end);
+        ctx.fillRect(X - 10, Math.min(a, b), 20, Math.abs(b - a));
+      }
+      ctx.strokeStyle = c2;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.moveTo(X, 0); ctx.lineTo(X, H); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(X, Y(p.y), 7, 0, 2 * Math.PI); ctx.stroke();
+      ctx.font = '13px system-ui, sans-serif';
+      for (const [v, text] of [[m.start, T("début de l'ombre")], [m.end, T("fin de l'ombre")]]) {
+        if (v === null) continue;
+        ctx.strokeStyle = c1;
+        ctx.beginPath(); ctx.moveTo(X - 60, Y(v)); ctx.lineTo(X + 60, Y(v)); ctx.stroke();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#000';
+        ctx.textBaseline = 'middle';
+        ctx.strokeText(text, X + 66, Y(v));
+        ctx.fillStyle = c1;
+        ctx.fillText(text, X + 66, Y(v));
+        ctx.lineWidth = 2;
+      }
+    }
+    const place = (e) => {
+      const r = EV.placeShadow(m, Math.max(lp.top, Math.min(lp.bottom, yAt(e))), p.y, grab);
+      grab = r.grab;
+      m = { start: r.start, end: r.end };
+      paint();
+      if (m.start !== null && m.end !== null) measure();
+    };
+    if (band) {
+      lp = EV.loupe(band.ch, p.t, p.y);
+      cv.addEventListener('pointerdown', (e) => { if (e.button) return; cv.setPointerCapture(e.pointerId); grab = null; place(e); });
+      cv.addEventListener('pointermove', (e) => { if (grab) place(e); });
+      const end = () => { grab = null; };
+      cv.addEventListener('pointerup', end);
+      cv.addEventListener('pointercancel', end);
+      const pal = document.documentElement.dataset.theme === 'night' ? 'night' : echo.pal;
+      const q = { session, log: band.id, ch: band.ch.channel, t0: lp.t0, t1: lp.t1, w: cv.width, h: cv.height, top: lp.top, bottom: lp.bottom, pal, lines: 0 };
+      fetch('echogram.png?' + new URLSearchParams(q).toString(), { cache: 'no-store' }).then((r) => {  // image figée, même en direct
+        if (!r.ok) throw new Error(String(r.status));
+        return r.blob();
+      }).then((x) => createImageBitmap(x)).then((x) => { if (gone) x.close(); else { img = x; paint(); } }).catch(() => {});
+      paint();
+    }
+    measure();
   }
 
   // Barre de temps des journaux montrés : fenêtre visible (glisser), clic = centrer

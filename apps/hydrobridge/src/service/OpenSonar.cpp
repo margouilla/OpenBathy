@@ -312,6 +312,14 @@ bool OpenSonar::nearest(const std::string& connection, uint8_t chan, int64_t tUs
   return false;
 }
 
+std::vector<sonar::LiveEchoPing> OpenSonar::around(const std::string& connection, uint8_t chan, int64_t tUs,
+                                                   size_t half) const {
+  std::lock_guard<std::mutex> lk(d_->m);
+  for (const auto& p : d_->src)
+    if (p && p->name == connection) return p->echo.Around(chan, tUs, half);
+  return {};
+}
+
 bool OpenSonar::range(const std::string& connection, uint8_t chan, int64_t t0Us, int64_t t1Us, double& topM,
                       double& bottomM) const {
   std::lock_guard<std::mutex> lk(d_->m);

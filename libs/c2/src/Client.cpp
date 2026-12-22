@@ -108,6 +108,12 @@ struct Client::Impl {
   bool binWait = false;                         // binaires joints attendus
   Tiles pending;
   TileBatch building;
+  // contacts (T19e) : gardés d'une session à l'autre
+  std::map<std::string, int64_t> cseq;          // produit → dernier seq reçu
+  std::vector<ContactBatch> cq;                 // messages en attente de takeContacts
+  bool binContacts = false;                     // binaires attendus : vignettes d'un message contacts
+  ContactBatch cbuild;
+  size_t cbinAt = 0;                            // contact dont la vignette est attendue
   std::chrono::steady_clock::time_point cursorSent;  // envoi de la dernière demande cursor_at (T16)
 
   // ---- appelé sous le verrou
@@ -183,6 +189,66 @@ struct Client::Impl {
     }
   }
 
+  void onContactBatch() {
+    // dans l'ordre d'arrivée : un service dont le fichier des contacts est reparti de zéro (seq plus petit) est suivi
+    cseq[cbuild.product] = cbuild.seq;
+    ++v.contactMessages;
+    ++v.changes;
+    cq.push_back(std::move(cbuild));
+    cbuild = ContactBatch();
+  }
+
+  // vignette suivante attendue à partir du contact cbinAt ; false : il n'y en a plus
+  bool nextThumb() {
+    while (cbinAt < cbuild.contacts.size() && cbuild.contacts[cbinAt].thumbBin == 0) ++cbinAt;
+    return cbinAt < cbuild.contacts.size();
+  }
+
+  void onContacts(const util::Json& j) {
+    Contacts c;
+    std::string err;
+    if (!Decode(j, c, err)) {
+      ++v.contactsRefused;
+      ++v.changes;
+      bool bins = false;
+      for (const util::Json& x : j["contacts"].items()) bins = bins || x["thumb"].isObject();
+      if (bins)
+        fail(err);  // binaires annoncés illisibles : connexion fermée, reprise par resume
+      else
+        v.error = err;
+      return;
+    }
+    cbuild = ContactBatch();
+    cbuild.session = c.session;
+    cbuild.product = c.product;
+    cbuild.seq = c.seq;
+    cbuild.remove = c.remove;
+    cbuild.contacts = std::move(c.contacts);
+    cbuild.thumbs.resize(cbuild.contacts.size());
+    cbinAt = 0;
+    if (nextThumb())
+      binWait = binContacts = true;
+    else
+      onContactBatch();
+  }
+
+  void onThumb(uint32_t bin, std::string&& payload) {
+    std::string err;
+    if (static_cast<int>(bin) != cbuild.contacts[cbinAt].thumbBin) {
+      fail("message binaire inattendu (numéro " + std::to_string(bin) + ")");
+      return;
+    }
+    if (!CheckThumb(payload, err)) {
+      ++v.contactsRefused;
+      fail("vignette illisible : " + err);
+      return;
+    }
+    cbuild.thumbs[cbinAt++] = std::move(payload);
+    if (nextThumb()) return;
+    binWait = binContacts = false;
+    onContactBatch();
+  }
+
   void onBinary(const std::string& data) {
     std::lock_guard<std::mutex> lk(m);
     if (broken) return;
@@ -195,6 +261,10 @@ struct Client::Impl {
     const size_t k = building.tiles.size();
     if (!DecodeBinary(data, bin, payload, err)) {
       fail(err);
+      return;
+    }
+    if (binContacts) {
+      onThumb(bin, std::move(payload));
       return;
     }
     if (static_cast<int>(bin) != pending.tiles[k].bin) {
@@ -231,7 +301,7 @@ struct Client::Impl {
     v.error = e;
     closeReq = true;
     broken = true;
-    binWait = false;
+    binWait = binContacts = false;
     cv.notify_all();
   }
 
@@ -352,6 +422,8 @@ struct Client::Impl {
       onSoundings(j);
     } else if (type == "tiles") {
       onTiles(j);
+    } else if (type == "contacts") {
+      onContacts(j);
     } else if (type == "journal") {
       Journal jr;
       Decode(j, jr, err);
@@ -404,7 +476,7 @@ struct Client::Impl {
           if (kv.second.fetchReq == e.req) kv.second.fetchReq = -1;
       }
     }
-    // autres types (contacts…) : ignorés (§ 4.1)
+    // autres types : ignorés (§ 4.1)
   }
 
   // connexion perdue : curseur oublié (renvoyé au hello suivant), demande en cours sans réponse
@@ -433,6 +505,10 @@ struct Client::Impl {
       h.hasResume = true;
       h.resumeSession = opt.resumeSession;
     }
+    if (!cseq.empty()) {  // contacts : de toute session (T19e)
+      h.hasResume = true;
+      h.resumeContacts = cseq;
+    }
     return Encode(h);
   }
 
@@ -452,13 +528,13 @@ struct Client::Impl {
         if (v.state != LinkState::Incompatible) v.state = LinkState::Connecting;
         outbox.clear();
         closeReq = linkClosed = false;
-        broken = binWait = false;
+        broken = binWait = binContacts = false;
         ++v.changes;
       }
       net::WsClient ws;
       net::WsClient::Handlers h;
       h.onMessage = [this](net::WsMessage&& msg) {
-        if (msg.binary) {  // binaire joint d'un message tiles (§ 4.4)
+        if (msg.binary) {  // binaire joint d'un message tiles ou contacts (§ 4.4)
           onBinary(msg.data);
           return;
         }
@@ -573,6 +649,27 @@ size_t Client::takeTiles(std::vector<TileBatch>& out) {
   out.clear();
   out.swap(d_->tq);
   return out.size();
+}
+
+size_t Client::takeContacts(std::vector<ContactBatch>& out) {
+  std::lock_guard<std::mutex> lk(d_->m);
+  out.clear();
+  out.swap(d_->cq);
+  return out.size();
+}
+
+bool Client::fetchContacts(const std::string& session, const std::string& product) {
+  std::lock_guard<std::mutex> lk(d_->m);
+  if (d_->stop || d_->v.state != LinkState::Connected || product.empty()) return false;
+  Fetch f;
+  f.session = session;
+  f.req = d_->nextReq++;
+  f.hasContacts = true;
+  f.contactsProduct = product;
+  d_->outbox.push_back(Encode(f));
+  ++d_->v.fetches;
+  d_->cv.notify_all();
+  return true;
 }
 
 int64_t Client::requestCursorAt(double lat, double lon, double radiusM, const std::string& session) {

@@ -1879,6 +1879,33 @@ void ProjectLive(PlugIn_ViewPort* vp, const std::vector<bathycore::c2::LiveSound
 constexpr float kMarkR = 9.f, kMarkIn = 4.f, kMarkOut = 15.f;
 const uint32_t kMarkInk = RGBA(225, 0, 170);  // magenta : distinct des palettes de profondeur et d'imagerie
 
+// Étiquette d'un symbole : fond sombre, texte clair, (x, y) au milieu du bord gauche
+static void DCLabelBox(wxDC& dc, int x, int y, const wxString& text, int fontSize) {
+  dc.SetFont(wxFont(fontSize, wxFONTFAMILY_SWISS, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL));
+  const wxSize t = dc.GetTextExtent(text);
+  const int by = y - (t.y + 6) / 2;
+  dc.SetPen(*wxTRANSPARENT_PEN);
+  dc.SetBrush(wxBrush(wxColour(25, 25, 30)));
+  dc.DrawRectangle(x, by, t.x + 12, t.y + 6);
+  dc.SetTextForeground(*wxWHITE);
+  dc.DrawText(text, x + 6, by + 3);
+}
+
+void BathyRenderer::GLLabelBox(float x, float y, const wxString& t) {  // BuildGlyphs déjà fait
+  const float w = GLTextWidth(t, 1.f) + 12, h = static_cast<float>(m_glyphs->lineH) + 6, by = y - h / 2;
+  glColor4f(0.1f, 0.1f, 0.12f, 0.8f);
+  glBegin(GL_QUADS);
+  glVertex2f(x, by); glVertex2f(x + w, by); glVertex2f(x + w, by + h); glVertex2f(x, by + h);
+  glEnd();
+  glEnable(GL_TEXTURE_2D);
+  glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+  glColor4f(1, 1, 1, 1);
+  m_glLight = true;
+  DrawGLText(x + w / 2, by + h / 2, t, 1.f, true);
+  m_glLight = false;
+  glDisable(GL_TEXTURE_2D);
+}
+
 void BathyRenderer::RenderLiveGL(PlugIn_ViewPort* vp, const std::vector<bathycore::c2::LiveSounding>& pts,
                                  const pd::ColorRamp& ramp, const std::vector<LiveNote>& notes, int fontSize,
                                  const LiveMark* mark) {
@@ -1942,19 +1969,7 @@ void BathyRenderer::RenderLiveGL(PlugIn_ViewPort* vp, const std::vector<bathycor
       glLineWidth(1.f);
       if (!mark->label.empty()) {
         BuildGlyphs(fontSize);
-        const float w = GLTextWidth(mark->label, 1.f) + 12, h = static_cast<float>(m_glyphs->lineH) + 6;
-        const float bx = x + kMarkOut + 4, by = y - h / 2;
-        glColor4f(0.1f, 0.1f, 0.12f, 0.8f);
-        glBegin(GL_QUADS);
-        glVertex2f(bx, by); glVertex2f(bx + w, by); glVertex2f(bx + w, by + h); glVertex2f(bx, by + h);
-        glEnd();
-        glEnable(GL_TEXTURE_2D);
-        glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
-        glColor4f(1, 1, 1, 1);
-        m_glLight = true;
-        DrawGLText(bx + w / 2, by + h / 2, mark->label, 1.f, true);
-        m_glLight = false;
-        glDisable(GL_TEXTURE_2D);
+        GLLabelBox(x + kMarkOut + 4, y, mark->label);
       }
     }
   }
@@ -2022,14 +2037,7 @@ void BathyRenderer::RenderLiveDC(wxDC& dc, PlugIn_ViewPort* vp, const std::vecto
         dc.DrawLine(x, y + in, x, y + out);
       }
       if (!mark->label.empty()) {
-        dc.SetFont(wxFont(fontSize, wxFONTFAMILY_SWISS, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL));
-        const wxSize t = dc.GetTextExtent(mark->label);
-        const int bx = x + out + 4, by = y - (t.y + 6) / 2;
-        dc.SetPen(*wxTRANSPARENT_PEN);
-        dc.SetBrush(wxBrush(wxColour(25, 25, 30)));
-        dc.DrawRectangle(bx, by, t.x + 12, t.y + 6);
-        dc.SetTextForeground(*wxWHITE);
-        dc.DrawText(mark->label, bx + 6, by + 3);
+        DCLabelBox(dc, x + out + 4, y, mark->label, fontSize);
       }
     }
   }
@@ -2047,6 +2055,116 @@ void BathyRenderer::RenderLiveDC(wxDC& dc, PlugIn_ViewPort* vp, const std::vecto
     dc.DrawRectangle(x, y, w, h);
     dc.SetTextForeground(*wxWHITE);
     dc.DrawText(n.text, x + 10, y + 4);
+  }
+}
+
+// ------------------------------------------------- contacts du sonar latéral (T19e)
+namespace {
+constexpr float kContactR = 11.f;  // rayon de la pastille (22 pixels)
+const uint32_t kContactFill[3] = {RGBA(240, 135, 20), RGBA(30, 150, 60), RGBA(140, 140, 140)};  // proposé, validé, rejeté
+const uint32_t kContactEdge[3] = {RGBA(120, 55, 0), RGBA(0, 75, 25), RGBA(70, 70, 70)};
+constexpr int kContactDashes = 10;
+
+// Dessin par type (pixels autour du centre) : polygones convexes
+const std::vector<wxRealPoint>& ContactGlyph(int kind) {
+  static const std::vector<wxRealPoint> kGlyph[4] = {
+      {{-7, 0}, {7, 0}, {4, 5}, {-4, 5}},           // coque (le mât est ajouté)
+      {{-6.5, 5}, {-4, -2}, {1, -6}, {6.5, 5}},     // rocher
+      {{-4.5, -4.5}, {4.5, -4.5}, {4.5, 4.5}, {-4.5, 4.5}},
+      {{-3, -1.5}, {-1.5, -3}, {1.5, -3}, {3, -1.5}, {3, 1.5}, {1.5, 3}, {-1.5, 3}, {-3, 1.5}}};  // point
+  return kGlyph[kind >= 0 && kind < 4 ? kind : 3];
+}
+bool ContactPixel(PlugIn_ViewPort* vp, const BathyRenderer::ContactMark& m, float& x, float& y) {
+  wxPoint2DDouble p;
+  GetDoubleCanvasPixLL(vp, &p, m.lat, m.lon);
+  if (!(p.m_x > -300 && p.m_y > -30 && p.m_x < vp->pix_width + 30 && p.m_y < vp->pix_height + 30)) return false;
+  x = (float)p.m_x;
+  y = (float)p.m_y;
+  return true;
+}
+}  // namespace
+
+void BathyRenderer::RenderContactsGL(PlugIn_ViewPort* vp, const std::vector<ContactMark>& marks, int fontSize) {
+  if (marks.empty()) return;
+  GLHostState hostState(vp->pix_width, vp->pix_height);
+  glDisable(GL_TEXTURE_2D);
+  glEnable(GL_BLEND);
+  glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+  BuildGlyphs(fontSize);
+  const auto color = [](uint32_t c) { glColor4f(R_(c) / 255.f, G_(c) / 255.f, B_(c) / 255.f, 1); };
+  const auto disc = [](float x, float y, float r) {
+    glBegin(GL_TRIANGLE_FAN);
+    glVertex2f(x, y);
+    for (int k = 0; k <= 40; ++k) glVertex2f(x + r * (float)std::cos(k * M_PI / 20), y + r * (float)std::sin(k * M_PI / 20));
+    glEnd();
+  };
+  for (const ContactMark& m : marks) {
+    float x, y;
+    if (!ContactPixel(vp, m, x, y)) continue;
+    const int st = m.state >= 0 && m.state < 3 ? m.state : 0;
+    glColor4f(1, 1, 1, 0.95f);
+    disc(x, y, kContactR + (m.selected ? 5.f : 2.f));
+    color(kContactFill[st]);
+    disc(x, y, kContactR);
+    color(kContactEdge[st]);
+    glLineWidth(2.f);
+    glBegin(GL_LINES);  // bord : tirets si « proposé »
+    const int seg = kContactDashes * 4;
+    for (int k = 0; k < seg; ++k) {
+      if (st == 0 && k % 4 >= 2) continue;
+      for (int e = 0; e < 2; ++e) {
+        const double a = (k + e) * 2 * M_PI / seg;
+        glVertex2f(x + kContactR * (float)std::cos(a), y + kContactR * (float)std::sin(a));
+      }
+    }
+    glEnd();
+    glColor4f(1, 1, 1, 1);
+    glBegin(GL_POLYGON);
+    for (const wxRealPoint& p : ContactGlyph(m.kind)) glVertex2f(x + (float)p.x, y + (float)p.y);
+    glEnd();
+    glBegin(GL_LINES);
+    if (m.kind == 0) {
+      glVertex2f(x, y);
+      glVertex2f(x, y - 6.5f);
+    }
+    if (st == 2) {
+      color(kContactEdge[2]);
+      glVertex2f(x - 8, y + 8);
+      glVertex2f(x + 8, y - 8);
+    }
+    glEnd();
+    glLineWidth(1.f);
+    if (!m.label.empty()) GLLabelBox(x + kContactR + 6, y, m.label);
+  }
+}
+
+void BathyRenderer::RenderContactsDC(wxDC& dc, PlugIn_ViewPort* vp, const std::vector<ContactMark>& marks, int fontSize) {
+  for (const ContactMark& m : marks) {
+    float fx, fy;
+    if (!ContactPixel(vp, m, fx, fy)) continue;
+    const int x = (int)std::lround(fx), y = (int)std::lround(fy), r = (int)kContactR;
+    const int st = m.state >= 0 && m.state < 3 ? m.state : 0;
+    const auto col = [](uint32_t c) { return wxColour(R_(c), G_(c), B_(c)); };
+    dc.SetPen(*wxTRANSPARENT_PEN);
+    dc.SetBrush(*wxWHITE_BRUSH);
+    dc.DrawCircle(x, y, r + (m.selected ? 5 : 2));
+    dc.SetBrush(wxBrush(col(kContactFill[st])));
+    dc.SetPen(wxPen(col(kContactEdge[st]), 2, st == 0 ? wxPENSTYLE_SHORT_DASH : wxPENSTYLE_SOLID));
+    dc.DrawCircle(x, y, r);
+    std::vector<wxPoint> g;
+    for (const wxRealPoint& p : ContactGlyph(m.kind)) g.emplace_back(x + (int)std::lround(p.x), y + (int)std::lround(p.y));
+    dc.SetPen(*wxWHITE_PEN);
+    dc.SetBrush(*wxWHITE_BRUSH);
+    dc.DrawPolygon((int)g.size(), g.data());
+    if (m.kind == 0) {
+      dc.SetPen(wxPen(*wxWHITE, 2));
+      dc.DrawLine(x, y, x, y - 6);
+    }
+    if (st == 2) {
+      dc.SetPen(wxPen(col(kContactEdge[2]), 2));
+      dc.DrawLine(x - 8, y + 8, x + 8, y - 8);
+    }
+    if (!m.label.empty()) DCLabelBox(dc, x + r + 6, y, m.label, fontSize);
   }
 }
 

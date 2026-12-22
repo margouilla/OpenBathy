@@ -52,6 +52,10 @@ Toute requête peut porter `req` (entier) ; la réponse (ou l'`error`) le repren
 | `sonar_log` | `session`, `log` (`id`) | `sonar_log` : `session`, `log`, `file`, `format`, `simulated`, `date_known`, `alignment`, `channels` : [`channel`, `chan` (code de voie), `pings`, `t0_us`, `t1_us`, `top_m`, `bottom_m`, `f_khz`, `samples`, `ping_s`], `t0_us`, `t1_us` (heure du journal), `gnss_t0_us`, `gnss_t1_us` (bouts recalés ; null sans recalage) ; lance la lecture de la navigation de la session (curseur). Journal `live:<connexion>` (T19d) : `session` ignorée, `live` vrai, `pings`, `no_nav`, `dropped`, `alignment.method` `live`, heures GNSS (`gnss_*` = `t0_us`, `t1_us`), voies des pings gardés (vide tant qu'aucun ping) ; `GET /echogram.png?log=live:<connexion>&…` (sans `session`) rendu à chaque demande, jamais en cache |
 | `sonar_cursor` | `session`, `log`, `channel`, `t_us` (heure du journal, µs) | `sonar_cursor` : ping le plus proche — `session`, `log`, `file` (T16), `channel`, `chan`, `ping`, `t_log_us`, `t_gnss_us` (null sans recalage), `alignment`, `position` {`source` : `hydrobridge`, `pending` (navigation en lecture), `log`, `log_pending`, `none` ; `lat`, `lon`, `transducer` (bras de levier de la recette appliqué)}, `depth_m` (écran), `pick_m` (lu sur l'image), `f_khz`, `upper_m`, `lower_m`, `samples`, `simulated` (T16) ; champs écrits par `libs/c2` `WriteCursorFields` (contrat C2 § 4.3, message `cursor`). T16 : le même curseur est poussé (`cursor`, `origin` `echogram`) aux **autres** clients abonnés à « cursor » (BathyView, autres pages) et gardé comme dernier curseur |
 | `cursor_clear` | — | `cursor_clear_ok` ; `{"type":"cursor","proto":"2.0","clear":true}` poussé aux autres abonnés de « cursor » ; plus de dernier curseur (T16, A-VALIDER Q53 c) |
+| `contact_list` | `session` | `contact_list` : `session`, `contacts` : [`session`, `id`, `t_us`, `lat`, `lon`, `kind`, `label`, `note`, `length_m`, `width_m`, `height_m`, `simulated`, `log`, `file`, `channel`, `chan`, `t_log_us`, `slant_m` (oblique, bâbord < 0), `altitude_m`, `shadow_start_m`, `shadow_end_m`, `log_position` (position du journal, non recalée), `thumb` (vignette présente), `seq`] ; contacts de la session et, en plus, ceux des sonars en direct de l'enregistrement en cours (T19e, A-VALIDER Q69 f). Lecture libre |
+| `contact_measure` | nouveau : `session`, `log`, `channel`, `t_us` (heure du journal), `y_m` (ordonnée de la bande) ; existant : `session`, `id` ; `shadow_start_m`, `shadow_end_m` (obliques, même bord, ou null) | `contact_measure` : `t_us`, `t_log_us`, `lat`, `lon`, `slant_m`, `ground_m`, `altitude_m` (médiane sur ± 12 pings ; null : fond non trouvé), `height_m` (h × ombre / (distance + ombre)), `shadow_m`, `log_position`, `simulated`, `upper_m`, `lower_m` ; rien n'est gardé. `error` `pending` : navigation de la session en lecture (redemander) ; `invalid` : ombre de l'autre bord. Lecture libre (T19e) |
+| `contact_save` | ceux de `contact_measure`, plus `kind` (`wreck`, `rock`, `structure`, `other`), `label` (vide : « Contact n »), `note`, `length_m`, `width_m` (plus de 0 et au plus 1 000 m, ou null) | `contact_save` : `contact` (champs de `contact_list`) ; gardé dans `<session>/contacts/contacts.json` et `<id>.png`, envoyé à BathyView (contrat C2 `contacts`), `contacts_changed` poussé. Appareil appairé (T19e) |
+| `contact_delete` | `session`, `id` | `contact_delete` ; retiré du fichier, message `delete` à BathyView, `contacts_changed` poussé. Appareil appairé (T19e) |
 | `signalk_access` | `connection` : connexion Signal K enregistrée | `signalk_access_ok` : `connection` ; la demande suit son cours (`state.signalk_access`) (A-VALIDER Q45 c) |
 
 `set_config` : réglages vérifiés en entier (comme au lancement) ; refusés ⇒ `error` `invalid` avec `errors` (liste
@@ -214,6 +218,9 @@ introuvable, empreinte différente de celle de la recette, illisible).
   par la carte de BathyView par `cursor_at`, ou `clear`) ; dernier curseur envoyé à l'abonnement, après `status`.
 - **`config`** (abonnés `config`, après `set_config`) : `config` sans `data_dir`.
 
+- **`contacts_changed`** (T19e, abonnés à « state ») : un contact a été ajouté, modifié, supprimé ou a reçu sa
+  vignette ; la page relit la liste (`contact_list`).
+
 ## 4. Sans enregistrement
 
 Le service reste joignable sans enregistrer : `status.state` = `idle`, `status.session` = la dernière session (ses
@@ -230,7 +237,9 @@ mot a deux traductions). Langue de la page (A-VALIDER Q45 b) : choisie dans la b
 service ; donnée au service par `set_language`. Mode nuit (A-VALIDER Q45 a) : bouton « Nuit » de la barre du haut,
 rouge sur noir, retenu par le navigateur. Bloc « Jeton d'accès » dans l'éditeur d'une connexion Signal K (Q45 c) :
 « présent » ou « aucun : lecture anonyme », bouton « Demander l'accès » (connexion enregistrée seulement) et état
-de la demande. **Échogramme** (T14g) : `GET /echogram.png?session=…&log=…&ch=<voie>&t0=<µs>&t1=<µs>&w=<1 à
+de la demande. **Contacts** (T19e) : `GET /contacts.gpx?session=<dossier>[&lang=fr|en|ru]` (GPX 1.1 de tous les contacts de
+la session, nom précédé de « SIMULATION » pour un contact simulé ; 404 session inconnue) et
+`GET /contact.png?session=…&id=…` (vignette ; 404 absente), lecture libre. **Échogramme** (T14g) : `GET /echogram.png?session=…&log=…&ch=<voie>&t0=<µs>&t1=<µs>&w=<1 à
 4096>&h=<1 à 4096>&top=<m>&bottom=<m>[&pal=gray|amber|night][&lines=0|1]` (heures du journal ; latéral : `top`
 négatif = bâbord) : PNG indexé 8 bits (253 couleurs, palette rendue par HydroBridge) ; 400 demande invalide ou voie
 absente, 404 session ou journal inconnu ou introuvable, 500 image impossible (texte du motif) ; images gardées en

@@ -159,5 +159,39 @@ check(E.axisOf([recal, dated]) === 'gnss' && E.axisOf([dated]) === 'log' && E.ax
         'voies dans l\'ordre des bandes');
 }
 
+// ---- contacts (T19e)
+{
+  const both = { chan: 5, ping_s: 0.1, top_m: -30, bottom_m: 30 };
+  const port = { chan: 3, ping_s: 0.1, top_m: 0, bottom_m: 30 }, portUp = { chan: 3, ping_s: 0.1, top_m: -30, bottom_m: 0 };
+  const stbd = { chan: 4, ping_s: 0.1, top_m: 0, bottom_m: 30 };
+  check([0, 1, 2, 9].every((c) => !E.isSide(c)) && [3, 4, 5].every((c) => E.isSide(c)), 'voies latérales');
+  check(E.yToSlant(both, -12) === -12 && E.yToSlant(both, 12) === 12 && E.yToSlant(port, 12) === -12 &&
+        E.yToSlant(portUp, -12) === -12 && E.yToSlant(stbd, 12) === 12, 'distance oblique signée, bâbord < 0');
+  for (const ch of [both, port, portUp]) check(E.yToSlant(ch, E.slantToY(ch, -7.5)) === -7.5, 'aller-retour à bâbord, voie ' + ch.chan);
+  for (const ch of [both, stbd]) check(E.yToSlant(ch, E.slantToY(ch, 7.5)) === 7.5, 'aller-retour à tribord, voie ' + ch.chan);
+  const l = E.loupe(both, T0, -12);
+  check(same(l, { t0: T0 - 2 * S, t1: T0 + 2 * S, top: -22, bottom: -2 }), 'loupe : ± 20 pings, ± 10 m');
+  const e = E.loupe(stbd, T0, 28);
+  check(near(e.bottom, 30) && near(e.bottom - e.top, 20), 'loupe gardée dans la portée');
+  let m = { start: null, end: null };
+  m = E.placeShadow(m, -14, -12, null);
+  check(m.start === -14 && m.end === null && m.grab === 'start', 'premier appui : début');
+  m = E.placeShadow(m, -20, -12, null);
+  check(m.start === -14 && m.end === -20 && m.grab === 'end', 'deuxième appui : fin');
+  m = E.placeShadow(m, -15, -12, null);
+  check(m.start === -15 && m.end === -20 && m.grab === 'start', 'trait le plus proche déplacé');
+  m = E.placeShadow(m, -19, -12, 'start');
+  check(m.start === -19 && m.grab === 'start', 'trait tenu : garde la main');
+  check(E.placeShadow(m, 3, -12, 'end').end < 0 && E.placeShadow({ start: null, end: null }, -3, 12, null).start > 0,
+        'ombre gardée du bord du contact');
+  const marks = [{ x: 10, y: 10, n: 'a' }, { x: 20, y: 10, n: 'b' }];
+  check(E.hit(marks, 17, 10, 8).n === 'b' && E.hit(marks, 60, 10, 8) === null && E.hit([], 0, 0, 8) === null, 'contact sous le pointeur');
+  const list = [{ session: 'A', log: 'x' }, { session: 'B', log: 'x' }, { session: 'B', log: 'live:p' }];
+  check(same(E.contactsShown(list, 'A', []), [list[0]]) && same(E.contactsShown(list, 'A', ['live:p']), [list[0], list[2]]),
+        'contacts de la session et du direct');
+  check(E.parseSize(' ') === null && E.parseSize('20,5') === 20.5 && E.parseSize('.5') === 0.5 &&
+        ['0', '-1', 'abc', '1001', '1e2', '1 2'].every((x) => Number.isNaN(E.parseSize(x))), 'longueur saisie');
+}
+
 console.log(checks + ' contrôles, ' + fails + ' échec(s)');
 process.exit(fails ? 1 : 0);

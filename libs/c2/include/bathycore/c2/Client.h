@@ -24,6 +24,9 @@
 // `seq` d'un produit déclenche un `fetch` de son emprise, une reconnexion un `resume.tiles` ; un binaire inattendu,
 // incomplet ou illisible ferme la connexion (reprise par `resume`). Un produit recalculé (`rev` changé dans
 // `status.products`) est redemandé en entier.
+// Contacts (T19e, abonnement « contacts ») : messages contrôlés (binaires PNG compris), de toute session, gardés dans
+// l'ordre d'arrivée jusqu'à `takeContacts` ; reconnexion : `resume.contacts` (dernier seq de chaque produit). Un message
+// refusé (champ invalide) est ignoré sans fermer la connexion s'il n'annonce pas de binaire, sinon elle est fermée.
 // Curseur partagé (T16, abonnement « cursor ») : dernier `cursor` reçu gardé dans la vue (oublié à la déconnexion :
 // HydroBridge le renvoie au hello suivant) ; `requestCursorAt` envoie `cursor_at` (lecture, comme fetch) et la vue
 // note la réponse (curseur ou erreur) et le temps aller-retour.
@@ -80,6 +83,15 @@ struct TileBatch {
   std::vector<LiveTile> tiles;
 };
 
+// Message `contacts` reçu (T19e) : contacts et leurs vignettes PNG contrôlées (même ordre ; vide : pas de vignette)
+struct ContactBatch {
+  std::string session, product;
+  int64_t seq = 0;
+  bool remove = false;
+  std::vector<Contact> contacts;
+  std::vector<std::string> thumbs;
+};
+
 // Sonde gardée par le client (32 octets)
 struct LiveSounding {
   int64_t t_us = 0;
@@ -121,6 +133,8 @@ struct ClientView {
   uint64_t tileBytes = 0;      // octets des binaires joints reçus (compressés)
   uint64_t tilesLost = 0;      // messages tiles jamais reçus (trous restés après fetch)
   size_t tilesQueued = 0;      // lots en attente de takeTiles
+  uint64_t contactMessages = 0;  // messages contacts reçus depuis la création du client (T19e)
+  uint64_t contactsRefused = 0;  // messages contacts refusés
   uint64_t changes = 0;        // compteur de changements (sondes, status) : à comparer pour redessiner
   // curseur partagé (T16)
   bool hasCursor = false;        // un curseur est posé (dernier `cursor` reçu, sans `clear`)
@@ -164,6 +178,10 @@ class Client {
   void clear();
   // Lots de tuiles reçus depuis le dernier appel (dans l'ordre d'arrivée) ; rend leur nombre
   size_t takeTiles(std::vector<TileBatch>& out);
+  // Messages contacts reçus depuis le dernier appel, dans l'ordre d'arrivée (à appliquer dans cet ordre)
+  size_t takeContacts(std::vector<ContactBatch>& out);
+  // Redemande tous les contacts d'un produit (`fetch`) ; false si le client n'est pas connecté
+  bool fetchContacts(const std::string& session, const std::string& product);
   // Ping le plus proche du point (`cursor_at`, T16) ; rend le numéro de la demande, -1 si le client n'est pas
   // connecté (réponse dans la vue : cursorReq, cursorPending, cursor ou cursorErrorCode)
   int64_t requestCursorAt(double lat, double lon, double radiusM, const std::string& session = std::string());

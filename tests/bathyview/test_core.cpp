@@ -244,6 +244,7 @@ static bool write(const std::string& path, const Img& m) {
 #include "../src/core/SoundingEdits.h"
 #include "../src/core/SpikeFilter.h"
 #include "test_spikes.inc"
+#include "test_contacts.inc"
 
 
 int main(int argc, char** argv) {
@@ -255,9 +256,11 @@ int main(int argc, char** argv) {
     return TestSpikesBig(argc > 2 ? argv[2] : "", argc > 3 ? std::atof(argv[3]) : 12);
   // essais T20 seuls (mise au point) ; reproduction de la bande blanche (point 4)
   if (argc > 1 && std::string(argv[1]) == "--t20") return TestSpikes();
+  if (argc > 1 && std::string(argv[1]) == "--t19e") return TestContacts();
   if (argc > 1 && std::string(argv[1]) == "--bande") return TestBandRepro();
   if (TestFileImport()) return 1;
   if (TestSpikes()) return 1;
+  if (TestContacts()) return 1;
   if (TestNetCdf()) return 1;
   std::printf("netCDF / HDF5 : lecture et conversions OK\n");
   {  // base d'imagerie (.pdi) : mosaïque 8 bits à fond blanc, étirement, moyenne, valeurs d'origine

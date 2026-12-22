@@ -93,6 +93,12 @@ class DbCell {
         "CREATE INDEX IF NOT EXISTS rejected_pos ON rejected(qlon, qlat);"
         "INSERT OR IGNORE INTO meta VALUES('format', 'PersonalDepth 1');";
     if (!exec(schema, err)) return false;
+    // contacts du sonar latéral (T19e) : fichiers d'imagerie ; table ajoutée sans changer de format
+    if (p.size() > 4 && p.compare(p.size() - 4, 4, ".pdi") == 0 &&
+        !exec("CREATE TABLE IF NOT EXISTS contacts(uuid TEXT PRIMARY KEY, session TEXT, product TEXT, t INTEGER,"
+              " lat REAL, lon REAL, kind TEXT, name TEXT, note TEXT, length REAL, width REAL, height REAL,"
+              " simulated INTEGER, gone INTEGER, thumb BLOB, west REAL, south REAL, east REAL, north REAL);", err))
+      return false;
     if (create && cellDeg > 0) {  // taille des cellules du découpage (lue à l'ouverture)
       char m[96];
       std::snprintf(m, sizeof m, "INSERT OR IGNORE INTO meta VALUES('cell_deg', '%.6g');", cellDeg);
@@ -3196,6 +3202,14 @@ int BathyDb::pruneEmptyCells() {
     sqlite3_prepare_v2(c->db, "SELECT COUNT(*) FROM sources", -1, &q, nullptr);
     if (q && sqlite3_step(q) == SQLITE_ROW) count = sqlite3_column_int(q, 0);
     sqlite3_finalize(q);
+    q = nullptr;
+    if (count == 0 && kind_ == DbKind::Imagery) {  // fichier sans image mais avec des contacts : gardé (T19e)
+      count = -1;
+      if (sqlite3_prepare_v2(c->db, "SELECT COUNT(*) FROM contacts", -1, &q, nullptr) == SQLITE_OK &&
+          sqlite3_step(q) == SQLITE_ROW)
+        count = sqlite3_column_int(q, 0);
+      sqlite3_finalize(q);
+    }
     if (count != 0 || c->inTx) { ++it; continue; }
     const std::string path = c->path;
     it = cells_.erase(it);  // fermeture du fichier
@@ -3205,6 +3219,131 @@ int BathyDb::pruneEmptyCells() {
     if (fs::remove(fs::u8path(path), ec)) ++n;
   }
   return n;
+}
+
+// ------------------------------------------------------------- contacts du sonar latéral (T19e)
+bool BathyDb::contacts(std::vector<DbContact>& out, std::string& err) {
+  out.clear();
+  if (kind_ != DbKind::Imagery) return true;
+  for (DbCell* c : allCells(err)) {
+    sqlite3_stmt* q = nullptr;
+    if (sqlite3_prepare_v2(c->db,
+                           "SELECT uuid,session,product,t,lat,lon,kind,name,note,length,width,height,simulated,gone,"
+                           "thumb,west,south,east,north FROM contacts",
+                           -1, &q, nullptr) != SQLITE_OK) {
+      err = std::string(pd::tr("Base : ")) + sqlite3_errmsg(c->db) + " (" + c->path + ")";
+      return false;
+    }
+    int rc;
+    while ((rc = sqlite3_step(q)) == SQLITE_ROW) {
+      const auto txt = [&](int i) {
+        const unsigned char* t = sqlite3_column_text(q, i);
+        return t ? std::string((const char*)t, (size_t)sqlite3_column_bytes(q, i)) : std::string();
+      };
+      const auto num = [&](int i) {
+        return sqlite3_column_type(q, i) == SQLITE_NULL ? std::numeric_limits<double>::quiet_NaN()
+                                                        : sqlite3_column_double(q, i);
+      };
+      DbContact d;
+      d.uuid = txt(0);
+      d.session = txt(1);
+      d.product = txt(2);
+      d.t = sqlite3_column_int64(q, 3);
+      d.lat = num(4);
+      d.lon = num(5);
+      d.kind = txt(6);
+      d.name = txt(7);
+      d.note = txt(8);
+      d.lengthM = num(9);
+      d.widthM = num(10);
+      d.heightM = num(11);
+      d.simulated = sqlite3_column_int(q, 12) != 0;
+      d.gone = sqlite3_column_int(q, 13) != 0;
+      if (const void* b = sqlite3_column_blob(q, 14)) d.thumb.assign((const char*)b, (size_t)sqlite3_column_bytes(q, 14));
+      for (int k = 0; k < 4; ++k) d.box[k] = sqlite3_column_double(q, 15 + k);
+      if (std::isfinite(d.lat) && std::isfinite(d.lon)) out.push_back(std::move(d));
+    }
+    sqlite3_finalize(q);
+    if (rc != SQLITE_DONE) {
+      err = std::string(pd::tr("Base : ")) + sqlite3_errmsg(c->db) + " (" + c->path + ")";
+      return false;
+    }
+  }
+  std::sort(out.begin(), out.end(), [](const DbContact& a, const DbContact& b) {
+    return a.t != b.t ? a.t < b.t : a.uuid < b.uuid;
+  });
+  return true;
+}
+
+// Contact rangé dans le fichier de sa cellule, retiré des autres (transaction ouverte, validée par commitAll)
+bool BathyDb::writeContact(const std::string& uuid, const DbContact* c, std::string& err) {
+  const std::string home = c ? CellFileName(c->lon, c->lat, cellDeg_, ext()) : std::string();
+  if (c && !cellByName(home, true, err)) return false;
+  for (auto& kv : cells_) {
+    DbCell* o = kv.second.get();
+    if (!o->begin(err)) return false;
+    const bool in = c && kv.first == home;
+    sqlite3_stmt* w = nullptr;
+    sqlite3_prepare_v2(o->db,
+                       in ? "INSERT OR REPLACE INTO contacts VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+                          : "DELETE FROM contacts WHERE uuid=?",
+                       -1, &w, nullptr);
+    const auto txt = [&](int i, const std::string& s) {
+      sqlite3_bind_text(w, i, s.data(), (int)s.size(), SQLITE_TRANSIENT);
+    };
+    const auto num = [&](int i, double v) {
+      if (std::isfinite(v)) sqlite3_bind_double(w, i, v);
+      else sqlite3_bind_null(w, i);
+    };
+    txt(1, uuid);
+    if (in) {
+      txt(2, c->session);
+      txt(3, c->product);
+      sqlite3_bind_int64(w, 4, c->t);
+      num(5, c->lat);
+      num(6, c->lon);
+      txt(7, c->kind);
+      txt(8, c->name);
+      txt(9, c->note);
+      num(10, c->lengthM);
+      num(11, c->widthM);
+      num(12, c->heightM);
+      sqlite3_bind_int(w, 13, c->simulated ? 1 : 0);
+      sqlite3_bind_int(w, 14, c->gone ? 1 : 0);
+      if (c->thumb.empty()) sqlite3_bind_null(w, 15);
+      else sqlite3_bind_blob(w, 15, c->thumb.data(), (int)c->thumb.size(), SQLITE_TRANSIENT);
+      for (int k = 0; k < 4; ++k) num(16 + k, c->box[k]);
+    }
+    const int rc = w ? sqlite3_step(w) : SQLITE_ERROR;
+    if (rc != SQLITE_DONE) err = std::string(pd::tr("Base : ")) + sqlite3_errmsg(o->db) + " (" + o->path + ")";
+    sqlite3_finalize(w);
+    if (rc != SQLITE_DONE) return false;
+  }
+  return true;
+}
+
+bool BathyDb::applyContacts(const std::vector<ContactUpdate>& updates, const ContactChoices& choices, std::string& err,
+                            std::vector<DbContact>* all) {
+  std::vector<DbContact> list;
+  if (kind_ != DbKind::Imagery || !contacts(list, err)) return false;
+  std::vector<std::string> touched;
+  for (const ContactUpdate& u : updates) ApplyContactUpdate(list, u, choices, &touched);
+  std::sort(touched.begin(), touched.end());
+  touched.erase(std::unique(touched.begin(), touched.end()), touched.end());
+  bool ok = true;
+  for (const std::string& id : touched) {
+    const DbContact* c = nullptr;
+    for (const DbContact& x : list)
+      if (x.uuid == id) c = &x;
+    if (!(ok = writeContact(id, c, err))) break;
+  }
+  ok = ok && commitAll(err);
+  if (!ok) {
+    rollbackAll();
+    return false;
+  }
+  if (all) all->swap(list);
+  return true;
 }
 
 bool BathyDb::setVisible(const std::vector<int64_t>& ids, bool visible, DbPriority prio,

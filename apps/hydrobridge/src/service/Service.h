@@ -17,7 +17,9 @@
 // → lots de sondes (journal .hbj, mémoire) → WebSocket `ws://<hôte>:10120/v2` (CivetWeb, libs/net).
 // Protocole servi (2.0) : hello → status puis messages demandés (`subscribe`) ; `resume` de la même session :
 // lots manquants renvoyés d'abord (`replay`) ; fetch (soundings par seq ou par temps ; tiles d'un produit, de toute son
-// emprise ou d'une partie ; contacts : pas encore, fetch_end seul) → messages `replay` + `req`, puis fetch_end ;
+// emprise ou d'une partie ; contacts d'un produit, de toute session servie) → messages `replay` + `req`, puis fetch_end ;
+// contacts (T19e, setContacts) : listés dans `status.products`, chacun poussé dans l'ordre de `seq` aux abonnés de
+// « contacts », avec sa vignette ; resume.contacts : suite, suppressions comprises, quelle que soit la session ;
 // produits d'imagerie (T14e, setProducts) : listés dans `status.products`, tuiles poussées aux clients abonnés à
 // « tiles » (texte et binaires joints d'un seul envoi, aussi vite que la file du client le permet ; en rejeu servi,
 // une fois la session rejouée) ; sondes des journaux d'écran (T14f, setSoundingSets) : flux en plus de la session,
@@ -41,6 +43,7 @@
 
 #include "io/Acquisition.h"
 #include "process/DirectRecipe.h"
+#include "service/Contacts.h"
 #include "service/Imagery.h"
 #include "service/SoundingStore.h"
 
@@ -49,6 +52,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -128,6 +132,7 @@ struct ServiceStats {
   uint64_t tileMessages = 0;  // messages tiles envoyés (T14e)
   uint64_t tilesSent = 0;     // tuiles envoyées
   uint64_t tileBytes = 0;     // octets compressés des tuiles envoyées
+  uint64_t contactMessages = 0;  // messages contacts envoyés (T19e)
 };
 
 class Service {
@@ -164,6 +169,9 @@ class Service {
   // nouveaux ou recalculés (`rev`) : tuiles poussées aux clients abonnés à « tiles » ; status envoyé
   bool setProducts(const std::string& session, std::vector<std::shared_ptr<const ImageryProduct>> list);
   std::vector<std::shared_ptr<const ImageryProduct>> products() const;
+  // Lit le produit `id` sous le verrou du service (une mosaïque en direct change au fil du levé : ne jamais lire ses
+  // lots autrement) ; `f` court, sans appel au service ; false : produit absent
+  bool readProduct(const std::string& id, const std::function<void(const ImageryProduct&)>& f) const;
   // Mosaïque en direct (T19b, A-VALIDER Q56 a 1, b 1) de la session `session` (celle du service, sinon refusé) :
   // tuiles changées ajoutées en lots d'au plus c2::kMaxTilesPerMessage (un appel par seconde au plus : à l'appelant),
   // poussées aussitôt aux clients abonnés à « tiles » (même en rejeu servi), `rev` fixe ; status au premier envoi, au
@@ -180,6 +188,11 @@ class Service {
   // aux clients abonnés à « soundings » (en rejeu servi : une fois la session rejouée) ; status envoyé
   bool setSoundingSets(const std::string& session, std::vector<std::shared_ptr<const SoundingSet>> list);
   std::vector<std::shared_ptr<const SoundingSet>> soundingSets() const;
+  // Contacts à servir (T19e) : remplacent les précédents, de toute session (même sans enregistrement) ; changements
+  // poussés aux clients abonnés à « contacts » ; status envoyé
+  void setContacts(std::vector<ContactSetPtr> list);
+  // Dernier numéro envoyé à un abonné, par produit (depuis start)
+  std::map<std::string, int64_t> contactsSent() const;
   // Des tuiles ou des sondes de journaux d'écran restent à envoyer à un client
   bool tilesPending() const;
   // Envoi aux clients qui ont fait hello en s'abonnant à `topic`
