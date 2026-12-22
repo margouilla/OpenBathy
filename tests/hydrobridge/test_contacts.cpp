@@ -768,9 +768,12 @@ int TestLog(const fs::path& base, const std::string& capturePath, const fs::path
     CHECK(P.call("contact_save", best["bloc_C"] + R"(,"kind":"baleine")")["code"].str() == "invalid");
     CHECK(P.call("contact_save", best["bloc_C"] + R"(,"kind":"other","length_m":-3)")["code"].str() == "invalid");
     CHECK(P.call("contact_save", best["bloc_C"] + R"(,"kind":"other","length_m":"x")")["code"].str() == "invalid");
-    CHECK(P.call("contact_save", best["bloc_C"] + R"(,"kind":"other","label":")" + std::string(500, 'a') + "\"")["code"].str() == "invalid");
-    CHECK(P.call("contact_measure", q0 + ",\"t_us\":" + std::to_string(t0 + 8500000) +
-                                        R"(,"y_m":20,"shadow_start_m":-21,"shadow_end_m":-23)")["code"].str() == "invalid");
+    // arguments écrits hors de CHECK : MSVC 2022 refuse #c sur une chaîne brute suivie de "\"" (C2017)
+    const std::string longLabel = best["bloc_C"] + ",\"kind\":\"other\",\"label\":\"" + std::string(500, 'a') + "\"";
+    CHECK(P.call("contact_save", longLabel)["code"].str() == "invalid");
+    const std::string otherSide = q0 + ",\"t_us\":" + std::to_string(t0 + 8500000) +
+                                  ",\"y_m\":20,\"shadow_start_m\":-21,\"shadow_end_m\":-23";
+    CHECK(P.call("contact_measure", otherSide)["code"].str() == "invalid");
     CHECK(P.call("contact_save", R"("session":"session","id":"inconnu","kind":"other")")["code"].str() == "not_found");
     CHECK(P.call("contact_delete", R"("session":"session")")["type"].str() == "error");
 
@@ -784,7 +787,8 @@ int TestLog(const fs::path& base, const std::string& capturePath, const fs::path
     CHECK(HttpGet(port, "GET", "/contacts.gpx?session=../session", body) == 404);
 
     // suppression
-    CHECK(P.call("contact_delete", R"("session":"session","id":")" + blockId + "\"")["type"].str() == "contact_delete");
+    const std::string delBlock = "\"session\":\"session\",\"id\":\"" + blockId + "\"";
+    CHECK(P.call("contact_delete", delBlock)["type"].str() == "contact_delete");
     CHECK(B.wait([&] { return B.at.size() == 2 && !B.at.count(blockId); }));
     CHECK(P.call("contact_list", R"("session":"session")")["contacts"].size() == 2);
     a.stop();
@@ -797,7 +801,8 @@ int TestLog(const fs::path& base, const std::string& capturePath, const fs::path
     CHECK(P.connect(a.port()) && P.hello({}));
     CHECK(P.call("contact_list", R"("session":"session")")["contacts"].size() == 2);
     CHECK(P.call("contact_save", q0 + R"(,"t_us":1,"y_m":20,"kind":"rock")")["code"].str() == "refused");
-    CHECK(P.call("contact_delete", R"("session":"session","id":")" + wreckId + "\"")["code"].str() == "refused");
+    const std::string delWreck = "\"session\":\"session\",\"id\":\"" + wreckId + "\"";
+    CHECK(P.call("contact_delete", delWreck)["code"].str() == "refused");
     std::string body;
     CHECK(HttpGet(a.port(), "GET", "/contacts.gpx?session=session", body) == 200);
     std::vector<GpxPoint> g;

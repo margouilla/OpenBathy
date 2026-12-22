@@ -1296,7 +1296,8 @@ int TestContactMath() {
   const double top = 20.0, end = 25.0, h = 10.0;
   const double s0 = std::hypot(top, h), s1 = std::hypot(end, h);
   CHECK(std::fabs(ShadowHeight(h, 20, 25) - 2.0) < 1e-12);
-  CHECK(std::fabs(ShadowHeight(h, s0, s1) - h * (s1 - s0) / s1) < 1e-12 && ShadowHeight(h, -s0, -s1) == ShadowHeight(h, s0, s1));
+  CHECK(std::fabs(ShadowHeight(h, s0, s1) - h * (s1 - s0) / s1) < 1e-9 &&  // x87 (i686) : précision étendue
+        std::fabs(ShadowHeight(h, -s0, -s1) - ShadowHeight(h, s0, s1)) < 1e-9);
   CHECK(std::isnan(ShadowHeight(kNan, 20, 25)) && std::isnan(ShadowHeight(0, 20, 25)) && std::isnan(ShadowHeight(h, 25, 20)));
   CHECK(std::isnan(ShadowHeight(h, -20, 25)) && std::isnan(ShadowHeight(h, 0, 25)) && std::isnan(ShadowHeight(h, 20, kNan)));
   // position : cap nord, 30 m obliques à tribord, 18 m d'eau → 24 m à l'est ; bâbord → ouest

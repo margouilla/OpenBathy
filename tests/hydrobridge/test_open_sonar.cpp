@@ -848,14 +848,16 @@ int CheckEchogram(service::Service& svc, const Csv& depth) {
     if (std::string(id) == "live:ping1d") {
       // profondeur sous le transducteur : distance mesurée de la vérité au même ping
       double best = 1e18, meas = 0, tlat = 0, tlon = 0;
+      std::string outlier;  // écho aberrant simulé (« surface ») : pas de fond lisible sur l'image à ce ping
       for (size_t r = 0; r < depth.rows.size(); ++r) {
         const double d = std::fabs(depth.num(r, "t_us") - double(cur.tLogUs));
         if (d < best) best = d, meas = depth.num(r, "measured_m"), tlat = depth.num(r, "transducer_lat"),
-                      tlon = depth.num(r, "transducer_lon");
+                      tlon = depth.num(r, "transducer_lon"), outlier = depth.str(r, "outlier");
       }
       std::printf("Curseur du Ping 1D : distance %.3f m (vérité %.3f m), fond lu sur l'image %.3f m, position à "
                   "%.2f m du transducteur vrai\n", cur.depthM, meas, cur.pickM, Dist(tlat, tlon, cur.lat, cur.lon));
-      CHECK(best < 50000 && std::fabs(cur.depthM - meas) < 0.05 && std::fabs(cur.pickM - meas) < 0.5);
+      // le ping visé dépend de la vitesse de la machine (macOS de la CI : un écho de surface, 12 pings sur 4 900)
+      CHECK(best < 50000 && std::fabs(cur.depthM - meas) < 0.05 && (!outlier.empty() || std::fabs(cur.pickM - meas) < 0.5));
       CHECK(Dist(tlat, tlon, cur.lat, cur.lon) < 2.5 && cur.chan == 0 && cur.fKHz == 115 && cur.ping == -1);
     } else {
       CHECK(cur.chan == 5 && std::fabs(cur.upperM + 40) < 1e-6 && std::fabs(cur.lowerM - 40) < 1e-6 &&
