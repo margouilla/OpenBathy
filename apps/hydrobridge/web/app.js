@@ -1800,7 +1800,7 @@
       el('td', null, el('button', { type: 'button', disabled: !contactEntry(c), onclick: () => contactSee(c) }, T('Voir')), ' ',
         el('button', { type: 'button', disabled: !may, onclick: () => contactDialog(null, c) }, T('Modifier')), ' ',
         el('button', { type: 'button', class: 'danger', disabled: !may, onclick: () => contactDelete(c) }, T('Supprimer')))));
-    parts.push(el('table', null, el('tr', null, [T('Nom'), T('Type'), T('Heure'), T('Hauteur'), T('Journal'), ''].map((h) => el('th', null, h))), rows));
+    parts.push(el('table', null, el('tr', null, [T('Nom'), T('Type'), T('Heure'), T('Hauteur'), T('Journal'), ''].map((h, k) => el('th', k === 3 ? { class: 'num' } : null, h))), rows));
     box.replaceChildren(...parts);
   }
   // journal du contact coché, vue centrée sur lui
