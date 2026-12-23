@@ -17,12 +17,14 @@
 
 #include "app/App.h"
 #include "app/Config.h"
+#include "app/Csb.h"
+#include "app/Exports.h"
 #include "app/Lang.h"
-#include "cli/Journal.h"
 #include "cli/RawSession.h"
 #include "cli/Sonar.h"
 #include "io/Message.h"
 #include "io/NavForwarder.h"
+#include "service/Journal.h"
 #include "service/Service.h"
 
 #include "bathycore/util/FileOpen.h"
@@ -30,6 +32,7 @@
 #include "bathycore/util/Number.h"
 #include "bathycore/util/Sha256.h"
 #include "bathycore/util/Text.h"
+#include "bathycore/util/Time.h"
 #include "bathycore/util/Uuid.h"
 
 #include <algorithm>
@@ -50,6 +53,13 @@ namespace model = bathycore::model;
 using bathycore::util::Format;
 using bathycore::util::JsonWriter;
 using bathycore::util::Tr;
+using service::CsvResult;
+using service::ExportCsv;
+using service::FindJournals;
+using service::JournalFile;
+using service::OpenJournal;
+using service::ReadSoundings;
+using service::TextUtcNs;
 
 namespace {
 
@@ -81,6 +91,11 @@ const std::vector<OptSpec>& Options() {
       {"sondes", false, {"--sondes", "--soundings"}},  // sonar (T14f, A-VALIDER Q51)
       {"immersion", true, {"--immersion", "--draft"}},  // sonar (T14g, A-VALIDER Q51 i, Q52)
       {"ecran", true, {"--ecran", "--écran", "--display"}},  // sonar (T14g, A-VALIDER Q48 b 2, Q52)
+      {"produit", true, {"--produit", "--product"}},  // export (T19h, A-VALIDER Q71)
+      {"debut", true, {"--debut", "--début", "--start"}},
+      {"fin", true, {"--fin", "--end"}},
+      {"csv", false, {"--csv"}},
+      {"cc0", false, {"--cc0"}},
       {"sonar", true, {"--sonar"}},  // rejeu --servir : journal relu en direct (T19b), répétable
   };
   return v;
@@ -155,6 +170,7 @@ void HelpGeneral(const CliContext& c) {
   c.out(Tr("  info     décrit un brut (.hbr.mcap), un journal de sondes (.hbj) ou un dossier de session"));
   c.out(Tr("  rejeu    recalcule les sondes d'une session à partir du brut ; --servir : la sert à BathyView"));
   c.out(Tr("  export   écrit les sondes d'un journal en CSV (lisible par BathyView)"));
+  c.out(Tr("           ; --produit : mosaïques, contacts, recettes, CSB de l'OHI"));
   c.out(Tr("  sonar    recale l'heure des journaux sonar d'écran (.sl2, .sl3, Humminbird .DAT, Garmin .RSD) sur la"));
   c.out(Tr("           navigation d'une session"));
   c.out(Tr("           (et journaux de sonar latéral XTF, EdgeTech JSF)"));
@@ -294,10 +310,17 @@ bool ApplyLatencyOptions(const Parsed& p, const CliContext& c, RawSessionInfo& s
 
 void HelpExport(const CliContext& c) {
   c.out(Tr("usage : hydrobridge export <journal .hbj | dossier de session> [--sortie <fichier.csv>] [--rejetees] [--remplacer]"));
+  c.out(Tr("        hydrobridge export <dossier de session> --produit <produit> [--sortie <dossier>] [--remplacer]"));
   c.out(Tr("  --sortie <fichier.csv>   par défaut : à côté du journal, même nom en .csv"));
   c.out(Tr("  --rejetees               garde les sondes rejetées (colonne quality)"));
   c.out(Tr("  --remplacer              remplace un fichier existant"));
   c.out(Tr("  session simulée : nom du fichier toujours en …_SIMULATION.csv"));
+  c.out(Tr("  --debut <heure>, --fin <heure>   intervalle UTC (2026-12-23T14:05) : sondes, contacts et CSB"));
+  c.out(Tr("  --produit <produit>      sondes (par défaut), sondes-journaux, mosaiques, contacts-gpx, contacts-geojson,"));
+  c.out(Tr("                           recettes ou csb ; écrit dans le dossier de la session, ou --sortie <dossier>"));
+  c.out(Tr("  --produit csb --cc0      CSB de l'OHI : réglages « csb » de hydrobridge.json (--config) ; --cc0 : vous"));
+  c.out(Tr("                           acceptez que ces données soient versées au domaine public (CC0 1.0) si vous les"));
+  c.out(Tr("                           transmettez ; HydroBridge n'envoie rien ; --csv : CSV et métadonnées JSON"));
   c.out(Tr("  BathyView : Format personnalisé, 1 ligne d'entête, virgule, X = colonne 3, Y = 2, Z = 4, date = 1"));
 }
 
@@ -774,19 +797,160 @@ int CmdInfo(const Parsed& p, const CliContext& c) {
 }
 
 // ---------------------------------------------------------------- export
+// --debut, --fin (UTC) ; une heure sans secondes ou un jour seul : fin de la minute ou du jour pour --fin
+bool ParseRange(const Parsed& p, const CliContext& c, app::ExportRange& r) {
+  for (const char* k : {"debut", "fin"}) {
+    if (!p.has(k)) continue;
+    int64_t t = 0;
+    const std::string v = p.get(k);
+    if (!bathycore::util::ParseIsoUtc(v, t)) {
+      c.err(Format(Tr("--{0} : heure UTC attendue (2026-12-23T14:05) : {1}"), {k, v}));
+      return false;
+    }
+    if (std::string(k) == "debut") {
+      r.fromUs = t;
+    } else {
+      const auto colons = std::count(v.begin(), v.end(), ':');
+      r.toUs = t + (colons == 0 ? 86400LL * 1000000 - 1 : colons == 1 ? 60LL * 1000000 - 1 : 0);
+    }
+  }
+  if (r.fromUs <= r.toUs) return true;
+  c.err(Tr("intervalle invalide"));
+  return false;
+}
+
+// Fichiers d'un export écrits dans `dir` ; aucun n'est écrit si l'un d'eux existe déjà (sauf --remplacer)
+int WriteExports(const std::vector<app::ExportFile>& files, const std::string& dir, bool replace, const CliContext& c) {
+  std::error_code ec;
+  const fs::path d = bathycore::util::U8Path(dir);
+  fs::create_directories(d, ec);
+  if (!fs::is_directory(d, ec)) {
+    c.err(Format(Tr("dossier impossible à créer : {0}"), {dir}));
+    return kFail;
+  }
+  for (const auto& f : files) {
+    const std::string path = (d / bathycore::util::U8Path(f.name)).u8string();
+    if (bathycore::util::FileSize(path) >= 0 && !replace) {
+      c.err(Format(Tr("le fichier existe déjà : {0} (--remplacer pour le remplacer)"), {path}));
+      return kFail;
+    }
+  }
+  for (const auto& f : files) {
+    const std::string path = (d / bathycore::util::U8Path(f.name)).u8string();
+    std::string err;
+    if (!bathycore::util::WriteFileReplace(path, f.body, err)) {
+      c.err(Format(Tr("écriture impossible de {0} : {1}"), {path, err}));
+      return kFail;
+    }
+    c.out(Format(Tr("écrit : {0}"), {path}));
+  }
+  return kOk;
+}
+
+int CmdExportProduct(const Parsed& p, const CliContext& c, const app::ExportRange& range) {
+  static const std::map<std::string, std::string> kProducts = {
+      {"sondes-journaux", "soundings"}, {"log-soundings", "soundings"}, {"mosaiques", "mosaic"},
+      {"mosaïques", "mosaic"},          {"mosaics", "mosaic"},          {"contacts-gpx", "contacts_gpx"},
+      {"contacts-geojson", "contacts_geojson"}, {"recettes", "recipes"}, {"recipes", "recipes"}, {"csb", "csb"}};
+  const auto it = kProducts.find(p.get("produit"));
+  if (it == kProducts.end()) {
+    c.err(Format(Tr("produit inconnu : {0}"), {p.get("produit")}));
+    return kUsage;
+  }
+  std::error_code ec;
+  std::string session = p.positional[0];
+  if (!fs::is_directory(bathycore::util::U8Path(session), ec)) {
+    c.err(Format(Tr("dossier de session attendu : {0}"), {session}));
+    return kFail;
+  }
+  session = fs::absolute(bathycore::util::U8Path(session), ec).lexically_normal().u8string();  // « . », « x\\ »
+  while (session.size() > 1 && (session.back() == '/' || session.back() == '\\')) session.pop_back();
+  std::vector<app::ExportFile> files;
+  std::string err;
+  bool simulated = false;
+  if (it->second == "csb") {
+    if (!p.has("cc0")) {
+      c.err(Tr("CSB : licence CC0 1.0 non acceptée (--cc0)"));
+      return kUsage;
+    }
+    const std::string cfgPath = app::ResolveConfigPath(p.get("config"));
+    app::AppConfig cfg;
+    std::string text;
+    std::vector<std::string> errors;
+    if (bathycore::util::ReadWholeFile(cfgPath, text) && !app::ParseConfig(text, cfg, errors)) {
+      c.err(Format(Tr("configuration refusée : {0}"), {cfgPath}));
+      for (const auto& e : errors) c.err("  " + e);
+      return kFail;
+    }
+    app::CsbCounts n;
+    const std::string dir = bathycore::util::U8Path(cfgPath).parent_path().u8string();
+    if (!app::BuildCsb(session, range, p.has("csv"), cfg.csb, dir, c.hbVersion, files, n, err)) {
+      c.err(err);
+      return kFail;
+    }
+    simulated = n.simulated;
+    c.out(Format(Tr("CSB : {0} sondes valides ; écartées : {1} rejetées, {2} douteuses, {3} interpolées, {4} à l'estime"),
+                 {std::to_string(n.written), std::to_string(n.rejected), std::to_string(n.doubtful),
+                  std::to_string(n.interpolated), std::to_string(n.deadReckoning)}));
+    c.out(Tr("les sondes rejetées dans BathyView y figurent quand même ; HydroBridge n'envoie rien"));
+  } else {
+    // un fichier par journal relu pour les mosaïques et les sondes des journaux
+    bool sim = false, any = false;
+    for (const app::ExportItem& x : app::ListExports(session, sim)) {
+      if (x.product != it->second || (x.product == "soundings" && x.log.empty())) continue;
+      any = true;
+      app::ExportRequest rq;
+      rq.sessionDir = session;
+      rq.product = x.product;
+      rq.log = x.log;
+      rq.range = range;
+      rq.includeRejected = p.has("rejetees");
+      rq.hbVersion = c.hbVersion;
+      app::ExportFile f;
+      app::ExportCounts n;
+      if (!x.reason.empty() || !app::BuildExport(rq, f, n, err)) {
+        c.err(x.reason.empty() ? err : x.reason);
+        return kFail;
+      }
+      simulated = simulated || n.simulated;
+      files.push_back(std::move(f));
+    }
+    if (!any) {
+      c.err(Tr("aucun journal relu avec ses sondes : hydrobridge sonar --sondes"));
+      return kFail;
+    }
+  }
+  const int code = WriteExports(files, p.has("sortie") ? p.get("sortie") : session, p.has("remplacer"), c);
+  if (code == kOk && simulated) c.out(Tr("SIMULATION : données simulées (HydroSim), nom du fichier en _SIMULATION"));
+  return code;
+}
+
 int CmdExport(const Parsed& p, const CliContext& c) {
   if (p.positional.size() != 1) {
     HelpExport(c);
     return kUsage;
   }
+  app::ExportRange range;
+  if (!ParseRange(p, c, range)) return kUsage;
+  const std::string product = p.get("produit");
+  if (!product.empty() && product != "sondes" && product != "soundings") return CmdExportProduct(p, c, range);
   std::vector<std::string> files;
   std::string err;
   if (!FindJournals(p.positional[0], files, err)) {
     c.err(err);
     return kFail;
   }
+  service::CsvOptions o;
+  o.includeRejected = p.has("rejetees");
+  o.fromUs = range.fromUs;
+  o.toUs = range.toUs;
+  std::string output = p.get("sortie");
+  if (output.empty() && !range.whole()) {  // à côté du journal, l'intervalle dans le nom
+    const std::string& f = files.front();
+    output = f.substr(0, f.size() - std::string(".hbj").size()) + app::RangeSuffix(range) + ".csv";
+  }
   CsvResult r;
-  if (!ExportCsv(files, p.get("sortie"), p.has("rejetees"), p.has("remplacer"), r, err)) {
+  if (!ExportCsv(files, output, o, p.has("remplacer"), r, err)) {
     c.err(err);
     return kFail;
   }

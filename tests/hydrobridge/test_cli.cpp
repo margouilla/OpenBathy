@@ -38,7 +38,7 @@
 #include "app/Config.h"
 #include "app/Lang.h"
 #include "cli/Cli.h"
-#include "cli/Journal.h"
+#include "service/Journal.h"
 #include "decode/Nmea2000.h"
 #include "service/Service.h"
 
@@ -258,8 +258,8 @@ int TestFixedExport(const fs::path& base, const std::string& expectedCsv, bool r
   const fs::path other = dir / "sortie.txt";
   CHECK(c.run({"export", dir.u8string(), "--output", other.u8string()}) == 0);
   CHECK(fs::exists(dir / "sortie_SIMULATION.txt") && !fs::exists(other));
-  CHECK(cli::SimulationName("a/b_SIMULATION.csv") == "a/b_SIMULATION.csv");
-  CHECK(cli::SimulationName("b") == "b_SIMULATION");
+  CHECK(bathycore::util::SimulationName("a/b_SIMULATION.csv") == "a/b_SIMULATION.csv");
+  CHECK(bathycore::util::SimulationName("b") == "b_SIMULATION");
   // usage : option inconnue, chemin absent
   CHECK(c.run({"export", hbj, "--nimporte"}) == 2 && c.complained("option inconnue"));
   CHECK(c.run({"export"}) == 2);
@@ -449,9 +449,9 @@ int TestSession(const fs::path& base, const std::vector<Line>& capture, const fs
   const auto live = Glob(dir, ".hbj");
   CHECK(live.size() == 1);
   std::vector<model::Sounding> a, b;
-  std::vector<cli::JournalFile> ha, hb;
+  std::vector<service::JournalFile> ha, hb;
   std::string e;
-  CHECK(cli::ReadSoundings(live, a, ha, e));
+  CHECK(service::ReadSoundings(live, a, ha, e));
   CHECK(a.size() > 300);
 
   Cli c;
@@ -460,7 +460,7 @@ int TestSession(const fs::path& base, const std::vector<Line>& capture, const fs
   const auto rj = Glob(dir / "rejeu", ".hbj");
   CHECK(rj.size() == 1);
   CHECK(fs::path(rj[0]).filename() == fs::path(live[0]).filename());  // même nom (heure de début de session)
-  CHECK(cli::ReadSoundings(rj, b, hb, e));
+  CHECK(service::ReadSoundings(rj, b, hb, e));
   CHECK(hb[0].session == session && hb[0].header.simulated && hb[0].recipe == ha[0].recipe);
   if (a.size() != b.size()) {
     std::printf("rejeu : %zu sondes, direct : %zu\n", b.size(), a.size());
@@ -654,9 +654,9 @@ int TestVesselSession(const fs::path& base, const std::vector<Line>& capture) {
   const auto live = Glob(dir, ".hbj");
   CHECK(live.size() == 1);
   std::vector<model::Sounding> a, b;
-  std::vector<cli::JournalFile> ha, hb;
+  std::vector<service::JournalFile> ha, hb;
   std::string e;
-  CHECK(cli::ReadSoundings(live, a, ha, e));
+  CHECK(service::ReadSoundings(live, a, ha, e));
   CHECK(a.size() > 80);
   CHECK(ha[0].recipe.compare(0, 12, "direct-0.12-") == 0);
   Cli c;
@@ -672,7 +672,7 @@ int TestVesselSession(const fs::path& base, const std::vector<Line>& capture) {
   CHECK(count("sondes sans cap") <= 5 && count("sondes sans assiette") <= 5 && !c.said("sans variante"));
   const auto rj = Glob(dir / "rejeu", ".hbj");
   CHECK(rj.size() == 1);
-  CHECK(cli::ReadSoundings(rj, b, hb, e));
+  CHECK(service::ReadSoundings(rj, b, hb, e));
   CHECK(hb[0].recipe == ha[0].recipe);
   if (a.size() != b.size()) {
     std::printf("rejeu T08 : %zu sondes, direct : %zu\n", b.size(), a.size());
@@ -702,11 +702,11 @@ int TestVesselSession(const fs::path& base, const std::vector<Line>& capture) {
   CHECK(c.run({"rejeu", dir.u8string(), "--sortie", same.u8string(), "--pashr", "gnss=sbg"}) == 0);
   CHECK(c.said("variante de $PASHR de gnss pour ce rejeu : sbg (enregistrée : sbg)"));
   std::vector<model::Sounding> s1, s2;
-  std::vector<cli::JournalFile> h1, h2;
-  CHECK(cli::ReadSoundings(Glob(same, ".hbj"), s1, h1, e) && s1.size() == b.size() && h1[0].recipe == hb[0].recipe);
+  std::vector<service::JournalFile> h1, h2;
+  CHECK(service::ReadSoundings(Glob(same, ".hbj"), s1, h1, e) && s1.size() == b.size() && h1[0].recipe == hb[0].recipe);
   for (size_t i = 0; i < b.size(); ++i) CHECK(SameSounding(s1[i], b[i]));
   CHECK(c.run({"replay", dir.u8string(), "--output", other.u8string(), "--pashr", "gnss=novatel"}) == 0);
-  CHECK(cli::ReadSoundings(Glob(other, ".hbj"), s2, h2, e) && s2.size() == b.size());
+  CHECK(service::ReadSoundings(Glob(other, ".hbj"), s2, h2, e) && s2.size() == b.size());
   CHECK(h2[0].recipe != hb[0].recipe && h2[0].recipe.compare(0, 12, "direct-0.12-") == 0);
   size_t heaveChanged = 0;
   for (size_t i = 0; i < b.size(); ++i) {
@@ -819,9 +819,9 @@ int TestN2kSession(const fs::path& base, const std::vector<Line>& capture, const
   const auto live = Glob(dir, ".hbj");
   CHECK(live.size() == 1);
   std::vector<model::Sounding> a, b;
-  std::vector<cli::JournalFile> ha, hb;
+  std::vector<service::JournalFile> ha, hb;
   std::string e;
-  CHECK(cli::ReadSoundings(live, a, ha, e));
+  CHECK(service::ReadSoundings(live, a, ha, e));
   CHECK(ha[0].recipe.compare(0, 12, "direct-0.12-") == 0);
   CHECK(a.size() > (t10 ? 120u : 700u));  // T09 : ≈ 600 sondes PGN 128267 + 240 DPT ; T10 : 20 s
   if (t10) {  // heure GNSS : première mesure à ≈ 0,25 s (horloge du HS75) ; heure du PC : ≥ 2 s
@@ -837,7 +837,7 @@ int TestN2kSession(const fs::path& base, const std::vector<Line>& capture, const
   CHECK(c.said("« Sondeur 35 (PGN 128267, UDP:127.0.0.1:0) »") && c.said("« Sondeur SD (DPT, UDP:127.0.0.1:0) »"));
   const auto rj = Glob(dir / "rejeu", ".hbj");
   CHECK(rj.size() == 1);
-  CHECK(cli::ReadSoundings(rj, b, hb, e));
+  CHECK(service::ReadSoundings(rj, b, hb, e));
   CHECK(hb[0].recipe == ha[0].recipe);
   if (a.size() != b.size()) {
     std::printf("rejeu N2K %s : %zu sondes, direct : %zu\n", gateway.c_str(), b.size(), a.size());
@@ -868,8 +868,8 @@ int TestN2kSession(const fs::path& base, const std::vector<Line>& capture, const
     CHECK(c.said("latence du sondeur n2k/35 pour ce rejeu : 0.05 s (enregistrée : 0.20 s)"));
     CHECK(c.said("  latences : n2k/35 0.05 s · sonde0183/SD 0.20 s · n2k (navigation) 0.05 s"));
     std::vector<model::Sounding> l;
-    std::vector<cli::JournalFile> hl;
-    CHECK(cli::ReadSoundings(Glob(l1, ".hbj"), l, hl, e) && l.size() == b.size());
+    std::vector<service::JournalFile> hl;
+    CHECK(service::ReadSoundings(Glob(l1, ".hbj"), l, hl, e) && l.size() == b.size());
     process::RecipeOptions o1 = so.recipe;
     o1.sounderLatencyNs["n2k/35"] = 50000000;
     CHECK(hb[0].recipe == service::DirectRecipeId(so.recipe) && hl[0].recipe == service::DirectRecipeId(o1));
@@ -908,7 +908,7 @@ int TestN2kSession(const fs::path& base, const std::vector<Line>& capture, const
     process::RecipeOptions o2 = so.recipe;
     o2.connectionLatencyNs["n2k"] = 100000000;
     o2.sounderLatencyNs.erase("sonde0183/SD");
-    CHECK(cli::ReadSoundings(Glob(l2, ".hbj"), l, hl, e) && hl[0].recipe == service::DirectRecipeId(o2));
+    CHECK(service::ReadSoundings(Glob(l2, ".hbj"), l, hl, e) && hl[0].recipe == service::DirectRecipeId(o2));
     // refus : forme, nombre, bornes, adresse N2K, connexion
     CHECK(c.run({"rejeu", dir.u8string(), "--sortie", l2.u8string(), "--latence", "n2k/35"}) == 2 &&
           c.complained("<clé>=<secondes> attendu : n2k/35"));
@@ -999,9 +999,9 @@ int TestGnssSession(const fs::path& base, const std::vector<Line>& capture) {
   const auto live = Glob(dir, ".hbj");
   CHECK(live.size() == 1);
   std::vector<model::Sounding> a, b;
-  std::vector<cli::JournalFile> ha, hb;
+  std::vector<service::JournalFile> ha, hb;
   std::string e;
-  CHECK(cli::ReadSoundings(live, a, ha, e));
+  CHECK(service::ReadSoundings(live, a, ha, e));
   CHECK(ha[0].recipe == service::DirectRecipeId(so.recipe));
   const size_t dr = static_cast<size_t>(
       std::count_if(a.begin(), a.end(), [](const model::Sounding& x) { return x.deadReckoning; }));
@@ -1010,7 +1010,7 @@ int TestGnssSession(const fs::path& base, const std::vector<Line>& capture) {
   CHECK(c.run({"rejeu", dir.u8string()}) == 0);
   const auto rj = Glob(dir / "rejeu", ".hbj");
   CHECK(rj.size() == 1);
-  CHECK(cli::ReadSoundings(rj, b, hb, e));
+  CHECK(service::ReadSoundings(rj, b, hb, e));
   CHECK(hb[0].recipe == ha[0].recipe);  // dr_max_s et k relus dans le brut
   if (a.size() != b.size()) {
     std::printf("rejeu T11 : %zu sondes, direct : %zu\n", b.size(), a.size());
@@ -1142,16 +1142,16 @@ int TestSignalKSession(const fs::path& base, const std::vector<Line>& capture) {
   const auto live = Glob(dir, ".hbj");
   CHECK(live.size() == 1);
   std::vector<model::Sounding> a, b;
-  std::vector<cli::JournalFile> ha, hb;
+  std::vector<service::JournalFile> ha, hb;
   std::string e;
-  CHECK(cli::ReadSoundings(live, a, ha, e));
+  CHECK(service::ReadSoundings(live, a, ha, e));
   CHECK(ha[0].recipe == service::DirectRecipeId(so.recipe));
   CHECK(a.size() > 300u && std::all_of(a.begin(), a.end(), [](const model::Sounding& x) { return x.simulated; }));
   Cli c;
   CHECK(c.run({"rejeu", dir.u8string()}) == 0);
   const auto rj = Glob(dir / "rejeu", ".hbj");
   CHECK(rj.size() == 1);
-  CHECK(cli::ReadSoundings(rj, b, hb, e));
+  CHECK(service::ReadSoundings(rj, b, hb, e));
   CHECK(hb[0].recipe == ha[0].recipe);
   if (a.size() != b.size()) {
     std::printf("rejeu T12 : %zu sondes, direct : %zu\n", b.size(), a.size());
@@ -1284,9 +1284,9 @@ int TestDualSession(const fs::path& base, const std::vector<Line>& capture) {
   const auto live = Glob(dir, ".hbj");
   CHECK(live.size() == 1);
   std::vector<model::Sounding> a, b;
-  std::vector<cli::JournalFile> ha, hb;
+  std::vector<service::JournalFile> ha, hb;
   std::string e;
-  CHECK(cli::ReadSoundings(live, a, ha, e));
+  CHECK(service::ReadSoundings(live, a, ha, e));
   CHECK(a.size() > 300u);
   // deux flux seulement : DST810 par la dorsale, sondeur 0183 par le serveur ; aucun par les sources ignorées
   std::string names;
@@ -1299,7 +1299,7 @@ int TestDualSession(const fs::path& base, const std::vector<Line>& capture) {
   CHECK(c.run({"rejeu", dir.u8string()}) == 0);
   const auto rj = Glob(dir / "rejeu", ".hbj");
   CHECK(rj.size() == 1);
-  CHECK(cli::ReadSoundings(rj, b, hb, e));
+  CHECK(service::ReadSoundings(rj, b, hb, e));
   if (a.size() != b.size()) {
     std::printf("rejeu double lecture : %zu sondes, direct : %zu\n", b.size(), a.size());
     c.dump();
@@ -1414,16 +1414,16 @@ int TestSocketCanSession(const fs::path& base, const std::vector<Line>& capture,
   const auto live = Glob(dir, ".hbj");
   CHECK(live.size() == 1);
   std::vector<model::Sounding> a, b;
-  std::vector<cli::JournalFile> ha, hb;
+  std::vector<service::JournalFile> ha, hb;
   std::string e;
-  CHECK(cli::ReadSoundings(live, a, ha, e));
+  CHECK(service::ReadSoundings(live, a, ha, e));
   CHECK(a.size() > 700u);
   Cli c;
   CHECK(c.run({"rejeu", dir.u8string()}) == 0);
   CHECK(c.said("« Sondeur 35 (PGN 128267, SocketCAN:" + itf + ") »"));
   const auto rj = Glob(dir / "rejeu", ".hbj");
   CHECK(rj.size() == 1);
-  CHECK(cli::ReadSoundings(rj, b, hb, e));
+  CHECK(service::ReadSoundings(rj, b, hb, e));
   CHECK(hb[0].recipe == ha[0].recipe);
   if (a.size() != b.size()) {
     std::printf("rejeu SocketCAN : %zu sondes, direct : %zu\n", b.size(), a.size());

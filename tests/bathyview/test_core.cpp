@@ -2134,6 +2134,9 @@ int main(int argc, char** argv) {
 #include "../src/core/LangTableRu.inc"
     };
     const char* const msgs[] = {"Impossible d'ouvrir ",
+                                // contacts validés exportés (libs/c2, T19h)
+                                "hauteur ≈ {0} m", "longueur {0} m", "largeur {0} m", "contour : {0}", "épave", "roche",
+                                "structure", "autre",
                                 "Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD, XTF, EdgeTech JSF)",
                                 "Journal sonar sans canal de profondeur (primaire, DownScan, secondaire)",
                                 "lecture du sonar latéral", "assemblage de la mosaïque",

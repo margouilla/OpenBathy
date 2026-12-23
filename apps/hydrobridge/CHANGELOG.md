@@ -2,6 +2,17 @@
 
 ## Non publié
 
+### 2026-12-23 — exports pour la recherche (T19h, A-VALIDER Q71)
+
+- Page, nouvel onglet « Exports » : session, intervalle UTC facultatif, sondes (CSV), mosaïques (GeoTIFF), contacts (GPX et
+  GeoJSON), recettes (JSON) ; un produit absent est grisé avec sa raison. Fichiers enregistrés par le navigateur : rien
+  n'est ajouté à la session, **rien n'est envoyé**.
+- CSB de l'OHI (schéma 3.1.0, GeoJSON ou CSV et métadonnées JSON) : appareils appairés seulement, licence CC0 1.0 à
+  accepter à chaque export, sondes valides seulement ; réglages gardés dans `hydrobridge.json`, jamais dans le brut.
+- Ligne de commande : `export --produit`, `--debut`, `--fin`, `--csv`, `--cc0`.
+- Contacts : GPX nommé `<session>_contacts.gpx` (`_SIMULATION` si simulé).
+- `tools/check_data_exports.py` : exports relus sans HydroBridge (colonnes, géométrie, marque SIMULATION, schéma CSB).
+
 ### 2026-12-22 — loupe et contour des contacts (suite de T19e, A-VALIDER Q70)
 
 - Loupe de « Contact ici » / « Modifier le contact » : molette = zoom autour du pointeur (Maj : profondeur seule),

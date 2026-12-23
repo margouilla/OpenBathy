@@ -168,6 +168,37 @@ uncertainty, m, 95 %; A-VALIDER Q40 b).
 point, **X = column 3**, **Y = column 2**, **Z = column 4**, **date = column 1**; *Z values*: depths positive down;
 *Vertical reference*: surface (no tide) until soundings are reduced.
 
+`--start 2026-12-23T14:05 --end 2026-12-23T15:00`: UTC time range (either bound or both), added to the file name.
+
+### `export --product` — research exports
+
+```powershell
+hydrobridge export <session folder> --product contacts-geojson            # written in the session folder
+hydrobridge export <session folder> --product recipes --output D:\surveys\exports
+hydrobridge export <session folder> --product csb --cc0 --start 2026-12-23T14:05
+```
+
+Same files as the “Exports” tab of the page. **HydroBridge sends nothing**: it only writes files. File names are the
+same in every language.
+
+| Product | File | Time range |
+|---|---|---|
+| `soundings` (default) | the CSV above | yes |
+| `log-soundings` | `<session>_<log>_sondes.csv`, one per sonar log read with `--soundings` | yes |
+| `mosaics` | `<session>_<log>_mosaique.tif`, one GeoTIFF per log read with `--mosaic` | no |
+| `contacts-gpx` | `<session>_contacts.gpx` | yes |
+| `contacts-geojson` | `<session>_contacts.geojson` (RFC 7946): a `Point` per contact and, if it has an outline, a `Polygon` with the same `id` (`part` = `point` / `outline`) | yes |
+| `recipes` | `<session>_recettes.json`: how each product was made; no machine path, token or connection address | no |
+| `csb` | `<session>_csb.geojson`, or with `--csv` `<session>_csb.csv` and `<session>_csb.json` | yes |
+
+- Except for `soundings`, `--output` is a **folder**. Simulated session: every name ends in `_SIMULATION`.
+- An outline that crosses itself keeps its vertices, reordered into a simple polygon; the GPX keeps the drawn order.
+- **IHO CSB** (schema 3.1.0, revision 2024-04): valid soundings only, below the water surface; the others are counted.
+  Soundings rejected in BathyView are still included. `--cc0` is required: you agree that the data enter the public
+  domain (CC0 1.0) if you submit them. Organisation, contact address and prefix are set in the page and kept in
+  `hydrobridge.json`, never in the raw files. The file shows where and when the vessel sailed: use `--start` and
+  `--end` to leave out the harbour.
+
 ## `sonar` — align the time of a display log (T14c), side-scan mosaic (T14d), soundings (T14f)
 
 ```powershell

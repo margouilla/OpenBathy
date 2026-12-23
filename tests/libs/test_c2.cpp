@@ -24,6 +24,7 @@
 // Sondes inventées pour l'essai (aucune donnée réelle).
 
 #include "bathycore/c2/Client.h"
+#include "bathycore/c2/ContactExport.h"
 #include "bathycore/c2/Messages.h"
 #include "bathycore/geo/WebMerc.h"
 #include "bathycore/net/WebSocket.h"
@@ -1276,6 +1277,52 @@ int TestContactsClient() {
   return 0;
 }
 
+// Contacts exportés en GPX et en GeoJSON (T19h) : point, contour antihoraire et fermé, textes échappés
+int TestContactExport() {
+  Contact c;
+  c.id = "a-1";
+  c.t = 1798020000000000LL;
+  c.lat = 48.301;
+  c.lon = -4.499;
+  c.kind = "wreck";
+  c.label = "Épave <A&B>";
+  c.note = "mât \"couché\"\n";
+  c.lengthM = 20;
+  c.outline = {{{48.0, -4.0}}, {{48.1, -4.0}}, {{48.1, -3.9}}};  // horaire (nord, puis est)
+  Contact d = c;
+  d.id = "b-2";
+  d.simulated = true;
+  d.outline.clear();
+  const std::string gpx = ContactsGpx({{c, "s"}, {d, "s"}}, "Essai");
+  CHECK(gpx.find("Épave &lt;A&amp;B&gt;") != std::string::npos && gpx.find("<A&B>") == std::string::npos);
+  CHECK(gpx.find("SIMULATION") != std::string::npos);
+  CHECK(ContactsGpx({{c, "s"}}, "Essai").find("SIMULATION") == std::string::npos);
+  Json j;
+  std::string err;
+  CHECK(Json::Parse(ContactsGeoJson({{c, "s"}, {d, "s"}}, "Essai"), j, err));
+  const auto& f = j["features"].items();
+  CHECK(f.size() == 3 && j["simulated"].boolean());
+  CHECK(f[0]["geometry"]["type"].str() == "Point" && f[1]["geometry"]["type"].str() == "Polygon");
+  CHECK(f[0]["properties"]["id"].str() == "a-1" && f[1]["properties"]["id"].str() == "a-1");
+  CHECK(f[0]["properties"]["part"].str() == "point" && f[1]["properties"]["part"].str() == "outline");
+  CHECK(f[0]["properties"]["note"].str() == c.note && f[0]["properties"]["width_m"].isNull());
+  const auto& ring = f[1]["geometry"]["coordinates"].items()[0].items();
+  CHECK(ring.size() == 4);
+  double area = 0;
+  for (size_t k = 0; k + 1 < ring.size(); ++k)
+    area += ring[k].items()[0].num() * ring[k + 1].items()[1].num() - ring[k + 1].items()[0].num() * ring[k].items()[1].num();
+  CHECK(area > 0 && ring[0].items()[0].num() == ring[3].items()[0].num() && ring[0].items()[1].num() == ring[3].items()[1].num());
+  // contour qui se croise (nœud papillon) : mêmes sommets, polygone simple (le carré)
+  c.outline = {{{48.0, -4.0}}, {{48.1, -3.9}}, {{48.1, -4.0}}, {{48.0, -3.9}}};
+  CHECK(Json::Parse(ContactsGeoJson({{c, "s"}}, "Essai"), j, err) && j["features"].size() == 2);
+  const auto& sq = j["features"].items()[1]["geometry"]["coordinates"].items()[0].items();
+  CHECK(sq.size() == 5);
+  for (size_t k = 0; k + 1 < sq.size(); ++k)  // côtés du carré seulement, aucune diagonale
+    CHECK((sq[k].items()[0].num() == sq[k + 1].items()[0].num()) != (sq[k].items()[1].num() == sq[k + 1].items()[1].num()));
+  std::printf("contacts exportés (GPX, GeoJSON) : OK\n");
+  return 0;
+}
+
 }  // namespace
 
 int main() {
@@ -1291,6 +1338,7 @@ int main() {
   if (TestCursorClient()) return 1;
   if (TestContactsMessages()) return 1;
   if (TestContactsClient()) return 1;
+  if (TestContactExport()) return 1;
   std::printf("c2 : tous les essais réussis\n");
   return 0;
 }

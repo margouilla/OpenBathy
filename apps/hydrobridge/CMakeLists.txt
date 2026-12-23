@@ -104,6 +104,8 @@ add_library(hb_service STATIC
   src/service/Contacts.cpp
   src/service/SonarLive.h
   src/service/SonarLive.cpp
+  src/service/Journal.h
+  src/service/Journal.cpp
   src/service/OpenSonar.h
   src/service/OpenSonar.cpp)
 target_include_directories(hb_service PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -130,6 +132,10 @@ add_library(hb_app STATIC
   src/app/Platform.cpp
   src/app/Config.h
   src/app/Config.cpp
+  src/app/Csb.h
+  src/app/Csb.cpp
+  src/app/Exports.h
+  src/app/Exports.cpp
   src/app/Pairing.h
   src/app/Pairing.cpp
   src/app/App.h
@@ -149,8 +155,6 @@ set_target_properties(hb_app PROPERTIES POSITION_INDEPENDENT_CODE ON
 add_library(hb_cli STATIC
   src/cli/RawSession.h
   src/cli/RawSession.cpp
-  src/cli/Journal.h
-  src/cli/Journal.cpp
   src/cli/Cli.h
   src/cli/Cli.cpp
   src/cli/Sonar.h
@@ -463,6 +467,15 @@ if(HB_BUILD_TESTS)
     --t19d ${OPENBATHY_ROOT}/tests/libs/data/sonar/t19d)
   set_tests_properties(hydrobridge_contacts PROPERTIES TIMEOUT 300)
 
+  # exports pour la recherche (T19h, A-VALIDER Q71) : sessions fabriquées, page (droits, intervalle, CSB par ticket) et
+  # ligne de commande ; fichiers relus par tools/check_data_exports.py (hydrobridge_exports_relus)
+  add_executable(test_exports ${OPENBATHY_ROOT}/tests/hydrobridge/test_exports.cpp)
+  target_link_libraries(test_exports PRIVATE hb_cli)
+  set(_hb_exports ${CMAKE_CURRENT_BINARY_DIR}/exports_t19h)
+  add_test(NAME hydrobridge_exports COMMAND test_exports --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_exports
+    --out ${_hb_exports})
+  set_tests_properties(hydrobridge_exports PROPERTIES TIMEOUT 120 FIXTURES_SETUP hb_exports)
+
   # page web : syntaxe du JavaScript (Node.js, s'il est là ; présent sur les machines de la CI)
   find_program(HB_NODE NAMES node nodejs DOC "Node.js, facultatif (essai hydrobridge_page_js)")
   if(HB_NODE)
@@ -571,6 +584,11 @@ if(HB_BUILD_TESTS)
       COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/check_csv.py
               --hbj ${_hb_cli_fixture}/fixe.hbj --csv ${OPENBATHY_ROOT}/tests/hydrobridge/data/export_attendu.csv)
     set_tests_properties(hydrobridge_cli_csv_fixe PROPERTIES FIXTURES_REQUIRED hb_cli_csv)
+    # exports (T19h) : colonnes, géométrie, marque SIMULATION, schéma CSB officiel ; fautes volontaires vues
+    add_test(NAME hydrobridge_exports_relus
+      COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/check_data_exports.py --selftest
+              --expect csv,gpx,geojson,recipes,tif,csb,csbcsv ${_hb_exports})
+    set_tests_properties(hydrobridge_exports_relus PROPERTIES FIXTURES_REQUIRED hb_exports)
     # essais croisés des sondes d'un journal d'écran (T14f) : export CSV comparé au .hbj lu par tools/hbj.py ;
     # ordre des sondes dans chaque flux (G5)
     add_test(NAME hydrobridge_sondes_csv

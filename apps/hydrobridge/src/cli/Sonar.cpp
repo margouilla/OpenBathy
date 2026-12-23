@@ -16,8 +16,8 @@
 #include "cli/Sonar.h"
 
 #include "app/Lang.h"
-#include "cli/Journal.h"
 #include "cli/RawSession.h"
+#include "service/Journal.h"
 #include "service/Service.h"
 #include "service/SonarRecipe.h"
 
@@ -49,6 +49,8 @@ namespace hb::cli {
 
 namespace fs = std::filesystem;
 namespace sonar = bathycore::sonar;
+using service::IsoUtcUs;
+using service::TextUtcNs;
 using bathycore::util::Format;
 using bathycore::util::JsonWriter;
 using bathycore::util::Tr;

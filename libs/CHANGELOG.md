@@ -2,6 +2,12 @@
 
 ## Non publié
 
+### 2026-12-23 — exports pour la recherche (T19h)
+
+- `c2` : `ContactExport.h`, contacts en GPX (repris de HydroBridge) et en GeoJSON (anneaux fermés, antihoraires ; contour
+  qui se croise remis en polygone simple).
+- `util` : `Time.h` (heures UTC ISO 8601, écriture et lecture), `SimulationName` (repris de HydroBridge).
+
 ### 2026-12-22 — contour des contacts (suite de T19e, A-VALIDER Q70 b)
 
 - `c2` : champ facultatif `outline` d'un contact (3 à 64 sommets [lat, lon], contrôlés à la lecture ; contrat v0.25).

@@ -32,6 +32,7 @@
 #include "bathycore/util/Sha256.h"
 #include "bathycore/util/Archive.h"
 #include "bathycore/util/Text.h"
+#include "bathycore/util/Time.h"
 #include "bathycore/util/Uuid.h"
 #include "bathycore/util/Zlib.h"
 
@@ -788,6 +789,22 @@ int TestBig(const fs::path& dir) {
   return 0;
 }
 
+// Heures UTC et nom des exports simulés (T19h)
+int TestTime() {
+  CHECK(IsoUtc(0) == "1970-01-01T00:00:00.000000Z" && IsoUtc(1798020000000250LL) == "2026-12-23T10:00:00.000250Z");
+  CHECK(IsoUtc(1798020000123999LL, 3) == "2026-12-23T10:00:00.123Z" && IsoUtc(1798020000999999LL, 0) == "2026-12-23T10:00:00Z");
+  CHECK(IsoUtc(-1) == "1969-12-31T23:59:59.999999Z" && IsoUtc(1709164800000000LL, 0) == "2024-02-29T00:00:00Z");
+  CHECK(CompactUtc(1798020000000250LL) == "20261223T100000");
+  int64_t t = 0;
+  CHECK(ParseIsoUtc("2026-12-23T10:00:00.00025Z", t) && t == 1798020000000250LL);
+  CHECK(ParseIsoUtc("2026-12-23T10:00", t) && t == 1798020000000000LL);
+  for (const char* x : {"", "hier", "2026-02-30T10:00", "2026-13-01T10:00", "2026-12-23T24:01", "2026-12-23T10:00:00+01:00", "2026-12-23T10:00Zz"})
+    CHECK(!ParseIsoUtc(x, t));
+  CHECK(SimulationName("a/b.csv") == "a/b_SIMULATION.csv" && SimulationName("a/b_SIMULATION.csv") == "a/b_SIMULATION.csv");
+  std::printf("heures UTC, nom des exports simulés : OK\n");
+  return 0;
+}
+
 int Run(const std::vector<std::string>& args) {
   fs::path dir = fs::current_path() / "bc_test_util";
   bool big = false;
@@ -809,6 +826,7 @@ int Run(const std::vector<std::string>& args) {
   CHECK(!ec);
   int fail = TestAccents(dir);
   if (!fail) fail = TestNumber();
+  if (!fail) fail = TestTime();
   if (!fail) fail = TestJson();
   if (!fail) fail = TestJsonWriter();
   if (!fail) fail = TestUuid();

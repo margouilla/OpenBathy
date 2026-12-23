@@ -1,4 +1,4 @@
-// OpenBathy - HydroBridge : journaux de sondes .hbj vus par la ligne de commande (inspection, export CSV)
+// OpenBathy - HydroBridge : journaux de sondes .hbj relus (inspection, export CSV)
 // Copyright (C) 2026 Marcaurelio Franzetti <marcaurelio.franzetti@gmail.com>
 //
 // This program is free software; you can redistribute it and/or modify
@@ -13,21 +13,21 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "cli/Journal.h"
+#include "service/Journal.h"
 
 #include "bathycore/util/FileOpen.h"
 #include "bathycore/util/Json.h"
 #include "bathycore/util/Text.h"
+#include "bathycore/util/Time.h"
 #include "bathycore/util/Uuid.h"
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <system_error>
 
-namespace hb::cli {
+namespace hb::service {
 
 namespace fs = std::filesystem;
 namespace model = bathycore::model;
@@ -38,42 +38,9 @@ using bathycore::util::Tr;
 namespace {
 
 const std::string kHbj = ".hbj";
-const std::string kSim = "_SIMULATION";
 
 bool EndsWith(const std::string& s, const std::string& e) {
   return s.size() >= e.size() && s.compare(s.size() - e.size(), e.size(), e) == 0;
-}
-
-// Jour civil d'un nombre de jours depuis 1970-01-01 (calendrier grégorien proleptique)
-void CivilFromDays(int64_t z, int& y, unsigned& m, unsigned& d) {
-  z += 719468;
-  const int64_t era = (z >= 0 ? z : z - 146096) / 146097;
-  const unsigned doe = static_cast<unsigned>(z - era * 146097);
-  const unsigned yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-  const unsigned doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-  const unsigned mp = (5 * doy + 2) / 153;
-  d = doy - (153 * mp + 2) / 5 + 1;
-  m = mp < 10 ? mp + 3 : mp - 9;
-  y = static_cast<int>(static_cast<int64_t>(yoe) + era * 400 + (m <= 2 ? 1 : 0));
-}
-
-void Split(int64_t us, int& y, unsigned& mo, unsigned& d, int& h, int& mi, int& s, int64_t& frac) {
-  int64_t sec = us / 1000000;
-  frac = us % 1000000;
-  if (frac < 0) {
-    frac += 1000000;
-    --sec;
-  }
-  int64_t days = sec / 86400;
-  int64_t rem = sec % 86400;
-  if (rem < 0) {
-    rem += 86400;
-    --days;
-  }
-  CivilFromDays(days, y, mo, d);
-  h = static_cast<int>(rem / 3600);
-  mi = static_cast<int>(rem / 60 % 60);
-  s = static_cast<int>(rem % 60);
 }
 
 std::string Num(double v, const char* fmt) {
@@ -85,24 +52,14 @@ std::string Num(double v, const char* fmt) {
 
 }  // namespace
 
-std::string IsoUtcUs(int64_t us) {
-  int y, h, mi, s;
-  unsigned mo, d;
-  int64_t f;
-  Split(us, y, mo, d, h, mi, s, f);
-  char b[48];
-  std::snprintf(b, sizeof b, "%04d-%02u-%02uT%02d:%02d:%02d.%06lldZ", y, mo, d, h, mi, s, static_cast<long long>(f));
-  return b;
-}
+std::string IsoUtcUs(int64_t us) { return bathycore::util::IsoUtc(us, 6); }
 
 std::string TextUtcNs(int64_t ns) {
-  int y, h, mi, s;
-  unsigned mo, d;
-  int64_t f;
-  Split(ns / 1000, y, mo, d, h, mi, s, f);
-  char b[48];
-  std::snprintf(b, sizeof b, "%04d-%02u-%02u %02d:%02d:%02d UTC", y, mo, d, h, mi, s);
-  return b;
+  std::string t = bathycore::util::IsoUtc(ns / 1000, 0);  // « 2026-11-30T18:28:31Z »
+  const size_t k = t.find('T');
+  t[k] = ' ';
+  t.pop_back();
+  return t + " UTC";
 }
 
 bool FindJournals(const std::string& path, std::vector<std::string>& files, std::string& err) {
@@ -190,13 +147,17 @@ bool ReadSoundings(const std::vector<std::string>& files, std::vector<model::Sou
   return true;
 }
 
-std::string SimulationName(const std::string& path) {
-  const fs::path p = bathycore::util::U8Path(path);
-  const std::string stem = p.stem().u8string();
-  if (EndsWith(stem, kSim)) return path;
-  fs::path q = p;
-  q.replace_filename(bathycore::util::U8Path(stem + kSim + p.extension().u8string()));
-  return q.u8string();
+std::string DepthReference(const JournalFile& j) {
+  if (!j.header.zrefDatum) return "surface";
+  return j.datum.empty() ? std::string("datum") : j.datum;
+}
+
+bool AnySimulated(const std::vector<JournalFile>& headers, const std::vector<model::Sounding>& all) {
+  for (const auto& h : headers)
+    if (h.header.simulated) return true;
+  for (const auto& s : all)
+    if (s.simulated) return true;
+  return false;
 }
 
 std::string CsvHeader() {
@@ -222,35 +183,18 @@ std::string CsvLine(const model::Sounding& s, const std::string& datum, bool hea
   return l;
 }
 
-bool ExportCsv(const std::vector<std::string>& files, const std::string& output, bool includeRejected, bool replace,
-               CsvResult& result, std::string& err) {
+std::string CsvText(const std::vector<model::Sounding>& all, const std::vector<JournalFile>& headers,
+                    const CsvOptions& o, CsvResult& result) {
   result = CsvResult();
-  std::vector<model::Sounding> all;
-  std::vector<JournalFile> heads;
-  if (!ReadSoundings(files, all, heads, err)) return false;
-  bool sim = false;
-  for (const auto& h : heads) sim = sim || h.header.simulated;
-  for (const auto& s : all) sim = sim || s.simulated;
-  std::string path = output;
-  if (path.empty()) {
-    const std::string& f = files.front();
-    path = f.substr(0, f.size() - kHbj.size()) + ".csv";
-  }
-  if (sim) path = SimulationName(path);
-  std::error_code ec;
-  if (fs::exists(bathycore::util::U8Path(path), ec) && !replace) {
-    err = Format(Tr("le fichier existe déjà : {0} (--remplacer pour le remplacer)"), {path});
-    return false;
-  }
+  result.simulated = AnySimulated(headers, all);
   // une seule référence par session (entête du premier journal)
-  const JournalFile& h0 = heads.front();
-  const std::string datum =
-      h0.header.zrefDatum ? (h0.datum.empty() ? std::string("datum") : h0.datum) : std::string();
-  const bool headSim = heads.front().header.simulated;
+  const std::string datum = headers.empty() ? std::string() : DepthReference(headers.front());
+  const bool headSim = !headers.empty() && headers.front().header.simulated;
   std::string text = CsvHeader() + "\n";
   text.reserve(all.size() * 120 + 128);
   for (const auto& s : all) {
-    if (s.state == model::SoundingState::Rejected && !includeRejected) {
+    if (s.t_us < o.fromUs || s.t_us > o.toUs) continue;
+    if (s.state == model::SoundingState::Rejected && !o.includeRejected) {
       ++result.rejectedLeft;
       continue;
     }
@@ -258,13 +202,33 @@ bool ExportCsv(const std::vector<std::string>& files, const std::string& output,
     text += '\n';
     ++result.written;
   }
+  return text;
+}
+
+bool ExportCsv(const std::vector<std::string>& files, const std::string& output, const CsvOptions& o, bool replace,
+               CsvResult& result, std::string& err) {
+  result = CsvResult();
+  std::vector<model::Sounding> all;
+  std::vector<JournalFile> heads;
+  if (!ReadSoundings(files, all, heads, err)) return false;
+  std::string path = output;
+  if (path.empty()) {
+    const std::string& f = files.front();
+    path = f.substr(0, f.size() - kHbj.size()) + ".csv";
+  }
+  if (AnySimulated(heads, all)) path = bathycore::util::SimulationName(path);
+  std::error_code ec;
+  if (fs::exists(bathycore::util::U8Path(path), ec) && !replace) {
+    err = Format(Tr("le fichier existe déjà : {0} (--remplacer pour le remplacer)"), {path});
+    return false;
+  }
+  const std::string text = CsvText(all, heads, o, result);
   if (!bathycore::util::WriteFileReplace(path, text, err)) {
     err = Format(Tr("écriture impossible de {0} : {1}"), {path, err});
     return false;
   }
   result.path = path;
-  result.simulated = sim;
   return true;
 }
 
-}  // namespace hb::cli
+}  // namespace hb::service

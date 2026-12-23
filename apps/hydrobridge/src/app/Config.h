@@ -61,15 +61,21 @@
 //   "forward": {"enabled": true, "address": "127.0.0.1", "port": 10111, "bad_checksum": false, "hbsim": true,
 //               "filters": [{"connection": "nmea", "select": "types", "types": ["RMC", "GGA"]}]},  all | none | types
 //   "raw": {"file_minutes": 60, "file_mb": 500, "chunk_s": 1, "clock_s": 10},
-//   "live": {"batch_s": 1}
+//   "live": {"batch_s": 1},
+//   "csb": {"organization": "…", "email": "…", "prefix": "…", "vessel_type": "", "vessel_length_m": 0,
+//           "sounder_make": "", "sounder_model": "", "vessel_name": "", "vessel_id": ""}
+//                  CSB de l'OHI (T19h, A-VALIDER Q71 h) : écrit dans ce fichier seulement, jamais dans le brut ni dans
+//                  un message `config` (commandes csb_settings et csb_save des appareils appairés)
 // }
 #pragma once
 
+#include "app/Csb.h"
 #include "io/Connection.h"
 #include "io/NavForwarder.h"
 #include "process/DirectRecipe.h"
 
 #include "bathycore/util/Json.h"
+#include "bathycore/util/JsonWriter.h"
 
 #include <array>
 #include <map>
@@ -125,6 +131,7 @@ struct AppConfig {
   double chunkS = 1;
   double clockS = 10;
   double batchS = 1;  // lots du direct (0,2 à 5 s)
+  CsbSettings csb;    // T19h
 };
 
 // Valeurs du premier lancement (A-VALIDER Q22) : une connexion UDP « nmea » sur 10110, toutes les interfaces ;
@@ -151,9 +158,14 @@ bool RegistryConfig(const std::string& text, AppConfig& out, bool& isConfig, std
 // Texte JSON : `pretty` sur plusieurs lignes (fichier) ; `withDataDir` faux : dossier des données omis (registre du
 // brut, configuration lue par un appareil non appairé : le chemin contient souvent le nom de l'utilisateur) ;
 // `withLanguage` faux : langue omise (registre) ; `withToken` : jetons d'accès Signal K écrits (fichier
-// hydrobridge.json seulement ; sinon `"token_set": true`, A-VALIDER Q45 c)
+// hydrobridge.json seulement ; sinon `"token_set": true`, A-VALIDER Q45 c) ; `withCsb` : section « csb » écrite
+// (hydrobridge.json seulement)
 std::string ConfigToJson(const AppConfig& c, bool pretty, bool withDataDir = true, bool withLanguage = true,
-                         bool withToken = false);
+                         bool withToken = false, bool withCsb = false);
+
+// Section « csb » seule (objet) : lue par-dessus `s` et vérifiée, écrite
+bool ReadCsb(const bathycore::util::Json& j, CsbSettings& s, std::vector<std::string>& errors);
+void WriteCsb(bathycore::util::JsonWriter& w, const CsbSettings& s);
 
 // Réécrit un JSON compact sur plusieurs lignes (indentation de 2 espaces)
 std::string PrettyJson(const std::string& compact);

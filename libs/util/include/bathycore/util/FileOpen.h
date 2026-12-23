@@ -63,4 +63,7 @@ int Seek64(std::FILE* f, int64_t offset, int whence);
 // Position courante ; -1 en cas d'erreur, comme ftell.
 int64_t Tell64(std::FILE* f);
 
+// Nom imposé à l'export de données simulées : « x.csv » → « x_SIMULATION.csv » (déjà en _SIMULATION : inchangé)
+std::string SimulationName(const std::string& path);
+
 }  // namespace bathycore::util

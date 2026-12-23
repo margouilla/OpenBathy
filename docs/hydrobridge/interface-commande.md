@@ -56,6 +56,10 @@ Toute requête peut porter `req` (entier) ; la réponse (ou l'`error`) le repren
 | `contact_measure` | nouveau : `session`, `log`, `channel`, `t_us` (heure du journal), `y_m` (ordonnée de la bande) ; existant : `session`, `id` ; `shadow_start_m`, `shadow_end_m` (obliques, même bord, ou null) ; `outline` facultatif (T19e suite) : `[[t_us, y_m], …]` de 3 à 64 sommets dans l'image (heure du journal, ordonnée de la bande), `[]` ou null : contour effacé, absent : contour gardé | `contact_measure` : `t_us`, `t_log_us`, `lat`, `lon` (avec un contour : son centre), `slant_m`, `ground_m`, `altitude_m` (médiane sur ± 12 pings ; null : fond non trouvé), `height_m` (h × ombre / (distance + ombre)), `shadow_m`, `log_position`, `simulated`, `upper_m`, `lower_m`, `outline` (avec un contour : `length_m`, `width_m` du plus petit rectangle, `heading_deg` de la longueur, `area_m2`) ; rien n'est gardé ; `invalid` : contour mal formé. `error` `pending` : navigation de la session en lecture (redemander) ; `invalid` : ombre de l'autre bord. Lecture libre (T19e) |
 | `contact_save` | ceux de `contact_measure`, plus `kind` (`wreck`, `rock`, `structure`, `other`), `label` (vide : « Contact n »), `note`, `length_m`, `width_m` (plus de 0 et au plus 1 000 m, ou null) | `contact_save` : `contact` (champs de `contact_list`) ; gardé dans `<session>/contacts/contacts.json` et `<id>.png`, envoyé à BathyView (contrat C2 `contacts`), `contacts_changed` poussé. Appareil appairé (T19e) |
 | `contact_delete` | `session`, `id` | `contact_delete` ; retiré du fichier, message `delete` à BathyView, `contacts_changed` poussé. Appareil appairé (T19e) |
+| `export_list` | `session` (absent ou vide : la plus récente) | `export_list` : `sessions`, `session`, `simulated`, `items` : [`product` (`soundings`, `mosaic`, `contacts_gpx`, `contacts_geojson`, `recipes`, `csb`), `log` (journal relu, vide : la session), `available`, `reason` (pourquoi il manque)]. Lecture libre (T19h, A-VALIDER Q71) |
+| `csb_settings` | — | `csb_settings` : `csb` (`organization`, `email`, `prefix`, `vessel_type`, `vessel_length_m` (0 : inconnue), `sounder_make`, `sounder_model`, `vessel_name`, `vessel_id`), `missing` (champs à remplir avant un export). Appareil appairé. Ces réglages ne sont ni dans `config`, ni dans le brut (T19h) |
+| `csb_save` | `csb` (mêmes champs) | `csb_save` : comme `csb_settings` ; `error` `invalid` avec `errors`. Gardé dans `hydrobridge.json`. Appareil appairé (T19h) |
+| `csb_export` | `session`, `from_us`, `to_us` (ou null), `form` (`geojson`, `csv`), `accept_cc0` (vrai, sinon `invalid`) | `csb_export` : `simulated`, `written`, `rejected`, `doubtful`, `interpolated`, `dead_reckoning`, `files` : [`name`, `url`] ; adresses à ticket, valables 2 min ; rien n'est écrit sur le disque ni envoyé ailleurs. Appareil appairé (T19h) |
 | `signalk_access` | `connection` : connexion Signal K enregistrée | `signalk_access_ok` : `connection` ; la demande suit son cours (`state.signalk_access`) (A-VALIDER Q45 c) |
 
 `set_config` : réglages vérifiés en entier (comme au lancement) ; refusés ⇒ `error` `invalid` avec `errors` (liste
@@ -260,3 +264,9 @@ glisser, molette ou pincement, flèches, clic = curseur. Curseur partagé (T16, 
 choisi), sinon gardé pour la prochaine ouverture de l'onglet ; les curseurs posés par les autres pages sont ignorés ;
 bouton « Retirer le curseur » (`cursor_clear`). Le jeton
 d'appairage est gardé dans le stockage local du navigateur (propre à l'adresse de HydroBridge).
+
+**Exports** (T19h, A-VALIDER Q71) : `GET /export?session=<dossier>&product=<produit>[&log=<journal>][&from=<µs>][&to=<µs>]
+[&rejected=1][&lang=fr|en|ru]`, produits de `export_list` sauf `csb` ; lecture libre. Nom du fichier dans
+`Content-Disposition` ; sondes : `X-Export-Count: <écrites> <rejetées laissées>`. Refus : 400 (demande mal formée) ou 404
+(produit absent, inconnu), raison en texte, sans chemin de la machine. `GET /export/csb?ticket=<t>&file=<n>` : fichiers
+préparés par `csb_export`.

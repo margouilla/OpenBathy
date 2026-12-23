@@ -159,6 +159,7 @@
         refreshWho();
         call('get_state').then((m) => { onState(m); applyLang(wantedLang(m.language)); });
         call('get_config').then(onConfig);
+        if (tab === 'exports') exportsOpen();
         if (tab === 'echogram') echoOpen();  // échogramme ouvert avant la connexion (adresse #echogram)
       };
       if (token) call('auth', { token }).then((r) => { if (r.type !== 'auth_ok') store(TOKEN_KEY, null); after(); });
@@ -193,6 +194,7 @@
     return call('whoami').then((r) => {
       if (r.type !== 'whoami') return;
       who = r;
+      if (tab === 'exports') csbLoad();
       if (who.authorized) call('devices').then((d) => { if (d.type === 'devices') { devices = d.devices; renderDevices(); } });
       renderAll();
     });
@@ -250,12 +252,13 @@
   for (const b of document.querySelectorAll('.tab')) b.addEventListener('click', () => showTab(b.dataset.tab));
   $('roPair').addEventListener('click', () => showTab('devices'));
   function showTab(t) {
-    if (!['status', 'echogram', 'settings', 'devices'].includes(t)) t = 'status';
+    if (!['status', 'echogram', 'exports', 'settings', 'devices'].includes(t)) t = 'status';
     tab = t;
     if (location.hash !== '#' + t) history.replaceState(null, '', '#' + t);
     for (const s of document.querySelectorAll('.view')) s.hidden = s.id !== t;
     renderHeader();
     if (t === 'echogram') echoOpen();
+    if (t === 'exports') exportsOpen();
   }
 
   // ------------------------------------------------------------------ onglet État
@@ -957,6 +960,202 @@
         renderSettings();
       }
     });
+  }
+
+  // ------------------------------------------------------------------ onglet Exports (T19h, A-VALIDER Q71)
+  // Fichiers préparés par le service (GET export?…) et enregistrés par le navigateur ; lecture libre, sauf le CSB et ses
+  // réglages (appareils appairés : commande csb_export, puis téléchargement par ticket). Rien n'est envoyé ailleurs.
+  const exp = { sessions: [], session: '', items: [], simulated: false, loaded: false, from: '', to: '', rejected: false,
+                msg: null, busy: false };
+  const csb = { model: null, missing: [], dirty: false, accept: false, form: 'geojson', msg: null };
+
+  function exportsOpen() {
+    if (!connected) { exportsRender(); csbRender(); return; }
+    call('export_list', { session: exp.session }).then((r) => {
+      if (r.type !== 'export_list') { exp.msg = { ok: false, text: r.message || '' }; exportsRender(); return; }
+      exp.loaded = true;
+      exp.sessions = r.sessions;
+      exp.session = r.session;
+      exp.items = r.items;
+      exp.simulated = r.simulated;
+      exportsRender();
+      csbRender();
+    });
+    csbLoad();
+  }
+  // Champ « AAAA-MM-JJTHH:MM[:SS] » lu en UTC → µs ; vide : null ; fin : dernière µs de la seconde ou de la minute donnée
+  function utcField(v, end) {
+    if (!v) return null;
+    const t = Date.parse(v + 'Z') * 1000;
+    return end ? t + (v.length > 16 ? 1e6 : 60e6) - 1 : t;
+  }
+  function exportRange() {
+    const a = utcField(exp.from, false), b = utcField(exp.to, true);
+    if (Number.isNaN(a) || Number.isNaN(b) || (a !== null && b !== null && a > b)) return null;
+    return { a, b };
+  }
+  function productName(p) {
+    return { soundings: T('Sondes (CSV)'), mosaic: T('Mosaïques (GeoTIFF)'), contacts_gpx: T('Contacts (GPX)'),
+             contacts_geojson: T('Contacts (GeoJSON)'), recipes: T('Recettes (JSON)') }[p] || p;
+  }
+  // Télécharge un fichier du service ; erreur : texte de la réponse
+  async function download(url, fallback) {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(await r.text());
+    const m = /filename\*=UTF-8''([^;]+)/.exec(r.headers.get('Content-Disposition') || '');
+    const href = URL.createObjectURL(await r.blob());
+    const a = el('a', { href, download: m ? decodeURIComponent(m[1]) : fallback });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(href), 60000);
+    return { name: a.getAttribute('download'), count: (r.headers.get('X-Export-Count') || '').split(' ').map(Number) };
+  }
+  function exportsDownload(it) {
+    const g = exportRange();
+    if (!g) { exp.msg = { ok: false, text: T('intervalle invalide') }; exportsRender(); return; }
+    const q = new URLSearchParams({ session: exp.session, product: it.product, log: it.log, lang });
+    if (g.a !== null) q.set('from', String(g.a));
+    if (g.b !== null) q.set('to', String(g.b));
+    if (exp.rejected) q.set('rejected', '1');
+    exp.busy = true;
+    exp.msg = null;
+    exportsRender();
+    download('export?' + q.toString(), it.product).then((d) => {
+      let text = F(T('Fichier téléchargé : {0}'), d.name);
+      if (it.product === 'soundings') {
+        text += ' · ' + F(T('{0} sondes'), numFmt(d.count[0], 0));
+        if (d.count[1]) text += ' · ' + F(T('{0} rejetées laissées de côté'), numFmt(d.count[1], 0));
+      }
+      exp.msg = { ok: true, text };
+    }).catch((e) => { exp.msg = { ok: false, text: e.message || T('téléchargement impossible') }; })
+      .finally(() => { exp.busy = false; exportsRender(); });
+  }
+  function exportsRender() {
+    const card = $('exportsCard');
+    if (card.contains(document.activeElement) && document.activeElement.type === 'datetime-local') return;  // saisie en cours
+    const parts = [el('h2', null, T('Exports'))];
+    if (!exp.loaded || !exp.sessions.length) {
+      parts.push(el('p', { class: 'muted' }, exp.loaded ? T('Aucune session dans le dossier des données.') : T('Lecture…')));
+      if (exp.msg) parts.push(el('p', { class: 'errors' }, exp.msg.text));
+      card.replaceChildren(...parts);
+      return;
+    }
+    const sel = el('select', null, exp.sessions.map((s) => el('option', { value: s }, s)));
+    sel.value = exp.session;
+    sel.addEventListener('change', () => { exp.session = sel.value; exp.msg = null; csb.msg = null; exportsOpen(); });
+    const time = (key) => {
+      const i = el('input', { type: 'datetime-local', step: '1', value: exp[key] });
+      i.addEventListener('change', () => { exp[key] = i.value; });
+      return i;
+    };
+    const rej = el('input', { type: 'checkbox' });
+    rej.checked = exp.rejected;
+    rej.addEventListener('change', () => { exp.rejected = rej.checked; });
+    parts.push(el('div', null, lbl(T('Session'), sel), exp.simulated ? el('b', { class: 'warn' }, T('SIMULATION')) : null));
+    parts.push(el('div', null, sentence(T('du {0} au {1} (UTC)'), time('from'), time('to')),
+      el('span', { class: 'muted' }, T('vide : toute la session'))));
+    parts.push(el('p', { class: 'muted help' }, T("L'intervalle vaut pour les sondes, les contacts et le CSB ; mosaïques et recettes sont toujours entières.")));
+    parts.push(el('div', null, lbl(rej, T('Avec les sondes rejetées'))));
+    for (const it of exp.items) {
+      if (it.product === 'csb') continue;
+      parts.push(el('div', { class: it.available ? 'row' : 'row off' },
+        el('span', { class: 'grow' }, el('b', null, productName(it.product)), it.log ? ' · ' + it.log : null,
+          it.available ? null : el('span', { class: 'why' }, it.reason)),
+        el('button', { type: 'button', disabled: !it.available || exp.busy || !connected, onclick: () => exportsDownload(it) },
+          T('Télécharger'))));
+    }
+    if (exp.msg) parts.push(el('p', { class: exp.msg.ok ? 'okmsg' : 'errors', role: 'status' }, exp.msg.text));
+    card.replaceChildren(...parts);
+  }
+
+  function csbLoad() {
+    if (!canCommand()) { csb.model = null; csbRender(); return; }
+    call('csb_settings').then((r) => {
+      if (r.type !== 'csb_settings') return;
+      csb.missing = r.missing;
+      if (!csb.dirty) csb.model = r.csb;
+      csbRender();
+    });
+  }
+  function csbSave() {
+    csb.model.vessel_length_m = Math.round(Number(csb.model.vessel_length_m) || 0);
+    call('csb_save', { csb: csb.model }).then((r) => {
+      if (r.type === 'csb_save') {
+        csb.model = r.csb;
+        csb.missing = r.missing;
+        csb.dirty = false;
+        csb.msg = { ok: true, text: T('Réglages enregistrés') };
+      } else {
+        csb.msg = { ok: false, text: (r.errors || [r.message || '']).join(' · ') };
+      }
+      csbRender();
+    });
+  }
+  function csbExport() {
+    const g = exportRange();
+    if (!g) { csb.msg = { ok: false, text: T('intervalle invalide') }; csbRender(); return; }
+    exp.busy = true;
+    csb.msg = null;
+    csbRender();
+    call('csb_export', { session: exp.session, from_us: g.a, to_us: g.b, form: csb.form, accept_cc0: csb.accept }).then(async (r) => {
+      if (r.type !== 'csb_export') throw new Error(r.message || '');
+      for (const f of r.files) await download(f.url + '&lang=' + lang, f.name);
+      csb.msg = { ok: true, text: F(T('Fichier téléchargé : {0}'), r.files.map((f) => f.name).join(', ')) + ' · ' +
+        F(T("{0} sondes valides ; écartées : {1} rejetées, {2} douteuses, {3} interpolées, {4} à l'estime"),
+          ...[r.written, r.rejected, r.doubtful, r.interpolated, r.dead_reckoning].map((n) => numFmt(n, 0))) };
+      csb.accept = false;  // à cocher à chaque export
+    }).catch((e) => { csb.msg = { ok: false, text: e.message || T('téléchargement impossible') }; })
+      .finally(() => { exp.busy = false; csbRender(); exportsRender(); });
+  }
+  function csbRender() {
+    const card = $('csbCard');
+    card.hidden = !exp.loaded || !exp.sessions.length;
+    if (card.hidden || (card.contains(document.activeElement) && document.activeElement.type === 'text' && csb.dirty)) return;
+    const parts = [el('h2', null, T("CSB de l'OHI"))];
+    if (!canCommand() || !csb.model) {
+      parts.push(el('p', { class: 'muted' }, T('Réservé aux appareils appairés.')));
+      card.replaceChildren(...parts);
+      return;
+    }
+    const field = (key, text) => {
+      const i = el('input', { type: 'text', value: key === 'vessel_length_m' && !csb.model[key] ? '' : csb.model[key],
+                              inputmode: key === 'vessel_length_m' ? 'numeric' : key === 'email' ? 'email' : null });
+      i.addEventListener('input', () => { csb.model[key] = i.value; csb.dirty = true; csb.msg = null; });
+      return el('label', null, el('span', null, text), i);
+    };
+    parts.push(el('div', { class: 'fields' }, field('organization', T('Organisme (Trusted Node)')),
+      field('email', T('Adresse électronique de contact')), field('prefix', T('Préfixe donné par le DCDB'))));
+    parts.push(el('h3', null, T('Facultatif')));
+    parts.push(el('div', { class: 'fields' }, field('vessel_type', T('Type du bateau')),
+      field('vessel_length_m', T('Longueur du bateau (m)')), field('sounder_make', T('Marque du sondeur')),
+      field('sounder_model', T('Modèle du sondeur')), field('vessel_name', T('Nom du bateau')),
+      field('vessel_id', T('MMSI ou IMO'))));
+    parts.push(el('p', { class: 'muted help' }, T('Le nom et le MMSI identifient votre bateau publiquement')));
+    parts.push(el('div', { class: 'actions' }, el('button', { type: 'button', onclick: csbSave }, T('Enregistrer'))));
+    if (csb.missing.length && !exp.simulated)
+      parts.push(el('p', { class: 'warn' }, F(T('À remplir et enregistrer avant le premier export : {0}'), csb.missing.join(', '))));
+    const it = exp.items.find((x) => x.product === 'csb');
+    const form = el('select', null, [['geojson', 'GeoJSON CSB 3.1'], ['csv', T('CSV + métadonnées JSON')]]
+      .map(([v, t]) => el('option', { value: v }, t)));
+    form.value = csb.form;
+    form.addEventListener('change', () => { csb.form = form.value; });
+    const ok = el('input', { type: 'checkbox' });
+    ok.checked = csb.accept;
+    const btn = el('button', { type: 'button', class: 'primary', onclick: csbExport }, T('Télécharger'));
+    const enable = () => {
+      btn.disabled = !csb.accept || !it || !it.available || exp.busy || (csb.missing.length > 0 && !exp.simulated);
+    };
+    ok.addEventListener('change', () => { csb.accept = ok.checked; enable(); });
+    enable();
+    parts.push(el('div', null, lbl(T('Forme'), form)));
+    parts.push(el('p', { class: 'muted help' }, T("Sondes valides seulement, sur l'intervalle choisi plus haut. Les sondes rejetées dans BathyView y figurent quand même.")));
+    parts.push(el('label', { class: 'accept' }, ok, T("J'accepte que ces données soient versées au domaine public (CC0 1.0) si je les transmets")));
+    parts.push(el('p', { class: 'muted help' }, T("HydroBridge n'envoie rien : vous transmettez vous-même le fichier. Il montre où et quand le bateau a navigué ; un intervalle de temps permet d'écarter le port. Certains États limitent la collecte de sondes dans leurs eaux.")));
+    if (it && !it.available) parts.push(el('p', { class: 'muted' }, it.reason));
+    parts.push(el('div', { class: 'actions' }, btn));
+    if (csb.msg) parts.push(el('p', { class: csb.msg.ok ? 'okmsg' : 'errors', role: 'status' }, csb.msg.text));
+    card.replaceChildren(...parts);
   }
 
   // ------------------------------------------------------------------ onglet Échogramme (T14g, A-VALIDER Q46 b 1, Q52)
@@ -2335,6 +2534,8 @@
     if (!dirty) renderSettings();
     renderDevices();
     echoRender();
+    exportsRender();
+    csbRender();
   }
 
   // mode nuit (A-VALIDER Q45 a) : rouge sur noir, retenu par ce navigateur ; un appui l'ouvre ou le quitte
@@ -2351,10 +2552,15 @@
   const langSel = $('langSel');
   for (const [code, name] of LANGS) langSel.append(el('option', { value: code }, name));
   langSel.value = wantedLang(null);
-  langSel.addEventListener('change', () => { store(LANG_KEY, langSel.value); applyLang(langSel.value); });
+  langSel.addEventListener('change', () => {
+    store(LANG_KEY, langSel.value);
+    exp.msg = csb.msg = null;  // écrits dans l'ancienne langue
+    applyLang(langSel.value);
+    if (tab === 'exports') exportsOpen();  // raisons traduites par le service
+  });
   loadLang(langSel.value);
 
-  // onglet ouvert par l'adresse (#status, #echogram, #settings, #devices : favori sur la tablette)
+  // onglet ouvert par l'adresse (#status, #echogram, #exports, #settings, #devices : favori sur la tablette)
   window.addEventListener('hashchange', () => showTab(location.hash.slice(1)));
   translateStatic();
   renderAll();

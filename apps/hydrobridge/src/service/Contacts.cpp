@@ -26,9 +26,7 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
 #include <cstdlib>
-#include <ctime>
 #include <filesystem>
 
 namespace hb::service {
@@ -57,49 +55,6 @@ double Real(const Json& j) {
   return j.type() == Json::Number ? j.num() : std::numeric_limits<double>::quiet_NaN();
 }
 
-std::string IsoUtc(int64_t us) {
-  int64_t s = us / 1000000, r = us % 1000000;
-  if (r < 0) {
-    r += 1000000;
-    --s;
-  }
-  const std::time_t t = static_cast<std::time_t>(s);
-  std::tm tm{};
-#if defined(_WIN32)
-  if (gmtime_s(&tm, &t) != 0) return std::string();
-#else
-  if (!gmtime_r(&t, &tm)) return std::string();
-#endif
-  char b[64], o[80];
-  std::strftime(b, sizeof b, "%Y-%m-%dT%H:%M:%S", &tm);
-  std::snprintf(o, sizeof o, "%s.%03dZ", b, static_cast<int>(r / 1000));
-  return o;
-}
-
-// Texte d'un élément XML ; caractères de commande interdits en XML 1.0 retirés
-std::string Xml(const std::string& s) {
-  std::string o;
-  for (char c : s) {
-    if (c == '&') o += "&amp;";
-    else if (c == '<') o += "&lt;";
-    else if (c == '>') o += "&gt;";
-    else if (static_cast<unsigned char>(c) >= 0x20 || c == '\n' || c == '\t') o += c;
-  }
-  return o;
-}
-
-std::string Num(double v, const char* fmt) {
-  char b[64];
-  std::snprintf(b, sizeof b, fmt, v);
-  for (char* p = b; *p; ++p)
-    if (*p == ',') *p = '.';
-  return b;
-}
-
-const char* KindText(const std::string& k) {
-  return k == "wreck" ? Tr("épave") : k == "rock" ? Tr("roche") : k == "structure" ? Tr("structure") : Tr("autre");
-}
-
 }  // namespace
 
 bool ContactSet::simulated() const {
@@ -117,29 +72,11 @@ c2::Contact WireContact(const StoredContact& s) {
   return c;
 }
 
-std::string ContactsGpx(const ContactSet& s) {
-  std::string o = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-                  "<gpx version=\"1.1\" creator=\"HydroBridge\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n";
-  for (const auto& x : s.contacts) {
-    const c2::Contact c = WireContact(x);
-    std::string desc;
-    if (std::isfinite(c.heightM)) desc = Format(Tr("hauteur ≈ {0} m"), {Num(c.heightM, "%.1f")});
-    if (std::isfinite(c.lengthM)) desc += (desc.empty() ? "" : "\n") + Format(Tr("longueur {0} m"), {Num(c.lengthM, "%.1f")});
-    if (std::isfinite(c.widthM)) desc += (desc.empty() ? "" : "\n") + Format(Tr("largeur {0} m"), {Num(c.widthM, "%.1f")});
-    if (c.outline.size() >= 3) {  // contour (T19e, suite) : sommets « lat lon » en degrés
-      std::string v;
-      for (const auto& p : c.outline) v += (v.empty() ? "" : " ; ") + Num(p[0], "%.7f") + " " + Num(p[1], "%.7f");
-      desc += (desc.empty() ? "" : "\n") + Format(Tr("contour : {0}"), {v});
-    }
-    if (!c.note.empty()) desc += (desc.empty() ? "" : "\n") + c.note;
-    if (c.simulated) desc += (desc.empty() ? "" : "\n") + std::string("SIMULATION");
-    o += "  <wpt lat=\"" + Num(c.lat, "%.8f") + "\" lon=\"" + Num(c.lon, "%.8f") + "\">\n";
-    o += "    <time>" + IsoUtc(c.t) + "</time>\n";
-    o += "    <name>" + Xml((c.simulated ? "SIMULATION " : "") + c.label) + "</name>\n";
-    if (!desc.empty()) o += "    <desc>" + Xml(desc) + "</desc>\n";
-    o += "    <type>" + Xml(KindText(c.kind)) + "</type>\n  </wpt>\n";
-  }
-  return o + "</gpx>\n";
+std::vector<c2::ContactToExport> ExportContacts(const ContactSet& s, int64_t fromUs, int64_t toUs) {
+  std::vector<c2::ContactToExport> v;
+  for (const auto& x : s.contacts)
+    if (x.c.t >= fromUs && x.c.t <= toUs) v.push_back({WireContact(x), s.session});
+  return v;
 }
 
 bool ContactThumb(const ImageryProduct& p, double lat, double lon, std::string& png, double bbox[4], size_t& filled) {

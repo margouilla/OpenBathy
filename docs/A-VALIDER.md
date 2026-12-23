@@ -3520,3 +3520,148 @@ la loupe. Expliqué : la carte montrait la mosaïque **du direct** (navigation v
 `hds.sl2`, placé avec la position du journal (non recalée, environ 3 m d'écart) ; superposé à la mosaïque du journal, le
 contour tombe sur l'écho de l'épave. La forme change aussi : parallélogramme dans la loupe (temps × oblique),
 rectangle d'environ 21 × 5 m au cap 55–60° sur la carte, comme la vraie épave. Rien à changer.
+
+## Q71 — 2026-12-23 — T19h : exports pour la recherche, interface et contenu (§ 6.2, points 1, 3, 4 et 5)
+
+Contexte : Q56 g 1 fixe le principe (fichiers seulement, rien ne part sans un geste, CSB jamais envoyé, pas de
+Parquet). Rien n'est codé. Existent déjà : la commande `hydrobridge export` (CSV, Q28 et Q40 b), le GPX des contacts
+dans la page (Q69 f), la mosaïque GeoTIFF et la recette de chaque journal relu dans `<session>/sonar/`, mais sans
+moyen de les prendre depuis la page. Déjà décidé, non reposé : BathyView aura un export GPX de ses contacts
+**validés** (Q69 g 2).
+
+**État du format CSB de l'OHI** (vérifié le 2026-12-23) :
+- publication B-12 : l'édition **3.0.0** est la dernière dont l'adoption est confirmée (États membres, 2022) ; une
+  « 3.1.0 » est citée dans un document de travail de 2025 (CSBWG16), sans trace d'adoption trouvée ;
+- codage des fichiers : schéma du groupe de travail, niveau **3.1.0, révision 2024-04** (« GeoJSON CSB 3.1 »), indiqué
+  comme actif et recommandé par le DCDB ; le guide d'envoi du DCDB (2025) montre encore l'ancienne forme 3.0 ;
+- deux formes : un GeoJSON qui contient tout, ou un CSV `LON,LAT,DEPTH,TIME` avec ses métadonnées dans un JSON à part ;
+- obligatoires : nom de l'organisme (« Trusted Node »), **adresse électronique**, identifiant du bateau
+  `PRÉFIXE-UUID`, licence **CC0 1.0** (domaine public), logiciel et version, référence des profondeurs et des
+  positions. Le préfixe est convenu avec le DCDB, qui refuse un identifiant qu'il ne connaît pas. Nom, longueur et
+  MMSI / IMO du bateau sont facultatifs ;
+- le format n'a **aucun champ « données simulées »**.
+
+**a) Où sont les exports dans la page.**
+  1. **Nouvel onglet « Exports »** (entre « Échogramme » et « Réglages ») : choix de la session (toutes celles du
+     dossier des données, aussi sans journal sonar), intervalle de temps facultatif (« du … au … », UTC ; vide :
+     toute la session), puis une ligne par produit avec son bouton « Télécharger » : « Sondes (CSV) », « Mosaïques
+     (GeoTIFF) » (une par journal relu), « Contacts (GPX) », « Contacts (GeoJSON) », « Recettes (JSON) », « CSB de
+     l'OHI ». Un produit absent est grisé avec la raison (« aucune mosaïque : hydrobridge sonar --mosaique »).
+     L'intervalle vaut pour les sondes, les contacts et le CSB ; mosaïques et recettes sont toujours entières. Le
+     bouton GPX de l'onglet « Échogramme » reste.
+  2. Boutons ajoutés sous les bandes de l'onglet « Échogramme » : rien pour une session sans journal sonar.
+  3. Pas de page : ligne de commande seulement.
+  Recommandation : 1.
+
+**b) Où vont les fichiers.**
+  1. **Téléchargés par le navigateur** de l'appareil (tablette comprise) ; rien n'est ajouté dans le dossier de la
+     session. En ligne de commande : écrits à côté de la session ou à l'endroit donné, comme aujourd'hui.
+  2. Écrits par HydroBridge dans `<session>/exports/`, à recopier ensuite.
+  Recommandation : 1 (avec un Raspberry Pi, le fichier arrive là où est l'utilisateur).
+
+**c) Qui peut exporter depuis la page.** Une trace complète montre le port d'attache et les habitudes du bateau.
+  1. **Lecture libre** sur le réseau du bord pour tout sauf le CSB, comme les sondes, l'échogramme et le GPX
+     aujourd'hui ; **CSB et ses réglages : appareils appairés seulement** (ils contiennent une adresse électronique).
+  2. Tous les exports réservés aux appareils appairés (le GPX actuel le deviendrait aussi).
+  Recommandation : 1 (les mêmes sondes sont déjà lisibles sans appairage ; 2 n'ajouterait qu'une protection
+  apparente).
+
+**d) CSV : séparateur et décimale.**
+  1. **Inchangé : virgule et point décimal** (Q28 c), mêmes colonnes et mêmes noms, un seul format pour la commande et
+     la page. Un Excel en français l'ouvre mal d'un double-clic (à importer par « Données → À partir d'un fichier
+     texte ») ; Python, R, QGIS et BathyView le lisent directement.
+  2. Comme 1, plus un choix « Pour Excel en français » (point-virgule, virgule décimale), que l'import automatique de
+     BathyView ne reconnaîtrait pas.
+  Recommandation : 1. L'heure reste au format ISO 8601 à la microseconde (`time_utc`).
+
+**e) CSV : quelles sondes.**
+  1. **Une case « Avec les sondes rejetées »**, décochée ; les douteuses sont toujours écrites (colonne `quality`).
+     Un CSV pour les sondes de la session, et un par journal d'écran relu (`….sondes.hbj`), jamais mélangés.
+  2. Toujours toutes les sondes, rejetées comprises.
+  Recommandation : 1 (même règle que la commande).
+
+**f) Noms des fichiers** (`<session>` : nom du dossier de session ; `<journal>` : nom du journal relu).
+  1. `<session>_sondes.csv`, `<session>_<journal>_sondes.csv`, `<session>_<journal>_mosaique.tif`,
+     `<session>_contacts.gpx`, `<session>_contacts.geojson`, `<session>_recettes.json`, `<session>_csb.geojson` ;
+     avec un intervalle, `_<début>-<fin>` ajouté avant l'extension ; **`_SIMULATION` imposé** pour des données
+     simulées. Le GPX actuel (`contacts_<session>.gpx`) prend ce nom.
+  2. Mêmes noms en anglais (`_soundings`, `_mosaic`…).
+  Recommandation : 1 (comme `.sondes.hbj` et `.mosaique.tif`, déjà en français).
+
+**g) Recettes.**
+  1. **Un seul JSON par session** : chaque `.sonar.json` tel quel, et pour les sondes ce que dit l'entête du `.hbj`
+     (version, recette, capteurs, simulé), complété par les réglages gardés dans le brut quand il est là (bras de
+     levier, latences, incertitudes). Jamais de chemin de la machine ni de jeton.
+  2. Les `.sonar.json` séparés, sans rien sur les sondes du direct.
+  Recommandation : 1.
+
+**h) CSB : métadonnées et vie privée.**
+  1. **Anonyme par défaut.** Bloc « CSB de l'OHI » dans l'onglet « Exports », gardé dans `hydrobridge.json`.
+     À remplir : « Organisme (Trusted Node) », « Adresse électronique de contact », « Préfixe donné par le DCDB » ;
+     sans eux, pas de fichier, et la page dit ce qui manque. L'UUID du bateau est **tiré au hasard au premier usage**,
+     sans lien avec l'identifiant d'installation (sinon on pourrait rapprocher le fichier CSB d'un brut partagé), puis
+     toujours le même. Facultatifs, vides au départ : type et longueur du bateau, marque et modèle du sondeur, nom,
+     MMSI ou IMO, avec « Le nom et le MMSI identifient votre bateau publiquement ». Remplis par HydroBridge : logiciel
+     et version, références des profondeurs et des positions, position du sondeur, immersion, fréquence. Rien de tout
+     cela n'est écrit dans le brut.
+  2. Comme 1, mais les champs sont redemandés à chaque export et jamais gardés.
+  Recommandation : 1.
+
+**i) CSB : licence et avertissement.** La licence CC0 est imposée par l'OHI et ne se reprend pas une fois les données
+publiées.
+  1. **Case à cocher à chaque export** : « J'accepte que ces données soient versées au domaine public (CC0 1.0) si je
+     les transmets », avec dessous : « HydroBridge n'envoie rien : vous transmettez vous-même le fichier. Il montre où
+     et quand le bateau a navigué ; un intervalle de temps permet d'écarter le port. Certains États limitent la
+     collecte de sondes dans leurs eaux. »
+  2. Texte seul, sans case.
+  Recommandation : 1.
+
+**j) CSB : sondes simulées.**
+  1. **Écrites, mais marquées et inutilisables pour un envoi** : nom en `_SIMULATION`, identifiant
+     `SIMULATION-00000000-0000-0000-0000-000000000000` (inconnu du DCDB, donc refusé par lui), commentaire
+     « SIMULATED DATA - DO NOT SUBMIT ». Organisme et adresse remplacés par des valeurs d'essai.
+  2. Refusées dans la page ; possibles en ligne de commande avec `--simulation`, marquées comme en 1.
+  3. Toujours refusées (le format ne serait essayé que par des données fabriquées dans les essais).
+  Recommandation : 1 (même règle qu'en Q28 d, et l'export peut être essayé à l'œil sans bateau).
+
+**k) CSB : quelles sondes, quelle forme.**
+  1. **Sondes « valides » seulement** ; rejetées, douteuses, interpolées et à l'estime écartées, leur nombre est
+     affiché. **Attention** : les éditions et le filtre de T20 sont faits dans BathyView, et HydroBridge ne les connaît
+     pas. Une sonde rejetée dans BathyView **figure donc dans le CSB** ; la page le dit. Forme : **GeoJSON CSB 3.1**
+     (un seul fichier, métadonnées comprises).
+  2. Comme 1, plus un choix « CSV + métadonnées JSON » (deux fichiers).
+  3. Comme 2, et HydroBridge peut lire le fichier `BathyView_edits.json` choisi par l'utilisateur, pour écarter aussi
+     les sondes des zones rejetées à la main (pas celles du filtre, qui ne sont que dans la base de BathyView).
+  Recommandation : 2 (les deux formes sont acceptées par le DCDB) ; 3 plus tard, si vous transmettez vraiment des
+  données.
+
+**l) BathyView.**
+  1. **Contacts validés en GPX (Q69 g 2) et en GeoJSON** : bouton « Exporter les contacts validés… » dans la fenêtre
+     « Contacts » ; le type de fichier se choisit dans la fenêtre d'enregistrement. Même code que HydroBridge, déplacé
+     dans `libs/`. Ni sondes ni CSB depuis BathyView (sa base contient aussi des données de tiers).
+  2. GPX seulement.
+  Recommandation : 1 (le GeoJSON garde le contour comme un vrai polygone ; coût faible).
+
+**m) GeoJSON des contacts.** Un contact avec contour :
+  1. **Un seul objet par contact**, qui réunit le point et le polygone (`GeometryCollection`).
+  2. **Deux objets** de même identifiant, un `Point` et un `Polygon`, avec un champ `part` (`point` / `outline`).
+  Recommandation : 2 (QGIS sépare proprement points et polygones ; les collections y sont mal prises en charge).
+  Champs en anglais comme le CSV : `id`, `kind`, `label`, `note`, `length_m`, `width_m`, `height_m`, `time_utc`,
+  `session`, `simulated` ; nom précédé de « SIMULATION » comme dans le GPX.
+
+**n) Textes** : ceux cités ci-dessus, en français, traduits en anglais et en russe.
+  1. **Tels quels.** 2. À reprendre.
+  Recommandation : 1.
+
+Matériel : aucun. HydroSim : rien à demander pour T19h ; HS-4 (`docs/hydrobridge/taches/HS-4-second-echo.md`) reste à
+joindre à la prochaine demande.
+
+- **Recommandation d'ensemble** : a 1, b 1, c 1, d 1, e 1, f 1, g 1, h 1, i 1, j 1, k 2, l 1, m 2, n 1.
+
+**Réponse de l'auteur (2026-12-23) à Q71** : oui aux recommandations — a 1, b 1, c 1, d 1, e 1, f 1, g 1, h 1, i 1,
+j 1, k 2, l 1, m 2, n 1.
+
+Sources : [B-12 éd. 3.0.0](https://iho.int/uploads/user/pubs/bathy/B_12_CSB-Guidance_Document-Edition_3.0.0_Final.pdf),
+[schémas CSB](https://csbtools.ccom.unh.edu/assets/schemas/schema_index.html),
+[csbschema](https://github.com/CCOMJHC/csbschema),
+[guide d'envoi du DCDB](https://www.ncei.noaa.gov/sites/default/files/2025-07/Guidance%20for%20Submitting%20CSB%20Data%20to%20the%20IHODCDB_v2.0%20%283%29.pdf).

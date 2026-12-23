@@ -12,6 +12,7 @@ version.
 | MCAP C++ (Foxglove) | 2.2.0 | MIT | `mcap-cpp-2.2.0/` | `apps/hydrobridge` |
 | SQLite | 3.38.2 | domaine public | `sqlite-3.38.2/` | `plugins/bathyview` |
 | CivetWeb | 1.16 | MIT | `civetweb-1.16/` | `libs/net` (HydroBridge, BathyView) |
+| csbschema (CCOM/JHC) | 1.1.2 | MIT | `csbschema-1.1.2/` | essais seulement (`tools/check_data_exports.py`) |
 
 miniz et SDK LZMA : compilés en cibles à part (`bathycore_deps_miniz`, `bathycore_deps_lzma`) : avertissements
 du code tiers seuls désactivés, **aucun symbole visible** (`-fvisibility=hidden`), pas de noms compatibles zlib
@@ -156,3 +157,17 @@ b53b62ed122e559b8f679e3cb787a0b0035fe87a58f909da0e44931678f4e85f  miniz-3.1.2/mi
 ```
 
 Contrôle (PowerShell) : `Get-ChildItem deps -Recurse -File | Get-FileHash -Algorithm SHA256 | Format-Table Hash, Path` (ou `python tools/check_deps.py`)
+
+## Schémas CSB de l'OHI (csbschema 1.1.2) — `csbschema-1.1.2/`
+
+- Licence : **MIT** (`LICENSE.txt`), CCOM/JHC, université du New Hampshire.
+- Origine : <https://github.com/CCOMJHC/csbschema>, publication 1.1.2, dossier `csbschema/data` (schémas) ; téléchargés le
+  2026-12-23 de la branche `main`.
+- Fichiers repris **sans modification** : schémas JSON 3.1.0, révision 2024-04, du GeoJSON et des métadonnées du CSV.
+- Emploi : relecture des exports CSB par `tools/check_data_exports.py` (essais) ; rien n'en est compilé ni livré.
+
+```
+0ff7303eb74d98b7679c03cef3c6e04e7d87b92c3fe5071a1f33bc437dba02ba  csbschema-1.1.2/CSB-schema-3_1_0-2024-04.json
+4fd7834936c9f6bbc1b58410fdadd471d334c6eda1632352ef73e093965408d3  csbschema-1.1.2/LICENSE.txt
+283ec742f4370b86b6cb60bef8cf84c3bdcdab927b6611992dd646bdc3b68370  csbschema-1.1.2/XYZ-CSB-schema-3_1_0-2024-04.json
+```

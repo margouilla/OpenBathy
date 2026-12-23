@@ -34,12 +34,13 @@ class ContactDialog : public wxDialog {
  private:
   void RefreshCard();
   std::string Selected() const;
+  void ExportAccepted();  // contacts validés en GPX ou GeoJSON (T19h, A-VALIDER Q71 l)
 
   BathyView_pi* m_pi;
   wxListCtrl* m_list = nullptr;
   wxStaticBitmap* m_thumb = nullptr;
   wxStaticText *m_noThumb = nullptr, *m_text = nullptr, *m_status = nullptr;
-  wxButton *m_accept = nullptr, *m_reject = nullptr, *m_reset = nullptr, *m_center = nullptr, *m_drop = nullptr;
+  wxButton *m_accept = nullptr, *m_reject = nullptr, *m_reset = nullptr, *m_center = nullptr, *m_drop = nullptr, *m_export = nullptr;
   std::vector<std::string> m_uuids;  // lignes de la liste
   bool m_filling = false;
 };

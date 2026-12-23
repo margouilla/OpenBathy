@@ -159,4 +159,14 @@ int64_t Tell64(std::FILE* f) {
 #endif
 }
 
+std::string SimulationName(const std::string& path) {
+  static const std::string kSim = "_SIMULATION";
+  const std::filesystem::path p = U8Path(path);
+  const std::string stem = p.stem().u8string();
+  if (stem.size() >= kSim.size() && stem.compare(stem.size() - kSim.size(), kSim.size(), kSim) == 0) return path;
+  std::filesystem::path q = p;
+  q.replace_filename(U8Path(stem + kSim + p.extension().u8string()));
+  return q.u8string();
+}
+
 }  // namespace bathycore::util

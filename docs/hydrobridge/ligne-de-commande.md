@@ -195,6 +195,8 @@ hydrobridge export <dossier de session> --rejetees              # garde aussi le
 - **Session simulée** : le nom du fichier finit toujours par `_SIMULATION` (`sortie1_SIMULATION.csv`), colonne
   `simulated` = 1 : la marque reste visible une fois le fichier importé.
 - Un fichier existant n'est remplacé qu'avec `--remplacer`.
+- `--debut 2026-12-23T14:05 --fin 2026-12-23T15:00` : intervalle UTC, l'une des bornes ou les deux (`--fin` sans
+  secondes : toute la minute) ; l'intervalle est ajouté au nom du fichier.
 
 | Colonne | Contenu |
 |---|---|
@@ -214,6 +216,42 @@ hydrobridge export <dossier de session> --rejetees              # garde aussi le
 séparateur virgule, point décimal, **X = colonne 3**, **Y = colonne 2**, **Z = colonne 4**, **date = colonne 1** ;
 *Valeurs Z* : profondeurs positives vers le bas ; *Référence verticale* : surface (sans marée) tant que les sondes ne
 sont pas réduites.
+
+### `export --produit` — exports pour la recherche (T19h, A-VALIDER Q71)
+
+```powershell
+hydrobridge export <dossier de session> --produit contacts-geojson              # écrit dans le dossier de la session
+hydrobridge export <dossier de session> --produit recettes --sortie D:\levés\exports
+hydrobridge export <dossier de session> --produit csb --cc0 --debut 2026-12-23T14:05
+```
+
+Mêmes fichiers que l'onglet « Exports » de la page. **HydroBridge n'envoie rien** : il écrit des fichiers.
+
+| Produit | Fichier | Intervalle |
+|---|---|---|
+| `sondes` (par défaut) | CSV ci-dessus, à côté du journal ou à `--sortie <fichier.csv>` | oui |
+| `sondes-journaux` | `<session>_<journal>_sondes.csv` : un par journal d'écran relu avec `--sondes` | oui |
+| `mosaiques` | `<session>_<journal>_mosaique.tif` : un GeoTIFF par journal relu avec `--mosaique` | non |
+| `contacts-gpx` | `<session>_contacts.gpx` : un point par contact, dimensions et contour dans la description | oui |
+| `contacts-geojson` | `<session>_contacts.geojson` (RFC 7946) : par contact un `Point` et, s'il a un contour, un `Polygon` de même `id` (`part` = `point` / `outline`) ; `kind`, `label`, `note`, `length_m`, `width_m`, `height_m`, `time_utc`, `session`, `simulated` | oui |
+| `recettes` | `<session>_recettes.json` (`hydrobridge-recipes/1`) : recette et capteurs de chaque journal de sondes, réglages de l'enregistrement, recettes des journaux sonar ; ni chemin de la machine, ni jeton, ni adresse de connexion | non |
+| `csb` | `<session>_csb.geojson`, ou avec `--csv` `<session>_csb.csv` et `<session>_csb.json` | oui |
+
+- Pour tous les produits sauf `sondes`, `--sortie` est un **dossier**.
+- Session simulée : `_SIMULATION` au bout de chaque nom, et la marque dans chaque fichier (la mosaïque GeoTIFF ne la
+  porte que dans son nom).
+- Contour qui se croise (tracé à main levée) : mêmes sommets, parcours remis dans un ordre sans croisement, pour un
+  polygone valide dans un SIG. Le GPX garde le tracé d'origine.
+- **CSB de l'OHI** (schéma 3.1.0, révision 2024-04) : sondes `valid` et non à l'estime seulement, sous la surface de
+  l'eau ; les autres sont comptées et affichées. Les sondes rejetées dans BathyView y figurent quand même. `--cc0`
+  obligatoire : vous acceptez que ces données soient versées au domaine public (CC0 1.0) si vous les transmettez.
+  Organisme, adresse de contact et préfixe : bloc « CSB de l'OHI » de la page, gardés dans `hydrobridge.json`
+  (section `csb`, `--config` s'il est ailleurs), jamais dans le brut. Identifiant du bateau : tiré au hasard une fois,
+  gardé dans `csb-vessel.json` à côté de la configuration. Session simulée : valeurs d'essai, « SIMULATED DATA - DO NOT
+  SUBMIT », ni nom ni MMSI. Le fichier montre où et quand le bateau a navigué : `--debut` et `--fin` permettent
+  d'écarter le port.
+
+Relecture sans HydroBridge : `python tools\check_data_exports.py <dossier>`.
 
 ## `sonar` — recaler l'heure d'un journal d'écran (T14c), mosaïque du sonar latéral (T14d), sondes (T14f)
 

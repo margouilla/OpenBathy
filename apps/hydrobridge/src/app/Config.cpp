@@ -152,13 +152,31 @@ AppConfig DefaultConfig(const std::string& dataDir, const std::string& language)
 namespace {
 
 // Lecture sans les vérifications d'ensemble (CheckConfig)
+// Section « csb » (T19h) : une clé absente garde sa valeur
+void ReadCsbFields(const Json& j, CsbSettings& s, std::vector<std::string>& errors) {
+  Reader x(j, "csb", errors);
+  if (!x.object()) return;
+  x.only({"organization", "email", "prefix", "vessel_type", "vessel_length_m", "sounder_make", "sounder_model",
+          "vessel_name", "vessel_id"});
+  x.str("organization", s.organization);
+  x.str("email", s.email);
+  x.str("prefix", s.prefix);
+  x.str("vessel_type", s.vesselType);
+  x.integer("vessel_length_m", s.vesselLengthM, 0, 500);
+  x.str("sounder_make", s.sounderMake);
+  x.str("sounder_model", s.sounderModel);
+  x.str("vessel_name", s.vesselName);
+  x.str("vessel_id", s.vesselId);
+  NormalizeCsb(s);
+}
+
 bool ReadConfig(const Json& j, const AppConfig& base, AppConfig& out, std::vector<std::string>& errors) {
   const size_t before = errors.size();
   AppConfig c = base;
   Reader r(j, "", errors);
   if (!r.object()) return false;
   r.only({"format", "language", "data_dir", "record_at_start", "simulation", "network", "connections", "sounders",
-          "displays", "attitude", "gnss", "tvu", "forward", "raw", "live"});
+          "displays", "attitude", "gnss", "tvu", "forward", "raw", "live", "csb"});
   if (r.has("format")) {  // obligatoire dans le fichier (ParseConfig), facultatif dans set_config
     std::string format;
     r.str("format", format);
@@ -407,6 +425,7 @@ bool ReadConfig(const Json& j, const AppConfig& base, AppConfig& out, std::vecto
     if (s.tvu.b < 0) s.tvu.b = c.tvu.b;
     if (s.tvu.draftM < 0) s.tvu.draftM = c.tvu.draftM;
   }
+  if (r.has("csb")) ReadCsbFields(r.at("csb"), c.csb, errors);  // T19h (A-VALIDER Q71 h)
   if (r.has("forward")) {
     Reader f(r.at("forward"), "forward", errors);
     if (f.object()) {
@@ -539,6 +558,7 @@ bool CheckConfig(const AppConfig& c, std::vector<std::string>& errors) {
   const size_t before = errors.size();
   if (c.language != "fr" && c.language != "en" && c.language != "ru")
     errors.push_back(Format(Tr("language : « fr », « en » ou « ru » attendu (trouvé : « {0} »)"), {c.language}));
+  CheckCsb(c.csb, errors);
   if (c.dataDir.empty()) errors.push_back(Tr("data_dir : dossier des données manquant"));
   if (c.netPort < 0 || c.netPort > 65535)
     errors.push_back(Format(Tr("network.port : {0} hors limites (1 à 65535)"), {std::to_string(c.netPort)}));
@@ -607,7 +627,25 @@ bool CheckConfig(const AppConfig& c, std::vector<std::string>& errors) {
   return errors.size() == before;
 }
 
-std::string ConfigToJson(const AppConfig& c, bool pretty, bool withDataDir, bool withLanguage, bool withToken) {
+bool ReadCsb(const Json& j, CsbSettings& s, std::vector<std::string>& errors) {
+  const size_t before = errors.size();
+  CsbSettings x = s;
+  ReadCsbFields(j, x, errors);
+  if (errors.size() == before) CheckCsb(x, errors);
+  if (errors.size() != before) return false;
+  s = x;
+  return true;
+}
+
+void WriteCsb(JsonWriter& w, const CsbSettings& s) {
+  w.beginObject().key("organization").value(s.organization).key("email").value(s.email).key("prefix").value(s.prefix);
+  w.key("vessel_type").value(s.vesselType).key("vessel_length_m").value(s.vesselLengthM);
+  w.key("sounder_make").value(s.sounderMake).key("sounder_model").value(s.sounderModel);
+  w.key("vessel_name").value(s.vesselName).key("vessel_id").value(s.vesselId).endObject();
+}
+
+std::string ConfigToJson(const AppConfig& c, bool pretty, bool withDataDir, bool withLanguage, bool withToken,
+                         bool withCsb) {
   JsonWriter w;
   w.beginObject().key("format").value(kConfigFormat);
   if (withLanguage) w.key("language").value(c.language);
@@ -686,6 +724,10 @@ std::string ConfigToJson(const AppConfig& c, bool pretty, bool withDataDir, bool
   w.key("raw").beginObject().key("file_minutes").value(c.fileMinutes).key("file_mb").value(c.fileMb);
   w.key("chunk_s").value(c.chunkS).key("clock_s").value(c.clockS).endObject();
   w.key("live").beginObject().key("batch_s").value(c.batchS).endObject();
+  if (withCsb) {
+    w.key("csb");
+    WriteCsb(w, c.csb);
+  }
   w.endObject();
   return pretty ? PrettyJson(w.str()) : w.str();
 }

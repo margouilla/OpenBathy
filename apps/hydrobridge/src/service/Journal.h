@@ -1,4 +1,4 @@
-// OpenBathy - HydroBridge : journaux de sondes .hbj vus par la ligne de commande (inspection, export CSV)
+// OpenBathy - HydroBridge : journaux de sondes .hbj relus (inspection, export CSV)
 // Copyright (C) 2026 Marcaurelio Franzetti <marcaurelio.franzetti@gmail.com>
 //
 // This program is free software; you can redistribute it and/or modify
@@ -13,7 +13,7 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// Consigne T06, A-VALIDER Q28 c et d. Une session peut avoir plusieurs journaux (`<nom>.hbj`, `<nom>_2.hbj`… : un
+// Consigne T06, A-VALIDER Q28 c et d ; ligne de commande et page (T19h, Q71 d, e). Une session peut avoir plusieurs journaux (`<nom>.hbj`, `<nom>_2.hbj`… : un
 // flux apparu en cours de session ouvre le fichier suivant, contrat C2 § 6.5) : un `.hbj` donné entraîne ses
 // suivants. CSV : séparateur virgule, point décimal, une ligne d'entête (noms anglais), champ vide = inconnu, sondes
 // triées par temps (puis par flux) ; rejetées écartées sauf demande ; une session simulée a toujours un nom de
@@ -23,11 +23,12 @@
 #include "bathycore/model/Hbj.h"
 
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <string>
 #include <vector>
 
-namespace hb::cli {
+namespace hb::service {
 
 // Heure UTC : « 2026-11-30T18:28:31.250000Z » (CSV) et « 2026-11-30 18:28:31 UTC » (affichage)
 std::string IsoUtcUs(int64_t us);
@@ -51,20 +52,30 @@ bool OpenJournal(const std::string& path, JournalFile& out, std::string& err);
 bool ReadSoundings(const std::vector<std::string>& files, std::vector<bathycore::model::Sounding>& out,
                    std::vector<JournalFile>& headers, std::string& err);
 
-// Nom imposé à l'export d'une session simulée : « x.csv » → « x_SIMULATION.csv » (déjà en _SIMULATION : inchangé)
-std::string SimulationName(const std::string& path);
+// Référence des profondeurs écrite dans les exports : « surface », sinon le zéro de l'entête
+std::string DepthReference(const JournalFile& j);
+// Vrai si un journal ou une sonde est simulé
+bool AnySimulated(const std::vector<JournalFile>& headers, const std::vector<bathycore::model::Sounding>& all);
 
+// Choix des sondes : intervalle (µs UTC, bornes comprises), rejetées gardées ou non
+struct CsvOptions {
+  bool includeRejected = false;
+  int64_t fromUs = std::numeric_limits<int64_t>::min(), toUs = std::numeric_limits<int64_t>::max();
+};
 struct CsvResult {
   std::string path;  // fichier écrit (nom imposé compris)
   uint64_t written = 0, rejectedLeft = 0;
   bool simulated = false;
 };
+// Texte du CSV de sondes lues par ReadSoundings ; `result` : comptes et marque « simulé » (sans nom de fichier)
+std::string CsvText(const std::vector<bathycore::model::Sounding>& all, const std::vector<JournalFile>& headers,
+                    const CsvOptions& o, CsvResult& result);
 // Écrit le CSV de `files` ; `output` vide : à côté du premier journal (« <nom>.csv »). Fichier existant refusé sauf
 // `replace`. Écriture d'un coup (fichier temporaire puis remplacement).
-bool ExportCsv(const std::vector<std::string>& files, const std::string& output, bool includeRejected, bool replace,
+bool ExportCsv(const std::vector<std::string>& files, const std::string& output, const CsvOptions& o, bool replace,
                CsvResult& result, std::string& err);
 // Une ligne de CSV (sans fin de ligne) ; `datum` : référence des profondeurs (vide : « surface »)
 std::string CsvHeader();
 std::string CsvLine(const bathycore::model::Sounding& s, const std::string& datum, bool headerSimulated);
 
-}  // namespace hb::cli
+}  // namespace hb::service

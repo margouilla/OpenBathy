@@ -6,6 +6,7 @@
 
 Toute chaîne passée à Tr("…") ou à Msg("…") (io/Message.h : texte traduit à l'affichage) dans apps/hydrobridge/src
 et libs/sonar (journaux sonar et recalage, affichés par la commande sonar, T14c), libs/geo (GeoTIFF de la mosaïque, T14d),
+libs/c2 (contacts exportés, T19h),
 tout motif de perte de source (constantes de
 `namespace reason` de io/Transport.h, kSilence de io/Connection.cpp, affichés traduits) et tout texte de la page web
 (apps/hydrobridge/web : T('…') ou T('…', 'contexte') du JavaScript, data-t="…" [data-c="contexte"] du HTML ; clé
@@ -41,7 +42,7 @@ def main():
     src = root / 'apps' / 'hydrobridge' / 'src'
     used = {}
     files = sorted(src.rglob('*'))
-    for lib in ('sonar', 'geo'):
+    for lib in ('sonar', 'geo', 'c2'):
         files += sorted((root / 'libs' / lib).rglob('*'))
     for p in files:
         if p.suffix not in ('.cpp', '.h'):

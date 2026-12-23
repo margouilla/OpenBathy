@@ -19,7 +19,11 @@
 #include <algorithm>
 #include <cmath>
 
+#include <bathycore/c2/ContactExport.h>
+#include <bathycore/util/FileOpen.h>
 #include <bathycore/util/Png.h>
+
+#include <wx/filedlg.h>
 
 #include "BathyView_pi.h"
 #include "core/WaterLevel.h"
@@ -76,6 +80,10 @@ ContactDialog::ContactDialog(wxWindow* parent, BathyView_pi* pi)
   m_text = new wxStaticText(this, wxID_ANY, "", wxDefaultPosition, wxSize(FromDIP(400), side));
   card->Add(m_text, 1, wxEXPAND);
   col->Add(card, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
+
+  m_export = new wxButton(this, wxID_ANY, U8("Exporter les contacts validés…"));
+  col->Add(m_export, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
+  m_export->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { ExportAccepted(); });
 
   auto* br = new wxBoxSizer(wxHORIZONTAL);
   m_accept = new wxButton(this, wxID_ANY, U8("Valider"));
@@ -149,6 +157,10 @@ void ContactDialog::RefreshAll() {
     }
   }
   m_filling = false;
+  bool accepted = false;
+  for (const pd::DbContact& c : m_pi->Contacts())
+    accepted = accepted || m_pi->ContactChoicesRef().state(c.uuid) == pd::ContactState::Accepted;
+  m_export->Enable(accepted);
   wxString t;
   if (!m_pi->ContactsError().empty()) t = W8(m_pi->ContactsError().c_str());
   else if (s.dbFolder.empty()) t = U8("Choisir un dossier de base (onglet Données) pour ranger et valider les contacts.");
@@ -159,6 +171,59 @@ void ContactDialog::RefreshAll() {
   m_status->SetLabel(t);
   m_status->Wrap(std::max(FromDIP(400), GetClientSize().x - 16));
   RefreshCard();
+}
+
+// Même code que HydroBridge (libs/c2) ; `_SIMULATION` imposé au nom si un contact est simulé
+void ContactDialog::ExportAccepted() {
+  namespace c2 = bathycore::c2;
+  std::vector<c2::ContactToExport> v;
+  bool sim = false;
+  for (const pd::DbContact& d : m_pi->Contacts()) {
+    if (m_pi->ContactChoicesRef().state(d.uuid) != pd::ContactState::Accepted) continue;
+    c2::Contact c;
+    c.id = d.uuid;
+    c.t = d.t;
+    c.lat = d.lat;
+    c.lon = d.lon;
+    c.kind = d.kind;
+    c.label = d.name;
+    c.note = d.note;
+    c.lengthM = d.lengthM;
+    c.widthM = d.widthM;
+    c.heightM = d.heightM;
+    c.simulated = d.simulated;
+    c.outline = d.outline;
+    sim = sim || d.simulated;
+    v.push_back({c, d.session});
+  }
+  if (v.empty()) {
+    wxMessageBox(U8("Aucun contact validé."), "BathyView", wxOK | wxICON_INFORMATION, this);
+    return;
+  }
+  wxFileDialog fd(this, U8("Exporter les contacts validés…"), "", sim ? "contacts_SIMULATION" : "contacts",
+                  U8("GPX (*.gpx)|*.gpx|GeoJSON (*.geojson)|*.geojson"), wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
+  if (fd.ShowModal() != wxID_OK) return;
+  const std::string asked = fd.GetPath().ToUTF8().data();
+  const auto has = [&asked](const std::string& e) {
+    return asked.size() > e.size() && wxString::FromUTF8(asked.substr(asked.size() - e.size()).c_str()).Lower() == e;
+  };
+  const bool json = has(".geojson") || (!has(".gpx") && fd.GetFilterIndex() == 1);  // extension écrite, sinon le type choisi
+  std::string path = asked;
+  if (!has(".geojson") && !has(".gpx")) path += json ? ".geojson" : ".gpx";
+  if (sim) path = bathycore::util::SimulationName(path);
+  const wxString shown = W8(path.c_str());
+  if (path != asked && bathycore::util::FileSize(path) >= 0 &&  // autre nom que celui confirmé dans la fenêtre
+      wxMessageBox(wxString::Format(U8("Le fichier existe déjà : %s\nLe remplacer ?"), shown), "BathyView",
+                   wxYES_NO | wxICON_QUESTION, this) != wxYES)
+    return;
+  std::string err;
+  if (!bathycore::util::WriteFileReplace(path, json ? c2::ContactsGeoJson(v, "BathyView") : c2::ContactsGpx(v, "BathyView"),
+                                         err)) {
+    wxMessageBox(wxString::Format(U8("Écriture impossible : %s"), W8(err.c_str())), "BathyView", wxOK | wxICON_ERROR, this);
+    return;
+  }
+  wxMessageBox(wxString::Format(U8("%d contact(s) validé(s) écrit(s) dans %s"), (int)v.size(), shown), "BathyView",
+               wxOK | wxICON_INFORMATION, this);
 }
 
 void ContactDialog::RefreshCard() {

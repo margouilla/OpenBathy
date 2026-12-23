@@ -15,6 +15,8 @@
 
 #include "app/App.h"
 
+#include "app/Csb.h"
+#include "app/Exports.h"
 #include "app/Lang.h"
 #include "app/Platform.h"
 #include "app/WebFiles.h"
@@ -39,6 +41,7 @@
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
+#include <cstdlib>
 #include <ctime>
 #include <deque>
 #include <filesystem>
@@ -137,6 +140,7 @@ std::string RecordingKey(AppConfig c) {
   c.recordAtStart = false;
   c.netAddress.clear();
   c.netPort = 0;
+  c.csb = CsbSettings();
   c.displays.clear();  // écrans (T14g) : relecture des journaux seulement, pas la recette « direct »
   return ConfigToJson(c, false);
 }
@@ -1111,7 +1115,8 @@ struct App::Impl {
       svc.sendTo(c, configText(authorized(c, peer), req));
       return;
     }
-    if (echoCommand(c, type, j, req) || contactCommand(c, peer, type, j, req)) return;
+    if (echoCommand(c, type, j, req) || contactCommand(c, peer, type, j, req) || exportCommand(c, peer, type, j, req))
+      return;
     if (type == "whoami") {
       const bool ok = authorized(c, peer);
       const bool local = ok && o.localTrusted && (peer.ip == "127.0.0.1" || peer.ip == "::1");
@@ -1281,7 +1286,7 @@ struct App::Impl {
       return;
     }
     std::string err;
-    if (!util::WriteFileReplace(configPath, ConfigToJson(next, true, true, true, true), err)) {
+    if (!util::WriteFileReplace(configPath, ConfigToJson(next, true, true, true, true, true), err)) {
       sendError(c, "failed", Format(Tr("écriture impossible de {0} : {1}"), {configPath, err}), req);
       return;
     }
@@ -1481,7 +1486,7 @@ struct App::Impl {
       err = io::Msg("connexion changée pendant la demande : redemander l'accès");
       return false;
     }
-    if (!util::WriteFileReplace(configPath, ConfigToJson(next, true, true, true, true), err)) {
+    if (!util::WriteFileReplace(configPath, ConfigToJson(next, true, true, true, true, true), err)) {
       err = io::Msg("écriture impossible de {0} : {1}", {configPath, err});
       return false;
     }
@@ -1563,6 +1568,223 @@ struct App::Impl {
         });
   }
 
+  // ---------------------------------------------------------------- exports (T19h, A-VALIDER Q71)
+  // Fichiers CSB préparés pour un appareil appairé : une requête HTTP ne dit pas qui la fait, le ticket (tiré au
+  // hasard, valable deux minutes) si. Au plus quatre à la fois.
+  struct CsbTicket {
+    std::vector<ExportFile> files;
+    int64_t untilNs = 0;
+  };
+  std::mutex ticketM;
+  std::map<std::string, CsbTicket> tickets;
+
+  void dropTickets(size_t keep) {  // ticketM tenu
+    const int64_t now = MonoNs();
+    for (auto it = tickets.begin(); it != tickets.end();) it = now > it->second.untilNs ? tickets.erase(it) : std::next(it);
+    while (tickets.size() > keep)
+      tickets.erase(std::min_element(tickets.begin(), tickets.end(), [](const auto& a, const auto& b) {
+        return a.second.untilNs < b.second.untilNs;
+      }));
+  }
+
+  std::map<std::string, std::string> exportSessions() {
+    std::string data, cur;
+    {
+      std::lock_guard<std::mutex> lk(cfgM);
+      data = cfg.dataDir;
+      cur = sessionDir;
+    }
+    return ExportSessions(data, cur);
+  }
+
+  bool exportCommand(uint64_t c, const bathycore::net::WsPeer& peer, const std::string& type, const Json& j,
+                     int64_t req) {
+    const bool list = type == "export_list";
+    if (!list && type != "csb_settings" && type != "csb_save" && type != "csb_export") return false;
+    if (!list && !authorized(c, peer)) {
+      sendError(c, "refused", Tr("commande refusée : appareil non appairé (code d'appairage demandé)"), req);
+      return true;
+    }
+    JsonWriter w;
+    begin(w, type.c_str(), req);
+    if (type == "csb_settings" || type == "csb_save") {
+      if (type == "csb_save") {
+        std::string err;
+        std::vector<std::string> errors;
+        if (!saveCsb(j["csb"], errors, err)) {
+          sendError(c, errors.empty() ? "failed" : "invalid", errors.empty() ? err : std::string(Tr("réglages refusés")),
+                    req, errors);
+          return true;
+        }
+      }
+      CsbSettings s;
+      {
+        std::lock_guard<std::mutex> lk(cfgM);
+        s = cfg.csb;
+      }
+      w.key("csb");
+      WriteCsb(w, s);
+      w.key("missing").beginArray();
+      for (const auto& m : MissingCsb(s)) w.value(m);
+      w.endArray().endObject();
+      svc.sendTo(c, w.str());
+      return true;
+    }
+    const std::map<std::string, std::string> all = exportSessions();
+    std::string session = j["session"].str();
+    if (list) {  // session inconnue ou vide : celle du service, sinon la plus récente (noms datés)
+      if (!all.count(session)) {
+        std::lock_guard<std::mutex> lk(cfgM);
+        session = sessionDir.empty() ? std::string() : util::U8Path(sessionDir).filename().u8string();
+      }
+      if (!all.count(session)) session = all.empty() ? std::string() : all.rbegin()->first;
+      w.key("sessions").beginArray();
+      for (auto it = all.rbegin(); it != all.rend(); ++it) w.value(it->first);
+      w.endArray().key("session").value(session).key("items").beginArray();
+      bool sim = false;
+      if (!session.empty())
+        for (const ExportItem& x : ListExports(all.at(session), sim)) {
+          w.beginObject().key("product").value(x.product).key("log").value(x.log);
+          w.key("available").value(x.reason.empty()).key("reason").value(x.reason).endObject();
+        }
+      w.endArray().key("simulated").value(sim).endObject();
+      svc.sendTo(c, w.str());
+      return true;
+    }
+    // csb_export
+    ExportRange range;
+    const auto bound = [](const Json& x, int64_t& v) {
+      if (x.type() == Json::Number) v = static_cast<int64_t>(x.integer());
+      return x.isNull() || x.type() == Json::Number;
+    };
+    const std::string form = j["form"].str();
+    const auto it = all.find(session);
+    std::string err;
+    if (it == all.end()) err = Format(Tr("session inconnue : {0}"), {session});
+    else if (!bound(j["from_us"], range.fromUs) || !bound(j["to_us"], range.toUs) || range.fromUs > range.toUs)
+      err = Tr("intervalle invalide");
+    else if (form != "geojson" && form != "csv") err = Tr("demande d'export invalide");
+    else if (!j["accept_cc0"].boolean()) err = Tr("CSB : licence CC0 1.0 non acceptée");
+    if (!err.empty()) {
+      sendError(c, "invalid", err, req);
+      return true;
+    }
+    CsbSettings s;
+    {
+      std::lock_guard<std::mutex> lk(cfgM);
+      s = cfg.csb;
+    }
+    CsbTicket t;
+    CsbCounts n;
+    if (!BuildCsb(it->second, range, form == "csv", s, configDir, o.hbVersion, t.files, n, err)) {
+      sendError(c, "failed", err, req);
+      return true;
+    }
+    const std::string id = util::Uuid::Random().str();
+    w.key("simulated").value(n.simulated).key("written").value(n.written).key("rejected").value(n.rejected);
+    w.key("doubtful").value(n.doubtful).key("interpolated").value(n.interpolated);
+    w.key("dead_reckoning").value(n.deadReckoning).key("files").beginArray();
+    for (size_t k = 0; k < t.files.size(); ++k)
+      w.beginObject().key("name").value(t.files[k].name).key("url").value("export/csb?ticket=" + id + "&file=" +
+                                                                         std::to_string(k)).endObject();
+    w.endArray().endObject();
+    {
+      std::lock_guard<std::mutex> lk(ticketM);
+      dropTickets(3);
+      t.untilNs = MonoNs() + 120LL * 1000000000LL;
+      tickets[id] = std::move(t);
+    }
+    svc.sendTo(c, w.str());
+    return true;
+  }
+
+  // Section « csb » seule : ni les autres réglages, ni la session en cours
+  bool saveCsb(const Json& jc, std::vector<std::string>& errors, std::string& err) {
+    std::lock_guard<std::mutex> cmd(cmdM);
+    AppConfig next;
+    {
+      std::lock_guard<std::mutex> lk(cfgM);
+      next = cfg;
+    }
+    if (!ReadCsb(jc, next.csb, errors)) return false;
+    std::string e;
+    if (!util::WriteFileReplace(configPath, ConfigToJson(next, true, true, true, true, true), e)) {
+      err = Format(Tr("écriture impossible de {0} : {1}"), {configPath, e});
+      return false;
+    }
+    {
+      std::lock_guard<std::mutex> lk(cfgM);
+      cfg.csb = next.csb;
+    }
+    log("info", [&] { return std::string(Tr("réglages enregistrés")); });
+    return true;
+  }
+
+  // Fichier à enregistrer : nom réduit à des caractères sûrs, et nom exact en UTF-8 (RFC 6266)
+  static void attach(bathycore::net::HttpResponse& rs, ExportFile& f) {
+    std::string safe, enc;
+    for (char ch : f.name) {
+      const unsigned char u = static_cast<unsigned char>(ch);
+      const bool ok = u < 0x80 && (std::isalnum(u) || ch == '-' || ch == '_' || ch == '.');
+      safe += ok ? ch : '_';
+      char b[8];
+      std::snprintf(b, sizeof b, "%%%02X", u);
+      enc += ok ? std::string(1, ch) : std::string(b);
+    }
+    rs.status = 200;
+    rs.contentType = f.contentType;
+    rs.body.swap(f.body);
+    rs.headers.push_back({"Content-Disposition", "attachment; filename=\"" + safe + "\"; filename*=UTF-8''" + enc});
+    rs.headers.push_back({"Cache-Control", "no-store"});
+    rs.headers.push_back({"X-Content-Type-Options", "nosniff"});
+  }
+
+  // GET /export (lecture libre, Q71 c), /contacts.gpx (onglet Échogramme) et /export/csb (ticket)
+  void httpExport(const bathycore::net::HttpRequest& rq, bathycore::net::HttpResponse& rs) {
+    const auto q = [&rq](const char* k) { return service::QueryValue(rq.query, k); };
+    Language l = ServiceLanguage();
+    ParseLanguage(q("lang"), l);
+    ScopedLanguage sl(l);
+    const auto fail = [&rs](int status, const std::string& text) {
+      rs.status = status;
+      rs.contentType = "text/plain; charset=utf-8";
+      rs.body = io::Render(text);
+    };
+    if (rq.path == "/export/csb") {
+      std::lock_guard<std::mutex> lk(ticketM);
+      dropTickets(4);
+      const auto it = tickets.find(q("ticket"));
+      const std::string k = q("file");
+      if (it == tickets.end() || k.size() != 1 || k[0] < '0' || static_cast<size_t>(k[0] - '0') >= it->second.files.size())
+        return fail(404, Tr("téléchargement expiré : recommencez l'export"));
+      ExportFile f = it->second.files[static_cast<size_t>(k[0] - '0')];
+      return attach(rs, f);
+    }
+    const std::map<std::string, std::string> all = exportSessions();
+    const auto it = all.find(q("session"));
+    if (it == all.end()) return fail(404, Format(Tr("session inconnue : {0}"), {q("session")}));
+    ExportRequest e;
+    e.sessionDir = it->second;
+    e.product = rq.path == "/contacts.gpx" ? "contacts_gpx" : q("product");
+    e.log = q("log");
+    e.includeRejected = q("rejected") == "1";
+    e.hbVersion = o.hbVersion;
+    const auto bound = [](const std::string& t, int64_t& v) {
+      if (t.empty()) return true;
+      char* end = nullptr;
+      v = std::strtoll(t.c_str(), &end, 10);
+      return *end == 0;
+    };
+    if (!bound(q("from"), e.range.fromUs) || !bound(q("to"), e.range.toUs) || e.range.fromUs > e.range.toUs)
+      return fail(400, Tr("intervalle invalide"));
+    ExportFile f;
+    ExportCounts n;
+    std::string err;
+    if (!BuildExport(e, f, n, err)) return fail(404, err);
+    attach(rs, f);
+    rs.headers.push_back({"X-Export-Count", std::to_string(n.written) + " " + std::to_string(n.rejectedLeft)});
+  }
+
   // ---------------------------------------------------------------- page web (T05b)
   void http(const bathycore::net::HttpRequest& rq, bathycore::net::HttpResponse& rs) {
     if (rq.method != "GET" && rq.method != "HEAD") {
@@ -1604,31 +1826,22 @@ struct App::Impl {
       }
       return;
     }
-    if (rq.path == "/contacts.gpx" || rq.path == "/contact.png") {  // contacts d'une session (T19e) : lecture libre
+    if (rq.path == "/export" || rq.path == "/export/csb" || rq.path == "/contacts.gpx") {
+      httpExport(rq, rs);
+      return;
+    }
+    if (rq.path == "/contact.png") {  // vignette d'un contact (T19e) : lecture libre
       syncContacts();
       const service::ContactSetPtr set = contacts.findByName(service::QueryValue(rq.query, "session"));
-      if (rq.path == "/contact.png") {
-        const std::string id = service::QueryValue(rq.query, "id");
-        if (set)
-          for (const auto& s : set->contacts)
-            if (s.c.id == id && !s.thumb.empty()) {
-              rs.status = 200;
-              rs.contentType = "image/png";
-              rs.body = s.thumb;
-              return;
-            }
-      } else if (set) {
-        Language l = ServiceLanguage();
-        ParseLanguage(service::QueryValue(rq.query, "lang"), l);
-        ScopedLanguage sl(l);
-        rs.status = 200;
-        rs.contentType = "application/gpx+xml; charset=utf-8";
-        rs.body = service::ContactsGpx(*set);
-        std::string name;  // nom du dossier réduit à des caractères sûrs dans l'entête
-        for (char ch : set->name) name += std::isalnum(static_cast<unsigned char>(ch)) || ch == '-' || ch == '_' ? ch : '_';
-        rs.headers.push_back({"Content-Disposition", "attachment; filename=\"contacts_" + name + ".gpx\""});
-        return;
-      }
+      const std::string id = service::QueryValue(rq.query, "id");
+      if (set)
+        for (const auto& s : set->contacts)
+          if (s.c.id == id && !s.thumb.empty()) {
+            rs.status = 200;
+            rs.contentType = "image/png";
+            rs.body = s.thumb;
+            return;
+          }
       rs.status = 404;
       rs.body = "404";
       return;
@@ -1684,7 +1897,7 @@ bool App::start(const AppOptions& o, std::vector<std::string>& errors) {
     }
     const std::string data = o.defaultDataDir.empty() ? DefaultDataDir() : o.defaultDataDir;
     d.cfg = DefaultConfig(data, LanguageCode(SystemLanguage()));
-    if (!util::WriteFileReplace(d.configPath, ConfigToJson(d.cfg, true, true, true, true), err)) {
+    if (!util::WriteFileReplace(d.configPath, ConfigToJson(d.cfg, true, true, true, true, true), err)) {
       errors.push_back(Format(Tr("écriture impossible de {0} : {1}"), {d.configPath, err}));
       return false;
     }

@@ -24,6 +24,7 @@
 
 #include "service/Imagery.h"
 
+#include "bathycore/c2/ContactExport.h"
 #include "bathycore/c2/Messages.h"
 
 #include <array>
@@ -73,8 +74,8 @@ using ContactSetPtr = std::shared_ptr<const ContactSet>;
 std::string ContactsProductId(const std::string& session);
 // Contact tel qu'il part vers BathyView (« position du journal » dans la note, Q69 d 1)
 bathycore::c2::Contact WireContact(const StoredContact& s);
-// GPX 1.1 : un point (`wpt`) par contact ; « SIMULATION » devant le nom des contacts simulés
-std::string ContactsGpx(const ContactSet& s);
+// Contacts d'une session vus de `fromUs` à `toUs` (µs UTC compris), à écrire par c2::ContactsGpx / ContactsGeoJson
+std::vector<bathycore::c2::ContactToExport> ExportContacts(const ContactSet& s, int64_t fromUs, int64_t toUs);
 // Vignette tirée des tuiles d'une mosaïque (kThumbSide pixels de son pas, étirement du produit) ; `filled` : pixels
 // renseignés. false : le point du contact n'est pas couvert
 bool ContactThumb(const ImageryProduct& p, double lat, double lon, std::string& png, double bbox[4], size_t& filled);

@@ -52,7 +52,7 @@ foreach(_d bathycore_deps_miniz bathycore_deps_lzma bathycore_deps_civetweb)
   endif()
 endforeach()
 
-# ---- util : ouverture de fichiers (chemins UTF-8, positions 64 bits), nombres, JSON (lecture, écriture), UUID, SHA-256, PNG indexé, décompression
+# ---- util : ouverture de fichiers (chemins UTF-8, positions 64 bits), nombres, heures UTC, JSON (lecture, écriture), UUID, SHA-256, PNG indexé, décompression
 # (zlib, archives zip / 7z) ; ne dépend que de deps/
 add_library(bathycore_util STATIC
   util/include/bathycore/util/Archive.h
@@ -63,6 +63,7 @@ add_library(bathycore_util STATIC
   util/include/bathycore/util/Png.h
   util/include/bathycore/util/Sha256.h
   util/include/bathycore/util/Text.h
+  util/include/bathycore/util/Time.h
   util/include/bathycore/util/Uuid.h
   util/include/bathycore/util/Zlib.h
   util/src/Archive.cpp
@@ -73,6 +74,7 @@ add_library(bathycore_util STATIC
   util/src/Png.cpp
   util/src/Sha256.cpp
   util/src/Text.cpp
+  util/src/Time.cpp
   util/src/Uuid.cpp
   util/src/Zlib.cpp)
 target_include_directories(bathycore_util PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/util/include)
@@ -123,6 +125,7 @@ set_target_properties(bathycore_geo PROPERTIES POSITION_INDEPENDENT_CODE ON
 add_library(bathycore::geo ALIAS bathycore_geo)
 
 # ---- c2 : messages du contrat C2 (protocole 2.0) et client du direct (BathyView, ligne de commande, essais) ;
+#      contacts en GPX et en GeoJSON (HydroBridge et BathyView, T19h) ;
 #      dépend de util, model, net, geo (tuiles des messages tiles, T14e)
 add_library(bathycore_c2 STATIC
   c2/include/bathycore/c2/Messages.h
@@ -130,7 +133,9 @@ add_library(bathycore_c2 STATIC
   c2/src/Messages.cpp
   c2/include/bathycore/c2/SessionFetch.h
   c2/src/Client.cpp
-  c2/src/SessionFetch.cpp)
+  c2/src/SessionFetch.cpp
+  c2/include/bathycore/c2/ContactExport.h
+  c2/src/ContactExport.cpp)
 target_include_directories(bathycore_c2 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/c2/include)
 target_link_libraries(bathycore_c2 PUBLIC bathycore::util bathycore::model bathycore::net bathycore::geo)
 set_target_properties(bathycore_c2 PROPERTIES POSITION_INDEPENDENT_CODE ON

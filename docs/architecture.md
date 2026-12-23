@@ -62,8 +62,9 @@ catalogue d'OpenCPN, annonce) avant ce choix ; le dépôt reste public (code, CI
 - **V3 — en cours** (depuis le 2026-12-11, tâche T19) : **faits** T19a mosaïque incrémentale, T19b mosaïque en
   direct, T19f journaux Humminbird et Garmin `.RSD`, T19c protocole Ping (Ping 1D, Omniscan 450 SS : connexion, brut,
   état), T19g journaux XTF et EdgeTech JSF (HydroBridge `sonar`, import d'imagerie de BathyView), T19d sonars ouverts en direct (sondes, échogramme,
-  mosaïque), T19j affichage de l'échogramme (plusieurs journaux sur un axe du temps GNSS, zoom de la profondeur), T19e contacts (repérés dans l'échogramme, rangés et validés dans BathyView) et sa suite (loupe zoomable, contour de l'objet : A-VALIDER Q70) ; **à faire** T19h exports recherche, T19i classification
-  des fonds (non supervisée, plus tard).
+  mosaïque), T19j affichage de l'échogramme (plusieurs journaux sur un axe du temps GNSS, zoom de la profondeur), T19e contacts (repérés dans l'échogramme, rangés et validés dans BathyView) et sa suite (loupe zoomable, contour de l'objet : A-VALIDER Q70),
+  T19h exports recherche (CSV, GeoTIFF, GPX, GeoJSON, recettes, CSB de l'OHI : fichiers seulement, rien n'est envoyé ;
+  A-VALIDER Q71) ; **à faire** T19i classification des fonds (non supervisée, plus tard).
 
 ### 2.2 État de BathyView
 

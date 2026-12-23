@@ -36,9 +36,10 @@ input { max-width: 100%; }
 #version { font-weight: 400; color: var(--muted); }
 .rec { margin-left: auto; font-variant-numeric: tabular-nums; }
 .rec.on { color: var(--rec); font-weight: 700; }
-nav { display: flex; padding: 0 8px; }
+nav { display: flex; flex-wrap: wrap; padding: 0 8px; }
 .tab { flex: 1; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--fg);
        padding: 12px 8px; font-size: 16px; cursor: pointer; }
+@media (max-width: 560px) { .tab { padding: 12px 4px; font-size: 14px; } }
 .tab.active { border-bottom-color: var(--accent); font-weight: 700; }
 .banner { padding: 8px 12px; font-weight: 600; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .banner.sim { background: var(--rec); color: var(--onaccent, #fff); letter-spacing: .1em; justify-content: center; }
@@ -127,6 +128,15 @@ input.wide { width: min(100%, 40em); }
 .echo .nav { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
 .echo .nav .grow { flex: 1; text-align: center; font-variant-numeric: tabular-nums; }
 .echo .cursor { margin-top: 8px; font-variant-numeric: tabular-nums; }
+/* Exports (T19h, A-VALIDER Q71) */
+.exports .row.off .grow { color: var(--muted); }
+.exports .row .why { display: block; font-size: 14px; }
+.exports .fields label { display: flex; flex-wrap: wrap; margin-right: 0; }
+.exports .fields label span { min-width: 17em; }
+.exports .fields input { flex: 1; min-width: 12em; max-width: 30em; }
+.exports label { flex-wrap: wrap; white-space: normal; }
+.exports label.accept { flex-wrap: nowrap; display: flex; align-items: flex-start; }
+.exports .help { font-size: 14px; margin: 4px 0 8px; }
 /* Contacts (T19e, A-VALIDER Q69) : menu du clic droit, fenêtre avec loupe, liste */
 .menu { position: fixed; z-index: 10; background: var(--card); color: var(--fg); border: 1px solid var(--line);
         border-radius: 8px; padding: 4px; display: flex; flex-direction: column; max-width: 300px;

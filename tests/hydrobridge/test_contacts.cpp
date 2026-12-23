@@ -826,7 +826,7 @@ int TestLog(const fs::path& base, const std::string& capturePath, const fs::path
 
     // GPX relu
     CHECK(HttpGet(port, "GET", "/contacts.gpx?session=session", body, &head) == 200);
-    CHECK(head.find("application/gpx+xml") != std::string::npos && head.find("contacts_session.gpx") != std::string::npos);
+    CHECK(head.find("application/gpx+xml") != std::string::npos && head.find("session_contacts_SIMULATION.gpx") != std::string::npos);
     std::vector<GpxPoint> g;
     CHECK(ReadGpx(body, g) && g.size() == 3);
     for (const auto& x : g) CHECK(x.name.find("SIMULATION") == 0);
