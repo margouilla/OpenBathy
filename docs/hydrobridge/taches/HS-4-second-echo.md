@@ -1,7 +1,7 @@
 # HS-4 — front montant du 2ᵉ écho dans HydroSim (en attente)
 
-Décision de l'auteur (2026-12-21) : pas de session HydroSim pour ce seul point ; **à joindre à la prochaine demande
-faite à HydroSim**. Trouvé en jugeant `e2` (T19d, A-VALIDER Q68) ; non bloquant.
+Décision de l'auteur (2026-12-24) : **à faire maintenant**, avant T19i, qui se sert de `e2` (le 2026-12-21, elle devait
+attendre une autre demande). Code relu le 2026-12-24 dans HydroSim 0.9.16 : inchangé, texte toujours exact. Trouvé en jugeant `e2` (T19d, A-VALIDER Q68) ; non bloquant.
 
 Texte à coller :
 

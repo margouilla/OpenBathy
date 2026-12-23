@@ -3665,3 +3665,82 @@ Sources : [B-12 éd. 3.0.0](https://iho.int/uploads/user/pubs/bathy/B_12_CSB-Gui
 [schémas CSB](https://csbtools.ccom.unh.edu/assets/schemas/schema_index.html),
 [csbschema](https://github.com/CCOMJHC/csbschema),
 [guide d'envoi du DCDB](https://www.ncei.noaa.gov/sites/default/files/2025-07/Guidance%20for%20Submitting%20CSB%20Data%20to%20the%20IHODCDB_v2.0%20%283%29.pdf).
+
+## Q72 — 2026-12-24 — T19k : contact repéré depuis la carte, détection automatique (Q56 f 2 et 3) (§ 6.2, points 1 et 4)
+
+Contexte : l'auteur fait passer ces deux points avant T19i. Rien n'est codé.
+
+**Carte.** BathyView n'a qu'un accès en **lecture** à HydroBridge, sans code d'appairage (contrat C2 § 4.2, D8) ; la page
+sait déjà ouvrir la fenêtre « Contact ici » (loupe, ombre, contour), et HydroBridge sait trouver le ping qui couvre un
+point de la carte (`cursor_at`, Q67).
+
+**Détection, mesurée le 2026-12-24** par un essai rapide hors dépôt (écho plus fort que le fond voisin, suivi d'une zone
+plus sombre, sur au moins 2 pings) sur les deux journaux **SIMULÉS** à cibles, 8 min de sonar, 10 passages sur un objet :
+
+| Réglage | Épave (3 m) | Roche (2 m) | Bloc (1 m) | Passages vus | Fausses détections |
+|---|---|---|---|---|---|
+| prudent | 3 sur 4 | 2 sur 3 | 0 sur 3 | 5 sur 10 | 0 |
+| sensible | 3 sur 4 | 3 sur 3 | 0 sur 3 | 6 sur 10 | 2 |
+
+L'épave et la roche sont vues au moins une fois dans chaque journal ; le bloc, visible sur 1 ou 2 pings, jamais. **Les
+fausses détections sont sûrement sous-estimées** : le fond simulé n'a ni rides, ni bancs de poissons, ni cailloutis. Seuils
+et regroupement choisis sur ces mêmes journaux. Le sonar en direct (Omniscan) n'a pas été mesuré.
+
+**a) Clic droit sur la carte de BathyView : qui crée le contact ?**
+  1. **La page de HydroBridge** : l'entrée « Contact ici dans HydroBridge… » demande à la page ouverte d'afficher sa
+     fenêtre « Contact ici » sur le ping qui couvre le point ; on y mesure et on enregistre comme aujourd'hui. BathyView
+     reste en lecture seule, aucun code à y saisir.
+  2. BathyView s'appaire à HydroBridge et a sa propre fenêtre de contact (deuxième loupe à écrire, règle D8 à changer).
+  3. Contact propre à BathyView, inconnu de HydroBridge (sans ombre ni ping ; absent des exports de HydroBridge).
+  Recommandation : 1.
+
+**b) Aucune page appairée n'est ouverte.**
+  1. **BathyView ouvre le navigateur** de son ordinateur sur la page de HydroBridge, à cet endroit ; si ce navigateur n'est
+     pas appairé, la page le dit comme aujourd'hui.
+  2. BathyView affiche seulement « Ouvrir la page de HydroBridge pour ajouter un contact ».
+  Recommandation : 1. Si plusieurs pages appairées sont ouvertes (ordinateur et tablette), toutes proposent le contact par
+  un bandeau « Contact demandé depuis la carte : Ouvrir / Ignorer » ; la première qui l'ouvre le retire des autres.
+
+**c) Point couvert par plusieurs passages, ou par aucun.**
+  1. **Passage le plus proche**, avec dans la fenêtre « Autre passage (2 sur 3) » pour en changer. Aucun : « Aucun sonar
+     latéral à cet endroit ».
+  2. Passage le plus proche, sans choix.
+  Recommandation : 1 (l'ombre est souvent bien meilleure sur l'un des passages).
+
+**d) Quand la détection travaille.**
+  1. **Sur demande**, après le levé : bouton « Chercher des objets » sous les bandes de l'onglet « Échogramme », sur les
+     journaux cochés ; jamais lancée seule.
+  2. Comme 1, plus en direct pendant le levé.
+  3. Automatique à chaque journal relu.
+  Recommandation : 1 (2 plus tard, après un essai sur de vraies données).
+
+**e) Ce que devient une détection.**
+  1. **Suggestion dans la page seulement** : liste « Suggestions » à part et symbole en pointillé sur les bandes ; « Voir »,
+     « Garder… » (ouvre la fenêtre « Contact », puis contact ordinaire envoyé à BathyView), « Écarter » (n'est plus
+     proposée). Jamais envoyée à BathyView ni exportée tant qu'elle n'est pas gardée.
+  2. Envoyée tout de suite à BathyView comme contact « proposé », où on valide ou rejette.
+  Recommandation : 1 (la carte ne se remplit pas de fausses détections ; un « proposé » reste un objet vu par quelqu'un).
+
+**f) Mesures d'une suggestion gardée.**
+  1. **Traits de l'ombre déjà placés dans la loupe, à vérifier ou déplacer** ; type « autre » ; hauteur écrite seulement
+     quand on enregistre. Pas de contour proposé.
+  2. Traits non placés, comme pour un contact fait à la main.
+  Recommandation : 1 (l'option annoncée en Q69 c 2 ; rien n'est gardé sans avoir été vu).
+
+**g) Réglage.**
+  1. **Liste « Prudente » / « Sensible »**, « Prudente » au départ ; à côté, en permanence : « Aide au repérage : des objets
+     peuvent manquer. »
+  2. Un seul réglage, sans choix.
+  Recommandation : 1.
+
+**h) Sécurité de la navigation.** Le guide et la page disent que l'absence de suggestion ne veut pas dire absence de
+danger.
+  1. **Phrase de g, et une ligne dans le guide.** 2. Comme 1, plus un avertissement à accepter au premier usage.
+  Recommandation : 1.
+
+**i) Textes** cités ci-dessus, en français, traduits en anglais et en russe. 1. **Tels quels.** 2. À reprendre.
+  Recommandation : 1.
+
+Matériel : aucun. HydroSim : rien de nécessaire pour T19k ; HS-4 se fait en parallèle, avant T19i.
+
+- **Recommandation d'ensemble** : a 1, b 1, c 1, d 1, e 1, f 1, g 1, h 1, i 1.
