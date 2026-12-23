@@ -1908,11 +1908,19 @@
     }
     const session = echo.session;
     const p = { t: old ? old.t_log_us : at.t, y: old ? (band ? EV.slantToY(band.ch, old.slant_m) : 0) : at.y };
-    let m = { start: null, end: null }, data = null, img = null, grab = null, lp = null, busy = false, again = false, gone = false;
+    let m = { start: null, end: null }, data = null, busy = false, again = false, gone = false;
+    let img = null, imgView = null, lp = null, lp0 = null, fetchTimer = null, want = '';
+    // mode des clics dans la loupe (Q70 b) : « shadow » (traits de l'ombre) ou « outline » (contour de l'objet)
+    let mode = 'shadow', verts = [], closed = false, outlineTouched = false, autoSize = null;
     if (old && band && old.shadow_start_m !== null)
       m = { start: EV.slantToY(band.ch, old.shadow_start_m), end: EV.slantToY(band.ch, old.shadow_end_m) };
+    if (old && old.outline && old.outline.length >= 3) {
+      verts = old.outline.map((v) => ({ t: v[0], y: v[1] }));
+      closed = true;
+    }
     const cv = el('canvas', { class: 'loupe', width: '640', height: '400' });
-    const facts = el('div'), shadow = el('p', { class: 'shadow' }), msg = el('p', { class: 'errors' });
+    const facts = el('div'), shadow = el('p', { class: 'shadow' }), outl = el('p', { class: 'shadow' });
+    const msg = el('p', { class: 'errors' }), help = el('p', { class: 'muted help' });
     const kind = el('select', null, ['wreck', 'rock', 'structure', 'other'].map((k) => el('option', { value: k }, kindName(k))));
     kind.value = old ? old.kind : 'other';
     const name = el('input', { maxlength: '80', value: old ? old.label : '', placeholder: T('Contact 1, Contact 2…') });
@@ -1920,25 +1928,51 @@
     note.value = old ? old.note : '';
     const len = el('input', { class: 'n', inputmode: 'decimal', value: old && old.length_m !== null ? fieldFmt(old.length_m) : '' });
     const wid = el('input', { class: 'n', inputmode: 'decimal', value: old && old.width_m !== null ? fieldFmt(old.width_m) : '' });
-    const clear = el('button', { type: 'button', onclick: () => { m = { start: null, end: null }; paint(); measure(); } }, T("Effacer l'ombre"));
+    if (old && old.outline_length_m !== undefined && old.length_m !== null && old.width_m !== null &&
+        fieldFmt(old.length_m) === fieldFmt(old.outline_length_m) && fieldFmt(old.width_m) === fieldFmt(old.outline_width_m))
+      autoSize = { len: len.value, wid: wid.value };  // champs repris du contour : suivent le contour
+    const clear = el('button', { type: 'button', onclick: () => {
+      if (mode === 'shadow') m = { start: null, end: null };
+      else { verts = []; closed = false; outlineTouched = true; }
+      paint();
+      measure();
+    } });
+    const modeShadow = el('button', { type: 'button', onclick: () => setMode('shadow') }, T('Ombre'));
+    const modeOutline = el('button', { type: 'button', onclick: () => setMode('outline') }, T('Contour'));
+    const zoomBtn = (text, title, k) => el('button', { type: 'button', title, onclick: () => setView(EV.loupeZoom(lp, k, 0.5, 0.5, band.ch, p.t, false)) }, text);
     const ok = el('button', { type: 'button', class: 'primary', disabled: true, onclick: save1 }, T('Enregistrer'));
     const dlg = el('dialog', { class: 'contact' },
       el('h2', null, old ? T('Modifier le contact') : T('Contact ici')), facts,
-      band ? [cv, el('p', { class: 'muted help' }, T("Ombre : cliquer dans la loupe au début puis à la fin de l'ombre ; glisser un trait pour le déplacer.")),
-        el('div', { class: 'bar' }, shadow, clear)] : el('p', { class: 'muted' }, T('Loupe absente : journal non coché ou introuvable.')),
+      band ? [el('div', { class: 'bar tools' }, el('span', { class: 'seg' }, modeShadow, modeOutline), el('span', { class: 'grow' }),
+                zoomBtn('−', T('Zoom arrière'), 2), zoomBtn('+', T('Zoom avant'), 0.5),
+                el('button', { type: 'button', onclick: () => setView(lp0) }, T('Vue de départ'))),
+        cv, help, el('div', { class: 'bar' }, shadow, outl, clear)]
+        : el('p', { class: 'muted' }, T('Loupe absente : journal non coché ou introuvable.')),
       old ? (old.thumb ? el('img', { class: 'thumb', alt: T('Vignette'), src: 'contact.png?' + new URLSearchParams({ session: old.session, id: old.id, s: old.seq }).toString() })
         : el('p', { class: 'muted' }, T('pas de vignette (mosaïque absente)'))) : null,
       el('div', { class: 'fields' }, lbl(T('Type'), kind), lbl(T('Nom'), name), lbl(T('Longueur (m)'), len), lbl(T('Largeur (m)'), wid)),
       el('label', { class: 'note' }, T('Note'), note), msg,
       el('div', { class: 'actions' }, el('button', { type: 'button', onclick: () => dlg.close() }, T('Annuler')), ok));
-    dlg.addEventListener('close', () => { gone = true; echo.dlg = null; if (img) img.close(); dlg.remove(); });
+    dlg.addEventListener('close', () => { gone = true; echo.dlg = null; clearTimeout(fetchTimer); if (img) img.close(); dlg.remove(); });
     echo.dlg = dlg;  // en direct, la vue n'avance plus tant que la fenêtre est ouverte
     document.body.append(dlg);
     dlg.showModal();
 
+    function setMode(x) {
+      mode = x;
+      modeShadow.classList.toggle('on', x === 'shadow');
+      modeOutline.classList.toggle('on', x === 'outline');
+      clear.textContent = x === 'shadow' ? T("Effacer l'ombre") : T('Effacer le contour');
+      help.textContent = x === 'shadow'
+        ? T("Ombre : cliquer au début puis à la fin de l'ombre ; glisser un trait pour le déplacer.")
+        : T("Contour : cliquer autour de l'écho de l'objet, puis sur le premier sommet (ou double-clic) pour fermer ; glisser un sommet pour le déplacer.");
+      help.append(' ', T('Molette : zoom (Maj : profondeur seule) ; glisser ailleurs : déplacer la vue.'));
+      paint();
+    }
     function request() {
       const has = band && m.start !== null && m.end !== null;
       const q = { shadow_start_m: has ? EV.yToSlant(band.ch, m.start) : null, shadow_end_m: has ? EV.yToSlant(band.ch, m.end) : null };
+      if (band && (outlineTouched || !old)) q.outline = closed ? verts.map((v) => [Math.round(v.t), v.y]) : null;
       if (old) {
         if (!band) { q.shadow_start_m = old.shadow_start_m; q.shadow_end_m = old.shadow_end_m; }  // sans loupe : mesure gardée
         return Object.assign(q, { session: old.session, id: old.id });
@@ -1968,17 +2002,27 @@
     function show() {
       const r = data;
       const rows = [[T('Heure'), utcFmt(r.t_us, true) + (r.log_position ? ' ' + T('(heure du journal)') : ' UTC')],
-        [T('Position'), posText(r.lat, r.lon) + (r.log_position ? ' · ' + T('position du journal') : '')],
+        [r.outline ? T('Position (centre du contour)') : T('Position'), posText(r.lat, r.lon) + (r.log_position ? ' · ' + T('position du journal') : '')],
         [T('Bord et distance'), (r.slant_m < 0 ? T('bâbord') : T('tribord')) + ' · ' + numFmt(r.ground_m, 1) + ' m'],
         [T('Hauteur du sonar au-dessus du fond'), r.altitude_m === null ? T('fond non trouvé') : numFmt(r.altitude_m, 1) + ' m']];
       facts.replaceChildren(kv(rows), r.simulated ? el('p', { class: 'simtag' }, T('SIMULATION')) : '');
       if (r.shadow_m === null) shadow.textContent = T('ombre non mesurée');
       else if (r.height_m === null) shadow.textContent = F(T('Ombre {0} m'), numFmt(r.shadow_m, 1)) + ' · ' + T('hauteur impossible : fond non trouvé');
       else shadow.textContent = F(T('Ombre {0} m → hauteur ≈ {1} m'), numFmt(r.shadow_m, 1), numFmt(r.height_m, 1));
+      if (!r.outline) { outl.textContent = closed ? '' : T('contour non tracé'); return; }
+      outl.textContent = F(T('Contour {0} × {1} m (≈ {2} m²)'), numFmt(r.outline.length_m, 1), numFmt(r.outline.width_m, 1), numFmt(r.outline.area_m2, 0));
+      // longueur et largeur reprises du contour, sauf si elles ont été saisies à la main
+      const free = (f, k) => f.value.trim() === '' || (autoSize && f.value === autoSize[k]);
+      if (outlineTouched && free(len, 'len') && free(wid, 'wid')) {
+        len.value = fieldFmt(Math.round(r.outline.length_m * 10) / 10);
+        wid.value = fieldFmt(Math.round(r.outline.width_m * 10) / 10);
+        autoSize = { len: len.value, wid: wid.value };
+      }
     }
     function save1() {
       const a = EV.parseSize(len.value), b = EV.parseSize(wid.value);
       if (Number.isNaN(a) || Number.isNaN(b)) { msg.textContent = T('Longueur ou largeur invalide (en mètres, 1000 au plus)'); return; }
+      if (band && mode === 'outline' && !closed && verts.length) { msg.textContent = T("Contour non fermé : le fermer ou l'effacer"); return; }
       ok.disabled = true;
       call('contact_save', Object.assign(request(), { kind: kind.value, label: name.value, note: note.value, length_m: a, width_m: b })).then((r) => {
         if (gone) return;
@@ -1988,65 +2032,194 @@
         contactsLoad();
       });
     }
-    const yAt = (e) => { const r = cv.getBoundingClientRect(); return lp.top + (e.clientY - r.top) / r.height * (lp.bottom - lp.top); };
+    // ------------------------------------------------ loupe : vue, image, dessin
+    const X = (t) => (t - lp.t0) / (lp.t1 - lp.t0) * cv.width, Y = (y) => (y - lp.top) / (lp.bottom - lp.top) * cv.height;
+    const ptOf = (e) => {  // pixels du canevas
+      const r = cv.getBoundingClientRect();
+      return { x: (e.clientX - r.left) / r.width * cv.width, y: (e.clientY - r.top) / r.height * cv.height };
+    };
+    const tOf = (x) => lp.t0 + x / cv.width * (lp.t1 - lp.t0), yOf = (y) => lp.top + y / cv.height * (lp.bottom - lp.top);
+    const vertsPx = () => verts.map((v) => ({ x: X(v.t), y: Y(v.y) }));
+    function setView(v) {
+      lp = v;
+      paint();
+      clearTimeout(fetchTimer);
+      fetchTimer = setTimeout(fetchImage, 150);
+    }
+    function fetchImage() {
+      const pal = document.documentElement.dataset.theme === 'night' ? 'night' : echo.pal;
+      const view = lp;
+      const q = { session, log: band.id, ch: band.ch.channel, t0: view.t0, t1: view.t1, w: cv.width, h: cv.height, top: view.top, bottom: view.bottom, pal, lines: 0 };
+      const url = 'echogram.png?' + new URLSearchParams(q).toString();
+      if (url === want) return;
+      want = url;
+      fetch(url, { cache: 'no-store' }).then((r) => {
+        if (!r.ok) throw new Error(String(r.status));
+        return r.blob();
+      }).then((x) => createImageBitmap(x)).then((x) => {
+        if (gone || want !== url) { x.close(); return; }
+        if (img) img.close();
+        img = x;
+        imgView = view;
+        paint();
+      }).catch(() => { if (want === url) want = ''; });
+    }
     function paint() {
-      if (!band) return;
+      if (!band || !lp) return;
       const ctx = cv.getContext('2d'), W = cv.width, H = cv.height;
       ctx.fillStyle = '#000';
       ctx.fillRect(0, 0, W, H);
-      if (img) { ctx.imageSmoothingEnabled = false; ctx.drawImage(img, 0, 0, W, H); }
-      const Y = (y) => (y - lp.top) / (lp.bottom - lp.top) * H, X = (p.t - lp.t0) / (lp.t1 - lp.t0) * W;
+      if (img && imgView) {  // dernière image reçue, placée à son heure et à sa profondeur (aperçu pendant un geste)
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(img, X(imgView.t0), Y(imgView.top), X(imgView.t1) - X(imgView.t0), Y(imgView.bottom) - Y(imgView.top));
+      }
+      const Xp = X(p.t);
       const night = document.documentElement.dataset.theme === 'night', c1 = night ? '#c0331f' : '#4fc3f7', c2 = night ? '#c0661c' : '#ff9d2e';
+      const c3 = night ? '#e05a3a' : '#7CFC00';
       if (m.start !== null && m.end !== null) {
         ctx.fillStyle = 'rgba(160,160,160,.45)';
         const a = Y(m.start), b = Y(m.end);
-        ctx.fillRect(X - 10, Math.min(a, b), 20, Math.abs(b - a));
+        ctx.fillRect(Xp - 10, Math.min(a, b), 20, Math.abs(b - a));
       }
       ctx.strokeStyle = c2;
       ctx.lineWidth = 1;
       ctx.setLineDash([4, 4]);
-      ctx.beginPath(); ctx.moveTo(X, 0); ctx.lineTo(X, H); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(Xp, 0); ctx.lineTo(Xp, H); ctx.stroke();
       ctx.setLineDash([]);
       ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(X, Y(p.y), 7, 0, 2 * Math.PI); ctx.stroke();
+      ctx.beginPath(); ctx.arc(Xp, Y(p.y), 7, 0, 2 * Math.PI); ctx.stroke();
       ctx.font = '13px system-ui, sans-serif';
+      ctx.globalAlpha = mode === 'shadow' ? 1 : 0.5;
       for (const [v, text] of [[m.start, T("début de l'ombre")], [m.end, T("fin de l'ombre")]]) {
         if (v === null) continue;
         ctx.strokeStyle = c1;
-        ctx.beginPath(); ctx.moveTo(X - 60, Y(v)); ctx.lineTo(X + 60, Y(v)); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(Xp - 60, Y(v)); ctx.lineTo(Xp + 60, Y(v)); ctx.stroke();
         ctx.lineWidth = 3;
         ctx.strokeStyle = '#000';
         ctx.textBaseline = 'middle';
-        ctx.strokeText(text, X + 66, Y(v));
+        ctx.strokeText(text, Xp + 66, Y(v));
         ctx.fillStyle = c1;
-        ctx.fillText(text, X + 66, Y(v));
+        ctx.fillText(text, Xp + 66, Y(v));
         ctx.lineWidth = 2;
       }
+      // contour : trait, sommets (le premier plus gros tant qu'il n'est pas fermé)
+      ctx.globalAlpha = mode === 'outline' ? 1 : 0.5;
+      const px = vertsPx();
+      if (px.length) {
+        ctx.strokeStyle = c3;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        px.forEach((q, k) => (k ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
+        if (closed) ctx.closePath();
+        ctx.stroke();
+        if (closed) { ctx.fillStyle = 'rgba(124,252,0,.12)'; ctx.fill(); }
+        ctx.fillStyle = c3;
+        px.forEach((q, k) => { ctx.beginPath(); ctx.arc(q.x, q.y, k === 0 && !closed ? 6 : 4, 0, 2 * Math.PI); ctx.fill(); });
+      }
+      ctx.globalAlpha = 1;
     }
-    const place = (e) => {
-      const r = EV.placeShadow(m, Math.max(lp.top, Math.min(lp.bottom, yAt(e))), p.y, grab);
-      grab = r.grab;
-      m = { start: r.start, end: r.end };
-      paint();
-      if (m.start !== null && m.end !== null) measure();
-    };
     if (band) {
-      lp = EV.loupe(band.ch, p.t, p.y);
-      cv.addEventListener('pointerdown', (e) => { if (e.button) return; cv.setPointerCapture(e.pointerId); grab = null; place(e); });
-      cv.addEventListener('pointermove', (e) => { if (grab) place(e); });
-      const end = () => { grab = null; };
+      lp0 = EV.loupe(band.ch, p.t, p.y);
+      lp = lp0;
+      // gestes : clic sans glisser = poser (trait ou sommet) ; glisser un trait ou un sommet = le déplacer ; glisser
+      // ailleurs = déplacer la vue ; molette = zoom ; deux doigts = zoom et déplacement
+      const pts = new Map();
+      let g = null, two = null;
+      const tol = () => 10 * cv.width / Math.max(1, cv.getBoundingClientRect().width);
+      cv.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        cv.setPointerCapture(e.pointerId);
+        const q = ptOf(e);
+        pts.set(e.pointerId, q);
+        if (pts.size === 2) {
+          const [a, b] = [...pts.values()];
+          two = { a0: a, b0: b, view: lp };
+          g = null;
+          return;
+        }
+        if (pts.size > 2) return;
+        let what = 'pan', k = -1;
+        if (mode === 'outline') {
+          k = EV.vertexAt(vertsPx(), q.x, q.y, tol());
+          if (k >= 0 && !(k === 0 && !closed && verts.length >= 3)) what = 'vertex';
+        } else {
+          const near = [m.start, m.end].map((v) => (v === null ? Infinity : Math.abs(Y(v) - q.y)));
+          if (Math.min(...near) <= tol() && Math.abs(q.x - X(p.t)) <= 80) { what = 'line'; k = near[0] <= near[1] ? 0 : 1; }
+        }
+        g = { what, k, x: q.x, y: q.y, view: lp, moved: false };
+      });
+      cv.addEventListener('pointermove', (e) => {
+        if (!pts.has(e.pointerId)) return;
+        const q = ptOf(e);
+        pts.set(e.pointerId, q);
+        if (two && pts.size === 2) {
+          const [a, b] = [...pts.values()], v = two.view;
+          const d0 = Math.max(10, Math.hypot(two.a0.x - two.b0.x, two.a0.y - two.b0.y)), d1 = Math.max(10, Math.hypot(a.x - b.x, a.y - b.y));
+          const m0 = { x: (two.a0.x + two.b0.x) / 2, y: (two.a0.y + two.b0.y) / 2 }, m1 = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+          const z = EV.loupeZoom(v, d0 / d1, m0.x / cv.width, m0.y / cv.height, band.ch, p.t, false);
+          setView(EV.loupePan(z, -(m1.x - m0.x) / cv.width * (z.t1 - z.t0), -(m1.y - m0.y) / cv.height * (z.bottom - z.top), band.ch, p.t));
+          return;
+        }
+        if (!g) return;
+        if (!g.moved && Math.hypot(q.x - g.x, q.y - g.y) > (e.pointerType === 'mouse' ? 4 : 8)) g.moved = true;
+        if (!g.moved) return;
+        if (g.what === 'pan') {
+          const v = g.view;
+          setView(EV.loupePan(v, -(q.x - g.x) / cv.width * (v.t1 - v.t0), -(q.y - g.y) / cv.height * (v.bottom - v.top), band.ch, p.t));
+        } else if (g.what === 'line') {
+          const r = EV.placeShadow(m, Math.max(lp.top, Math.min(lp.bottom, yOf(q.y))), p.y, g.k === 0 ? 'start' : 'end');
+          m = { start: r.start, end: r.end };
+          paint();
+          measure();
+        } else {
+          verts[g.k] = { t: tOf(q.x), y: Math.max(lp.top, Math.min(lp.bottom, yOf(q.y))) };
+          outlineTouched = true;
+          paint();
+          if (closed) measure();
+        }
+      });
+      const end = (e) => {
+        if (!pts.has(e.pointerId)) return;
+        pts.delete(e.pointerId);
+        if (two) { if (!pts.size) two = null; return; }
+        const x = g;
+        g = null;
+        if (!x || x.moved || e.type === 'pointercancel') return;
+        if (mode === 'shadow') {  // clic : trait posé (le plus proche s'il y en a deux)
+          const r = EV.placeShadow(m, Math.max(lp.top, Math.min(lp.bottom, yOf(x.y))), p.y, null);
+          m = { start: r.start, end: r.end };
+          paint();
+          if (m.start !== null && m.end !== null) measure();
+          return;
+        }
+        const act = EV.outlineClick(vertsPx(), closed, x.x, x.y, tol());
+        if (act === 'close') closed = true;
+        else if (act === 'add') verts.push({ t: tOf(x.x), y: yOf(x.y) });
+        else return;
+        outlineTouched = true;
+        paint();
+        if (closed) measure();
+      };
       cv.addEventListener('pointerup', end);
       cv.addEventListener('pointercancel', end);
-      const pal = document.documentElement.dataset.theme === 'night' ? 'night' : echo.pal;
-      const q = { session, log: band.id, ch: band.ch.channel, t0: lp.t0, t1: lp.t1, w: cv.width, h: cv.height, top: lp.top, bottom: lp.bottom, pal, lines: 0 };
-      fetch('echogram.png?' + new URLSearchParams(q).toString(), { cache: 'no-store' }).then((r) => {  // image figée, même en direct
-        if (!r.ok) throw new Error(String(r.status));
-        return r.blob();
-      }).then((x) => createImageBitmap(x)).then((x) => { if (gone) x.close(); else { img = x; paint(); } }).catch(() => {});
-      paint();
+      cv.addEventListener('dblclick', (e) => {  // double-clic : contour fermé sur le dernier sommet utile
+        if (mode !== 'outline' || closed) return;
+        e.preventDefault();
+        verts.length = EV.trimDouble(vertsPx(), tol());
+        if (verts.length >= 3) { closed = true; outlineTouched = true; measure(); }
+        paint();
+      });
+      cv.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const q = ptOf(e);
+        setView(EV.loupeZoom(lp, e.deltaY > 0 ? 1.25 : 0.8, q.x / cv.width, q.y / cv.height, band.ch, p.t, e.shiftKey));
+      }, { passive: false });
+      setMode(verts.length ? 'outline' : 'shadow');
+      fetchImage();  // image figée, même en direct (refaite après un zoom ou un déplacement)
     }
     measure();
   }
+
 
   // Barre de temps des journaux montrés : fenêtre visible (glisser), clic = centrer
   function echoTimeBar(tb) {

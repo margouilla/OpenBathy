@@ -22,6 +22,7 @@
 //  - vignette : carré de la mosaïque autour du contact, nord en haut, tiré de ses tuiles.
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -70,5 +71,14 @@ using ThumbTileFn = std::function<const uint8_t*(int64_t x, int64_t y)>;
 // de la même ligne ou colonne des tuiles : leur moyenne (trous de TileRaster8). false : demande invalide
 bool CutMosaicThumb(int level, const ThumbTileFn& tile, double lat, double lon, double pixelM, int size, double lo,
                     double hi, MosaicThumb& out);
+
+// Contour d'un objet au sol (T19e, suite, A-VALIDER Q70 b 1) : sommets [lat, lon] dans l'ordre (polygone fermé
+// implicitement, au moins 3) ; centre = centre de gravité de la surface (moyenne des sommets si elle est nulle) ;
+// longueur et largeur = plus grand et plus petit côté du rectangle de plus petite surface qui contient le contour (m) ;
+// cap de la longueur (rad, 0 à π, depuis le nord vers l'est). false : moins de 3 sommets ou valeur non finie
+struct OutlineFootprint {
+  double lat = 0, lon = 0, lengthM = 0, widthM = 0, headingRad = 0, areaM2 = 0;
+};
+bool FootprintOfOutline(const std::vector<std::array<double, 2>>& outline, OutlineFootprint& out);
 
 }  // namespace bathycore::sonar

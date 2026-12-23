@@ -3512,3 +3512,11 @@ après coup (pixels laissés vides par le découpage en tuiles, désormais combl
 
 **Réponse de l'auteur (2026-12-22) à Q70** : oui aux recommandations — a 1, b 1, c 1. Hauteur de l'épave non enregistrée
 pendant son essai à l'œil : l'auteur revérifie (« Enregistrer » cliqué ou non).
+
+**Suite (2026-12-23)** : faite (loupe zoomable et déplaçable, modes « Ombre » / « Contour », contrat C2 v0.25 ;
+guide [`T19e-suite-essai-local.md`](hydrobridge/taches/T19e-suite-essai-local.md)). Essai à l'œil de l'auteur
+réussi. Remarque de l'auteur : le contour sur la carte de BathyView ne colle pas exactement à l'épave vue dans
+la loupe. Expliqué : la carte montrait la mosaïque **du direct** (navigation vraie) alors que le contour vient du journal
+`hds.sl2`, placé avec la position du journal (non recalée, environ 3 m d'écart) ; superposé à la mosaïque du journal, le
+contour tombe sur l'écho de l'épave. La forme change aussi : parallélogramme dans la loupe (temps × oblique),
+rectangle d'environ 21 × 5 m au cap 55–60° sur la carte, comme la vraie épave. Rien à changer.

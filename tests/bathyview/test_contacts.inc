@@ -68,6 +68,7 @@ int TestContacts() {
   DbContact A2 = A;  // HydroBridge change A et B (hauteur, nom), puis supprime B et C
   A2.heightM = 3.1;
   A2.name = "Épave";
+  A2.outline = {{{48.37955, -4.49075}}, {{48.37965, -4.49065}}, {{48.37958, -4.49060}}};  // contour (T19e, suite)
   DbContact Bv = B;
   Bv.thumb += "x";  // vignette complétée seulement
   {
@@ -83,6 +84,16 @@ int TestContacts() {
     CHECK(c2.state("a") == ContactState::Accepted && !c2.changedSince(a) && c2.state("c") == ContactState::Proposed);
     CHECK(db.applyContacts({put({A2}), put({Bv})}, c2, err, &v) && v.size() == 3);
     CHECK(v[0].heightM == 3.1 && c2.state("a") == ContactState::Accepted && c2.changedSince(v[0]));
+    CHECK(v[0].outline == A2.outline && v[1].outline.empty());
+    {  // contour seul changé : « modifié depuis le choix » ; empreinte d'un contact sans contour inchangée
+      DbContact x = A2, y = A2;
+      y.outline[1][0] += 1e-5;
+      CHECK(ContactPrint(x) != ContactPrint(y));
+      x.outline.clear();
+      DbContact z = A2;
+      z.outline.clear();
+      CHECK(ContactPrint(x) == ContactPrint(z));
+    }
     CHECK(c2.state("b") == ContactState::Rejected && !c2.changedSince(v[1]) && v[1].thumb == Bv.thumb);
     CHECK(db.applyContacts({put({B, C}, true)}, c2, err, &v) && v.size() == 2);  // C (proposé) retiré, B gardé
     CHECK(v[1].uuid == "b" && v[1].gone && v[1].name == "Roche" && !v[0].gone);
@@ -94,6 +105,7 @@ int TestContacts() {
     CHECK(db.open(dir.u8string(), err, 0, DbKind::Imagery) && db.contacts(v, err) && v.size() == 2);
     CHECK(c3.load(dir.u8string(), err) && c3.state("a") == ContactState::Accepted && c3.state("b") == ContactState::Rejected);
     CHECK(v[1].gone && c3.changedSince(v[0]) && db.pruneEmptyCells() == 1);  // cellule de C vide : retirée
+    CHECK(v[0].outline.size() == 3 && v[0].outline[2][1] == -4.49060);  // contour relu à l'identique
     c3.set(v[0], ContactState::Accepted);  // revalidé : plus « modifié »
     CHECK(!c3.changedSince(v[0]));
     c3.set(v[0], ContactState::Proposed);
@@ -114,6 +126,31 @@ int TestContacts() {
     BathyDb db;
     CHECK(db.open(dir.u8string(), err, 0, DbKind::Imagery) && db.contacts(v, err) && v.size() == 1);
   }
+  {  // table de T19e sans la colonne du contour : colonne ajoutée à l'ouverture, contacts gardés
+    const fs::path cell = dir / CellFileName(B.lon, B.lat, kDefaultCellDeg, ".pdi");
+    sqlite3* s = nullptr;
+    CHECK(sqlite3_open(cell.u8string().c_str(), &s) == SQLITE_OK);
+    CHECK(sqlite3_exec(s, "DROP TABLE contacts;"
+                          "CREATE TABLE contacts(uuid TEXT PRIMARY KEY, session TEXT, product TEXT, t INTEGER,"
+                          " lat REAL, lon REAL, kind TEXT, name TEXT, note TEXT, length REAL, width REAL, height REAL,"
+                          " simulated INTEGER, gone INTEGER, thumb BLOB, west REAL, south REAL, east REAL, north REAL);"
+                          "INSERT INTO contacts VALUES('old','s','p',1,48.38,-4.49,'rock','Ancienne','',NULL,NULL,NULL,0,0,"
+                          "NULL,0,0,0,0);",
+                       nullptr, nullptr, nullptr) == SQLITE_OK);
+    sqlite3_close(s);
+    BathyDb db;
+    CHECK(db.open(dir.u8string(), err, 0, DbKind::Imagery) && db.contacts(v, err));
+    bool old = false;
+    for (const auto& x : v) old = old || (x.uuid == "old" && x.outline.empty() && x.name == "Ancienne");
+    CHECK(old);
+    DbContact o = B;
+    o.uuid = "old";
+    o.outline = A2.outline;
+    CHECK(db.applyContacts({put({o})}, ContactChoices(), err, &v) && db.contacts(v, err));
+    bool kept = false;
+    for (const auto& x : v) kept = kept || (x.uuid == "old" && x.outline == A2.outline);
+    CHECK(kept);
+  }
   // fichier des choix : aller-retour, abîmé, version trop récente
   std::map<std::string, ContactChoices::Choice> m;
   CHECK(ContactChoices::FromJson(ContactChoices::ToJson(ch.all()), m, err) && m.size() == 2);
@@ -129,6 +166,6 @@ int TestContacts() {
   flat.simulated = false;
   CHECK(ContactLabel(flat, 1, "m") == "Épave ?");
   fs::remove_all(dir, ec);
-  std::printf("contacts : rangement, choix, mise à jour, suppression, réouverture OK\n");
+  std::printf("contacts : rangement, choix, mise à jour, suppression, réouverture, contour OK\n");
   return 0;
 }

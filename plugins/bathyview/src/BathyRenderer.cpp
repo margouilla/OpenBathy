@@ -2098,6 +2098,24 @@ void BathyRenderer::RenderContactsGL(PlugIn_ViewPort* vp, const std::vector<Cont
     for (int k = 0; k <= 40; ++k) glVertex2f(x + r * (float)std::cos(k * M_PI / 20), y + r * (float)std::sin(k * M_PI / 20));
     glEnd();
   };
+  // contours sous les pastilles : liseré blanc, trait fin de la couleur de la pastille
+  for (const ContactMark& m : marks) {
+    if (m.outline.size() < 3) continue;
+    const uint32_t k = kContactFill[m.state >= 0 && m.state < 3 ? m.state : 0];
+    for (int pass = 0; pass < 2; ++pass) {
+      if (pass == 0) glColor4f(1, 1, 1, 0.8f);
+      else color(k);
+      glLineWidth(pass == 0 ? 3.5f : 1.5f);
+      glBegin(GL_LINE_LOOP);
+      for (const wxRealPoint& v : m.outline) {
+        wxPoint2DDouble p;
+        GetDoubleCanvasPixLL(vp, &p, v.y, v.x);
+        glVertex2f((float)p.m_x, (float)p.m_y);
+      }
+      glEnd();
+    }
+  }
+  glLineWidth(1.f);
   for (const ContactMark& m : marks) {
     float x, y;
     if (!ContactPixel(vp, m, x, y)) continue;
@@ -2139,6 +2157,21 @@ void BathyRenderer::RenderContactsGL(PlugIn_ViewPort* vp, const std::vector<Cont
 }
 
 void BathyRenderer::RenderContactsDC(wxDC& dc, PlugIn_ViewPort* vp, const std::vector<ContactMark>& marks, int fontSize) {
+  for (const ContactMark& m : marks) {  // contours sous les pastilles
+    if (m.outline.size() < 3) continue;
+    const uint32_t k = kContactFill[m.state >= 0 && m.state < 3 ? m.state : 0];
+    std::vector<wxPoint> o;
+    for (const wxRealPoint& v : m.outline) {
+      wxPoint2DDouble p;
+      GetDoubleCanvasPixLL(vp, &p, v.y, v.x);
+      o.emplace_back((int)std::lround(p.m_x), (int)std::lround(p.m_y));
+    }
+    dc.SetBrush(*wxTRANSPARENT_BRUSH);
+    dc.SetPen(wxPen(*wxWHITE, 3));
+    dc.DrawPolygon((int)o.size(), o.data());
+    dc.SetPen(wxPen(wxColour(R_(k), G_(k), B_(k)), 1));
+    dc.DrawPolygon((int)o.size(), o.data());
+  }
   for (const ContactMark& m : marks) {
     float fx, fy;
     if (!ContactPixel(vp, m, fx, fy)) continue;

@@ -1469,6 +1469,7 @@
 {"supprimé dans HydroBridge", "deleted in HydroBridge"},
 {"Longueur %.1f %s", "Length %.1f %s"},
 {"Largeur %.1f %s", "Width %.1f %s"},
+{"Contour de %d sommets (carte à partir de 1:5 000)", "Outline of %d vertices (chart from 1:5,000)"},
 {"Choix des contacts : format inconnu", "Contact choices: unknown format"},
 {"Choix des contacts : version non prise en charge ", "Contact choices: unsupported version "},
 {"Choix des contacts : lecture impossible de ", "Contact choices: cannot read "},

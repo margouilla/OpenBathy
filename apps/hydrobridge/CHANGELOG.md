@@ -2,6 +2,18 @@
 
 ## Non publié
 
+### 2026-12-22 — loupe et contour des contacts (suite de T19e, A-VALIDER Q70)
+
+- Loupe de « Contact ici » / « Modifier le contact » : molette = zoom autour du pointeur (Maj : profondeur seule),
+  glisser hors d'un trait = déplacer la vue, deux doigts, boutons « − », « + », « Vue de départ » ; de 4 pings sur
+  2 m jusqu'à ± 60 s et toute la portée ; image redemandée au service 0,15 s après le dernier geste.
+- Modes « Ombre » et « Contour » : clics = sommets d'un polygone (fermé par un clic sur le premier sommet ou un
+  double-clic ; sommet déplaçable ; « Effacer le contour »), 3 à 64 sommets. Chaque sommet est placé au sol par le
+  service (même calcul que le point) ; le contour donne la position du contact (centre de sa surface), la longueur
+  et la largeur (plus petit rectangle qui le contient ; champs toujours modifiables) ; gardé dans `contacts.json`,
+  envoyé à BathyView (`outline`, contrat C2 v0.25), écrit dans la description du GPX. Le pointage seul reste
+  possible. Épave de T19e (20 × 5 m) : contour 21,9 × 6,8 m, cap 60°, centre à 3,9 m (point seul : 7,0 m).
+
 ### 2026-12-22 — contacts du sonar latéral (T19e, A-VALIDER Q69)
 
 - Échogramme de la page : clic droit (au doigt, appui long) sur une bande latérale, sur journal et en direct :

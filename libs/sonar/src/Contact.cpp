@@ -135,4 +135,89 @@ bool CutMosaicThumb(int level, const ThumbTileFn& tile, double lat, double lon, 
   return true;
 }
 
+bool FootprintOfOutline(const std::vector<std::array<double, 2>>& outline, OutlineFootprint& out) {
+  out = OutlineFootprint();
+  const size_t n = outline.size();
+  if (n < 3) return false;
+  double lat0 = 0, lon0 = 0;
+  for (const auto& p : outline) {
+    if (!std::isfinite(p[0]) || !std::isfinite(p[1]) || std::fabs(p[0]) > 85) return false;
+    lat0 += p[0] / static_cast<double>(n);
+  }
+  lon0 = outline[0][1];
+  const double kx = detail::kDegM * std::cos(lat0 * kRad), ky = detail::kDegM;
+  std::vector<std::array<double, 2>> xy(n);  // m, est et nord autour du premier sommet (antiméridien compris)
+  for (size_t k = 0; k < n; ++k) {
+    double dl = outline[k][1] - lon0;
+    if (dl > 180) dl -= 360;
+    if (dl < -180) dl += 360;
+    xy[k] = {{dl * kx, (outline[k][0] - lat0) * ky}};
+  }
+  // centre de gravité de la surface (formule du lacet)
+  double a2 = 0, cx = 0, cy = 0, mx = 0, my = 0;
+  for (size_t k = 0; k < n; ++k) {
+    const auto &p = xy[k], &q = xy[(k + 1) % n];
+    const double cr = p[0] * q[1] - q[0] * p[1];
+    a2 += cr;
+    cx += (p[0] + q[0]) * cr;
+    cy += (p[1] + q[1]) * cr;
+    mx += p[0] / static_cast<double>(n);
+    my += p[1] / static_cast<double>(n);
+  }
+  if (std::fabs(a2) > 1e-6) {
+    cx /= 3 * a2;
+    cy /= 3 * a2;
+  } else {
+    cx = mx;
+    cy = my;
+  }
+  out.areaM2 = std::fabs(a2) / 2;
+  out.lat = lat0 + cy / ky;
+  out.lon = lon0 + cx / kx;
+  if (out.lon > 180) out.lon -= 360;
+  if (out.lon < -180) out.lon += 360;
+  // enveloppe convexe (chaîne monotone), puis un rectangle par côté de l'enveloppe : le plus petit
+  std::vector<std::array<double, 2>> pts = xy, hull;
+  std::sort(pts.begin(), pts.end());
+  const auto cross = [](const std::array<double, 2>& o, const std::array<double, 2>& a, const std::array<double, 2>& b) {
+    return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  };
+  for (int pass = 0; pass < 2; ++pass) {
+    const size_t base = hull.size();
+    for (size_t i = 0; i < pts.size(); ++i) {
+      const auto& p = pass == 0 ? pts[i] : pts[pts.size() - 1 - i];
+      while (hull.size() >= base + 2 && cross(hull[hull.size() - 2], hull.back(), p) <= 0) hull.pop_back();
+      hull.push_back(p);
+    }
+    hull.pop_back();
+  }
+  double best = std::numeric_limits<double>::infinity();
+  for (size_t k = 0; k < hull.size(); ++k) {
+    const auto &p = hull[k], &q = hull[(k + 1) % hull.size()];
+    const double ex = q[0] - p[0], ey = q[1] - p[1], len = std::hypot(ex, ey);
+    if (len < 1e-9) continue;
+    const double ux = ex / len, uy = ey / len;  // côté de l'enveloppe, et sa perpendiculaire
+    double a0 = 1e300, a1 = -1e300, b0 = 1e300, b1 = -1e300;
+    for (const auto& h : hull) {
+      const double a = h[0] * ux + h[1] * uy, b = -h[0] * uy + h[1] * ux;
+      a0 = std::min(a0, a), a1 = std::max(a1, a), b0 = std::min(b0, b), b1 = std::max(b1, b);
+    }
+    const double da = a1 - a0, db = b1 - b0;
+    if (da * db >= best) continue;
+    best = da * db;
+    const bool alongU = da >= db;
+    out.lengthM = alongU ? da : db;
+    out.widthM = alongU ? db : da;
+    const double hx = alongU ? ux : -uy, hy = alongU ? uy : ux;  // direction de la longueur (est, nord)
+    double hd = std::atan2(hx, hy);
+    if (hd < 0) hd += 3.14159265358979323846;
+    if (hd >= 3.14159265358979323846) hd -= 3.14159265358979323846;
+    out.headingRad = hd;
+  }
+  if (!std::isfinite(best)) {  // sommets confondus : un point
+    out.lengthM = out.widthM = 0;
+  }
+  return true;
+}
+
 }  // namespace bathycore::sonar

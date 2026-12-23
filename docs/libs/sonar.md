@@ -358,11 +358,14 @@ le calcul, 2,7 ms pour la compression zlib (HydroBridge) ; 5,9 tuiles envoyées 
 | `ContactPosition` | point de l'image → position : transducteur, cap, distance oblique signée (bâbord < 0), distance au sol √(r² − h²) (0 dans la colonne d'eau) |
 | `ShadowHeight` | hauteur = h × longueur de l'ombre / (distance + ombre), distances obliques d'un même bord (fond supposé plat) ; NaN si h est inconnue ou si les limites ne conviennent pas |
 | `CutMosaicThumb` | carré de la mosaïque autour du contact (tuiles Web Mercator, nord en haut, étirement de la mosaïque) ; pixel vide entre deux pixels remplis comblé par leur moyenne, le long des lignes puis des colonnes (trous de `TileRaster8`) |
+| `FootprintOfOutline` | contour au sol (≥ 3 sommets [lat, lon]) → centre de gravité de la surface, surface, longueur et largeur du plus petit rectangle qui le contient (enveloppe convexe, un rectangle par côté), cap de la longueur (0 à π) ; T19e suite, A-VALIDER Q70 b |
 | `EchoRouteHeading`, `LiveEchogram::Around` (`Echogram.h`) | cap d'un point de la route (sur ± 5 m) ; pings voisins d'une voie en direct |
 
 Écarts mesurés (points et ombres pris dans la vérité de HydroSim) : position à 3,5 à 4,0 m sur le journal de T19e
 (position du journal, non recalée), 1,2 m en direct (T19d) ; hauteur 10 à 25 % sous la vraie (fond en pente,
-ombre plus courte que l'objet n'est haut).
+ombre plus courte que l'objet n'est haut). Contour de l'épave (20 × 5 m, cap 60°) sur le journal de T19e, bords de
+l'écho pris dans la vérité : 21,9 × 6,8 m, cap 60°, centre à 3,9 m (point seul : 7,0 m) ; tracé à la main dans la
+page : 20,9 × 7,4 m, cap ≈ 66°, centre à 2,9 m. Largeur surestimée : l'écho d'un objet haut s'étale sur l'oblique.
 
 ## Ce qui reste dans BathyView (et pourquoi)
 

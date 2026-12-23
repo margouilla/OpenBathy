@@ -27,6 +27,7 @@
 #include "bathycore/util/JsonWriter.h"
 
 #include <cmath>
+#include <array>
 #include <cstdint>
 #include <limits>
 #include <map>
@@ -46,6 +47,7 @@ constexpr size_t kMaxContactsPerMessage = 64;    // contacts par message `contac
 constexpr size_t kMaxThumbBytes = 256 * 1024;    // vignette PNG d'un contact
 constexpr int kMaxThumbSide = 512;               // côté d'une vignette (pixels)
 constexpr size_t kMaxLabelBytes = 400, kMaxNoteBytes = 8000;  // nom et note d'un contact (octets UTF-8)
+constexpr size_t kMinOutlinePoints = 3, kMaxOutlinePoints = 64;  // contour d'un contact (T19e, suite)
 constexpr size_t kBinHeader = 8;            // entête d'un message binaire joint (§ 4.4)
 constexpr size_t kTileBytes = 256 * 256;    // tuile : 256 × 256 niveaux de 8 bits
 
@@ -206,6 +208,7 @@ struct Contact {
   bool simulated = false;
   int thumbBin = 0;             // vignette PNG jointe : numéro du binaire (1, 2…) ; 0 : pas de vignette
   double thumbBox[4] = {0, 0, 0, 0};  // ouest, sud, est, nord
+  std::vector<std::array<double, 2>> outline;  // contour au sol [lat, lon] (v0.25) ; vide : pas de contour
 };
 struct Contacts {
   std::string session, product;

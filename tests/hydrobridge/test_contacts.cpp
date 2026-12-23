@@ -41,6 +41,7 @@
 #include "bathycore/util/Text.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -683,6 +684,15 @@ int TestLog(const fs::path& base, const std::string& capturePath, const fs::path
     std::map<std::string, std::vector<double>> dist, center, height, alt, shadow;
     std::map<std::string, std::string> best;  // demande du ping médian
     std::map<std::string, double> bestH;
+    std::vector<std::array<double, 2>> nearSide, farSide;  // contour de l'épave : bords de son écho, ping par ping
+    for (size_t i = 0; i < side.rows.size(); ++i) {           // tous les pings de l'épave, ombre entière ou non
+      const double smax = side.num(i, "slant_max_m"), smin = side.num(i, "slant_min_m");
+      if (side.str(i, "target") != "epave_A" || !std::isfinite(smin) || !std::isfinite(smax)) continue;
+      const double sg = side.str(i, "side") == "port" ? -1 : 1;
+      const double tl = static_cast<double>(t0) + std::round((side.num(i, "t_sim") - firstPing) * 1e6);
+      nearSide.push_back({{tl, sg * smin}});
+      farSide.push_back({{tl, sg * smax}});
+    }
     for (size_t i = 0; i < side.rows.size(); ++i) {
       const double end = side.num(i, "shadow_end_m"), smax = side.num(i, "slant_max_m"), smin = side.num(i, "slant_min_m");
       if (!std::isfinite(end)) continue;
@@ -763,6 +773,43 @@ int TestLog(const fs::path& base, const std::string& capturePath, const fs::path
     CHECK(B.wait([&] { return B.at[wreckId].label == "Épave" && !std::isfinite(B.at[wreckId].heightM); }));
     CHECK(DistanceM(B.at[wreckId].lat, B.at[wreckId].lon, wreckLat, wreckLon) < 0.01 && !B.thumbs[wreckId].empty());
 
+    // contour (T19e, suite, A-VALIDER Q70 b) : bord proche de l'écho à l'aller, bord lointain au retour ; centre,
+    // longueur, largeur comparés à la vérité (20 × 5 m) ; gardé, envoyé à BathyView, écrit dans le GPX
+    std::string outline = "[";
+    {
+      std::vector<std::array<double, 2>> ring;
+      const size_t n = nearSide.size(), step = std::max<size_t>(1, (n + 29) / 30);
+      for (size_t i = 0; i < n; i += step) ring.push_back(nearSide[i]);
+      ring.push_back(nearSide.back());
+      ring.push_back(farSide.back());
+      for (size_t i = (n - 1) / step * step + 1; i-- > 0;)
+        if (i % step == 0) ring.push_back(farSide[i]);
+      for (const auto& v : ring)
+        outline += (outline.size() > 1 ? "," : "") + std::string("[") + std::to_string(static_cast<int64_t>(v[0])) + "," + Num(v[1]) + "]";
+      outline += "]";
+      CHECK(ring.size() >= 3 && ring.size() <= 64);
+    }
+    r = P.call("contact_measure", qe + ",\"outline\":" + outline);
+    CHECK(r["type"].str() == "contact_measure" && r["outline"].isObject());
+    const double oLen = r["outline"]["length_m"].num(), oWid = r["outline"]["width_m"].num();
+    const double oDist = DistanceM(r["lat"].num(), r["lon"].num(), targets["epave_A"].lat, targets["epave_A"].lon);
+    std::printf("Contour de l'épave : %.1f × %.1f m (vraie 20 × 5), cap %.0f° (vrai 60°), centre à %.1f m de la vraie position "
+                "(point seul : %.1f m)\n", oLen, oWid, r["outline"]["heading_deg"].num(), oDist,
+                DistanceM(wreckLat, wreckLon, targets["epave_A"].lat, targets["epave_A"].lon));
+    CHECK(std::fabs(oLen - 20) < 5 && oWid > 2 && oWid < 10 && oDist < 5);
+    r = P.call("contact_save", qe + ",\"outline\":" + outline + R"(,"kind":"wreck","label":"Épave","note":"","length_m":20,"width_m":5)");
+    CHECK(r["type"].str() == "contact_save" && r["contact"]["outline"].size() >= 3);
+    const double outLat = r["contact"]["lat"].num(), outLon = r["contact"]["lon"].num();
+    CHECK(B.wait([&] { return B.at[wreckId].outline.size() >= 3; }));
+    CHECK(DistanceM(B.at[wreckId].lat, B.at[wreckId].lon, outLat, outLon) < 0.01);
+    // mesure sans contour : contour gardé ; contour vide : effacé, position du point ; remis
+    r = P.call("contact_measure", qe);
+    CHECK(r["outline"].isObject() && std::fabs(r["lat"].num() - outLat) < 1e-9);
+    r = P.call("contact_measure", qe + R"(,"outline":[])");
+    CHECK(r["type"].str() == "contact_measure" && !r.has("outline") && std::fabs(r["lat"].num() - wreckLat) < 1e-9);
+    CHECK(P.call("contact_measure", qe + R"(,"outline":[[1,2],[3,4]])")["code"].str() == "invalid");
+    CHECK(P.call("contact_measure", qe + R"(,"outline":[[1,2],[3,4],["x",5]])")["code"].str() == "invalid");
+
     // refus
     CHECK(P.call("contact_save", q0 + R"(,"y_m":20,"kind":"rock")")["code"].str() == "invalid");
     CHECK(P.call("contact_save", best["bloc_C"] + R"(,"kind":"baleine")")["code"].str() == "invalid");
@@ -783,7 +830,8 @@ int TestLog(const fs::path& base, const std::string& capturePath, const fs::path
     std::vector<GpxPoint> g;
     CHECK(ReadGpx(body, g) && g.size() == 3);
     for (const auto& x : g) CHECK(x.name.find("SIMULATION") == 0);
-    CHECK(g[1].name.find("Épave") != std::string::npos && DistanceM(g[1].lat, g[1].lon, wreckLat, wreckLon) < 0.1);
+    CHECK(g[1].name.find("Épave") != std::string::npos && DistanceM(g[1].lat, g[1].lon, outLat, outLon) < 0.1);
+    CHECK(body.find("contour : 48.") != std::string::npos);
     CHECK(HttpGet(port, "GET", "/contacts.gpx?session=../session", body) == 404);
 
     // suppression
@@ -807,7 +855,11 @@ int TestLog(const fs::path& base, const std::string& capturePath, const fs::path
     CHECK(HttpGet(a.port(), "GET", "/contacts.gpx?session=session", body) == 200);
     std::vector<GpxPoint> g;
     CHECK(ReadGpx(body, g) && g.size() == 2);
-    CHECK(P.call("contact_list", R"("session":"session")")["contacts"].size() == 2);
+    const Json list = P.call("contact_list", R"("session":"session")");
+    CHECK(list["contacts"].size() == 2);
+    bool kept = false;  // contour relu de contacts.json
+    for (const Json& x : list["contacts"].items()) kept = kept || (x["id"].str() == wreckId && x["outline"].size() >= 3);
+    CHECK(kept);
     a.stop();
   }
   std::printf("Contacts sur journal : OK\n");

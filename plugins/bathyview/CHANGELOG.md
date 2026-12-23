@@ -201,6 +201,11 @@
   deleted in HydroBridge that you had accepted or rejected. Choices are kept by UUID in `BathyView_contacts.json`
   next to the database and are never overwritten by an update ("changed since your choice"); nothing is written
   back to HydroBridge. Texts in English and Russian.
+- **Contact outline** (T19e follow-up, C2 contract v0.25, A-VALIDER Q70 b): an outline drawn in the HydroBridge
+  echogram is received with the contact, stored in the database (`outline` column, added when an older database is
+  opened) and drawn around the marker from 1:5,000 (thin line in the marker colour, white edge). "Contacts…" shows
+  "Outline of n vertices". A new or changed outline counts as "changed since your choice"; contacts without an
+  outline keep their choice untouched.
 
 ### 0.1.0-beta.16 (unreleased)
 
@@ -935,6 +940,11 @@ crash of OpenCPN when opening the plugin panel.
   proposé », « Centrer » ; « Retirer » pour un contact supprimé dans HydroBridge que vous aviez validé ou rejeté.
   Choix gardés par UUID dans `BathyView_contacts.json` à côté de la base, jamais écrasés par une mise à jour
   (« modifié depuis votre choix ») ; rien n'est écrit chez HydroBridge. Textes en anglais et en russe.
+- **Contour d'un contact** (suite de T19e, contrat C2 v0.25, A-VALIDER Q70 b) : le contour tracé dans l'échogramme
+  de HydroBridge est reçu avec le contact, rangé dans la base (colonne `outline`, ajoutée à l'ouverture d'une base
+  plus ancienne) et dessiné autour de la pastille à partir de 1:5 000 (trait fin de la couleur de la pastille,
+  liseré blanc). « Contacts… » montre « Contour de n sommets ». Un contour nouveau ou changé compte comme « modifié
+  depuis votre choix » ; les contacts sans contour gardent leur choix tel quel.
 
 ### 0.1.0-beta.16 (non publiée)
 

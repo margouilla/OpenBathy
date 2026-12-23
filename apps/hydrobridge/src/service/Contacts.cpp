@@ -126,6 +126,11 @@ std::string ContactsGpx(const ContactSet& s) {
     if (std::isfinite(c.heightM)) desc = Format(Tr("hauteur ≈ {0} m"), {Num(c.heightM, "%.1f")});
     if (std::isfinite(c.lengthM)) desc += (desc.empty() ? "" : "\n") + Format(Tr("longueur {0} m"), {Num(c.lengthM, "%.1f")});
     if (std::isfinite(c.widthM)) desc += (desc.empty() ? "" : "\n") + Format(Tr("largeur {0} m"), {Num(c.widthM, "%.1f")});
+    if (c.outline.size() >= 3) {  // contour (T19e, suite) : sommets « lat lon » en degrés
+      std::string v;
+      for (const auto& p : c.outline) v += (v.empty() ? "" : " ; ") + Num(p[0], "%.7f") + " " + Num(p[1], "%.7f");
+      desc += (desc.empty() ? "" : "\n") + Format(Tr("contour : {0}"), {v});
+    }
     if (!c.note.empty()) desc += (desc.empty() ? "" : "\n") + c.note;
     if (c.simulated) desc += (desc.empty() ? "" : "\n") + std::string("SIMULATION");
     o += "  <wpt lat=\"" + Num(c.lat, "%.8f") + "\" lon=\"" + Num(c.lon, "%.8f") + "\">\n";
@@ -212,6 +217,8 @@ bool LoadContactSet(const std::string& dir, ContactSet& set, std::string& err) {
     c.heightM = Real(x["height_m"]);
     c.recipe = x["recipe"].str();
     c.simulated = x["simulated"].boolean();
+    for (const Json& p : x["outline"].items())  // contrôlé par le décodeur du message, comme le reste
+      c.outline.push_back({{p.items().size() == 2 ? p.items()[0].num() : 1e9, p.items().size() == 2 ? p.items()[1].num() : 1e9}});
     one.session = set.session;
     one.product = set.product;
     one.contacts.push_back(c);
@@ -230,6 +237,11 @@ bool LoadContactSet(const std::string& dir, ContactSet& set, std::string& err) {
     s.shadowEndM = Real(x["shadow_end_m"]);
     s.logPosition = x["log_position"].boolean();
     s.mosaic = x["mosaic"].str();
+    for (const Json& p : x["outline_img"].items())
+      if (p.items().size() == 2) s.outlineImg.push_back({{p.items()[0].num(), p.items()[1].num()}});
+    if (s.outlineImg.size() != c.outline.size()) return bad(Tr("contour invalide"));
+    s.pointLat = x.has("point_lat") ? Real(x["point_lat"]) : c.lat;
+    s.pointLon = x.has("point_lon") ? Real(x["point_lon"]) : c.lon;
     const Json& b = x["thumb_bbox"];
     if (b.size() == 4 && util::ReadWholeFile(ThumbOf(dir, c.id), s.thumb) && c2::CheckThumb(s.thumb, e)) {
       for (size_t k = 0; k < 4; ++k) s.c.thumbBox[k] = b.items()[k].num();
@@ -258,6 +270,14 @@ bool SaveContactSet(const ContactSet& set, std::string& err) {
     w.key("t_log_us").value(s.tLogUs).key("slant_m").value(s.slantM).key("altitude_m").value(s.altitudeM);
     w.key("shadow_start_m").value(s.shadowStartM).key("shadow_end_m").value(s.shadowEndM);
     w.key("log_position").value(s.logPosition).key("mosaic").value(s.mosaic);
+    w.key("point_lat").value(s.pointLat).key("point_lon").value(s.pointLon);
+    if (!c.outline.empty()) {
+      w.key("outline").beginArray();
+      for (const auto& p : c.outline) w.beginArray().value(p[0]).value(p[1]).endArray();
+      w.endArray().key("outline_img").beginArray();
+      for (const auto& p : s.outlineImg) w.beginArray().value(static_cast<int64_t>(p[0])).value(p[1]).endArray();
+      w.endArray();
+    }
     if (!s.thumb.empty()) {
       w.key("thumb_bbox").beginArray();
       for (double v : c.thumbBox) w.value(v);

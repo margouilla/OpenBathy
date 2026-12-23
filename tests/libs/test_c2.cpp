@@ -1115,6 +1115,7 @@ int TestContactsMessages() {
   std::string type, err;
   bool major = false;
   Contacts m = MakeContacts("P", 4, 1, true), r;
+  m.contacts[0].outline = {{{48.3796, -4.4908}}, {{48.3797, -4.4906}}, {{48.3795, -4.4905}}};  // contour (v0.25)
   m.contacts.push_back(MakeContact(2));
   m.replay = true;
   m.req = 3;
@@ -1128,6 +1129,8 @@ int TestContactsMessages() {
   CHECK(b.lengthM == 14 && std::isnan(b.widthM) && b.heightM == 2.71 && std::isnan(b.confidence));
   CHECK(b.origin == "operator" && b.state == "proposed" && b.recipe == "sonar" && b.simulated);
   CHECK(std::fabs(b.thumbBox[1] - 48.3795) < 1e-9);
+  CHECK(b.outline.size() == 3 && std::fabs(b.outline[1][0] - 48.3797) < 1e-9 && std::fabs(b.outline[2][1] + 4.4905) < 1e-9);
+  CHECK(r.contacts[1].outline.empty() && text.find("\"outline\"") == text.find("\"outline\":[[48.3796,-4.4908]"));
   // suppression : seul l'identifiant
   Contacts d = MakeContacts("P", 5, 1, true);
   d.remove = true;
@@ -1154,6 +1157,15 @@ int TestContactsMessages() {
   CHECK(refused("\"confidence\":null", "\"confidence\":1.5"));
   CHECK(refused("\"seq\":4", "\"seq\":-4"));
   CHECK(refused("ligne 1", std::string(kMaxNoteBytes + 1, 'x')));
+  CHECK(refused("[[48.3796,-4.4908],", "["));                          // contour de 2 sommets
+  CHECK(refused("[48.3796,-4.4908]", "[148.3796,-4.4908]"));           // sommet hors limites
+  CHECK(refused("[48.3796,-4.4908]", "[48.3796]"));                    // sommet incomplet
+  CHECK(refused("\"outline\":[", "\"outline\":3,\"x\":["));              // pas une liste
+  {
+    Contacts big = MakeContacts("P", 6, 1, false), rb;
+    big.contacts[0].outline.assign(kMaxOutlinePoints + 1, {{48.38, -4.49}});
+    CHECK(ParseEnvelope(Encode(big), j, type, major, err) && !Decode(j, rb, err));  // plus de 64 sommets
+  }
   // hello et fetch
   Hello h, h2;
   h.hasResume = true;

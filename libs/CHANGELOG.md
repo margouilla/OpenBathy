@@ -2,6 +2,11 @@
 
 ## Non publié
 
+### 2026-12-22 — contour des contacts (suite de T19e, A-VALIDER Q70 b)
+
+- `c2` : champ facultatif `outline` d'un contact (3 à 64 sommets [lat, lon], contrôlés à la lecture ; contrat v0.25).
+- `sonar` : `FootprintOfOutline` (centre de la surface, surface, longueur, largeur et cap du plus petit rectangle).
+
 ### 2026-12-22 — contacts (T19e, A-VALIDER Q69)
 
 - `c2` : message `contacts` (ajout ou modification, suppression, vignette PNG jointe et contrôlée), `fetch` et

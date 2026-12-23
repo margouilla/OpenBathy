@@ -411,6 +411,14 @@ struct App::Impl {
     w.key("t_log_us").value(s.tLogUs).key("slant_m").value(s.slantM).key("altitude_m").value(s.altitudeM);
     w.key("shadow_start_m").value(s.shadowStartM).key("shadow_end_m").value(s.shadowEndM);
     w.key("log_position").value(s.logPosition).key("thumb").value(!s.thumb.empty()).key("seq").value(s.seq);
+    w.key("outline").beginArray();  // contour dans l'image (T19e, suite) : [heure du journal µs, ordonnée m]
+    for (const auto& p : s.outlineImg) w.beginArray().value(static_cast<int64_t>(p[0])).value(p[1]).endArray();
+    w.endArray();
+    if (s.c.outline.size() >= 3) {  // dimensions du contour (champs longueur et largeur : saisis ou repris)
+      bathycore::sonar::OutlineFootprint fp;
+      if (bathycore::sonar::FootprintOfOutline(s.c.outline, fp))
+        w.key("outline_length_m").value(fp.lengthM).key("outline_width_m").value(fp.widthM);
+    }
     w.endObject();
   }
 
@@ -498,6 +506,24 @@ struct App::Impl {
       sendError(c, "invalid", Tr("demande de contact invalide"), req);
       return true;
     }
+    // contour (T19e, suite) : absent → gardé ; null ou [] → effacé ; sinon 3 à 64 sommets [heure du journal µs, ordonnée m]
+    const bool outlineSent = j.has("outline");
+    std::vector<std::array<double, 2>> outlineImg;
+    if (outlineSent && !j["outline"].isNull()) {
+      const Json& o = j["outline"];
+      bool okO = o.isArray() && (o.size() == 0 || (o.size() >= bathycore::c2::kMinOutlinePoints &&
+                                                   o.size() <= bathycore::c2::kMaxOutlinePoints));
+      for (size_t k = 0; okO && k < o.size(); ++k) {
+        const Json& p = o.items()[k];
+        okO = p.isArray() && p.size() == 2 && p.items()[0].type() == Json::Number && p.items()[1].type() == Json::Number &&
+              std::isfinite(p.items()[1].num());
+        if (okO) outlineImg.push_back({{std::round(p.items()[0].num()), p.items()[1].num()}});
+      }
+      if (!okO) {
+        sendError(c, "invalid", Tr("contour invalide (3 à 64 sommets)"), req);
+        return true;
+      }
+    }
     service::EchoContactPoint pt;
     if (old) {
       const double a = s.shadowStartM, b = s.shadowEndM;
@@ -542,6 +568,35 @@ struct App::Impl {
       s.altitudeM = pt.altitudeM;
       s.logPosition = pt.logPosition;
       s.mosaic = pt.productId;
+      s.pointLat = pt.lat;
+      s.pointLon = pt.lon;
+    }
+    if (!std::isfinite(s.pointLat) || !std::isfinite(s.pointLon)) s.pointLat = s.c.lat, s.pointLon = s.c.lon;
+    // sommets placés au sol par le même calcul que le point du contact ; centre, longueur et largeur du contour
+    bathycore::sonar::OutlineFootprint fp;
+    bool hasFp = false;
+    if (outlineSent) {
+      s.outlineImg = outlineImg;
+      s.c.outline.clear();
+      for (const auto& v : outlineImg) {
+        service::EchoContactPoint q;
+        std::string code;
+        if (!echo->contactPoint(old ? set->name : session, s.log, s.channel, static_cast<int64_t>(v[0]), v[1], q, code, err)) {
+          sendError(c, code, err, req);
+          return true;
+        }
+        s.c.outline.push_back({{q.lat, q.lon}});
+      }
+    }
+    if (!s.c.outline.empty()) hasFp = bathycore::sonar::FootprintOfOutline(s.c.outline, fp);
+    if (hasFp) {
+      s.c.lat = fp.lat;
+      s.c.lon = fp.lon;
+    } else {
+      s.c.outline.clear();
+      s.outlineImg.clear();
+      s.c.lat = s.pointLat;
+      s.c.lon = s.pointLon;
     }
     // ombre : les deux traits ou aucun, du même bord que le contact
     const bool shadow = std::isfinite(s.shadowStartM) && std::isfinite(s.shadowEndM);
@@ -562,6 +617,10 @@ struct App::Impl {
       w.key("shadow_m").value(shadow ? std::fabs(s.shadowEndM - s.shadowStartM) : std::numeric_limits<double>::quiet_NaN());
       w.key("log_position").value(s.logPosition).key("simulated").value(s.c.simulated);
       w.key("upper_m").value(pt.ping.upperM).key("lower_m").value(pt.ping.lowerM);
+      if (hasFp) {  // contour : centre (lat, lon ci-dessus), dimensions du plus petit rectangle, surface, cap
+        w.key("outline").beginObject().key("length_m").value(fp.lengthM).key("width_m").value(fp.widthM);
+        w.key("heading_deg").value(fp.headingRad * 180 / M_PI).key("area_m2").value(fp.areaM2).endObject();
+      }
       w.endObject();
       svc.sendTo(c, w.str());
       return true;

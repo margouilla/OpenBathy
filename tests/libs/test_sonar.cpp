@@ -1356,7 +1356,31 @@ int TestContactMath() {
     CHECK(!bathycore::util::DecodePngIndexed(bad, 64, w, ht, px2, rgb2, err));
     CHECK(!bathycore::util::DecodePngIndexed(png.substr(0, k), 64, w, ht, px2, rgb2, err));
   }
-  std::printf("Contacts : ombre, position, hauteur du sonar, vignette, PNG abîmés (%zu essais) : OK\n", 2 * png.size());
+  // contour (T19e, suite) : rectangle de 20 × 5 m au cap 60°, sommets dans un sens puis dans l'autre, avec un sommet
+  // rentrant ; centre, longueur, largeur, cap retrouvés
+  {
+    const double c0 = 48.3795804, l0 = -4.49069, hd = 60 * 3.14159265358979323846 / 180;
+    const double kx = 111194.92664 * std::cos(c0 * 3.14159265358979323846 / 180), ky = 111194.92664;
+    std::vector<std::array<double, 2>> o;
+    const double corners[5][2] = {{-10, -2.5}, {10, -2.5}, {10, 2.5}, {0, 1.0}, {-10, 2.5}};  // (le long, en travers)
+    for (const auto& q : corners) {
+      const double e = q[0] * std::sin(hd) + q[1] * std::cos(hd), nn = q[0] * std::cos(hd) - q[1] * std::sin(hd);
+      o.push_back({{c0 + nn / ky, l0 + e / kx}});
+    }
+    OutlineFootprint f;
+    CHECK(FootprintOfOutline(o, f));
+    CHECK(std::fabs(f.lengthM - 20) < 0.01 && std::fabs(f.widthM - 5) < 0.01 && std::fabs(f.headingRad - hd) < 1e-3);
+    CHECK(f.areaM2 > 80 && f.areaM2 < 100);  // 100 m² moins le triangle rentrant (7,5 m²)
+    std::reverse(o.begin(), o.end());
+    OutlineFootprint g;
+    CHECK(FootprintOfOutline(o, g) && std::fabs(g.lat - f.lat) < 1e-12 && std::fabs(g.lengthM - 20) < 0.01);
+    CHECK(std::hypot((f.lat - c0) * ky, (f.lon - l0) * kx) < 1.0);  // centre de la surface, décalé par le sommet rentrant
+    CHECK(!FootprintOfOutline({o[0], o[1]}, g));
+    CHECK(FootprintOfOutline({o[0], o[0], o[0]}, g) && g.lengthM == 0 && g.areaM2 == 0);
+    o[2][0] = std::numeric_limits<double>::quiet_NaN();
+    CHECK(!FootprintOfOutline(o, g));
+  }
+  std::printf("Contacts : ombre, position, hauteur du sonar, vignette, PNG abîmés (%zu essais), contour : OK\n", 2 * png.size());
   return 0;
 }
 

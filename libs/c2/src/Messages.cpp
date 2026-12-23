@@ -339,6 +339,11 @@ std::string Encode(const Contacts& m) {
         WriteBox(w, "bbox", c.thumbBox);
         w.endObject();
       }
+      if (c.outline.size() >= kMinOutlinePoints) {
+        w.key("outline").beginArray();
+        for (const auto& p : c.outline) w.beginArray().value(Round(p[0], 1e9)).value(Round(p[1], 1e9)).endArray();
+        w.endArray();
+      }
       w.key("simulated").value(c.simulated);
     }
     w.endObject();
@@ -801,6 +806,17 @@ bool Decode(const Json& j, Contacts& m, std::string& err) {
       if (!IsInt(t["bin"]) || t["bin"].num() != bins + 1) return bad("numéros des binaires joints hors d'ordre");
       if (!ReadBox(t["bbox"], c.thumbBox)) return bad("emprise de la vignette invalide");
       c.thumbBin = ++bins;
+    }
+    const Json& o = x["outline"];  // contour (v0.25) : facultatif
+    if (!o.isNull()) {
+      if (!o.isArray() || o.size() < kMinOutlinePoints || o.size() > kMaxOutlinePoints) return bad("contour invalide");
+      for (const Json& p : o.items()) {
+        std::array<double, 2> v{{0, 0}};
+        if (!p.isArray() || p.size() != 2 || !OptReal(p.items()[0], v[0]) || !OptReal(p.items()[1], v[1]) ||
+            !(std::fabs(v[0]) <= 90) || !(std::fabs(v[1]) <= 180))
+          return bad("contour invalide");
+        c.outline.push_back(v);
+      }
     }
     m.contacts.push_back(std::move(c));
   }

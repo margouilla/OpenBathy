@@ -174,6 +174,32 @@ check(E.axisOf([recal, dated]) === 'gnss' && E.axisOf([dated]) === 'log' && E.ax
   const e = E.loupe(stbd, T0, 28);
   check(near(e.bottom, 30) && near(e.bottom - e.top, 20), 'loupe gardée dans la portée');
   let m = { start: null, end: null };
+  // zoom et déplacement de la loupe (Q70 a) : bornes, point sous le pointeur fixe
+  {
+    const z = E.loupeZoom(l, 0.5, 0.25, 0.5, both, T0, false);
+    check(near(z.t1 - z.t0, 2 * S) && near(z.t0 + 0.25 * (z.t1 - z.t0), l.t0 + 0.25 * (l.t1 - l.t0)) && near(z.bottom - z.top, 10),
+          'loupe : zoom autour du pointeur');
+    const d = E.loupeZoom(l, 0.5, 0.5, 0.5, both, T0, true);
+    check(d.t0 === l.t0 && d.t1 === l.t1 && near(d.bottom - d.top, 10), 'loupe : Maj + molette, profondeur seule');
+    let tiny = l;
+    for (let k = 0; k < 30; ++k) tiny = E.loupeZoom(tiny, 0.5, 0.5, 0.5, both, T0, false);
+    check(tiny.t1 - tiny.t0 >= 4 * 0.1 * 1e6 - 1 && near(tiny.bottom - tiny.top, 2), 'loupe : au plus près 4 pings et 2 m');
+    let wide = l;
+    for (let k = 0; k < 30; ++k) wide = E.loupeZoom(wide, 2, 0.5, 0.5, both, T0, false);
+    check(near(wide.t1 - wide.t0, 120e6) && wide.top >= both.top_m && wide.bottom <= both.bottom_m, 'loupe : au plus ± 60 s et la portée');
+    const far = E.loupePan(l, 500e6, 500, both, T0);
+    check(far.t1 <= T0 + 60e6 && near(far.bottom, both.bottom_m), 'loupe : déplacement borné');
+  }
+  // contour (Q70 b) : ajout, fermeture sur le premier sommet, sommet saisi, double-clic
+  {
+    const px = [{ x: 10, y: 10 }, { x: 50, y: 10 }, { x: 50, y: 40 }];
+    check(E.outlineClick(px.slice(0, 2), false, 11, 11, 8) === 'add' && E.outlineClick(px, false, 12, 9, 8) === 'close' &&
+          E.outlineClick(px, true, 30, 30, 8) === 'none', 'contour : ajout et fermeture');
+    check(E.vertexAt(px, 48, 38, 8) === 2 && E.vertexAt(px, 30, 30, 8) === -1, 'contour : sommet sous le pointeur');
+    check(E.trimDouble(px.concat([{ x: 70, y: 70 }, { x: 71, y: 70 }]), 6) === 4 && E.trimDouble(px, 6) === 3, 'contour : double-clic');
+    const full = []; for (let k = 0; k < E.OUTLINE_MAX; ++k) full.push({ x: k * 20, y: 0 });
+    check(E.outlineClick(full, false, 5, 300, 8) === 'none', 'contour : 64 sommets au plus');
+  }
   m = E.placeShadow(m, -14, -12, null);
   check(m.start === -14 && m.end === null && m.grab === 'start', 'premier appui : début');
   m = E.placeShadow(m, -20, -12, null);

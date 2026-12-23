@@ -1469,6 +1469,7 @@
 {"supprimé dans HydroBridge", "удалён в HydroBridge"},
 {"Longueur %.1f %s", "Длина %.1f %s"},
 {"Largeur %.1f %s", "Ширина %.1f %s"},
+{"Contour de %d sommets (carte à partir de 1:5 000)", "Контур из %d вершин (на карте от 1:5 000)"},
 {"Choix des contacts : format inconnu", "Выбор контактов: неизвестный формат"},
 {"Choix des contacts : version non prise en charge ", "Выбор контактов: неподдерживаемая версия "},
 {"Choix des contacts : lecture impossible de ", "Выбор контактов: невозможно прочитать "},

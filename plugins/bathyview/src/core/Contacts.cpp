@@ -52,6 +52,9 @@ std::string ContactPrint(const DbContact& c) {
   const char sep = '\n';
   const std::string s = c.kind + sep + c.name + sep + c.note + sep + Fixed(c.lat, 7) + sep + Fixed(c.lon, 7) + sep +
                         Fixed(c.lengthM, 2) + sep + Fixed(c.widthM, 2) + sep + Fixed(c.heightM, 2);
+  std::string o;  // contour (T19e, suite) : absent de l'empreinte des contacts sans contour (choix déjà faits gardés)
+  for (const auto& p : c.outline) o += sep + Fixed(p[0], 7) + ' ' + Fixed(p[1], 7);
+  if (!o.empty()) return bathycore::util::Sha256::OfString(s + sep + "outline" + o).substr(0, 16);
   return bathycore::util::Sha256::OfString(s).substr(0, 16);
 }
 

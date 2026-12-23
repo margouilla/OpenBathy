@@ -144,9 +144,15 @@ dialog.contact { width: min(700px, 96vw); max-height: 94vh; overflow-y: auto; ba
                  border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; }
 dialog.contact::backdrop { background: rgba(0, 0, 0, .5); }
 dialog.contact canvas.loupe { display: block; width: 100%; background: #000; border-radius: 4px; margin-top: 8px;
-                              touch-action: none; cursor: row-resize; }
+                              touch-action: none; cursor: crosshair; }
 dialog.contact .bar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 dialog.contact .shadow { font-weight: 600; margin: 6px 0; flex: 1; }
+dialog.contact .tools { margin-top: 8px; gap: 6px; }
+dialog.contact .tools .grow { flex: 1; }
+dialog.contact .seg { display: inline-flex; }
+dialog.contact .seg button:first-child { border-radius: 6px 0 0 6px; }
+dialog.contact .seg button:last-child { border-radius: 0 6px 6px 0; border-left: 0; }
+dialog.contact .seg button.on { background: var(--accent); border-color: var(--accent); color: var(--onaccent, #fff); }
 dialog.contact .help { font-size: 13px; margin: 4px 0 0; }
 dialog.contact .thumb { display: block; width: 192px; height: 192px; image-rendering: pixelated; margin: 8px 0; }
 dialog.contact .simtag { color: var(--rec); font-weight: 700; margin: 6px 0; letter-spacing: .1em; }

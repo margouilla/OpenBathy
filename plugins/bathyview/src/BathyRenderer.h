@@ -122,6 +122,7 @@ class BathyRenderer {
     int state = 0;  // pd::ContactState
     bool selected = false;
     wxString label;  // vide : symbole seul
+    std::vector<wxRealPoint> outline;  // contour (x : lon, y : lat) ; vide : non dessiné (T19e, suite)
   };
   void RenderContactsGL(PlugIn_ViewPort* vp, const std::vector<ContactMark>& marks, int fontSize);
   void RenderContactsDC(wxDC& dc, PlugIn_ViewPort* vp, const std::vector<ContactMark>& marks, int fontSize);

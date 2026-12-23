@@ -228,6 +228,48 @@
     const r = clampDepth({ top: y - LOUPE_M, bottom: y + LOUPE_M }, { top: ch.top_m, bottom: ch.bottom_m });
     return { t0: Math.round(t - half), t1: Math.round(t + half), top: r.top, bottom: r.bottom };
   }
+  // Zoom et déplacement de la loupe (T19e, suite, A-VALIDER Q70 a) : vue gardée à ± 60 s du contact (heure `t`), au
+  // moins 4 pings de large ; au moins 2 m de haut, dans la portée de la voie
+  const LOUPE_MAX_S = 60, LOUPE_MIN_PINGS = 4, LOUPE_MIN_M = 2, OUTLINE_MAX = 64;
+  function loupeClamp(lp, ch, t) {
+    const ping = Math.max(0.01, ch.ping_s || 0.1) * 1e6, lim = LOUPE_MAX_S * 1e6;
+    const span = Math.min(Math.max(lp.t1 - lp.t0, LOUPE_MIN_PINGS * ping), 2 * lim);
+    const t0 = Math.max(t - lim, Math.min(lp.t0, t + lim - span));
+    const full = { top: ch.top_m, bottom: ch.bottom_m }, fs = full.bottom - full.top;
+    const ds = Math.min(Math.max(lp.bottom - lp.top, Math.min(LOUPE_MIN_M, fs)), fs);
+    const top = Math.max(full.top, Math.min(lp.top, full.bottom - ds));
+    return { t0: Math.round(t0), t1: Math.round(t0 + span), top, bottom: top + ds };
+  }
+  // facteur `k` (< 1 : plus près) autour du point (`fx`, `fy` : fractions de la largeur et de la hauteur) ;
+  // `depthOnly` : profondeur seule (Maj + molette)
+  function loupeZoom(lp, k, fx, fy, ch, t, depthOnly) {
+    const ct = lp.t0 + (lp.t1 - lp.t0) * fx, cy = lp.top + (lp.bottom - lp.top) * fy, kt = depthOnly ? 1 : k;
+    return loupeClamp({ t0: ct - (ct - lp.t0) * kt, t1: ct + (lp.t1 - ct) * kt,
+                        top: cy - (cy - lp.top) * k, bottom: cy + (lp.bottom - cy) * k }, ch, t);
+  }
+  // déplacement de `dt` µs et `dy` m
+  function loupePan(lp, dt, dy, ch, t) {
+    return loupeClamp({ t0: lp.t0 + dt, t1: lp.t1 + dt, top: lp.top + dy, bottom: lp.bottom + dy }, ch, t);
+  }
+  // Contour (Q70 b) : sommets en pixels [{x, y}] ; sommet à moins de `tol` du point (le plus proche) ou -1
+  function vertexAt(px, x, y, tol) {
+    let best = -1, bd = tol;
+    px.forEach((p, k) => { const d = Math.hypot(p.x - x, p.y - y); if (d <= bd) { best = k; bd = d; } });
+    return best;
+  }
+  // Clic sans glisser dans la loupe en mode contour : « close » (sur le premier sommet, 3 au moins), « add », ou
+  // « none » (contour fermé ou plein)
+  function outlineClick(px, closed, x, y, tol) {
+    if (closed) return 'none';
+    if (px.length >= 3 && Math.hypot(px[0].x - x, px[0].y - y) <= tol) return 'close';
+    return px.length < OUTLINE_MAX ? 'add' : 'none';
+  }
+  // Double-clic : les sommets posés par ses deux clics (à moins de `tol` du précédent) sont retirés avant de fermer
+  function trimDouble(px, tol) {
+    let n = px.length;
+    while (n >= 2 && Math.hypot(px[n - 1].x - px[n - 2].x, px[n - 1].y - px[n - 2].y) <= tol) --n;
+    return n;
+  }
   // Trait de l'ombre posé ou déplacé à l'ordonnée `y`, du même bord que le contact `y0` : premier appui « début »,
   // deuxième « fin », ensuite le trait le plus proche (`grab` : celui déjà tenu) ; rend { start, end, grab }
   function placeShadow(m, y, y0, grab) {
@@ -263,7 +305,7 @@
                 atEnd, follow, overlaps, fullRange, clampDepth, zoomDepth, panDepth, depthAt, twoFingerMode,
                 isDoubleTap, logKey, bandKey, defaultHeight, clampHeight, emptyLayout, parseLayout, serializeLayout,
                 resetLayout, orderBands, moveTo, moveBy, dropIndex, sortChannels, isSide, slantToY, yToSlant,
-                loupe, placeShadow, hit, contactsShown, parseSize, H_MIN, H_MAX, LIVE_SPAN };
+                loupe, loupeClamp, loupeZoom, loupePan, vertexAt, outlineClick, trimDouble, OUTLINE_MAX, placeShadow, hit, contactsShown, parseSize, H_MIN, H_MAX, LIVE_SPAN };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.HbEcho = api;
 })(typeof window === 'object' ? window : globalThis);

@@ -190,6 +190,8 @@ void ContactDialog::RefreshCard() {
     if (!h.empty()) t << U8("Hauteur") << " " << W8(h.c_str()) << "\n";
     if (std::isfinite(c->lengthM)) t << wxString::Format(U8("Longueur %.1f %s"), c->lengthM * s.depthK, s.depthUnit) << "\n";
     if (std::isfinite(c->widthM)) t << wxString::Format(U8("Largeur %.1f %s"), c->widthM * s.depthK, s.depthUnit) << "\n";
+    if (c->outline.size() >= 3)  // contour (T19e, suite) : dessiné sur la carte à partir de 1:5 000
+      t << wxString::Format(U8("Contour de %d sommets (carte à partir de 1:5 000)"), (int)c->outline.size()) << "\n";
     if (!c->note.empty()) t << "\n" << W8(c->note.c_str());
   }
   m_thumb->Show(bmp.IsOk());

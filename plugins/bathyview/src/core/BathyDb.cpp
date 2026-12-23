@@ -22,6 +22,7 @@
 #include <sys/stat.h>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <chrono>
 #include <cmath>
@@ -97,8 +98,20 @@ class DbCell {
     if (p.size() > 4 && p.compare(p.size() - 4, 4, ".pdi") == 0 &&
         !exec("CREATE TABLE IF NOT EXISTS contacts(uuid TEXT PRIMARY KEY, session TEXT, product TEXT, t INTEGER,"
               " lat REAL, lon REAL, kind TEXT, name TEXT, note TEXT, length REAL, width REAL, height REAL,"
-              " simulated INTEGER, gone INTEGER, thumb BLOB, west REAL, south REAL, east REAL, north REAL);", err))
+              " simulated INTEGER, gone INTEGER, thumb BLOB, west REAL, south REAL, east REAL, north REAL,"
+              " outline BLOB);", err))
       return false;
+    if (p.size() > 4 && p.compare(p.size() - 4, 4, ".pdi") == 0) {  // contour (T19e, suite) : colonne ajoutée
+      bool hasOutline = false;
+      sqlite3_stmt* t = nullptr;
+      sqlite3_prepare_v2(db, "PRAGMA table_info(contacts)", -1, &t, nullptr);
+      while (t && sqlite3_step(t) == SQLITE_ROW) {
+        const unsigned char* n = sqlite3_column_text(t, 1);
+        if (n && std::strcmp((const char*)n, "outline") == 0) hasOutline = true;
+      }
+      sqlite3_finalize(t);
+      if (!hasOutline && !exec("ALTER TABLE contacts ADD COLUMN outline BLOB", err)) return false;
+    }
     if (create && cellDeg > 0) {  // taille des cellules du découpage (lue à l'ouverture)
       char m[96];
       std::snprintf(m, sizeof m, "INSERT OR IGNORE INTO meta VALUES('cell_deg', '%.6g');", cellDeg);
@@ -3222,6 +3235,35 @@ int BathyDb::pruneEmptyCells() {
 }
 
 // ------------------------------------------------------------- contacts du sonar latéral (T19e)
+namespace {
+// Contour : [lat, lon] en doubles IEEE 754 petit-boutiens, écrits et lus octet par octet ; illisible : vide
+std::string OutlineBlob(const std::vector<std::array<double, 2>>& o) {
+  std::string b;
+  for (const auto& p : o)
+    for (double v : p) {
+      uint64_t u = 0;
+      std::memcpy(&u, &v, 8);
+      for (int k = 0; k < 8; ++k) b.push_back(static_cast<char>((u >> (8 * k)) & 0xFF));
+    }
+  return b;
+}
+std::vector<std::array<double, 2>> OutlineOfBlob(const unsigned char* b, size_t n) {
+  std::vector<std::array<double, 2>> o;
+  if (!b || n % 16 != 0 || n / 16 < 3 || n / 16 > 64) return o;
+  for (size_t i = 0; i < n; i += 16) {
+    std::array<double, 2> p{{0, 0}};
+    for (int j = 0; j < 2; ++j) {
+      uint64_t u = 0;
+      for (int k = 0; k < 8; ++k) u |= static_cast<uint64_t>(b[i + 8 * j + k]) << (8 * k);
+      std::memcpy(&p[j], &u, 8);
+    }
+    if (!(std::fabs(p[0]) <= 90) || !(std::fabs(p[1]) <= 180)) return {};
+    o.push_back(p);
+  }
+  return o;
+}
+}  // namespace
+
 bool BathyDb::contacts(std::vector<DbContact>& out, std::string& err) {
   out.clear();
   if (kind_ != DbKind::Imagery) return true;
@@ -3229,7 +3271,7 @@ bool BathyDb::contacts(std::vector<DbContact>& out, std::string& err) {
     sqlite3_stmt* q = nullptr;
     if (sqlite3_prepare_v2(c->db,
                            "SELECT uuid,session,product,t,lat,lon,kind,name,note,length,width,height,simulated,gone,"
-                           "thumb,west,south,east,north FROM contacts",
+                           "thumb,west,south,east,north,outline FROM contacts",
                            -1, &q, nullptr) != SQLITE_OK) {
       err = std::string(pd::tr("Base : ")) + sqlite3_errmsg(c->db) + " (" + c->path + ")";
       return false;
@@ -3261,6 +3303,8 @@ bool BathyDb::contacts(std::vector<DbContact>& out, std::string& err) {
       d.gone = sqlite3_column_int(q, 13) != 0;
       if (const void* b = sqlite3_column_blob(q, 14)) d.thumb.assign((const char*)b, (size_t)sqlite3_column_bytes(q, 14));
       for (int k = 0; k < 4; ++k) d.box[k] = sqlite3_column_double(q, 15 + k);
+      d.outline = OutlineOfBlob(static_cast<const unsigned char*>(sqlite3_column_blob(q, 19)),
+                                static_cast<size_t>(sqlite3_column_bytes(q, 19)));
       if (std::isfinite(d.lat) && std::isfinite(d.lon)) out.push_back(std::move(d));
     }
     sqlite3_finalize(q);
@@ -3285,7 +3329,9 @@ bool BathyDb::writeContact(const std::string& uuid, const DbContact* c, std::str
     const bool in = c && kv.first == home;
     sqlite3_stmt* w = nullptr;
     sqlite3_prepare_v2(o->db,
-                       in ? "INSERT OR REPLACE INTO contacts VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+                       in ? "INSERT OR REPLACE INTO contacts(uuid,session,product,t,lat,lon,kind,name,note,length,width,"
+                            "height,simulated,gone,thumb,west,south,east,north,outline) "
+                            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
                           : "DELETE FROM contacts WHERE uuid=?",
                        -1, &w, nullptr);
     const auto txt = [&](int i, const std::string& s) {
@@ -3313,6 +3359,9 @@ bool BathyDb::writeContact(const std::string& uuid, const DbContact* c, std::str
       if (c->thumb.empty()) sqlite3_bind_null(w, 15);
       else sqlite3_bind_blob(w, 15, c->thumb.data(), (int)c->thumb.size(), SQLITE_TRANSIENT);
       for (int k = 0; k < 4; ++k) num(16 + k, c->box[k]);
+      const std::string ob = OutlineBlob(c->outline);
+      if (ob.empty()) sqlite3_bind_null(w, 20);
+      else sqlite3_bind_blob(w, 20, ob.data(), (int)ob.size(), SQLITE_TRANSIENT);
     }
     const int rc = w ? sqlite3_step(w) : SQLITE_ERROR;
     if (rc != SQLITE_DONE) err = std::string(pd::tr("Base : ")) + sqlite3_errmsg(o->db) + " (" + o->path + ")";

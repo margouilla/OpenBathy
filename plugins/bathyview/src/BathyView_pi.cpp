@@ -5272,6 +5272,7 @@ void BathyView_pi::DbRemoveSoundingEdit(const std::string& uuid, wxWindow* paren
 // d'imagerie dès qu'elle est libre ; validés ou rejetés par l'utilisateur, rien n'est écrit chez HydroBridge
 namespace {
 constexpr double kContactLabelScale = 20000;  // étiquettes à partir de 1:20 000
+constexpr double kContactOutlineScale = 5000;  // contours à partir de 1:5 000 (A-VALIDER Q70 b)
 constexpr double kContactPickPx = 24;
 int ContactKindIndex(const std::string& k) { return k == "wreck" ? 0 : k == "rock" ? 1 : k == "structure" ? 2 : 3; }
 }  // namespace
@@ -5317,6 +5318,7 @@ void BathyView_pi::ContactsTick() {
         d.widthM = c.widthM;
         d.heightM = c.heightM;
         d.simulated = c.simulated;
+        d.outline = c.outline;
         if (k < b.thumbs.size() && !b.thumbs[k].empty()) {
           d.thumb = b.thumbs[k];
           std::copy(c.thumbBox, c.thumbBox + 4, d.box);
@@ -5360,6 +5362,7 @@ bool BathyView_pi::ContactsVisible() const { return m_set.shown && m_set.contact
 void BathyView_pi::RenderContacts(wxDC* dc, PlugIn_ViewPort* vp) {
   if (!m_renderer || !ContactsVisible()) return;
   const bool labels = vp->chart_scale > 0 && vp->chart_scale <= kContactLabelScale;
+  const bool outlines = vp->chart_scale > 0 && vp->chart_scale <= kContactOutlineScale;  // contours (T19e, suite)
   std::vector<BathyRenderer::ContactMark> marks;
   for (const DbContact& c : m_contacts) {
     if (!ContactShown(c)) continue;
@@ -5371,6 +5374,8 @@ void BathyView_pi::RenderContacts(wxDC* dc, PlugIn_ViewPort* vp) {
     m.selected = m_contactDlg && m_contactDlg->IsShown() && c.uuid == m_contactSel;
     if (labels)
       m.label = wxString::FromUTF8(ContactLabel(c, m_set.depthK, m_set.depthUnit.ToStdString(wxConvUTF8)).c_str());
+    if (outlines)
+      for (const auto& v : c.outline) m.outline.emplace_back(v[1], v[0]);
     marks.push_back(m);
   }
   if (dc) m_renderer->RenderContactsDC(*dc, vp, marks, m_set.fontSize);

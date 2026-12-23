@@ -26,6 +26,7 @@
 
 #include "bathycore/c2/Messages.h"
 
+#include <array>
 #include <cstdint>
 #include <limits>
 #include <map>
@@ -52,6 +53,10 @@ struct StoredContact {
   double shadowEndM = std::numeric_limits<double>::quiet_NaN();
   bool logPosition = false;  // position du journal (sans navigation de HydroBridge)
   std::string mosaic;        // produit de la mosaïque du journal ou du sonar (vignette)
+  // contour (T19e, suite, A-VALIDER Q70 b) : sommets dans l'image [heure du journal µs, ordonnée m] ; au sol dans
+  // c.outline ; avec un contour, c.lat / c.lon = son centre et pointLat / pointLon = le point pointé
+  std::vector<std::array<double, 2>> outlineImg;
+  double pointLat = std::numeric_limits<double>::quiet_NaN(), pointLon = std::numeric_limits<double>::quiet_NaN();
 };
 
 struct ContactSet {

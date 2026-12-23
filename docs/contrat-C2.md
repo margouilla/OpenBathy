@@ -1,6 +1,6 @@
-# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.24)
+# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.25)
 
-Statut : **v0.24 du 2026-12-22** (contacts du sonar latéral, T19e, A-VALIDER Q69).
+Statut : **v0.25 du 2026-12-22** (contour des contacts, T19e suite, A-VALIDER Q70 b).
 Protocole **2.0** (types ajoutés, compatibles) ; les commandes
 de la page web (types ajoutés, `proto` 2.1) sont décrites à part : [`hydrobridge/interface-commande.md`](hydrobridge/interface-commande.md).
 Implémenté :
@@ -8,6 +8,13 @@ Implémenté :
 `fetch` (sondes, tuiles, contacts), `fetch_end`, `error`, `cursor`, `cursor_at`, `contacts` — messages dans `libs/c2` (une seule implémentation pour les deux
 produits), découpage en tuiles dans `libs/geo`, transport WebSocket dans `libs/net` (CivetWeb 1.16), service dans
 `apps/hydrobridge/src/service/`, client du direct dans BathyView.
+
+Changements de la v0.25 depuis la v0.24 (T19e suite, A-VALIDER Q70 b ; ajout compatible, protocole 2.0 inchangé) :
+- **`outline`** facultatif dans un contact de `contacts` : contour de l'objet au sol, `[[lat, lon], …]` de 3 à 64
+  sommets (polygone fermé implicitement, WGS84). Avec un contour, `lat` / `lon` sont son centre (centre de gravité de
+  la surface) et `size_m` garde la longueur et la largeur saisies (par défaut celles du plus petit rectangle qui
+  contient le contour). Absent : pas de contour. Contour mal formé (moins de 3 ou plus de 64 sommets, sommet hors
+  limites) : message refusé comme les autres champs. Un client v0.24 l'ignore.
 
 Changements de la v0.24 depuis la v0.23 (T19e, A-VALIDER Q69 ; ajouts compatibles, protocole 2.0 inchangé) :
 - **`contacts`** servi (§ 4.3) : contacts repérés dans l'échogramme de la page (`origin` `operator`), un produit
@@ -326,6 +333,7 @@ l'empreinte SHA-256 de « hydrobridge/mosaic/<session>/<empreinte du journal> »
 | kind | `wreck` (épave), `rock` (roche), `structure`, `other` |
 | label, note | texte libre |
 | size_m | longueur, largeur, hauteur estimées (m ; hauteur par l'ombre), chacune facultative |
+| outline | contour au sol `[[lat, lon], …]`, 3 à 64 sommets, facultatif (v0.25) |
 | origin | `operator` (repéré à la main) ou `detection` |
 | state | `proposed`, `validated`, `rejected` |
 | confidence | 0 à 1 (détection), facultative |
@@ -808,6 +816,7 @@ hausse de `order_refused`, au plus une fois toutes les 5 s).
               "kind":"wreck","label":"Épave ?","size_m":[14.0,4.5,2.1],
               "origin":"operator","state":"proposed","confidence":null,
               "thumb":{"bin":1,"bbox":[-4.49085,48.38096,-4.49069,48.38106]},   // vignette PNG jointe (§ 4.4)
+              "outline":[[48.38095,-4.49085],[48.38108,-4.49072],[48.38104,-4.49066],[48.38092,-4.49079]],  // v0.25
               "simulated":false}]}
 ```
 - `delete` ne porte que `id` ; un contact « rejected » n'est pas retiré.
@@ -819,6 +828,9 @@ hausse de `order_refused`, au plus une fois toutes les 5 s).
 - Vignette (v0.24) : PNG à couleurs indexées, carré de la mosaïque autour du contact (128 × 128 pixels, nord en
   haut), au plus 512 × 512 pixels et 256 Kio ; absente tant que la mosaïque ne couvre pas le contact, envoyée ensuite
   dans un nouveau message.
+- Contour (v0.25) : sommets tracés sur l'échogramme et placés au sol par HydroBridge (même calcul que le point du
+  contact) ; image déformée par l'oblique et la vitesse, à prendre comme une emprise approchée. BathyView le dessine
+  autour de la pastille à partir de 1:5 000.
 
 **`fetch`** (BathyView → HydroBridge) : redemande de ce qui manque.
 ```json

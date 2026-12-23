@@ -21,6 +21,7 @@
 // HydroBridge est retiré s'il n'a pas de choix, sinon gardé et marqué (`gone`). Les messages sont appliqués dans leur
 // ordre d'arrivée ; les recevoir deux fois ne change rien.
 #pragma once
+#include <array>
 #include <cstdint>
 #include <limits>
 #include <map>
@@ -42,6 +43,7 @@ struct DbContact {
   bool gone = false;           // supprimé dans HydroBridge, gardé parce que l'utilisateur l'a validé ou rejeté
   std::string thumb;           // vignette PNG de la mosaïque ; vide : aucune
   double box[4] = {0, 0, 0, 0};  // emprise de la vignette : ouest, sud, est, nord
+  std::vector<std::array<double, 2>> outline;  // contour au sol [lat, lon] (T19e, suite) ; vide : aucun
 };
 
 // Message de HydroBridge (libs/c2 : `contacts`)
