@@ -148,6 +148,11 @@ input.wide { width: min(100%, 40em); }
 .contacts { margin-top: 12px; overflow-x: auto; }
 .contacts tr.sel td { background: var(--line); }
 .contacts td button { min-height: 36px; padding: 4px 10px; }
+.contacts h4 { margin: 10px 0 4px; }
+.contacts .caution { font-weight: 600; }
+.seabed input { width: 14em; max-width: 60vw; }
+.seabed td { vertical-align: middle; }
+.swatch { display: inline-block; width: 24px; height: 18px; border: 1px solid var(--line); vertical-align: middle; }
 a.btn { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 16px; border-radius: 6px;
         border: 1px solid var(--line); color: var(--fg); text-decoration: none; }
 dialog.contact { width: min(700px, 96vw); max-height: 94vh; overflow-y: auto; background: var(--card); color: var(--fg);

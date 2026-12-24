@@ -985,6 +985,25 @@ bool EchogramService::sidePasses(const std::string& session, double lat, double 
   return false;
 }
 
+bool EchogramService::logInput(const std::string& session, const std::string& log, SeabedLogInput& out,
+                               std::string& code, std::string& err) const {
+  if (IsLiveLog(log)) {
+    code = "invalid";
+    err = Tr("le classement des fonds se fait après le levé, sur un journal relu");
+    return false;
+  }
+  std::string dir;
+  LogEntry e;
+  if (!d_->findLog(session, log, dir, e, code, err)) return false;
+  if (!e.sha256.empty() && sonar::SonarLogSha256(e.path) != e.sha256) {
+    code = "failed";
+    err = Format(Tr("le journal {0} n'est plus celui de la recette (empreinte différente)"), {e.file});
+    return false;
+  }
+  out = {e.id, e.file, e.path, std::move(e.j)};
+  return true;
+}
+
 bool EchogramService::findTargets(const std::string& session, const std::string& log, bool sensitive, size_t from,
                                   EchoTargetPart& out, std::string& code, std::string& err) {
   out = EchoTargetPart();

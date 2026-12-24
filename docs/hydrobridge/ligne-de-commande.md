@@ -234,6 +234,7 @@ Mêmes fichiers que l'onglet « Exports » de la page. **HydroBridge n'envoie ri
 | `mosaiques` | `<session>_<journal>_mosaique.tif` : un GeoTIFF par journal relu avec `--mosaique` | non |
 | `contacts-gpx` | `<session>_contacts.gpx` : un point par contact, dimensions et contour dans la description | oui |
 | `contacts-geojson` | `<session>_contacts.geojson` (RFC 7946) : par contact un `Point` et, s'il a un contour, un `Polygon` de même `id` (`part` = `point` / `outline`) ; `kind`, `label`, `note`, `length_m`, `width_m`, `height_m`, `time_utc`, `session`, `simulated` | oui |
+| `classes-tif`, `classes-csv` | classes de fond (`sonar --classes`) : GeoTIFF des numéros de classe et légende CSV (`class,name,level_db,area_m2`) | non |
 | `recettes` | `<session>_recettes.json` (`hydrobridge-recipes/1`) : recette et capteurs de chaque journal de sondes, réglages de l'enregistrement, recettes des journaux sonar ; ni chemin de la machine, ni jeton, ni adresse de connexion | non |
 | `csb` | `<session>_csb.geojson`, ou avec `--csv` `<session>_csb.csv` et `<session>_csb.json` | oui |
 
@@ -434,3 +435,20 @@ du recalage. La sortie dit d'où vient chaque valeur :
 
 La recette (version 0.4) garde l'écran (`display`), la source de chaque valeur et le chemin du journal
 (`log.path`), pour la page « Échogramme ». A-VALIDER **Q52**.
+
+### Classes de fond : `--classes` (T19i)
+
+```powershell
+hydrobridge sonar <dossier de session> Ligne1.sl3 Ligne2.sl3 --classes 4
+hydrobridge export <dossier de session> --produit classes-tif      # ou classes-csv (légende)
+```
+
+Classe le fond en 2 à 6 classes d'après la force de l'écho, en mailles de 5 m. Les journaux de même appareil, fréquence et
+portée sont classés ensemble ; les autres ont chacun leurs classes, **non comparables**. Un nouveau calcul remplace le
+précédent. Les noms se donnent dans la page web (« Échogramme », « Nature du fond »).
+
+⚠️ **Classes d'écho, non vérifiées : ce n'est pas une nature de fond.** À confirmer par un prélèvement ou une image. Essayé
+sur des journaux **simulés seulement**. À savoir :
+- fonds à des profondeurs très différentes : classes peu sûres (67 % de mailles justes de 6 à 20 m) ;
+- fond uniforme : découpé quand même ; des classes séparées de quelques dixièmes de dB ne veulent rien dire ;
+- réglage de l'écran changé pendant le levé : signalé, jamais corrigé.

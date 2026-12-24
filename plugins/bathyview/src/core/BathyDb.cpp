@@ -849,10 +849,12 @@ int GridFillSpan(double step, double midLat, int zs) {
 }
 
 // Une passe du comblement d'une tuile `key` (le long des lignes si `horiz`, sinon des colonnes) : pixels vides entre
-// deux nœuds distants de `k` pixels au plus, interpolés linéairement et marqués « comblés » ; voisins lus par
+// deux nœuds distants de `k` pixels au plus, interpolés linéairement (`nearest` : nœud le plus proche, pour des
+// classes) et marqués « comblés » ; voisins lus par
 // `tileAt` (nul : tuile absente). Rend vrai si `out` (copie de `t`) a changé.
 bool FillGridPass(const DepthTile& t, const std::pair<int, int>& key, bool horiz, int k,
-                  const std::function<const DepthTile*(const std::pair<int, int>&)>& tileAt, DepthTile& out) {
+                  const std::function<const DepthTile*(const std::pair<int, int>&)>& tileAt, DepthTile& out,
+                  bool nearest = false) {
   using TK = std::pair<int, int>;
   auto at = [&](int i, int j) -> int32_t {
     TK o = key;
@@ -881,7 +883,7 @@ bool FillGridPass(const DepthTile& t, const std::pair<int, int>& key, bool horiz
         db = d;
       }
       if (vb == DepthTile::kEmpty) continue;
-      out.v[j * 256 + i] = (int32_t)std::llround(va + (double)(vb - va) * da / (da + db));
+      out.v[j * 256 + i] = nearest ? (da <= db ? va : vb) : (int32_t)std::llround(va + (double)(vb - va) * da / (da + db));
       out.setFill(j * 256 + i, true);
       changed = true;
     }
@@ -1651,6 +1653,15 @@ bool BathyDb::nativeKeys(int64_t id, int zs, std::set<std::pair<int, int>>& keys
   return true;
 }
 
+bool IsClassesSource(const DbSource& d) { return ("\n" + d.params + "\n").find("\nkind=classes\n") != std::string::npos; }
+
+bool BathyDb::isClasses(int64_t id) const {
+  if (id == classesId_ && id) return true;
+  for (const DbSource& s : sources_)
+    if (s.id == id) return IsClassesSource(s);
+  return false;
+}
+
 bool BathyDb::updateLiveImagery(DbSource& meta, double midLat, const std::vector<ImageryTile>& tiles,
                                 DbPriority prio, std::string& err, const std::atomic<bool>* cancel) {
   if (updateLiveImageryImpl(meta, midLat, tiles, prio, err, cancel)) return true;
@@ -1700,6 +1711,8 @@ bool BathyDb::updateLiveImageryImpl(DbSource& meta, double midLat, const std::ve
     if (meta.date.empty()) meta.date = meta.imported;
     meta.datum = (int)Datum::Free;  // imagerie : valeurs gardées telles quelles
   }
+  const bool classes = IsClassesSource(meta);
+  classesId_ = classes ? meta.id : 0;
   const int zs = meta.level;
   std::set<TK> native;
   if (old && !nativeKeys(meta.id, zs, native, err)) return false;
@@ -1744,7 +1757,7 @@ bool BathyDb::updateLiveImageryImpl(DbSource& meta, double midLat, const std::ve
     const DepthTile* t = origAt(k);
     if (!t) continue;
     DepthTile out;
-    FillGridPass(*t, k, true, kx, origAt, out);
+    FillGridPass(*t, k, true, kx, origAt, out, classes);
     hmap.emplace(k, std::move(out));
   }
   auto hAt = [&](const TK& k) -> const DepthTile* {
@@ -1757,7 +1770,7 @@ bool BathyDb::updateLiveImageryImpl(DbSource& meta, double midLat, const std::ve
     const DepthTile* t = hAt(k);
     if (!t) continue;
     DepthTile out;
-    FillGridPass(*t, k, false, ky, hAt, out);
+    FillGridPass(*t, k, false, ky, hAt, out, classes);
     if (!writeSrc(meta.id, zs, k.first, k.second, out, err)) return false;
     touched.insert(Key(zs, k.first, k.second));
     level.emplace(k, std::move(out));
@@ -2365,6 +2378,7 @@ bool BathyDb::buildPyramid(int64_t id, int zs, std::set<std::pair<int, int>> chi
   // `siblings` : mise à jour partielle d'une source déjà rangée ; les enfants absents de `child` sont relus dans la
   // base (sinon le parent ne serait fait que des enfants changés)
   using TK = std::pair<int, int>;
+  const bool classes = kind_ == DbKind::Imagery && isClasses(id);
   for (int z = zs - 1; z >= kDbMinLevel; --z) {
     if (cancel && *cancel) { err = "Annulé"; return false; }
     std::set<TK> parent;
@@ -2377,6 +2391,9 @@ bool BathyDb::buildPyramid(int64_t id, int zs, std::set<std::pair<int, int>> chi
       // imagerie : moyenne des 2 × 2 pixels (une image se réduit en moyenne,
       // la plus faible sonde n'y a pas de sens)
       const bool mean = kind_ == DbKind::Imagery;
+      // classes de fond : la plus fréquente des 2 × 2 (à égalité, la plus petite : jamais une classe absente)
+      std::vector<std::array<int32_t, 4>> votes;
+      if (classes) votes.resize(DepthTile::kN);
       std::vector<int64_t> sum;
       std::vector<uint8_t> cnt;
       if (mean) { sum.assign(DepthTile::kN, 0); cnt.assign(DepthTile::kN, 0); }
@@ -2396,6 +2413,7 @@ bool BathyDb::buildPyramid(int64_t id, int zs, std::set<std::pair<int, int>> chi
               if (v == DepthTile::kEmpty) continue;
               const int ko = (dy * 128 + j / 2) * 256 + dx * 128 + i / 2;
               if (mean) {
+                if (classes) votes[ko][cnt[ko] & 3] = v;
                 sum[ko] += v;
                 ++cnt[ko];
                 any = true;
@@ -2419,8 +2437,23 @@ bool BathyDb::buildPyramid(int64_t id, int zs, std::set<std::pair<int, int>> chi
         continue;
       }
       if (mean)
-        for (int k = 0; k < DepthTile::kN; ++k)
-          if (cnt[k]) out.v[k] = (int32_t)((sum[k] + (sum[k] >= 0 ? cnt[k] / 2 : -cnt[k] / 2)) / cnt[k]);
+        for (int k = 0; k < DepthTile::kN; ++k) {
+          if (!cnt[k]) continue;
+          if (!classes) {
+            out.v[k] = (int32_t)((sum[k] + (sum[k] >= 0 ? cnt[k] / 2 : -cnt[k] / 2)) / cnt[k]);
+            continue;
+          }
+          const auto b = votes[k].begin(), e = b + std::min<int>(cnt[k], 4);  // classe la plus fréquente
+          std::sort(b, e);
+          int best = 0;
+          for (auto i = b; i != e; ++i) {
+            const int c = (int)std::count(b, e, *i);
+            if (c > best) {
+              best = c;
+              out.v[k] = *i;
+            }
+          }
+        }
       if (!writeSrc(id, z, p.first, p.second, out, err)) return false;
       touched.insert(Key(z, p.first, p.second));
       if (keepAll || parent.size() <= 700) next.emplace(p, std::move(out));
@@ -3679,6 +3712,10 @@ bool BathyDb::buildView(double lonMin, double lonMax, double latMin, double latM
   if (kind_ == DbKind::Imagery)
     for (const DbSource& s : sources_)
       if (s.vhi > s.vlo) norm[s.id] = {s.vlo, 1.0 / (s.vhi - s.vlo)};
+  std::set<int64_t> classSrc;  // sources de classes de fond
+  if (kind_ == DbKind::Imagery)
+    for (const DbSource& s : sources_)
+      if (IsClassesSource(s)) classSrc.insert(s.id);
   DatumSampler dS(datum_, display);
   // Valeur d'un pixel : celle du niveau de la vue ; sinon (tuile absente ou
   // pixel vide) celle d'une source plus grossière, à son propre niveau
@@ -3736,7 +3773,8 @@ bool BathyDb::buildView(double lonMin, double lonMax, double latMin, double latM
       }
       if (kind_ == DbKind::Imagery) {  // valeur ramenée à 0 – 1 (étirement de sa source)
         auto it = norm.find(src);
-        out.add(lon, lat, it == norm.end() ? v / 1000.f : (float)((v / 1000.0 - it->second.first) * it->second.second));
+        const float f = it == norm.end() ? v / 1000.f : (float)((v / 1000.0 - it->second.first) * it->second.second);
+        out.add(lon, lat, classSrc.count(src) ? ClassViewValue(v / 1000) : std::max(-4.f, std::min(5.f, f)));
       } else {
         out.add(lon, lat, v / 1000.f);
       }

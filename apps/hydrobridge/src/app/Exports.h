@@ -38,7 +38,8 @@ struct ExportFile {
   std::string name, contentType, body;
 };
 
-// Produits : « soundings », « mosaic », « contacts_gpx », « contacts_geojson », « recipes », « csb »
+// Produits : « soundings », « mosaic », « contacts_gpx », « contacts_geojson », « recipes », « csb »,
+// « classes_tif » et « classes_csv » (T19i ; `log` : nom du GeoTIFF sans suffixe)
 struct ExportItem {
   std::string product;
   std::string log;     // journal relu (sans _SIMULATION) ; vide : la session

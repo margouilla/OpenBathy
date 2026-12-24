@@ -1,0 +1,8 @@
+# OpenBathy - vérité de l'essai T19i (HydroSim, données SIMULÉES), tools/make_t19i_data.py
+# repere	lat0	lon0	deg_par_m_nord	deg_par_m_est
+repere	48.380120000	-4.492310000	0.000008992991	0.000013499740
+# fond	classe	est_debut_m	est_fin_m
+fond	mud	0	80
+fond	sand	80	160
+fond	gravel	160	240
+fond	rock	240	320

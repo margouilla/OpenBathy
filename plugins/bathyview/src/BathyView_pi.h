@@ -503,6 +503,10 @@ class BathyView_pi : public opencpn_plugin_118 {
   std::vector<pd::DbSource> m_imgSources, m_imgSourcesNew;
   unsigned m_imgEpoch = 1;
   wxString ImgCursorText();
+  // classes de fond (T19i) : couches visibles dans la vue ; légende dessinée tant qu'il y en a une
+  std::vector<const pd::DbSource*> SeabedSources() const;
+  void RenderSeabedLegend(wxDC* dc, PlugIn_ViewPort* vp);
+  bool m_imgSetClasses = false;
   void UpdateDbView();
   void UpdateAutoPalette(bool force);
   void BannerClick(int part, wxWindow* win, wxPoint pos);
@@ -603,6 +607,7 @@ class BathyView_pi : public opencpn_plugin_118 {
     std::string err;
   };
   std::shared_ptr<LiveImgJobResult> m_liveImgJob;
+  wxLongLong m_staleTryMs = 0;  // dernier retrait de classes de fond périmées
   void LiveImageryIntake(const bathycore::c2::ClientView& v);
   void LiveImageryTick();
   // Couches d'attributs de fond du direct (T14f, A-VALIDER Q46 c) : sondes reçues aux colonnes bi / e1 (journaux

@@ -23,6 +23,7 @@
 #include <wx/dcmemory.h>
 #include <wx/image.h>
 
+#include <wx/tokenzr.h>
 #include <algorithm>
 #include <climits>
 #include <cmath>
@@ -240,6 +241,7 @@ struct BathyRenderer::Glyphs {
   GLuint tex = 0, texLight = 0;  // encre sombre / halo blanc ; encre blanche / halo sombre
   GLuint texPlain = 0;           // encre blanche sans halo (teintée par glColor)
   int texW = 0, texH = 0, atlasH = 0, lineH = 0, fontSize = 0;
+  size_t extras = 0;  // caractères ajoutés connus à la construction
   struct G1 { int x, row, w; };
   std::unordered_map<uint32_t, G1> map;
   const G1* get(uint32_t c) const {
@@ -263,10 +265,15 @@ void BathyRenderer::ReleaseGL() {
   if (m_sgl && m_sgl->tideTex) glDeleteTextures(1, &m_sgl->tideTex);
   m_sgl.reset();
   m_tiles.clear();
-  if (m_glyphs && m_glyphs->tex) glDeleteTextures(1, &m_glyphs->tex);
-  if (m_glyphs && m_glyphs->texLight) glDeleteTextures(1, &m_glyphs->texLight);
-  if (m_glyphs && m_glyphs->texPlain) glDeleteTextures(1, &m_glyphs->texPlain);
-  m_glyphs.reset();
+  for (auto& kv : m_glyphSets) ReleaseGlyphs(*kv.second);
+  m_glyphSets.clear();
+  m_glyphs = nullptr;
+}
+
+void BathyRenderer::ReleaseGlyphs(Glyphs& G) {
+  if (G.tex) glDeleteTextures(1, &G.tex);
+  if (G.texLight) glDeleteTextures(1, &G.texLight);
+  if (G.texPlain) glDeleteTextures(1, &G.texPlain);
 }
 
 // ------------------------------------------------------------ rendu lissé
@@ -473,12 +480,22 @@ std::vector<Label> BathyRenderer::CollectLabels(PlugIn_ViewPort* vp, const Scree
 // ------------------------------------------------------------- OpenGL
 void BathyRenderer::BuildGlyphs(int fontSize) {
   if (m_glyphs && m_glyphs->fontSize == fontSize) return;
-  if (m_glyphs && m_glyphs->tex) glDeleteTextures(1, &m_glyphs->tex);
-  if (m_glyphs && m_glyphs->texLight) glDeleteTextures(1, &m_glyphs->texLight);
-  if (m_glyphs && m_glyphs->texPlain) glDeleteTextures(1, &m_glyphs->texPlain);
-  m_glyphs = std::make_unique<Glyphs>();
+  const auto known = m_glyphSets.find(fontSize);
+  if (known != m_glyphSets.end() && known->second->fontSize == fontSize) {
+    m_glyphs = known->second.get();
+    return;
+  }
+  if (known != m_glyphSets.end()) {  // caractères ajoutés : atlas de cette taille refait
+    ReleaseGlyphs(*known->second);
+    m_glyphSets.erase(known);
+  } else if (m_glyphSets.size() >= 6) {  // taille de police changée plusieurs fois : anciens atlas libérés
+    for (auto& kv : m_glyphSets) ReleaseGlyphs(*kv.second);
+    m_glyphSets.clear();
+  }
+  m_glyphs = (m_glyphSets[fontSize] = std::make_unique<Glyphs>()).get();
   Glyphs& G = *m_glyphs;
   G.fontSize = fontSize;
+  G.extras = m_glyphExtra.size();
   std::vector<uint32_t> chars;
   for (uint32_t c = 32; c < 127; ++c) chars.push_back(c);
   for (uint32_t c = 0xA0; c <= 0x17F; ++c) chars.push_back(c);   // latin-1, latin étendu A
@@ -558,13 +575,15 @@ void BathyRenderer::BuildGlyphs(int fontSize) {
 // caractères absents de l'atlas : ajoutés (atlas reconstruit, contexte GL courant)
 void BathyRenderer::EnsureGlyphs(const wxString& t) {
   if (!m_glyphs) return;
-  bool add = false;
+  bool missing = false;
   for (wxUniChar ch : t) {
     const uint32_t c = (uint32_t)ch.GetValue();
-    if (c >= 32 && !m_glyphs->has(c) && m_glyphExtra.size() < 2000 && m_glyphExtra.insert(c).second)
-      add = true;
+    if (c < 32 || m_glyphs->has(c)) continue;
+    missing = true;
+    if (m_glyphExtra.size() < 2000) m_glyphExtra.insert(c);
   }
-  if (!add) return;
+  // rien de nouveau depuis la construction de cet atlas (caractère sans dessin) : pas refait
+  if (!missing || m_glyphs->extras == m_glyphExtra.size()) return;
   const int fs = m_glyphs->fontSize;
   m_glyphs->fontSize = -1;  // force la reconstruction
   BuildGlyphs(fs);
@@ -1644,6 +1663,83 @@ struct DCBannerPainter : BannerPainter {
   }
 };
 }  // namespace
+
+void BathyRenderer::DrawClassLegend(BannerPainter& P, PlugIn_ViewPort* vp, const std::vector<ClassLegend>& legends,
+                                    const wxString& note) {
+  const int W = vp->pix_width, H = vp->pix_height, lineH = P.lineH(), rowH = lineH + 4, pad = 10, sw = lineH;
+  int inner = 0;
+  for (const auto& l : legends) {
+    inner = std::max(inner, P.textW(l.title));
+    for (const auto& r : l.rows) inner = std::max(inner, sw + 8 + P.textW(r.second));
+  }
+  inner = std::min(std::max(inner, P.textW("0") * 30), std::max(120, W / 3));
+  const auto cut = [&](wxString t, int w) {  // texte trop long : coupé
+    if (P.textW(t) <= w) return t;
+    while (!t.empty() && P.textW(t + "..") > w) t.RemoveLast();
+    return t + "..";
+  };
+  std::vector<wxString> lines;  // phrase de prudence, coupée aux mots
+  wxString line;
+  wxStringTokenizer words(note, " ");
+  while (words.HasMoreTokens()) {
+    const wxString w = words.GetNextToken();
+    if (!line.empty() && P.textW(line + " " + w) > inner) {
+      lines.push_back(line);
+      line.clear();
+    }
+    line += (line.empty() ? wxString() : wxString(" ")) + w;
+  }
+  if (!line.empty()) lines.push_back(line);
+  int h = 2 * pad + 6 + (int)lines.size() * (lineH + 2);
+  for (const auto& l : legends) h += ((int)l.rows.size() + 1) * rowH + 4;
+  const int w = inner + 2 * pad, m = std::max(24, W * 5 / 100 + 10);
+  int x = std::max(0, W - m - w), y = std::max(0, (H - h) / 2);
+  if (m_banner.valid && m_banner.box.Intersects(wxRect(x, y, w, h)))
+    x = m_banner.box.x - w - 8 >= 0 ? m_banner.box.x - w - 8 : std::max(0, std::min(W - w, m_banner.box.GetRight() + 9));
+  P.fill(wxRect(x, y, w, h), kBannerBg, 0.92f, 6);
+  int cy = y + pad;
+  for (const auto& l : legends) {
+    P.text(x + pad, cy + rowH / 2.f, cut(l.title, inner), 0);
+    cy += rowH;
+    for (const auto& r : l.rows) {
+      const wxRect box(x + pad, cy + (rowH - sw) / 2, sw, sw);
+      P.fill(box, RGBA(255, 255, 255), 1.f, 0);  // filet clair : le violet foncé se voit sur le fond
+      P.fill(wxRect(box.x + 1, box.y + 1, sw - 2, sw - 2), r.first, 1.f, 0);
+      P.text(x + pad + sw + 8, cy + rowH / 2.f, cut(r.second, inner - sw - 8), 0);
+      cy += rowH;
+    }
+    cy += 4;
+  }
+  cy += 6;
+  for (const auto& t : lines) {
+    P.text(x + pad, cy + lineH / 2.f, t, 0);
+    cy += lineH + 2;
+  }
+}
+
+void BathyRenderer::RenderClassLegend(wxDC* dc, PlugIn_ViewPort* vp, const std::vector<ClassLegend>& legends,
+                                      const wxString& note, int fontSize) {
+  if (legends.empty()) return;
+  if (dc) {
+    dc->SetFont(wxFont(fontSize, wxFONTFAMILY_SWISS, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD));
+    DCBannerPainter P(*dc);
+    DrawClassLegend(P, vp, legends, note);
+    return;
+  }
+  GLHostState hostState(vp->pix_width, vp->pix_height);
+  glEnable(GL_TEXTURE_2D);
+  glEnable(GL_BLEND);
+  glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+  glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+  BuildGlyphs(fontSize);
+  GLBannerPainter P(
+      *this, [this](float x, float y, const wxString& t, bool c) { DrawGLText(x, y, t, 1.f, c); },
+      [this](const wxString& t) { return GLTextWidth(t, 1.f); }, m_glyphs->lineH);
+  m_glLight = true;
+  DrawClassLegend(P, vp, legends, note);
+  m_glLight = false;
+  glDisable(GL_TEXTURE_2D);
+}
 
 void BathyRenderer::DrawBannerGL(PlugIn_ViewPort* vp, const DisplaySettings& s) {
   GLBannerPainter P(

@@ -41,6 +41,7 @@ struct GeoRaster8 {
   bool hasNoData = true;
   uint8_t noData = 0;                // valeur des pixels sans donnée
   std::vector<uint8_t> data;         // width × height, ligne par ligne
+  std::string description;           // balise ImageDescription (ASCII) ; vide : absente
 
   uint8_t& at(int col, int row) { return data[static_cast<size_t>(row) * static_cast<size_t>(width) + col]; }
   uint8_t at(int col, int row) const { return data[static_cast<size_t>(row) * static_cast<size_t>(width) + col]; }

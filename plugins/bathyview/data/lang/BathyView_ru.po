@@ -5427,3 +5427,26 @@ msgstr "Эхограмма: нет связи с HydroBridge"
 msgid "Echogram: request refused (%s)"
 msgstr "Эхограмма: запрос отклонён (%s)"
 
+#. fr: Nature du fond
+msgid "Seabed type"
+msgstr "Тип дна"
+
+#. fr: Indéterminé
+msgid "Undetermined"
+msgstr "Не определено"
+
+#. fr: Indéterminé (%s %% des mailles)
+msgid "Undetermined (%s%% of cells)"
+msgstr "Не определено (%s %% ячеек)"
+
+#. fr: Classes non comparables : appareil ou portée différents
+msgid "Classes not comparable: different device or range"
+msgstr "Классы несопоставимы: другой прибор или диапазон"
+
+#. fr: Classes d'écho, non vérifiées : ce n'est pas une nature de fond. À confirmer par un prélèvement ou une image.
+msgid "Echo classes, not verified: this is not a seabed type. Confirm with a sample or an image."
+msgstr "Классы эхосигнала, не проверены: это не тип дна. Подтвердите пробой грунта или снимком."
+
+#. fr: Classes de fond de HydroBridge, session
+msgid "HydroBridge seabed classes, session"
+msgstr "Классы дна HydroBridge, сеанс"

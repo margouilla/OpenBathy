@@ -65,7 +65,8 @@ catalogue d'OpenCPN, annonce) avant ce choix ; le dépôt reste public (code, CI
   mosaïque), T19j affichage de l'échogramme (plusieurs journaux sur un axe du temps GNSS, zoom de la profondeur), T19e contacts (repérés dans l'échogramme, rangés et validés dans BathyView) et sa suite (loupe zoomable, contour de l'objet : A-VALIDER Q70),
   T19h exports recherche (CSV, GeoTIFF, GPX, GeoJSON, recettes, CSB de l'OHI : fichiers seulement, rien n'est envoyé ;
   A-VALIDER Q71), T19k contact demandé depuis la carte de BathyView et recherche d'objets (suggestions, aide au repérage ;
-  A-VALIDER Q72) ; **à faire** T19i classification des fonds (non supervisée, plus tard).
+  A-VALIDER Q72), T19i classes de fond non supervisées, nommées par l'utilisateur, couche « Nature du fond » (données
+  simulées seulement ; A-VALIDER Q73, présentation de la légende : Q74).
 
 ### 2.2 État de BathyView
 
@@ -211,7 +212,7 @@ quand BathyView l'aura remplacé ; le moment est confirmé avec l'auteur.
 ## 9. Points ouverts
 
 1. Rôle d'AtlasMaree (atlas de marée corrigés lus par `libs/tide` ?) ; place de BathyCleanAI (la classification des
-   fonds est désormais prévue dans HydroBridge, T19i).
+   fonds est faite dans HydroBridge, T19i).
 2. Contributions extérieures : accord de double licence ou non (pour garder la liberté de licence des projets
    privés qui réutilisent le code).
 3. Noms définitifs (BathyView, HydroBridge, OpenBathy) : à choisir avec la communauté des utilisateurs, avant toute

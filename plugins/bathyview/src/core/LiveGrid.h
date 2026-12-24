@@ -97,6 +97,11 @@ inline int64_t ElapsedMs(int64_t nowMs, int64_t sinceMs) { return nowMs - sinceM
 bool IsLiveSource(const DbSource& d, std::string* session = nullptr);
 // Source simulée (sources du direct d'une session simulée : réglage « simulated=1 »)
 bool IsSimulatedSource(const DbSource& d);
+// Couches « Nature du fond » en direct de `session` que HydroBridge ne sert plus (T19i : un nouveau classement remplace
+// le précédent). `listed` : produits « classes » annoncés dans l'état de la session ; vide : rien à retirer (état pas
+// encore complet, HydroBridge relancé). Les sources converties (session finie) sont gardées.
+std::vector<int64_t> StaleClassSources(const std::vector<DbSource>& sources, const std::string& session,
+                                       const std::vector<std::string>& listed);
 // Nom de la source : « Direct AAAA-MM-JJ hh:mm » (heure UTC du début), « … SIMULATION », « … (sans marée) »
 std::string LiveSourceName(int64_t startUs, bool simulated, bool noTide);
 std::string LiveSourceDate(int64_t startUs);  // jour UTC du début : AAAA-MM-JJ

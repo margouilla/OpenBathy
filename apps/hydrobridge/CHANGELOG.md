@@ -2,6 +2,18 @@
 
 ## Non publié
 
+### 2026-12-24 — classes de fond (T19i, A-VALIDER Q73)
+
+- Échogramme, « Classer les fonds… » : journaux relus cochés classés en 2 à 6 classes (4 au départ) d'après la force de
+  l'écho, mailles de 5 m ; sonar latéral, sinon sondeur le long de la route. Les classes n'ont pas de nom : on les nomme
+  dans la page. Couche « Nature du fond » servie à BathyView ; un nouveau calcul remplace le précédent.
+  **Classes d'écho, non vérifiées : ce n'est pas une nature de fond.**
+- Avertissements : niveau changé d'un coup, appareils ou portées différents, échantillons du sondeur trop espacés.
+- Exports « Nature du fond » : GeoTIFF et légende CSV. Ligne de commande : `sonar --classes <2-6>`, `export --produit
+  classes-tif` ou `classes-csv`.
+- Essayé sur des journaux **simulés seulement**. Limites : fonds à des profondeurs très différentes (67 % de mailles
+  justes) ; un fond uniforme est quand même découpé en classes.
+
 ### 2026-12-24 — contact depuis la carte, recherche d'objets (T19k, A-VALIDER Q72)
 
 - « Contact ici dans HydroBridge… » (menu de la carte de BathyView) : la page appairée ouvre sa fenêtre « Contact ici »

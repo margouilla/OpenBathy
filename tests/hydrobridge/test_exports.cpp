@@ -24,6 +24,7 @@
 #include "bathycore/net/WebSocket.h"
 #include "bathycore/util/FileOpen.h"
 #include "bathycore/util/Json.h"
+#include "bathycore/util/Sha256.h"
 #include "bathycore/util/Text.h"
 #include "bathycore/util/Time.h"
 #include "bathycore/util/Uuid.h"
@@ -157,6 +158,18 @@ int MakeSession(const fs::path& dir, bool simulated) {
   r.dLon = r.dLat = 1e-5;
   r.data.assign(64, 100);
   CHECK(geo::WriteGeoTiff8((dir / "sonar" / (stem + ".mosaique.tif")).u8string(), r, err));
+  // classes de fond (T19i) : une couche de deux classes, la seconde nommée
+  r.description = "Classes d'echo, non verifiees";
+  std::string tif;
+  CHECK(geo::EncodeGeoTiff8(r, tif, err));
+  r.description.clear();
+  const std::string classes = simulated ? "fonds_1_SIMULATION.classes.tif" : "fonds_1.classes.tif";
+  CHECK(Write(dir / "sonar" / classes, tif));
+  CHECK(Write(dir / "sonar" / (simulated ? "fonds_SIMULATION.classes.json" : "fonds.classes.json"),
+              R"({"format":"hydrobridge-classes/1","session":")" + std::string(kSession) + R"(","simulated":)" + sim +
+                  R"(,"classes":2,"layers":[{"id":"x","file":")" + classes + R"(","sha256":")" + util::Sha256::OfString(tif) +
+                  R"(","device":"SL2","f_khz":455,"range_m":40,"cells":10,"undetermined":2,"classes":[)"
+                  R"({"name":"","level_db":-3.25,"area_m2":125},{"name":"sable, \"fin\"","level_db":4,"area_m2":75}]}]})"));
   // sondes du journal relu : un CSV à part
   h.json = R"({"hb_version":"0.0.0-essai","recipe":"sonar/0.6","direct_recipe":"direct/0.12","log":"hds.sl2",)"
            R"("streams":[{"id":1,"sensor":"hds.sl2, voie 0","zref":"surface"}]})";
@@ -295,7 +308,7 @@ int Run(const fs::path& base, const fs::path& out) {
     CHECK(p.open(a.port()));
     Json r = p.call("export_list");
     CHECK(r["sessions"].size() == 2 && r["session"].str() == "2026-12-23_essai" && r["simulated"].boolean());
-    CHECK(r["items"].size() == 7);
+    CHECK(r["items"].size() == 9);
     for (const Json& x : r["items"].items()) CHECK(x["available"].boolean());
     // ---- chaque produit
     struct Want {
@@ -305,6 +318,8 @@ int Run(const fs::path& base, const fs::path& out) {
                           Want{"product=mosaic&log=hds", "hds_mosaique_SIMULATION.tif"},
                           Want{"product=contacts_gpx", "contacts_SIMULATION.gpx"},
                           Want{"product=contacts_geojson", "contacts_SIMULATION.geojson"},
+                          Want{"product=classes_tif&log=fonds_1", "fonds_1_classes_SIMULATION.tif"},
+                          Want{"product=classes_csv&log=fonds_1", "fonds_1_classes_SIMULATION.csv"},
                           Want{"product=recipes", "recettes_SIMULATION.json"}}) {
       CHECK(p.get("/export?" + S + "&" + x.query, body) == 200 && !body.empty());
       CHECK(Write(out / "page" / util::U8Path(std::string("2026-12-23_essai_") + x.name), body));
@@ -373,7 +388,7 @@ int Run(const fs::path& base, const fs::path& out) {
     if (StartApp(a, conf, cfg, false)) return 1;
     Page p;
     CHECK(p.open(a.port()));
-    CHECK(p.call("export_list", "\"session\":\"2026-12-23_essai\"")["items"].size() == 7);
+    CHECK(p.call("export_list", "\"session\":\"2026-12-23_essai\"")["items"].size() == 9);
     CHECK(p.get("/export?" + S + "&product=soundings", body) == 200);
     for (const char* t : {"csb_settings", "csb_save", "csb_export"}) CHECK(p.call(t, R)["code"].str() == "refused");
     a.stop();
@@ -382,7 +397,7 @@ int Run(const fs::path& base, const fs::path& out) {
   // ---- ligne de commande : mêmes fichiers que la page
   std::string text;
   const std::string sess = simDir.u8string(), cmdOut = (out / "commande").u8string();
-  for (const char* product : {"sondes-journaux", "mosaiques", "contacts-gpx", "contacts-geojson", "recettes"})
+  for (const char* product : {"sondes-journaux", "mosaiques", "contacts-gpx", "contacts-geojson", "classes-tif", "classes-csv", "recettes"})
     CHECK(Cli({sess, "--produit", product, "--sortie", cmdOut}, text) == 0);
   CHECK(Cli({sess, "--sortie", (out / "commande" / "2026-12-23_essai_sondes.csv").u8string()}, text) == 0);
   CHECK(Cli({sess, "--produit", "csb", "--cc0", "--config", conf.u8string(), "--sortie", cmdOut}, text) == 0);
@@ -395,7 +410,7 @@ int Run(const fs::path& base, const fs::path& out) {
     if (!Has(n, "_csb")) CHECK(x == y);  // CSB : heure de l'export à l'intérieur
     ++same;
   }
-  CHECK(same == 7);
+  CHECK(same == 9);
   CHECK(Cli({sess, "--produit", "recettes", "--sortie", cmdOut}, text) == 1 && Has(text, "--remplacer"));
   CHECK(Cli({sess, "--produit", "recettes", "--sortie", cmdOut, "--remplacer"}, text) == 0);
   CHECK(Cli({sess, "--produit", "csb", "--config", conf.u8string()}, text) == 2 && Has(text, "--cc0"));

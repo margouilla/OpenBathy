@@ -181,6 +181,7 @@
       else if (m.type === 'config') onConfig(m);
       else if (m.type === 'cursor') echoShared(m);
       else if (m.type === 'contacts_changed') contactsLoad();
+      else if (m.type === 'seabed_changed') seabedLoad();
       else if (m.type === 'contact_request') mapRequest(m);
       else if (m.type === 'contact_request_end') { if (mapReq === m.id) mapEnd(); }
     };
@@ -1005,7 +1006,8 @@
   }
   function productName(p) {
     return { soundings: T('Sondes (CSV)'), mosaic: T('Mosaïques (GeoTIFF)'), contacts_gpx: T('Contacts (GPX)'),
-             contacts_geojson: T('Contacts (GeoJSON)'), recipes: T('Recettes (JSON)') }[p] || p;
+             contacts_geojson: T('Contacts (GeoJSON)'), classes_tif: T('Nature du fond (GeoTIFF)'),
+             classes_csv: T('Nature du fond, légende (CSV)'), recipes: T('Recettes (JSON)') }[p] || p;
   }
   // Télécharge un fichier du service ; erreur : texte de la réponse
   async function download(url, fallback) {
@@ -1569,12 +1571,14 @@
         el('button', { type: 'button', title: T('Écran suivant (flèche droite)'), onclick: () => echoShift(1) }, '▶')));
       parts.push(el('div', { id: 'echoCursor', class: 'cursor' }));
     }
+    parts.push(el('div', { id: 'seabedBox', class: 'contacts' }));
     parts.push(el('div', { id: 'targetBox', class: 'contacts' }));
     parts.push(el('div', { id: 'contactBox', class: 'contacts' }));
     card.replaceChildren(...parts);
     echo.built = true;
     contactsRender();
     targetsRender();
+    if (seabed.session !== echo.session) seabedLoad(); else seabedRender();
     if (list.length) { echoCursorText(); echoDraw(false); }  // largeur des bandes lue tout de suite
   }
 
@@ -2190,6 +2194,82 @@
       targetsRender();
       echoDraw(false);
     });
+  }
+
+  // ---------------------------------------------------------------- classes de fond (T19i, A-VALIDER Q73)
+  // Calcul dans HydroBridge sur les journaux relus cochés ; noms donnés ici, montrés par BathyView et dans les exports.
+  const seabed = { session: '', st: null, classes: 4, msg: '', timer: 0 };
+  function seabedLogs() { return echo.checked.filter((id) => !id.startsWith(ECHO_LIVE_IDS) && echo.infos.has(id)); }
+  function seabedTake(r) {
+    if (r.type === 'error') { seabed.msg = r.message || ''; seabedRender(); return; }
+    if (r.session !== echo.session) return;
+    if (!seabed.st && r.layers.length) seabed.classes = r.classes;
+    seabed.st = r;
+    seabed.msg = r.error;
+    clearTimeout(seabed.timer);
+    if (r.running) seabed.timer = setTimeout(seabedLoad, 500);
+    seabedRender();
+  }
+  function seabedLoad() {
+    if (!echo.session || !connected) return;
+    if (seabed.session !== echo.session) { seabed.session = echo.session; seabed.st = null; seabed.msg = ''; }
+    call('seabed_state', { session: echo.session }).then(seabedTake);
+  }
+  function seabedRun() {
+    seabed.msg = '';
+    call('seabed_run', { session: echo.session, logs: seabedLogs(), classes: seabed.classes }).then(seabedTake);
+  }
+  function seabedRename(layer, inputs) {
+    call('seabed_rename', { session: echo.session, layer: layer.id, names: inputs.map((i) => i.value) }).then(seabedTake);
+  }
+  function seabedWarning(w) {
+    if (w.code === 'deep') return T('Classes moins sûres en eau profonde');
+    return F(T("Niveau changé d'un coup à {0} : réglage de l'écran ?"), utcFmt(w.t_us).slice(-8, -3) + ' UTC');
+  }
+  function seabedRender() {
+    const box = $('seabedBox');
+    if (!box) return;
+    if (box.contains(document.activeElement) && document.activeElement.type === 'text') return;  // nom en cours de saisie
+    const logs = seabedLogs(), st = seabed.st, layers = st ? st.layers : [], may = canCommand(), busy = !!st && st.running;
+    if (!logs.length && !layers.length) { box.replaceChildren(); return; }
+    const count = el('select', { disabled: busy || !may, onchange: () => {
+      seabed.classes = Number(count.value);
+      if (layers.length && logs.length) seabedRun();
+    } }, [2, 3, 4, 5, 6].map((n) => el('option', { value: String(n) }, String(n))));
+    count.value = String(seabed.classes);
+    const parts = [el('h3', null, T('Nature du fond'), st && st.simulated ? el('b', { class: 'warn' }, ' ' + T('SIMULATION')) : null),
+      el('div', { class: 'bar' }, el('button', { type: 'button', disabled: busy || !may || !logs.length, onclick: seabedRun }, T('Classer les fonds…')),
+        lbl(T('Nombre de classes') + ' ', count))];
+    if (busy) parts.push(el('p', { class: 'muted', role: 'status' }, F(T('Calcul en cours : {0} %'), numFmt(st.percent))));
+    if (seabed.msg && !busy) parts.push(el('p', { class: 'errors' }, seabed.msg));
+    if (st && !busy) {
+      for (const s of st.skipped)
+        parts.push(el('p', { class: 'warn' }, s.log + ' : ' + (s.code === 'coarse'
+          ? F(T('Échantillons trop espacés ({0} cm) pour classer le fond'), numFmt(s.sample_m * 100, 1)) : s.text)));
+      if (layers.length > 1) parts.push(el('p', { class: 'warn' }, T('Classes non comparables : appareil ou portée différents')));
+      for (const l of layers) {
+        parts.push(el('h4', null, l.label + ' · ' + l.log_files.join(', ')));
+        for (const w of l.warnings) parts.push(el('p', { class: 'warn' }, seabedWarning(w) + ' (' + w.log + ')'));
+        const inputs = l.classes.map((c, k) => el('input', { type: 'text', list: 'seabedNames', maxlength: '40', disabled: !may,
+          value: c.name, placeholder: F(T('Classe {0}'), k + 1), 'aria-label': F(T('Classe {0}'), k + 1),
+          onchange: () => seabedRename(l, inputs) }));
+        parts.push(el('table', { class: 'seabed' }, el('tr', null, ['', T('Nom'), T('Écho (dB)'), T('Surface (m²)')].map((h) => el('th', null, h))),
+          l.classes.map((c, k) => el('tr', null, el('td', null, swatch(c.color)), el('td', null, inputs[k]),
+            el('td', null, numFmt(c.level_db, 1)), el('td', null, numFmt(c.area_m2)))),
+          el('tr', null, el('td', null, swatch('#B4B4B4')), el('td', { colspan: '3' }, 
+            F(T('{0} % de mailles indéterminées'), numFmt(l.undetermined * 100))))));
+      }
+      if (layers.length)
+        parts.push(el('datalist', { id: 'seabedNames' }, [T('vase'), T('sable'), T('gravier'), T('roche'), T('herbier'), T('autre')]
+          .map((n) => el('option', { value: n }))));
+    }
+    parts.push(el('p', { class: 'caution' }, T("Classes d'écho, non vérifiées : ce n'est pas une nature de fond. À confirmer par un prélèvement ou une image.")));
+    box.replaceChildren(...parts);
+  }
+  function swatch(color) {
+    const s = el('span', { class: 'swatch' });
+    s.style.background = color;
+    return s;
   }
 
   // ---------------------------------------------------------------- contact demandé depuis la carte (T19k, Q72 a à c)

@@ -107,6 +107,18 @@ struct DbSource {
   long long rejectedFilter = 0, rejectedEdit = 0;
 };
 
+// Imagerie « classes de fond » (T19i, A-VALIDER Q73) : « kind=classes » dans `params`. Valeurs rangées : n° de classe,
+// 255 indéterminé ; jamais moyennées ni interpolées. Dans une vue, l'imagerie ordinaire est bornée à [−4 ; 5] et une
+// classe vaut ClassViewValue(n) ; ClassOfViewValue la rend (0 : imagerie ordinaire).
+bool IsClassesSource(const DbSource& d);
+constexpr float kClassView0 = 6.f, kClassViewStep = 0.2f;
+constexpr float ClassViewValue(int n) { return kClassView0 + kClassViewStep * static_cast<float>(n < 1 || n > 6 ? 7 : n); }
+constexpr int ClassOfViewValue(float v) {  // 1 à 6, 255
+  if (!(v > kClassView0)) return 0;
+  const int n = static_cast<int>((v - kClassView0) / kClassViewStep + 0.5f);
+  return n < 1 ? 0 : n > 6 ? 255 : n;
+}
+
 using DbProgress = std::function<void(float, const std::string&)>;
 
 // Sonde rejetée (filtre des sondes aberrantes ou édition manuelle, T20), rangée à part dans la base (table
@@ -352,6 +364,8 @@ class BathyDb {
   std::string flushErr_;
   bool flushWrites(std::string& err);
   bool writeMerged(int z, int x, int y, DepthTile&& t, std::string& err);
+  bool isClasses(int64_t id) const;
+  int64_t classesId_ = 0;  // source de classes en cours d'écriture (pas encore dans sources_)
   bool updateLiveImageryImpl(DbSource& meta, double midLat, const std::vector<ImageryTile>& tiles,
                              DbPriority prio, std::string& err, const std::atomic<bool>* cancel);
   // Tuiles natives d'une source (toutes les cellules)

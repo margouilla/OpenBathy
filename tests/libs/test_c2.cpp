@@ -854,6 +854,15 @@ int TestTilesClient() {
   hb.sendAll(TilesMsgs(MakeTiles(S, "P1", 1, 1), {TilePixels(9)}));
   CHECK(WaitFor([&] { return cl.view().tileBatches == 6; }));
   CHECK(cl.takeTiles(got) == 2 && got.back().seq == 1);
+  // produit retiré puis revenu à l'identique (même rev, T19i) : ses tuiles sont reprises, pas prises pour des doublons
+  Status none = st;
+  none.products.clear();
+  hb.send(Encode(none));
+  CHECK(WaitFor([&] { return cl.view().status.products.empty(); }));
+  hb.send(Encode(st));
+  hb.sendAll(TilesMsgs(MakeTiles(S, "P1", 1, 1), {TilePixels(9)}));
+  CHECK(WaitFor([&] { return cl.view().tileBatches == 7; }));
+  CHECK(cl.takeTiles(got) == 1 && got[0].seq == 1);
   cl.stop();
   hb.srv.stop();
   std::printf("client du direct : tuiles, trous, binaires inattendus, reprise : OK\n");

@@ -61,6 +61,7 @@ struct SonarCommand {
   bool replace = false;           // --remplacer
   bool mosaic = false;            // --mosaique (T14d)
   bool soundings = false;         // --sondes (T14f)
+  int classes = 0;                // --classes : nombre de classes de fond (T19i) ; 0 : non demandé
   double pixelM = 0;              // --pixel ; 0 : automatique (portée / 400, de 0,1 à 1 m, A-VALIDER Q46 i)
   bool leverGiven = false;        // --levier
   std::array<double, 3> lever{{0, 0, 0}};  // transducteur de l'écran / point de position GNSS : avant, tribord, bas

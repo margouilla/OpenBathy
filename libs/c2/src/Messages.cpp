@@ -226,6 +226,16 @@ std::string Encode(const Status& m) {
       w.key("height").value(p.height).endObject();
     }
     if (p.hasStretch) w.key("stretch").beginArray().value(p.lo).value(p.hi).endArray();
+    if (p.kind == "classes") {
+      w.key("classes").beginArray();
+      for (const auto& c : p.classes) {
+        w.beginObject().key("n").value(c.n).key("name").value(c.name);
+        if (std::isfinite(c.levelDb)) w.key("level_db").value(Round(c.levelDb, 100.0));
+        w.key("area_m2").value(c.areaM2).endObject();
+      }
+      w.endArray().key("undetermined").value(Round(p.undetermined, 1e4));
+      if (!p.device.empty()) w.key("device").value(p.device);
+    }
     if (p.kind != "contacts") {
       w.key("tiles").value(p.tiles).key("seq").value(p.seq).key("final").value(p.isFinal);
     } else {
@@ -607,6 +617,17 @@ bool Decode(const Json& j, Status& m, std::string& err) {
     x.tiles = Int64(p["tiles"], 0);
     x.seq = Int64(p["seq"], 0);
     x.isFinal = p["final"].boolean();
+    for (const Json& c : p["classes"].items()) {
+      SeabedClassInfo k;
+      k.n = IntOr(c["n"], 0);
+      if (k.n < 1 || k.n > 254) continue;
+      k.name = c["name"].str();
+      if (c["level_db"].type() == Json::Number) k.levelDb = c["level_db"].num();
+      k.areaM2 = c["area_m2"].num(0);
+      x.classes.push_back(k);
+    }
+    x.undetermined = p["undetermined"].num(0);
+    x.device = p["device"].str();
     x.session = p["session"].str();
     m.products.push_back(x);
   }

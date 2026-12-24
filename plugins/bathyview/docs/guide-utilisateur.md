@@ -963,6 +963,15 @@ le navigateur ; ce navigateur doit être appairé à HydroBridge pour enregistre
 d'une ombre. ⚠️ C'est une aide au repérage : **l'absence de suggestion ne veut pas dire absence de danger**, des objets
 peuvent manquer (petits, sans ombre, vus sur un seul ping).
 
+**Nature du fond** (page de HydroBridge, onglet « Échogramme », « Classer les fonds… »). HydroBridge range les fonds en 2 à
+6 classes d'après la force de l'écho ; vous les nommez dans la page. BathyView montre la couche, sa légende et, sous le
+curseur, la classe. Un nouveau classement remplace le précédent ; cocher un journal sans classer ne change pas la carte.
+
+⚠️ **Ce sont des classes d'écho, pas une nature de fond vérifiée** : à confirmer par un prélèvement ou une image avant de
+mouiller ou de draguer. Rien n'a été essayé sur de vrais fonds, seulement sur des données simulées. Les classes sont peu
+sûres si la profondeur varie beaucoup, et un fond uniforme est découpé quand même : regardez la colonne « Écho (dB) » de la
+page ; quelques dixièmes de dB d'écart ne veulent rien dire.
+
 ## 10. Unités et langue
 
 - Les **unités** suivent OpenCPN : *Options › Affichage › Unités* (mètres ou

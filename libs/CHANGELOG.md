@@ -2,6 +2,13 @@
 
 ## Non publié
 
+### 2026-12-24 — classes de fond (T19i, A-VALIDER Q73)
+
+- `sonar` : `SeabedClasses` (`ReadSeabedLevels`, `ClassifySeabed`, `KMeans1D`, `EnlargeSeabedRaster`).
+- `c2` : nature `classes` de `status.products` (contrat v0.27), `SeabedColors.h`. `Client` : un produit retiré puis
+  revenu à l'identique est de nouveau reçu (ses tuiles étaient prises pour des doublons).
+- `geo` : `GeoRaster8::description` (balise 270 du GeoTIFF).
+
 ### 2026-12-24 — recherche d'objets et contact depuis la carte (T19k, A-VALIDER Q72)
 
 - `sonar` : `TargetDetect` (`FindTargets` : écho suivi d'une ombre), `EchoSwathPasses` (passages sur un point).

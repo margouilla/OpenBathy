@@ -507,6 +507,78 @@ int main(int argc, char** argv) {
                 "natif) : OK\n",
                 tiles.size(), passes, sb.level, cmp, filledPx);
   }
+  {  // classes de fond (T19i) : couches qu'un nouveau classement remplace
+    const auto src = [](int64_t id, const char* path, const char* params) {
+      DbSource d;
+      d.id = id;
+      d.path = path;
+      d.params = params;
+      return d;
+    };
+    const std::vector<DbSource> v = {
+        src(1, "hydrobridge:s1", "live=1\nsession=s1\nproduct=a\nkind=classes\n"),
+        src(2, "hydrobridge:s1", "live=1\nsession=s1\nproduct=ab\nkind=classes\n"),
+        src(3, "hydrobridge:s1", "live=1\nsession=s1\nproduct=m\nkind=mosaic\n"),    // mosaïque : gardée
+        src(4, "hydrobridge:s2", "live=1\nsession=s2\nproduct=z\nkind=classes\n"),   // autre session : gardée
+        src(5, "", "hbj=1\nsession=s1\nproduct=y\nkind=classes\n")};                 // convertie : gardée
+    CHECK(StaleClassSources(v, "s1", {"a"}) == std::vector<int64_t>{2});
+    CHECK(StaleClassSources(v, "s1", {"a", "ab"}).empty());
+    CHECK((StaleClassSources(v, "s1", {"n"}) == std::vector<int64_t>{1, 2}));
+    CHECK(StaleClassSources(v, "s1", {}).empty());
+  }
+  {  // classes de fond (T19i) : tuiles d'une couche « classes » rangées sans moyenne ni mélange, à toutes les échelles ;
+     // une mosaïque ordinaire de la même base reste sous les valeurs de classes
+    const std::string fc = Tmp("pd_test_classes");
+    std::filesystem::remove_all(fc);
+    std::string err;
+    BathyDb C;
+    CHECK(C.open(fc, err, 0, DbKind::Imagery));
+    bathycore::geo::GeoRaster8 r;  // bandes de 3 pixels des classes 1, 4 et 255, un trou d'un pixel entre deux bandes
+    r.width = r.height = 600;
+    r.lonWest = -4.5;
+    r.latNorth = 48.4;
+    r.dLon = 1.7e-5;
+    r.dLat = 1.12e-5;
+    r.data.resize(360000);
+    for (int y = 0; y < 600; ++y)
+      for (int x = 0; x < 600; ++x) r.at(x, y) = (x % 10) == 9 ? 0 : (x % 10) < 3 ? 1 : (x % 10) < 6 ? 4 : 255;
+    const bathycore::geo::RasterGround gr = bathycore::geo::GroundOf(r);
+    std::vector<bathycore::geo::Tile8> tiles;
+    CHECK(bathycore::geo::TileRaster8(r, gr.level, tiles) && !tiles.empty());
+    DbSource m;
+    m.name = "Nature du fond";
+    m.level = gr.level;
+    m.res = gr.resM;
+    m.gridStepX = gr.stepX;
+    m.gridStepY = gr.stepY;
+    m.vlo = 0;
+    m.vhi = 255;
+    m.params = "live=1\nkind=classes\nclass1=vase";
+    CHECK(IsClassesSource(m) && !IsClassesSource(DbSource()));
+    std::vector<ImageryTile> batch;
+    for (const auto& t : tiles) batch.push_back({t.x, t.y, t.px});
+    CHECK(C.updateLiveImagery(m, gr.midLat, batch, DbPriority::ResolutionDate, err));
+    size_t seen = 0;
+    for (int z = gr.level; z > gr.level - 7; --z) {
+      PointCloud v;
+      double dl = 0, dt = 0;
+      int used = 0;
+      CHECK(C.buildView(-4.51, -4.48, 48.39, 48.41, z, 20000000, v, dl, dt, used, err) && used == z);
+      for (const float f : v.z) {
+        const int n = ClassOfViewValue(f);
+        CHECK((n == 1 || n == 4 || n == 255) && std::fabs(f - ClassViewValue(n)) < 1e-6f);
+        ++seen;
+      }
+    }
+    CHECK(ClassOfViewValue(1.3f) == 0 && ClassOfViewValue(5.f) == 0 && ClassOfViewValue(NAN) == 0 && ClassOfViewValue(ClassViewValue(6)) == 6);
+    // noms changés : description seule, relue après réouverture
+    const DbSource d = *C.source(m.id);
+    CHECK(C.setDescription(d.id, d.name, d.path, d.group, "live=1\nkind=classes\nclass1=sable", d.info, err));
+    BathyDb C2;
+    CHECK(C2.open(fc, err, 0, DbKind::Imagery) && C2.source(m.id) && IsClassesSource(*C2.source(m.id)) &&
+          C2.source(m.id)->params.find("class1=sable") != std::string::npos);
+    std::printf("Classes de fond (T19i) : %zu pixels vus à 7 niveaux, aucune classe mélangée : OK\n", seen);
+  }
   {  // couches d'attributs de fond (T14f) : journal .hbj aux colonnes bi, e1 (sondes d'un journal d'écran), deux
      // voies, vase à l'ouest et roche à l'est ; une couche par flux et par attribut, moyenne par maille, rangée dans
      // la base d'imagerie, recalculée en entier

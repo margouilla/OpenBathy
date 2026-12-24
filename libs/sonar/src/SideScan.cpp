@@ -47,16 +47,10 @@ using detail::kDegM;
 using detail::kFt;
 using detail::Ping;
 
-namespace {
-// Champs des trames lus par SonarLog (voir SonarLog.h) ; données sonar = fin de la trame
-constexpr int kSideScan = 5;
-constexpr double kMaxPixels = 2.5e7;  // fauchée parcourue, en pixels (≈ 150 Mo)
-constexpr float kWScale = 1024.f;     // poids quantifiés sur 16 bits
-
 // Ping du sonar latéral d'une trame (voie 5, échantillons et portée plausibles) ; `range` : portée par bord (m, en
 // double comme le calcul de BathyView) ; false sinon
-bool SideScanPingOf(const SonarLog& log, const SonarFrame& fr, Ping& p, double& range) {
-  if (fr.channel != kSideScan) return false;
+bool detail::SideScanPingOf(const SonarLog& log, const SonarFrame& fr, Ping& p, double& range) {
+  if (fr.channel != kSideScanChannel) return false;
   const uint16_t pk = fr.samples;
   const float up = fr.upperFt, lo = fr.lowerFt;
   const double R = 0.5 * (lo - up) * kFt;
@@ -76,6 +70,12 @@ bool SideScanPingOf(const SonarLog& log, const SonarFrame& fr, Ping& p, double& 
   range = R;
   return true;
 }
+
+namespace {
+using detail::SideScanPingOf;
+// Champs des trames lus par SonarLog (voir SonarLog.h) ; données sonar = fin de la trame
+constexpr double kMaxPixels = 2.5e7;  // fauchée parcourue, en pixels (≈ 150 Mo)
+constexpr float kWScale = 1024.f;     // poids quantifiés sur 16 bits
 
 // Distance parcourue (p.s) ; renvoie la longueur (m)
 double TrackDistance(std::vector<Ping>& P) {

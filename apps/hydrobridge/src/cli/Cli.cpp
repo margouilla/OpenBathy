@@ -89,6 +89,7 @@ const std::vector<OptSpec>& Options() {
       {"levier", true, {"--levier", "--lever-arm"}},
       {"pixel", true, {"--pixel"}},
       {"sondes", false, {"--sondes", "--soundings"}},  // sonar (T14f, A-VALIDER Q51)
+      {"classes", true, {"--classes"}},  // sonar (T19i, A-VALIDER Q73)
       {"immersion", true, {"--immersion", "--draft"}},  // sonar (T14g, A-VALIDER Q51 i, Q52)
       {"ecran", true, {"--ecran", "--écran", "--display"}},  // sonar (T14g, A-VALIDER Q48 b 2, Q52)
       {"produit", true, {"--produit", "--product"}},  // export (T19h, A-VALIDER Q71)
@@ -176,6 +177,7 @@ void HelpGeneral(const CliContext& c) {
   c.out(Tr("           (et journaux de sonar latéral XTF, EdgeTech JSF)"));
   c.out(Tr("           ; --mosaique : mosaïque du sonar latéral en GeoTIFF"));
   c.out(Tr("           ; --sondes : sondes du journal avec les attributs de fond (.hbj)"));
+  c.out(Tr("           ; --classes : classes de fond d'après la force de l'écho"));
   c.out(Tr("option de toutes les commandes : --langue fr|en|ru"));
 }
 
@@ -317,6 +319,7 @@ void HelpExport(const CliContext& c) {
   c.out(Tr("  session simulée : nom du fichier toujours en …_SIMULATION.csv"));
   c.out(Tr("  --debut <heure>, --fin <heure>   intervalle UTC (2026-12-23T14:05) : sondes, contacts et CSB"));
   c.out(Tr("  --produit <produit>      sondes (par défaut), sondes-journaux, mosaiques, contacts-gpx, contacts-geojson,"));
+  c.out(Tr("                           classes-tif, classes-csv (classes de fond),"));
   c.out(Tr("                           recettes ou csb ; écrit dans le dossier de la session, ou --sortie <dossier>"));
   c.out(Tr("  --produit csb --cc0      CSB de l'OHI : réglages « csb » de hydrobridge.json (--config) ; --cc0 : vous"));
   c.out(Tr("                           acceptez que ces données soient versées au domaine public (CC0 1.0) si vous les"));
@@ -851,7 +854,7 @@ int CmdExportProduct(const Parsed& p, const CliContext& c, const app::ExportRang
   static const std::map<std::string, std::string> kProducts = {
       {"sondes-journaux", "soundings"}, {"log-soundings", "soundings"}, {"mosaiques", "mosaic"},
       {"mosaïques", "mosaic"},          {"mosaics", "mosaic"},          {"contacts-gpx", "contacts_gpx"},
-      {"contacts-geojson", "contacts_geojson"}, {"recettes", "recipes"}, {"recipes", "recipes"}, {"csb", "csb"}};
+      {"contacts-geojson", "contacts_geojson"}, {"classes-tif", "classes_tif"}, {"classes-csv", "classes_csv"}, {"recettes", "recipes"}, {"recipes", "recipes"}, {"csb", "csb"}};
   const auto it = kProducts.find(p.get("produit"));
   if (it == kProducts.end()) {
     c.err(Format(Tr("produit inconnu : {0}"), {p.get("produit")}));
@@ -1362,6 +1365,14 @@ int CmdSonar(const Parsed& p, const CliContext& c) {
   cmd.replace = p.has("remplacer");
   cmd.mosaic = p.has("mosaique");
   cmd.soundings = p.has("sondes");
+  if (p.has("classes")) {
+    const std::string v = p.get("classes");
+    if (v.size() != 1 || v[0] < '2' || v[0] > '6') {
+      c.err(Format(Tr("--classes : nombre de classes attendu, de 2 à 6 : {0}"), {v}));
+      return kUsage;
+    }
+    cmd.classes = v[0] - '0';
+  }
   if (p.has("pixel") && !cmd.mosaic) {
     c.err(Format(Tr("--{0} s'emploie seulement avec --mosaique"), {"pixel"}));
     return kUsage;

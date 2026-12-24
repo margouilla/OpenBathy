@@ -101,9 +101,16 @@ struct StatusNav {
   bool pashrVariantMissing = false;  // $PASHR reçue sans variante réglée : pilonnement écarté
 };
 // Produit d'imagerie (contrat C2 § 2, § 4.3 ; T14e) : décrit les tuiles des messages `tiles` de même `id`
+// Classe de fond d'un produit « classes » (T19i) : n = rang (1 : écho le plus faible) = valeur des tuiles
+struct SeabedClassInfo {
+  int n = 0;
+  std::string name;  // donné par l'utilisateur dans HydroBridge ; vide : « Classe n »
+  double levelDb = std::numeric_limits<double>::quiet_NaN();  // relatif à la moyenne du produit
+  double areaM2 = 0;
+};
 struct StatusProduct {
   std::string id;               // UUID, stable pour un même journal d'une même session
-  std::string kind = "mosaic";  // mosaic | bottom_intensity | hardness | contacts
+  std::string kind = "mosaic";  // mosaic | bottom_intensity | hardness | contacts | classes
   bool simulated = false;
   int chan = -1, fkhz = -1;     // facultatifs : -1 absent
   std::string unit;             // « niveau » ou « dB » ; vide : absent
@@ -122,6 +129,10 @@ struct StatusProduct {
   int64_t tiles = 0;              // tuiles du produit
   int64_t seq = 0;                // dernier seq des messages `tiles` du produit
   bool isFinal = false;           // le produit ne changera plus
+  // produit « classes » : tuiles = n de la classe, 255 indéterminé, 0 sans donnée ; les noms changent sans que `rev` change
+  std::vector<SeabedClassInfo> classes;
+  double undetermined = 0;        // part des mailles « Indéterminé » (0 à 1)
+  std::string device;             // appareil, fréquence, portée : distingue deux produits « classes » de la session
   std::string session;            // contacts d'une autre session que celle du status (T19e) ; vide : la même
 };
 struct Status {

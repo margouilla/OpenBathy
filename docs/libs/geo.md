@@ -20,7 +20,7 @@ cachés). Créée le 2026-12-07 par la tâche T14d ([`../hydrobridge/taches/T14-
 - Géoréférencement : `ModelPixelScale` (33550 : `dLon`, `dLat`), `ModelTiepoint` (33922 : coin nord-ouest du pixel
   (0, 0)), `GeoKeyDirectory` (34735 : `GTModelTypeGeoKey` = 2 géographique, `GTRasterTypeGeoKey` = 1 pixel =
   surface, `GeographicTypeGeoKey` = 4326, unité angulaire 9102 degré) ; valeur sans donnée : `GDAL_NODATA`
-  (42113, texte `"0"`) si `hasNoData`.
+  (42113, texte `"0"`) si `hasNoData` ; `ImageDescription` (270) si `description` n'est pas vide (T19i).
 - Fichier ouvert par `libs/util` (`WriteFileReplace` : fichier temporaire puis renommage ; chemins UTF-8).
 - Messages en français, traduits par `util::Tr` (tables de HydroBridge, lues par `tools/check_lang.py`).
 

@@ -107,6 +107,21 @@ bool IsLiveSource(const DbSource& d, std::string* session) {
   return true;
 }
 
+std::vector<int64_t> StaleClassSources(const std::vector<DbSource>& sources, const std::string& session,
+                                       const std::vector<std::string>& listed) {
+  std::vector<int64_t> out;
+  if (listed.empty() || session.empty()) return out;
+  for (const DbSource& d : sources) {
+    std::string s;
+    if (!IsClassesSource(d) || !IsLiveSource(d, &s) || s != session) continue;
+    const std::string p = "\n" + d.params + "\n";
+    bool kept = false;
+    for (const std::string& id : listed) kept = kept || p.find("\nproduct=" + id + "\n") != std::string::npos;
+    if (!kept) out.push_back(d.id);
+  }
+  return out;
+}
+
 bool IsSimulatedSource(const DbSource& d) {
   // réglages « clé=valeur » d'une ligne chacun
   const std::string& p = d.params;

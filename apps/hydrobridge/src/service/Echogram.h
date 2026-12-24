@@ -39,6 +39,8 @@
 //    au ping (transducteur si le décalage de la connexion est réglé) ; images jamais gardées en cache.
 #pragma once
 
+#include "service/Seabed.h"
+
 #include "bathycore/c2/Messages.h"
 #include "bathycore/sonar/Navigation.h"
 #include "bathycore/util/JsonWriter.h"
@@ -177,6 +179,9 @@ class EchogramService {
   // toutes ses voies latérales, l'une après l'autre) ; jamais sur un sonar en direct (Q72 d 1)
   bool findTargets(const std::string& session, const std::string& log, bool sensitive, size_t from,
                    EchoTargetPart& out, std::string& code, std::string& err);
+  // Journal relu désigné par son identifiant (T19i : classement des fonds) ; false comme writeLog ; en direct : refusé
+  bool logInput(const std::string& session, const std::string& log, SeabedLogInput& out, std::string& code,
+                std::string& err) const;
   // Distance oblique signée de l'ordonnée `yM` d'un ping latéral ; NaN : voie non latérale ou hors de l'image
   static double slantOf(int chan, double upperM, double lowerM, double yM);
   // Dossier d'une session désignée par son nom (sonar_logs) ; vide : inconnue

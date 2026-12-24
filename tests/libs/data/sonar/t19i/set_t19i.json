@@ -1,0 +1,260 @@
+{
+  "schema": "hydrosim-set/1",
+  "name": "Essai T19i",
+  "description": "OpenBathy T19i (classes de fond) : copie réduite du set essai_fond_sl.json de HydroSim, quatre fonds francs à 12 m (tools/make_t19i_data.py). Données SIMULÉES.",
+  "catalog": "data/marine_equipments.db",
+  "seed": 2026,
+  "simulation": {
+    "start_utc": "2026-11-26T10:00:00Z",
+    "time_scale": 1.0,
+    "truth_nav_rate_hz": 10.0,
+    "announce_simulation": true,
+    "truth_seabed": true
+  },
+  "vessel": {
+    "name": "Vedette virtuelle 9 m",
+    "waterline_z_m": 0.4,
+    "motion": {
+      "roll_amp_deg": 3.0,
+      "roll_period_s": 6.5,
+      "pitch_amp_deg": 1.5,
+      "pitch_period_s": 5.2,
+      "heave_amp_m": 0.25,
+      "heave_period_s": 5.8,
+      "yaw_amp_deg": 1.0,
+      "yaw_period_s": 12.0
+    }
+  },
+  "trajectory": {
+    "type": "lawnmower",
+    "origin": {
+      "lat": 48.38012,
+      "lon": -4.49231
+    },
+    "line_heading_deg": 90.0,
+    "line_length_m": 320.0,
+    "line_spacing_m": 25.0,
+    "lines": 1,
+    "turn_radius_m": 10.0,
+    "speed_kn": 6.0,
+    "crab_deg": 0.0
+  },
+  "environment": {
+    "bathymetry": {
+      "type": "analytic",
+      "base_depth_m": 12,
+      "slope_north": 0.0,
+      "slope_east": 0.0
+    },
+    "tide": {
+      "z0_m": 0.0,
+      "constituents": []
+    },
+    "water_temperature_c": 14.0,
+    "sound_speed_mps": 1500.0,
+    "geoid_separation_m": 51.0,
+    "magnetic_variation_deg": -1.2,
+    "seabed": {
+      "type": "zones",
+      "default_class": "mud",
+      "zones": [
+        {
+          "class": "mud",
+          "polygon_ne": [
+            [
+              -300,
+              0.0
+            ],
+            [
+              300,
+              0.0
+            ],
+            [
+              300,
+              80.0
+            ],
+            [
+              -300,
+              80.0
+            ]
+          ]
+        },
+        {
+          "class": "sand",
+          "polygon_ne": [
+            [
+              -300,
+              80.0
+            ],
+            [
+              300,
+              80.0
+            ],
+            [
+              300,
+              160.0
+            ],
+            [
+              -300,
+              160.0
+            ]
+          ]
+        },
+        {
+          "class": "gravel",
+          "polygon_ne": [
+            [
+              -300,
+              160.0
+            ],
+            [
+              300,
+              160.0
+            ],
+            [
+              300,
+              240.0
+            ],
+            [
+              -300,
+              240.0
+            ]
+          ]
+        },
+        {
+          "class": "rock",
+          "polygon_ne": [
+            [
+              -300,
+              240.0
+            ],
+            [
+              300,
+              240.0
+            ],
+            [
+              300,
+              320.0
+            ],
+            [
+              -300,
+              320.0
+            ]
+          ]
+        }
+      ]
+    }
+  },
+  "networks": [
+    {
+      "id": "n2k",
+      "type": "nmea2000",
+      "name": "Dorsale NMEA 2000"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "hds_sl2",
+      "format": "sl2",
+      "name": "Journal HDS PRO (.sl2 : primaire, DownScan, latéral)",
+      "transport": {
+        "type": "file",
+        "path": "simule_fonds_t19i.sl2"
+      }
+    }
+  ],
+  "devices": [
+    {
+      "id": "hs75",
+      "equipment_id": "simrad_hs75_unit",
+      "name": "Compas satellitaire HS75",
+      "mount": {
+        "lever_arm_m": [
+          0.5,
+          0.0,
+          -2.8
+        ],
+        "angles_deg": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "accuracy": {
+        "position_sigma_m": 0.6,
+        "hdop": 0.7,
+        "pdop": 1.2,
+        "satellites": 18,
+        "fix_quality": 2,
+        "heading_sigma_deg": 0.05,
+        "attitude_sigma_deg": 0.05,
+        "heave_sigma_m": 0.03,
+        "sog_sigma_mps": 0.02,
+        "cog_sigma_deg": 0.2
+      },
+      "faults": {
+        "gnss_outages": []
+      },
+      "connections": []
+    },
+    {
+      "id": "hds",
+      "equipment_id": "lowrance_hds_pro",
+      "name": "Combiné Lowrance HDS PRO",
+      "position_source": "hs75",
+      "mount": {
+        "lever_arm_m": [
+          -1.0,
+          0.0,
+          -1.0
+        ],
+        "angles_deg": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "transducer": {
+        "lever_arm_m": [
+          -3.0,
+          -0.4,
+          0.9
+        ],
+        "angles_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "beam_angle_deg": 20.0,
+        "dpt_offset_m": 0.5,
+        "max_range_m": 300.0
+      },
+      "accuracy": {
+        "depth_sigma_m": 0.05,
+        "depth_sigma_rel": 0.003
+      },
+      "connections": [
+        {
+          "protocol": "file_recording",
+          "output": "hds_sl2",
+          "ping_rate_hz": 3.0,
+          "samples": 1920,
+          "channels": [
+            {
+              "channel": "primary",
+              "frequency_khz": 200,
+              "beam_angle_deg": 20
+            },
+            {
+              "channel": "sidescan",
+              "frequency_khz": 455,
+              "range_m": 40
+            }
+          ],
+          "bytes_per_sounding": 3200
+        }
+      ]
+    }
+  ],
+  "layout": {}
+}

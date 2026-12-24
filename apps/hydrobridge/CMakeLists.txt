@@ -103,6 +103,8 @@ add_library(hb_service STATIC
   src/service/Contacts.h
   src/service/Contacts.cpp
   src/service/Suggestions.cpp
+  src/service/Seabed.h
+  src/service/Seabed.cpp
   src/service/SonarLive.h
   src/service/SonarLive.cpp
   src/service/Journal.h
@@ -468,6 +470,15 @@ if(HB_BUILD_TESTS)
     --t19d ${OPENBATHY_ROOT}/tests/libs/data/sonar/t19d)
   set_tests_properties(hydrobridge_contacts PROPERTIES TIMEOUT 300)
 
+  # classes de fond (T19i, A-VALIDER Q73) : commandes de la page, calcul contre la vérité de HydroSim, groupes, noms
+  # gardés, refus, produit servi à BathyView
+  add_executable(test_seabed ${OPENBATHY_ROOT}/tests/hydrobridge/test_seabed.cpp)
+  target_link_libraries(test_seabed PRIVATE hb_cli)
+  add_test(NAME hydrobridge_seabed COMMAND test_seabed --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_seabed
+    --t19i ${OPENBATHY_ROOT}/tests/libs/data/sonar/t19i --autre ${_hb_d}/simule_hds_t19g_xtf_SIMULATED.xtf
+    --espace ${_hb_d}/simule_ecran_nmea.sl2 --profond ${_hb_d}/simule_hds_t14f.sl2)
+  set_tests_properties(hydrobridge_seabed PROPERTIES TIMEOUT 300)
+
   # exports pour la recherche (T19h, A-VALIDER Q71) : sessions fabriquées, page (droits, intervalle, CSB par ticket) et
   # ligne de commande ; fichiers relus par tools/check_data_exports.py (hydrobridge_exports_relus)
   add_executable(test_exports ${OPENBATHY_ROOT}/tests/hydrobridge/test_exports.cpp)
@@ -588,7 +599,7 @@ if(HB_BUILD_TESTS)
     # exports (T19h) : colonnes, géométrie, marque SIMULATION, schéma CSB officiel ; fautes volontaires vues
     add_test(NAME hydrobridge_exports_relus
       COMMAND ${Python3_EXECUTABLE} -I -B ${OPENBATHY_ROOT}/tools/check_data_exports.py --selftest
-              --expect csv,gpx,geojson,recipes,tif,csb,csbcsv ${_hb_exports})
+              --expect csv,gpx,geojson,recipes,tif,classes,csb,csbcsv ${_hb_exports})
     set_tests_properties(hydrobridge_exports_relus PROPERTIES FIXTURES_REQUIRED hb_exports)
     # essais croisés des sondes d'un journal d'écran (T14f) : export CSV comparé au .hbj lu par tools/hbj.py ;
     # ordre des sondes dans chaque flux (G5)

@@ -5,17 +5,18 @@
 """Relit les exports de HydroBridge et de BathyView sans leur code et sans paquet tiers (A-VALIDER Q71).
 
 Reconnus par leur nom : …sondes….csv, …contacts….gpx, …contacts….geojson, …recettes….json, …mosaique….tif,
-…csb….geojson, …csb….csv (avec …csb….json à côté).
+…classes….tif, …classes….csv, …csb….geojson, …csb….csv (avec …csb….json à côté).
 
 - CSV : colonnes, unités et bornes, référence des profondeurs, états, ordre du temps ;
 - GPX et GeoJSON des contacts : champs, WGS84, anneaux fermés, antihoraires et sans croisement, Point et Polygon de
   même identifiant ;
 - recettes : ni chemin de la machine, ni jeton, ni adresse de connexion ;
-- mosaïque : TIFF géoréférencé en WGS84 ;
+- mosaïque et classes de fond : TIFF géoréférencé en WGS84 ;
+- légende des classes de fond : phrase de prudence, colonnes, classes numérotées de 1 à 6 puis 255 (Indéterminé) ;
 - CSB : schéma officiel 3.1.0 (deps/csbschema-1.1.2), coordonnées, profondeurs, heures ;
 - partout : données simulées si et seulement si le nom finit par _SIMULATION (CSB : aussi identifiant et commentaire).
 
-Usage : check_data_exports.py [--expect csv,gpx,geojson,recipes,tif,csb,csbcsv] [--selftest] <fichier ou dossier>…
+Usage : check_data_exports.py [--expect csv,gpx,geojson,recipes,tif,classes,csb,csbcsv] [--selftest] <fichier ou dossier>…
 Code de sortie 0 si tout est conforme, 1 sinon.
 """
 import argparse
@@ -272,6 +273,22 @@ def check_tif(data, sim):
     return f'{size[0]} × {size[1]} pixels, WGS84'
 
 
+def check_classes(data, sim):
+    lines = data.decode('utf-8-sig').splitlines()
+    notes = [x for x in lines if x.startswith('#')]
+    need(('# SIMULATION' in notes) == sim, 'SIMULATION et nom du fichier en désaccord')
+    need(any(x in ' '.join(notes) for x in ('non vérifiées', 'not verified', 'не проверены')), 'phrase de prudence absente')
+    rows = list(csv.reader(lines[len(notes):]))
+    need(rows[0] == ['class', 'name', 'level_db', 'area_m2'], 'colonnes')
+    n = len(rows) - 2
+    need(2 <= n <= 6 and [r[0] for r in rows[1:]] == [str(k + 1) for k in range(n)] + ['255'], 'numéros des classes')
+    levels = [number(float(r[2]), -100, 100, 'level_db') for r in rows[1:-1]]
+    need(levels == sorted(levels), 'classes hors ordre')
+    for r in rows[1:]:
+        need(len(r) == 4 and r[1] and float(r[3]) >= 0, 'nom ou surface')
+    return f'{n} classes'
+
+
 def check_csb_meta(m, sim):
     node, plat = m['trustedNode'], m['platform']
     need(node['dataLicense'] == 'CC0 1.0' and node['providerLogger'] == 'HydroBridge', 'licence ou logiciel')
@@ -319,14 +336,15 @@ def kind_of(name):
     base = re.sub(r'_(debut|\d{8}T\d{6})-(fin|\d{8}T\d{6})$', '', base)
     for tail, e, kind in (('sondes', 'csv', 'csv'), ('contacts', 'gpx', 'gpx'), ('contacts', 'geojson', 'geojson'),
                           ('recettes', 'json', 'recipes'), ('mosaique', 'tif', 'tif'), ('csb', 'geojson', 'csb'),
-                          ('csb', 'csv', 'csbcsv'), ('csb', 'json', 'meta')):
+                          ('csb', 'csv', 'csbcsv'),
+                          ('classes', 'tif', 'tif'), ('classes', 'csv', 'classes'), ('csb', 'json', 'meta')):
         if ext == e and (base == tail or base.endswith('_' + tail)):
             return kind
     return None
 
 
 CHECKS = {'csv': check_csv, 'gpx': check_gpx, 'geojson': check_contacts, 'recipes': check_recipes, 'tif': check_tif,
-          'csb': check_csb}
+          'csb': check_csb, 'classes': check_classes}
 
 
 def check_file(path):
@@ -360,6 +378,8 @@ def selftest(paths):
         'recipes': [edit(lambda j: j.update(path='x')), edit(lambda j: j.update(name='C:\\Users\\x')),
                     edit(lambda j: j.update(name='UDP:10.0.0.2:1457'))],
         'tif': [lambda d: d[:4] + struct.pack('<I', 8) + b'\0' * (len(d) - 8)],
+        'classes': [lambda d: d.replace(b'# SIMULATION\r\n', b'', 1), lambda d: d.replace(b'\r\n255,', b'\r\n7,', 1),
+                    lambda d: d.replace(b'level_db', b'level', 1)],
         'csb': [edit(lambda j: j['properties']['trustedNode'].pop('providerEmail')),
                 edit(lambda j: j['properties']['trustedNode'].update(dataLicense='CC BY 4.0')),
                 edit(lambda j: j['properties']['trustedNode'].update(uniqueVesselID='X-1')),

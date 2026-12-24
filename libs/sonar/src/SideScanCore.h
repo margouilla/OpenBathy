@@ -32,6 +32,7 @@
 #include <vector>
 
 #include "bathycore/sonar/SideScan.h"
+#include "bathycore/sonar/SonarLog.h"
 
 namespace bathycore::sonar::detail {
 
@@ -56,6 +57,11 @@ struct Ping {
   double x = 0, y = 0, hdg = 0, h = 0, s = 0;
   bool ok = false;
 };
+
+// Ping du sonar latéral d'une trame (voie 5, échantillons et portée plausibles) ; `range` : portée par bord (m, en
+// double comme le calcul de BathyView) ; false sinon
+constexpr int kSideScanChannel = 5;
+bool SideScanPingOf(const SonarLog& log, const SonarFrame& fr, Ping& p, double& range);
 
 // Premier écho du fond sur l'image du ping (deux bords de n échantillons) ; hauteur (m), 0 si aucun saut net
 float PickBottom(const uint8_t* dd, int n, double range, float depthM);

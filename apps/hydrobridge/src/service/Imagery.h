@@ -104,6 +104,10 @@ class MosaicCatalog {
   std::map<std::string, Entry> files_;  // recette → produit
   std::vector<std::shared_ptr<const ImageryProduct>> list_;
   std::vector<std::shared_ptr<const SoundingSet>> sets_;
+  // classes de fond (T19i, Seabed.h) : fichier des classes relu s'il a changé ; rend vrai si les produits ont changé
+  bool scanClasses(const std::string& sonarDir, bool sessionSimulated, std::vector<std::string>* notes);
+  std::string classesSeen_;  // texte du dernier fichier des classes relu
+  std::vector<std::shared_ptr<const ImageryProduct>> classes_;
   // sondes de la recette `j` (relue) : rend vrai si elles ont changé
   bool scanSoundings(const std::string& sonarDir, const bathycore::util::Json& j, bool sessionSimulated, Entry& e,
                      std::vector<std::string>* notes);

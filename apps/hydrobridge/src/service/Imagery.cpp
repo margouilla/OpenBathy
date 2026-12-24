@@ -15,9 +15,12 @@
 
 #include "service/Imagery.h"
 
+#include "service/Seabed.h"
+
 #include "bathycore/geo/GeoTiffReader.h"
 #include "bathycore/geo/RasterTiles.h"
 #include "bathycore/model/Hbj.h"
+#include "bathycore/sonar/SeabedClasses.h"
 #include "bathycore/util/FileOpen.h"
 #include "bathycore/util/Json.h"
 #include "bathycore/util/Sha256.h"
@@ -134,6 +137,8 @@ void MosaicCatalog::clear() {
   files_.clear();
   list_.clear();
   sets_.clear();
+  classes_.clear();
+  classesSeen_.clear();
   dir_.clear();
   session_.clear();
 }
@@ -249,6 +254,64 @@ bool MosaicCatalog::scanSoundings(const std::string& sonarDir, const bathycore::
   return true;
 }
 
+bool MosaicCatalog::scanClasses(const std::string& sonarDir, bool sessionSimulated, std::vector<std::string>* notes) {
+  const std::string sessionDir = bathycore::util::U8Path(sonarDir).parent_path().u8string();
+  SeabedFile f;
+  std::string err, seen;
+  const bool ok = LoadSeabed(sessionDir, f, err);
+  if (ok && f.session == session_)
+    for (const auto& l : f.layers) {
+      seen += l.id + l.sha256;
+      for (const auto& c : l.classes) seen += "/" + c.name;
+      seen += "\n";
+    }
+  if (!ok) seen = err;
+  if (seen == classesSeen_) return false;
+  classesSeen_ = seen;
+  const bool had = !classes_.empty();
+  classes_.clear();
+  if (!ok) {
+    if (notes) notes->push_back(err);
+    return had;
+  }
+  if (f.session != session_) return had;
+  for (const auto& l : f.layers) {
+    const std::string tif = (bathycore::util::U8Path(sonarDir) / bathycore::util::U8Path(l.file)).u8string();
+    geo::GeoRaster8 r;
+    auto p = std::make_shared<ImageryProduct>();
+    std::string why;
+    if (bathycore::util::Sha256::OfFile(tif) != l.sha256) {
+      why = Tr("empreinte différente de celle de la recette");
+      classesSeen_.clear();  // en cours d'écriture : relu au prochain passage
+    } else if (geo::ReadGeoTiff8(tif, r, why)) {
+      BuildMosaicProduct(bathycore::sonar::EnlargeSeabedRaster(r, 4), *p, why);  // mailles de 5 m : pixels de 1,25 m
+    }
+    if (p->batches.empty()) {
+      if (notes) notes->push_back(Format(Tr("classes de fond {0} écartées : {1}"), {l.file, why}));
+      continue;
+    }
+    c2::StatusProduct& i = p->info;
+    i.id = l.id;
+    i.kind = "classes";
+    i.unit = "classe";
+    i.rev = l.sha256.substr(0, 16);
+    i.simulated = sessionSimulated || f.simulated;
+    i.pixelM = kSeabedCellM;
+    if (l.fKHz > 0) i.fkhz = static_cast<int>(l.fKHz + 0.5);
+    i.t0 = l.t0;
+    i.t1 = l.t1;
+    for (const auto& x : l.files) i.log += (i.log.empty() ? "" : ", ") + x;
+    i.hasStretch = false;
+    for (size_t k = 0; k < l.classes.size(); ++k)
+      i.classes.push_back({static_cast<int>(k + 1), l.classes[k].name, l.classes[k].levelDb, l.classes[k].areaM2});
+    i.undetermined = l.cells ? static_cast<double>(l.unknown) / static_cast<double>(l.cells) : 0.0;
+    i.device = SeabedLayerLabel(l);
+    p->tifName = l.file;
+    classes_.push_back(p);
+  }
+  return true;
+}
+
 bool MosaicCatalog::scan(const std::string& sonarDir, const std::string& sessionId, bool sessionSimulated,
                          std::vector<std::string>* notes) {
   namespace fs = std::filesystem;
@@ -357,6 +420,7 @@ bool MosaicCatalog::scan(const std::string& sonarDir, const std::string& session
     e.product = p;
     changed = true;
   }
+  changed = scanClasses(sonarDir, sessionSimulated, notes) || changed;
   if (changed) {
     list_.clear();
     sets_.clear();
@@ -364,6 +428,7 @@ bool MosaicCatalog::scan(const std::string& sonarDir, const std::string& session
       if (kv.second.product) list_.push_back(kv.second.product);
       if (kv.second.set) sets_.push_back(kv.second.set);
     }
+    list_.insert(list_.end(), classes_.begin(), classes_.end());
   }
   return changed;
 }

@@ -18,6 +18,7 @@
 #include "core/WaterLevel.h"
 #include "GaugeManager.h"
 #include "bathycore/util/FileOpen.h"
+#include "bathycore/c2/SeabedColors.h"
 #include "bathycore/c2/SessionFetch.h"
 #include "bathycore/util/Uuid.h"
 #include "BathyView_pi.h"
@@ -1217,6 +1218,7 @@ bool BathyView_pi::RenderOverlayMultiCanvas(wxDC& dc, PlugIn_ViewPort* vp, int c
   }
   m_lastPpd = (layers.empty() ? m_imgRenderer : m_renderer)->LastPixelsPerDegLon();
   m_lastRenderGL = false;
+  RenderSeabedLegend(&dc, vp);  // T19i : classes de fond affichées
   RenderContacts(&dc, vp);  // T19e : au-dessus des couches, sous les fenêtres d'OpenCPN
   if (live) RenderLive(&dc, vp);
   return true;
@@ -1278,6 +1280,7 @@ bool BathyView_pi::RenderGLOverlayMultiCanvas(wxGLContext*, PlugIn_ViewPort* vp,
   }
   m_lastPpd = (layers.empty() ? m_imgRenderer : m_renderer)->LastPixelsPerDegLon();
   m_lastRenderGL = true;
+  RenderSeabedLegend(nullptr, vp);  // T19i : classes de fond affichées
   RenderContacts(nullptr, vp);  // T19e : au-dessus des couches, sous les fenêtres d'OpenCPN
   if (live) RenderLive(nullptr, vp);
   // nouvelle vue en préparation : images suivantes demandées tout de suite
@@ -2399,9 +2402,13 @@ void BathyView_pi::UpdateView(DbViewSlot& V, DbKind kind, BathyRenderer& R) {
   const auto& sources = depth ? m_dbSources : m_imgSources;
   if (m_set.dbFolder.empty() || sources.empty() || (depth ? !BathyNeeded() : !(m_set.shown && m_set.imgShow))) {
     if (V.view || V.next) {
-      if (V.next) V.next->cancel();
       R.ClearPending();
-      V.next.reset();
+      if (V.next) {  // libérée une fois son calcul arrêté : le fil de l'interface n'attend pas
+        if (V.stop) *V.stop = true;
+        V.next->cancel();
+        V.dying.push_back(V.next);
+        V.next.reset();
+      }
       V.view.reset();
       R.Invalidate();
       RequestRefresh(GetOCPNCanvasWindow());
@@ -3093,24 +3100,80 @@ ColorRamp ImageryRamp(const DisplaySettings& s) {
   return r;
 }
 
+namespace {
+std::string ParamValue(const std::string& params, const std::string& key);  // plus bas
+}
+
+// Couches « Nature du fond » (T19i) visibles dans la vue
+std::vector<const DbSource*> BathyView_pi::SeabedSources() const {
+  std::vector<const DbSource*> v;
+  if (ImgLayers().empty()) return v;
+  const double* b = m_vpBox;
+  for (const auto& d : m_imgSources)
+    if (d.visible && pd::IsClassesSource(d) &&
+        (!m_vpValid || (d.lonMin <= b[1] && d.lonMax >= b[0] && d.latMin <= b[3] && d.latMax >= b[2])))
+      v.push_back(&d);
+  return v;
+}
+
+// Nom d'une classe : celui donné dans HydroBridge, sinon « Classe n »
+static std::string SeabedClassName(const DbSource& d, int n) {
+  if (n < 1 || n > bathycore::c2::kSeabedColors) return pd::tr("Indéterminé");
+  const std::string s = ParamValue(d.params, "class" + std::to_string(n));
+  return s.empty() ? std::string(pd::tr("Classe")) + " " + std::to_string(n) : s;
+}
+static uint32_t SeabedRgba(int n) {
+  const uint32_t c = bathycore::c2::SeabedColor(n);
+  return RGBA((int)(c >> 16), (int)(c >> 8 & 255), (int)(c & 255));
+}
+
+void BathyView_pi::RenderSeabedLegend(wxDC* dc, PlugIn_ViewPort* vp) {
+  std::vector<BathyRenderer::ClassLegend> v;
+  for (const DbSource* d : SeabedSources()) {
+    BathyRenderer::ClassLegend l;
+    const std::string dev = ParamValue(d->params, "device");
+    l.title = U8("Nature du fond") + (dev.empty() ? wxString() : U8(" · ") + wxString::FromUTF8(dev.c_str())) +
+              (pd::IsSimulatedSource(*d) ? U8(" · SIMULATION") : wxString());
+    const int n = std::min(bathycore::c2::kSeabedColors, std::atoi(ParamValue(d->params, "classes").c_str()));
+    for (int k = 1; k <= n; ++k) l.rows.emplace_back(SeabedRgba(k), wxString::FromUTF8(SeabedClassName(*d, k).c_str()));
+    l.rows.emplace_back(SeabedRgba(255), wxString::Format(U8("Indéterminé (%s %% des mailles)"),
+                                                          ParamValue(d->params, "undetermined")));
+    v.push_back(std::move(l));
+    if (v.size() == 3) break;
+  }
+  if (v.empty()) return;
+  wxString note = U8("Classes d'écho, non vérifiées : ce n'est pas une nature de fond. À confirmer par un prélèvement ou une image.");
+  if (v.size() > 1) note = U8("Classes non comparables : appareil ou portée différents") + ". " + note;
+  m_renderer->RenderClassLegend(dc, vp, v, note, m_set.fontSize);
+}
+
 const DisplaySettings& BathyView_pi::ImgSettings() {
-  if (m_imgSetVersion == m_set.imgVersion) return m_imgSet;
+  bool classes = false;  // une couche de classes dans la vue : couleurs propres, sans lissage entre classes
+  for (const auto& d : m_imgSources) classes = classes || (d.visible && pd::IsClassesSource(d));
+  if (m_imgSetVersion == m_set.imgVersion && m_imgSetClasses == classes) return m_imgSet;
   DisplaySettings& d = m_imgSet;
   d.ramp = ImageryRamp(m_set);
+  if (classes) {
+    d.ramp.stops.push_back({5.5f, d.ramp.stops.back().rgba});
+    for (int n = 1; n <= 7; ++n)
+      for (const float e : {-0.4f, 0.4f})
+        d.ramp.stops.push_back({pd::ClassViewValue(n) + e * pd::kClassViewStep, SeabedRgba(n)});
+  }
   d.opacity = m_set.imgOpacity;
   d.hillshade = false;
   d.soundings = false;
   d.contours = false;
   d.banner = false;
   d.legend = false;
-  d.smooth = m_set.imgSmooth;
+  d.smooth = m_set.imgSmooth && !classes;
   d.interpShow = true;
   d.interpDistinct = false;
   d.tideMode = 0;
   d.tide.reset();
   d.tideOk = false;
-  d.version = m_set.imgVersion;
+  d.version = 2 * m_set.imgVersion + (classes ? 1 : 0);
   m_imgSetVersion = m_set.imgVersion;
+  m_imgSetClasses = classes;
   return d;
 }
 
@@ -3127,6 +3190,8 @@ wxString BathyView_pi::ImgCursorText() {
   if (std::isnan(n)) return wxString();
   for (const auto& d : m_imgSources)
     if (d.id == sid) {
+      if (const int k = pd::ClassOfViewValue(n))
+        return U8("Nature du fond") + " : " + wxString::FromUTF8(SeabedClassName(d, k).c_str());
       const double v = d.vlo + n * (d.vhi - d.vlo);  // valeur d'origine
       wxString t = d.vunit == "dB" ? wxString::Format("%.1f dB", v)
                    : d.vunit.empty() ? wxString::Format("%.4g", v)
@@ -3165,7 +3230,7 @@ void BathyView_pi::UpdateImgAuto(bool force) {
     for (int j = j0; j <= j1; ++j)
       for (int i = i0; i <= i1; ++i) {
         const float z = g.at(i, j);
-        if (std::isnan(z)) continue;
+        if (std::isnan(z) || pd::ClassOfViewValue(z)) continue;  // classes de fond : hors du contraste
         ++hist[(size_t)std::max(0, std::min(200, (int)std::lround(z * 200.f)))];
         ++n;
       }
@@ -4292,6 +4357,10 @@ constexpr long kLiveImgPassMs = 2000;  // tuiles regroupées : un passage toutes
 // Nom d'une source d'imagerie tirée d'une session : « Direct 2026-11-26 10:00 mosaïque hds.sl2 SIMULATION »
 std::string ImagerySourceName(const std::string& prefix, const bathycore::c2::StatusProduct& p) {
   std::string n = pd::SessionSourceName(prefix, p.t0 > 0 ? p.t0 : 0, false, false);
+  if (p.kind == "classes") {
+    n += std::string(" ") + pd::tr("Nature du fond") + (p.device.empty() ? "" : " " + p.device);
+    return p.simulated ? n + " SIMULATION" : n;
+  }
   n += std::string(" ") + pd::tr("mosaïque");
   if (!p.log.empty()) n += " " + p.log;
   if (p.simulated) n += " SIMULATION";
@@ -4299,12 +4368,26 @@ std::string ImagerySourceName(const std::string& prefix, const bathycore::c2::St
 }
 
 std::string ImageryParams(bool live, const std::string& session, const bathycore::c2::StatusProduct& p) {
-  return std::string(live ? "live=1\n" : "hbj=1\n") + "session=" + session + "\nproduct=" + p.id + "\nrev=" + p.rev +
-         "\nkind=" + p.kind + "\nlog=" + p.log + "\nsimulated=" + (p.simulated ? "1" : "0") + "\n";
+  std::string s = std::string(live ? "live=1\n" : "hbj=1\n") + "session=" + session + "\nproduct=" + p.id + "\nrev=" + p.rev +
+                  "\nkind=" + p.kind + "\nlog=" + p.log + "\nsimulated=" + (p.simulated ? "1" : "0") + "\n";
+  if (p.kind != "classes") return s;
+  const auto clean = [](std::string t) {  // reçu du réseau : une ligne par valeur
+    for (char& c : t)
+      if (static_cast<unsigned char>(c) < 0x20) c = ' ';
+    return t;
+  };
+  char u[16];
+  std::snprintf(u, sizeof u, "%.0f", 100 * p.undetermined);
+  s += "device=" + clean(p.device) + "\nundetermined=" + u + "\nclasses=" + std::to_string(p.classes.size()) + "\n";
+  for (const auto& c : p.classes) s += "class" + std::to_string(c.n) + "=" + clean(c.name) + "\n";
+  return s;
 }
 
 std::string ImageryInfoText(const std::string& session, const bathycore::c2::StatusProduct& p, double stepX,
                             double stepY) {
+  if (p.kind == "classes")
+    return std::string(pd::tr("Classes de fond de HydroBridge, session")) + " " + session + ", " + p.device + ", " + p.log + ". " +
+           pd::tr("Classes d'écho, non vérifiées : ce n'est pas une nature de fond. À confirmer par un prélèvement ou une image.");
   char b[512];
   std::snprintf(b, sizeof b,
                 pd::tr("Mosaïque du sonar latéral de HydroBridge, session %s, journal %s ; pixel %.2f × %.2f m, "
@@ -4334,7 +4417,7 @@ void BathyView_pi::LiveImageryIntake(const bathycore::c2::ClientView& v) {
       if (b.session == v.session && keep.size() < 4096) keep.push_back(std::move(b));
       continue;
     }
-    if (info->kind != "mosaic" || !info->hasGrid || b.level != info->level) continue;  // autres produits : plus tard
+    if ((info->kind != "mosaic" && info->kind != "classes") || !info->hasGrid || b.level != info->level) continue;  // autres produits : plus tard
     LiveImageryState* S = nullptr;
     for (auto& x : m_liveImg)
       if (x.session == b.session && x.product == b.product) S = &x;
@@ -4364,12 +4447,57 @@ void BathyView_pi::LiveImageryIntake(const bathycore::c2::ClientView& v) {
     if (b.isFinal) S->finalSeen = true;
   }
   m_liveTileHold.swap(keep);
+  // classes de fond (T19i) : noms changés dans HydroBridge sans nouvelle tuile (même `rev`), aussi après un redémarrage
+  if (!v.hasStatus) return;
+  for (const auto& p : v.status.products) {
+    if (p.kind != "classes") continue;
+    LiveImageryState* S = nullptr;
+    for (auto& x : m_liveImg)
+      if (x.session == v.status.session && x.product == p.id) S = &x;
+    if (!S)
+      for (const auto& d : m_imgSources)
+        if (!S && ParamValue(d.params, "session") == v.status.session && ParamValue(d.params, "product") == p.id &&
+            ParamValue(d.params, "rev") == p.rev) {
+          m_liveImg.emplace_back();
+          S = &m_liveImg.back();
+          S->session = v.status.session;
+          S->product = p.id;
+          S->rev = p.rev;
+          S->meta = d;
+          S->finalSeen = true;
+        }
+    if (S && S->rev == p.rev) S->info = p;
+  }
 }
 
 // Un passage à la fois, dans le fil de la base d'imagerie : tuiles rangées, ou source convertie avec sa session
 void BathyView_pi::LiveImageryTick() {
   if (m_liveImgJob || m_liveJob || m_dbBusy || m_dbThread.joinable() || m_set.dbFolder.empty()) return;
   const wxLongLong now = wxGetLocalTimeMillis();
+  // classes de fond (T19i) remplacées par un nouveau classement : couches retirées, comme dans HydroBridge
+  if (m_liveView.state == bathycore::c2::LinkState::Connected && m_liveView.hasStatus && SinceMs(now, m_staleTryMs) >= 500) {
+    std::vector<std::string> listed;
+    for (const auto& p : m_liveView.status.products)
+      if (p.kind == "classes") listed.push_back(p.id);
+    const std::string session = m_liveView.status.session;
+    if (!listed.empty())
+      m_liveImg.erase(std::remove_if(m_liveImg.begin(), m_liveImg.end(),
+                                     [&](const LiveImageryState& S) {
+                                       return S.session == session && S.info.kind == "classes" &&
+                                              std::find(listed.begin(), listed.end(), S.product) == listed.end();
+                                     }),
+                      m_liveImg.end());
+    const std::vector<int64_t> stale = pd::StaleClassSources(m_imgSources, session, listed);
+    if (!stale.empty()) {
+      m_staleTryMs = now;
+      const DbPriority prio = (DbPriority)m_set.dbPriority;
+      m_dbJobQuiet = true;
+      StartDbJob(pd::tr("Direct : imagerie"),
+                 [stale, prio](BathyDb& db, std::string& err, const DbProgress&) { return db.removeSources(stale, prio, err); },
+                 DbKind::Imagery);
+      return;
+    }
+  }
   for (auto& S : m_liveImg) {
     // source supprimée par l'utilisateur : plus rien n'y est rangé (redemandée seulement avec la session)
     if (S.meta.id) {
@@ -4380,8 +4508,12 @@ void BathyView_pi::LiveImageryTick() {
     }
     const bool convert = S.meta.id && S.finalSeen && S.pending.empty() && IsLiveSource(S.meta) &&
                          SessionConverted(S.session);
-    if (S.pending.empty() && !convert) continue;
-    if (!convert && !S.finalSeen && SinceMs(now, S.lastTryMs) < kLiveImgPassMs) continue;
+    const bool live = S.meta.id && IsLiveSource(S.meta);
+    bool rename = false;  // classes de fond : noms de la source différents de ceux de HydroBridge
+    if (S.meta.id && S.pending.empty() && !convert && S.info.kind == "classes")
+      for (const auto& d : m_imgSources) rename = rename || (d.id == S.meta.id && d.params != ImageryParams(live, S.session, S.info));
+    if (S.pending.empty() && !convert && !rename) continue;
+    if (!convert && !rename && !S.finalSeen && SinceMs(now, S.lastTryMs) < kLiveImgPassMs) continue;
     if (SinceMs(now, S.lastTryMs) < 500) continue;  // échec : nouvel essai un peu plus tard
     S.lastTryMs = now;
     const bathycore::c2::StatusProduct& p = S.info;
@@ -4391,6 +4523,25 @@ void BathyView_pi::LiveImageryTick() {
     res->product = S.product;
     res->convert = convert;
     const DbPriority prio = (DbPriority)m_set.dbPriority;
+    if (rename) {
+      DbSource d;
+      for (const auto& x : m_imgSources)
+        if (x.id == S.meta.id) d = x;
+      d.params = ImageryParams(live, S.session, p);
+      res->meta = d;
+      m_liveImgJob = res;
+      m_dbJobQuiet = true;
+      StartDbJob(pd::tr("Direct : imagerie"),
+                 [res, d](BathyDb& db, std::string& err, const DbProgress&) {
+                   res->ok = db.setDescription(d.id, d.name, d.path, d.group, d.params, d.info, err);
+                   res->err = err;
+                   res->done = true;
+                   return res->ok;
+                 },
+                 DbKind::Imagery);
+      if (!m_dbThread.joinable()) m_liveImgJob.reset();
+      return;
+    }
     if (convert) {  // session convertie en source normale : l'imagerie aussi (classe et nom « HydroBridge »)
       const int64_t id = S.meta.id;
       const std::string name = ImagerySourceName(kHbjGroup, p), params = ImageryParams(false, S.session, p);

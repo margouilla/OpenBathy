@@ -24,10 +24,12 @@
 #include "io/Message.h"
 #include "io/Transport.h"
 #include "service/Contacts.h"
+#include "service/Seabed.h"
 #include "service/Suggestions.h"
 #include "service/Service.h"
 
 #include "bathycore/c2/Messages.h"
+#include "bathycore/c2/SeabedColors.h"
 #include "bathycore/net/WebSocket.h"
 #include "bathycore/sonar/Contact.h"
 #include "bathycore/util/FileOpen.h"
@@ -607,6 +609,117 @@ struct App::Impl {
     }
     w.endArray().endObject();
     svc.sendTo(c, w.str());
+    return true;
+  }
+
+  // ---------------------------------------------------------------- classes de fond (T19i, A-VALIDER Q73)
+  // Calcul à la demande sur les journaux cochés, dans un fil ; la page interroge `seabed_state` pendant le calcul.
+  service::SeabedWorker seabed;
+
+  void seabedChanged() {
+    JsonWriter w;
+    begin(w, "seabed_changed", -1);
+    w.endObject();
+    svc.publish("state", w.str());
+  }
+
+  bool seabedCommand(uint64_t c, const bathycore::net::WsPeer& peer, const std::string& type, const Json& j,
+                     int64_t req) {
+    const bool run = type == "seabed_run", rename = type == "seabed_rename";
+    if (!run && !rename && type != "seabed_state") return false;
+    if ((run || rename) && !authorized(c, peer)) {
+      sendError(c, "refused", Tr("commande refusée : appareil non appairé (code d'appairage demandé)"), req);
+      return true;
+    }
+    echoPlaces();
+    const std::string session = j["session"].str(), dir = echo->sessionPath(session);
+    std::string code, err;
+    if (dir.empty()) {
+      sendError(c, "invalid", Format(Tr("session inconnue : {0}"), {session}), req);
+      return true;
+    }
+    if (rename) {
+      std::vector<std::string> names;
+      for (const Json& n : j["names"].items()) names.push_back(n.str());
+      if (!service::RenameSeabed(dir, j["layer"].str(), names, err)) {
+        sendError(c, "failed", err, req);
+        return true;
+      }
+    }
+    if (run) {
+      const Json& k = j["classes"];
+      auto rq = std::make_shared<service::SeabedRequest>();
+      rq->sessionDir = dir;
+      rq->hbVersion = o.hbVersion;
+      if (k.type() != Json::Number || k.num() < 2 || k.num() > 6 || j["logs"].items().empty() ||
+          j["logs"].items().size() > 64) {
+        sendError(c, "invalid", Tr("demande de classement invalide"), req);
+        return true;
+      }
+      rq->classes = static_cast<int>(k.integer());
+      const Language l = langOf(c);
+      std::vector<std::string> ids;
+      for (const Json& x : j["logs"].items()) ids.push_back(x.str());
+      const auto work = [this, rq, l, ids, session](std::string& e, const std::function<void(double)>& progress,
+                                                    const std::atomic<bool>* stop) {
+        ScopedLanguage sl(l);
+        for (const std::string& id : ids) {  // empreinte de chaque journal contrôlée : long, dans le fil
+          service::SeabedLogInput in;
+          std::string cd;
+          if (!echo->logInput(session, id, in, cd, e)) return false;
+          rq->logs.push_back(std::move(in));
+        }
+        rq->track = [this, dir = rq->sessionDir, stop](  // jamais rq : il se garderait lui-même
+                        std::vector<bathycore::sonar::TrackPoint>& t, std::string& te) {
+          if (o.echoNav) return o.echoNav(dir, t, stop, te);
+          te = Tr("navigation de la session illisible");
+          return false;
+        };
+        service::SeabedFile f;
+        return service::RunSeabed(*rq, f, e, progress, stop);
+      };
+      if (!seabed.start(dir, work, [this] { seabedChanged(); })) {
+        sendError(c, "busy", Tr("un classement est déjà en cours"), req);
+        return true;
+      }
+    }
+    service::SeabedFile f;
+    if (!service::LoadSeabed(dir, f, err)) {
+      sendError(c, "failed", err, req);
+      return true;
+    }
+    const service::SeabedWorker::State s = seabed.state();
+    const bool here = s.sessionDir == dir;
+    JsonWriter w;
+    begin(w, type.c_str(), req);
+    w.key("session").value(session).key("running").value(s.running).key("percent").value(s.percent);
+    w.key("error").value(here && !s.running ? io::Render(s.error) : std::string());
+    w.key("simulated").value(f.simulated).key("classes").value(f.classes).key("logs").beginArray();
+    for (const auto& x : f.logs) w.value(x);
+    w.endArray().key("skipped").beginArray();
+    for (const auto& x : f.skipped)
+      w.beginObject().key("log").value(x.log).key("code").value(x.code).key("text").value(x.text).key("sample_m").value(x.sampleM).endObject();
+    w.endArray().key("layers").beginArray();
+    for (const auto& x : f.layers) {
+      w.beginObject().key("id").value(x.id).key("label").value(service::SeabedLayerLabel(x));
+      w.key("source").value(x.source).key("log_files").beginArray();
+      for (const auto& n : x.files) w.value(n);
+      w.endArray().key("undetermined").value(x.cells ? double(x.unknown) / double(x.cells) : 0.0);
+      w.key("classes").beginArray();
+      for (size_t n = 0; n < x.classes.size(); ++n) {
+        char color[8];
+        std::snprintf(color, sizeof color, "#%06X", static_cast<unsigned>(bathycore::c2::SeabedColor(static_cast<int>(n) + 1)));
+        w.beginObject().key("name").value(x.classes[n].name).key("color").value(color);
+        w.key("level_db").value(x.classes[n].levelDb).key("area_m2").value(x.classes[n].areaM2).endObject();
+      }
+      w.endArray().key("warnings").beginArray();
+      for (const auto& n : x.warnings)
+        w.beginObject().key("code").value(n.code).key("t_us").value(n.tUs).key("log").value(n.log).endObject();
+      w.endArray().endObject();
+    }
+    w.endArray().endObject();
+    svc.sendTo(c, w.str());
+    if (rename) seabedChanged();
     return true;
   }
 
@@ -1278,6 +1391,7 @@ struct App::Impl {
       return;
     }
     if (echoCommand(c, type, j, req) || contactCommand(c, peer, type, j, req) || mapCommand(c, peer, type, j, req) ||
+        seabedCommand(c, peer, type, j, req) ||
         exportCommand(c, peer, type, j, req))
       return;
     if (type == "whoami") {
@@ -1722,7 +1836,8 @@ struct App::Impl {
     if (svc.setProducts(session, mosaics.products()))
       for (const auto& p : mosaics.products())
         log("info", [p] {
-          return std::string(Format(Tr("mosaïque servie à BathyView : {0}, {1} tuiles au niveau {2}"),
+          return std::string(Format(p->info.kind == "classes" ? Tr("nature du fond servie à BathyView : {0}, {1} tuiles au niveau {2}")
+                                                              : Tr("mosaïque servie à BathyView : {0}, {1} tuiles au niveau {2}"),
                                     {p->tifName, std::to_string(p->info.tiles), std::to_string(p->info.level)}));
         });
     // sondes des journaux d'écran (T14f : `sonar --sondes`)
@@ -2158,6 +2273,7 @@ void App::stop() {
   }
   d.tcv.notify_all();
   if (d.ticker.joinable()) d.ticker.join();
+  d.seabed.stop();  // classement des fonds interrompu : le résultat précédent reste
   {
     std::vector<std::thread> sk;
     {
@@ -2173,6 +2289,7 @@ void App::stop() {
     d.stopRec(e);
   }
   d.svc.stop();
+  d.seabed.stop();
   d.echo.reset();  // échogramme : journaux ouverts fermés, lecture de la navigation arrêtée (plus aucun fil du serveur)
   if (d.o.print) d.o.print(LocalClock() + "  " + Tr("HydroBridge arrêté"));
 }

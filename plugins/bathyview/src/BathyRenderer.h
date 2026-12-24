@@ -83,6 +83,13 @@ class BathyRenderer {
   // Étiquette du curseur seule (passe d'interface, jamais mise en cache)
   void RenderCursorGL(PlugIn_ViewPort* vp, const wxString& text, int fontSize);
   // Bandeau seul (imagerie affichée sans bathymétrie)
+  // Légende des classes de fond (T19i) : bord droit, au milieu de la hauteur ; décalée si le bandeau est là
+  struct ClassLegend {
+    wxString title;
+    std::vector<std::pair<uint32_t, wxString>> rows;  // couleur (RGBA), nom
+  };
+  void RenderClassLegend(wxDC* dc, PlugIn_ViewPort* vp, const std::vector<ClassLegend>& legends, const wxString& note,
+                         int fontSize);
   void RenderBannerGL(PlugIn_ViewPort* vp, const DisplaySettings& s);
   void RenderBannerDC(wxDC& dc, PlugIn_ViewPort* vp, const DisplaySettings& s);
   void RenderCursorDC(wxDC& dc, PlugIn_ViewPort* vp, const wxString& text, int fontSize);
@@ -194,6 +201,8 @@ class BathyRenderer {
   void EnsureGlyphs(const wxString& t);
   // Bandeau : une seule mise en page, dessinée en OpenGL ou en wxDC
   void DrawBanner(struct BannerPainter& p, PlugIn_ViewPort* vp, const DisplaySettings& s);
+  void DrawClassLegend(struct BannerPainter& p, PlugIn_ViewPort* vp, const std::vector<ClassLegend>& legends,
+                       const wxString& note);
   void DrawBannerGL(PlugIn_ViewPort* vp, const DisplaySettings& s);
   void DrawBannerDC(wxDC& dc, PlugIn_ViewPort* vp, const DisplaySettings& s);
   void BuildGlyphs(int fontSize);
@@ -247,7 +256,11 @@ class BathyRenderer {
   // GL
   std::map<std::tuple<const void*, int, int, int>, std::unique_ptr<Tile>> m_tiles;
   unsigned long m_frame = 0;
-  std::unique_ptr<Glyphs> m_glyphs;
+  // un atlas par taille de police, gardé d'une image à l'autre (bandeaux et légendes n'ont pas la même taille) ;
+  // `m_glyphs` : celui de la taille courante
+  std::map<int, std::unique_ptr<Glyphs>> m_glyphSets;
+  Glyphs* m_glyphs = nullptr;
+  void ReleaseGlyphs(Glyphs& G);
   std::set<uint32_t> m_glyphExtra;  // caractères ajoutés à l'atlas à la demande
   std::unique_ptr<SmoothGL> m_sgl;
 

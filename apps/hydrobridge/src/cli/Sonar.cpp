@@ -19,6 +19,7 @@
 #include "cli/RawSession.h"
 #include "service/Journal.h"
 #include "service/Service.h"
+#include "service/Seabed.h"
 #include "service/SonarRecipe.h"
 
 #include "bathycore/geo/GeoTiffWriter.h"
@@ -33,6 +34,7 @@
 #include "bathycore/util/Number.h"
 #include "bathycore/util/Sha256.h"
 #include "bathycore/util/Text.h"
+#include "bathycore/util/Time.h"
 #include "bathycore/util/Uuid.h"
 
 #include <algorithm>
@@ -787,6 +789,9 @@ void HelpSonar(const CliContext& c) {
   c.out(Tr("  --sondes             sondes des voies primaire et DownScan placées avec la navigation de HydroBridge,"));
   c.out(Tr("                       avec les attributs de fond (intensité, 1er et 2e écho), écrites dans un journal"));
   c.out(Tr("                       .sondes.hbj à côté de la recette et servies à BathyView ; reprend le recalage"));
+  c.out(Tr("  --classes <n>        classe le fond d'après la force de l'écho, en 2 à 6 classes : journaux de même"));
+  c.out(Tr("                       appareil, fréquence et portée classés ensemble ; résultat servi à BathyView, noms"));
+  c.out(Tr("                       donnés dans la page web ; un nouveau calcul remplace le précédent"));
   c.out(Tr("  --levier <a;t;b>     transducteur de l'écran par rapport au point de position GNSS (m : avant,"));
   c.out(Tr("                       tribord, bas) ; par défaut : celui de l'écran du registre, sinon du sondeur du"));
   c.out(Tr("                       registre qui a servi au recalage, sinon nul (avertissement)"));
@@ -850,6 +855,47 @@ bool SonarSessionTrack(const std::string& session, std::vector<sonar::TrackPoint
   return true;
 }
 
+// Classes de fond (T19i) des journaux qui viennent d'être recalés ; false si aucune couche
+static bool ClassifyLogs(const SonarCommand& cmd, const CliContext& c, const std::string& outDir,
+                         const service::ReplayNavigationResult& rn, std::vector<service::SeabedLogInput> logs) {
+  service::SeabedRequest rq;
+  rq.outDir = outDir;
+  rq.hbVersion = c.hbVersion;
+  rq.classes = cmd.classes;
+  rq.logs = std::move(logs);
+  rq.track = [&rn](std::vector<sonar::TrackPoint>& t, std::string&) {
+    t = TrackOf(rn);
+    return true;
+  };
+  c.out(Tr("classes de fond…"));
+  service::SeabedFile f;
+  std::string err;
+  if (!service::RunSeabed(rq, f, err, nullptr, c.stop)) {
+    c.err(Format(Tr("classes de fond impossibles : {0}"), {err}));
+    return false;
+  }
+  for (const auto& s : f.skipped) c.out(Format(Tr("  AVERTISSEMENT : {0}"), {s.log + " : " + s.text}));
+  if (f.layers.size() > 1) c.out(Format(Tr("  AVERTISSEMENT : {0}"), {Tr("Classes non comparables : appareil ou portée différents")}));
+  for (const auto& l : f.layers) {
+    std::string files;
+    for (const auto& x : l.files) files += (files.empty() ? "" : ", ") + x;
+    c.out(Format(Tr("  {0} ({1}) : {2} mailles de 5 m, {3} % de mailles indéterminées"),
+                 {service::SeabedLayerLabel(l), files, std::to_string(l.cells),
+                  Fixed(100.0 * double(l.unknown) / double(std::max<uint64_t>(1, l.cells)), "%.0f")}));
+    for (size_t k = 0; k < l.classes.size(); ++k)
+      c.out(Format(Tr("    {0} : écho {1} dB, {2} m²"),
+                   {service::SeabedClassName(l, static_cast<int>(k) + 1), Fixed(l.classes[k].levelDb, "%+.1f"),
+                    Fixed(l.classes[k].areaM2, "%.0f")}));
+    for (const auto& w : l.warnings)
+      c.out(Format(Tr("  AVERTISSEMENT : {0}"),
+                   {w.code == "jump" ? Format(Tr("Niveau changé d'un coup à {0} : réglage de l'écran ?"),
+                                              {bathycore::util::IsoUtc(w.tUs, 0).substr(11, 5) + " UTC"})
+                                     : Tr("Classes moins sûres en eau profonde")}));
+  }
+  c.out(service::SeabedCaution());
+  return true;
+}
+
 int RunSonar(const SonarCommand& cmd, const CliContext& c) {
   std::vector<std::string> files;
   std::string err;
@@ -901,6 +947,7 @@ int RunSonar(const SonarCommand& cmd, const CliContext& c) {
   std::string displaysFrom;
   const std::vector<app::DisplaySetting> displays = DisplaysOf(cmd, s, displaysFrom);
   int code = kOk;
+  std::vector<service::SeabedLogInput> toClassify;  // --classes
   for (const std::string& path : cmd.logs) {
     sonar::SonarLog log;
     std::string lerr;
@@ -935,7 +982,7 @@ int RunSonar(const SonarCommand& cmd, const CliContext& c) {
     const std::string tif = (bathycore::util::U8Path(outDir) / (stem + ".mosaique.tif")).u8string();
     const std::string hbj = (bathycore::util::U8Path(outDir) / (stem + ".sondes.hbj")).u8string();
     const bool recipeExists = bathycore::util::FileSize(out) >= 0;
-    const bool product = cmd.mosaic || cmd.soundings;  // produit ajouté à une recette existante
+    const bool product = cmd.mosaic || cmd.soundings || cmd.classes > 0;  // produit ajouté à une recette existante
     if (cmd.mosaic && bathycore::util::FileSize(tif) >= 0 && !cmd.replace) {
       c.err(Format(Tr("une mosaïque de ce journal existe déjà : {0} (--remplacer pour la remplacer)"), {tif}));
       code = kFail;
@@ -1108,7 +1155,14 @@ int RunSonar(const SonarCommand& cmd, const CliContext& c) {
       continue;
     }
     c.out(Format(Tr("  recette : {0}"), {out}));
+    if (cmd.classes > 0) {
+      service::SeabedLogInput in{stem, name, path, bathycore::util::Json()};
+      std::string text, perr;
+      if (bathycore::util::ReadWholeFile(out, text) && bathycore::util::Json::Parse(text, in.recipe, perr))
+        toClassify.push_back(std::move(in));
+    }
   }
+  if (!toClassify.empty() && !ClassifyLogs(cmd, c, outDir, rn, std::move(toClassify))) code = kFail;
   if (rn.simulated) c.out(Tr("SIMULATION : données simulées (HydroSim)"));
   return code;
 }

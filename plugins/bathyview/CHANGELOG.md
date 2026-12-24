@@ -207,6 +207,11 @@
 - **Contact from the chart** (task T19k, C2 contract v0.26, A-VALIDER Q72): chart right-click menu "Contact here in
   HydroBridge…"; the paired HydroBridge page opens its contact window on the nearest side-scan pass, or the browser is
   opened when no page is. BathyView stays read-only.
+- **"Seabed type" layer** (task T19i, C2 contract v0.27, A-VALIDER Q73): echo classes computed and named in HydroBridge,
+  shown in fixed colours (never blended, at any zoom) with a legend and a caution sentence; the cursor gives the class.
+  Names follow HydroBridge; a new classification replaces the previous one. Not a verified seabed type. Tried on
+  simulated data only.
+- Text on the chart (OpenGL): character images are kept per font size instead of being rebuilt several times per frame.
 - **Contact outline** (T19e follow-up, C2 contract v0.25, A-VALIDER Q70 b): an outline drawn in the HydroBridge
   echogram is received with the contact, stored in the database (`outline` column, added when an older database is
   opened) and drawn around the marker from 1:5,000 (thin line in the marker colour, white edge). "Contacts…" shows
@@ -952,6 +957,12 @@ crash of OpenCPN when opening the plugin panel.
 - **Contact depuis la carte** (tâche T19k, contrat C2 v0.26, A-VALIDER Q72) : clic droit sur la carte, « Contact ici dans
   HydroBridge… » ; la page appairée de HydroBridge ouvre sa fenêtre de contact sur le passage du sonar latéral le plus
   proche, ou le navigateur s'ouvre si aucune page ne l'est. BathyView reste en lecture seule.
+- **Couche « Nature du fond »** (tâche T19i, contrat C2 v0.27, A-VALIDER Q73) : classes d'écho calculées et nommées dans
+  HydroBridge, en couleurs fixes (jamais mélangées, à tous les zooms), avec une légende et une phrase de prudence ; le
+  curseur donne la classe. Les noms suivent HydroBridge ; un nouveau classement remplace le précédent. Ce n'est pas une
+  nature de fond vérifiée. Essayée sur des données simulées seulement.
+- Textes sur la carte (OpenGL) : images des caractères gardées par taille de police, au lieu d'être refaites plusieurs
+  fois par image.
 - **Contour d'un contact** (suite de T19e, contrat C2 v0.25, A-VALIDER Q70 b) : le contour tracé dans l'échogramme
   de HydroBridge est reçu avec le contact, rangé dans la base (colonne `outline`, ajoutée à l'ouverture d'une base
   plus ancienne) et dessiné autour de la pastille à partir de 1:5 000 (trait fin de la couleur de la pastille,

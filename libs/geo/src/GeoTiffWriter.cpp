@@ -129,6 +129,7 @@ bool EncodeGeoTiff8(const GeoRaster8& r, std::string& out, std::string& err) {
   e.push_back(Shorts(258, {8}));                   // BitsPerSample
   e.push_back(Shorts(259, {1}));                   // Compression : aucune
   e.push_back(Shorts(262, {1}));                   // Photometric : noir = 0
+  if (!r.description.empty()) e.push_back(Ascii(270, r.description));  // ImageDescription
   e.push_back(Longs(273, offsets));                // StripOffsets
   e.push_back(Shorts(277, {1}));                   // SamplesPerPixel
   e.push_back(Longs(278, {rowsPerStrip}));         // RowsPerStrip

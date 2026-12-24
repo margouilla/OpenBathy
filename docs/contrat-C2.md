@@ -1,6 +1,6 @@
-# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.26)
+# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.27)
 
-Statut : **v0.26 du 2026-12-24** (contact demandé depuis la carte, T19k, A-VALIDER Q72 a à c).
+Statut : **v0.27 du 2026-12-24** (classes de fond, T19i, A-VALIDER Q73).
 Protocole **2.0** (types ajoutés, compatibles) ; les commandes
 de la page web (types ajoutés, `proto` 2.1) sont décrites à part : [`hydrobridge/interface-commande.md`](hydrobridge/interface-commande.md).
 Implémenté :
@@ -8,6 +8,11 @@ Implémenté :
 `fetch` (sondes, tuiles, contacts), `fetch_end`, `error`, `cursor`, `cursor_at`, `contacts`, `contact_at`, `contact_at_ok` — messages dans `libs/c2` (une seule implémentation pour les deux
 produits), découpage en tuiles dans `libs/geo`, transport WebSocket dans `libs/net` (CivetWeb 1.16), service dans
 `apps/hydrobridge/src/service/`, client du direct dans BathyView.
+
+Changements de la v0.27 depuis la v0.26 (T19i, A-VALIDER Q73 ; ajout compatible, protocole 2.0 inchangé) :
+- Nature **`classes`** de `status.products` et de `tiles` (§ 4.3) : classes d'écho **non vérifiées**, nommées par
+  l'utilisateur. Champs ajoutés au produit : `classes`, `undetermined`, `device`. Un client antérieur les ignore.
+- Un produit peut **quitter** `status.products` puis revenir, même avec le même `rev` : ses `seq` repartent de 1.
 
 Changements de la v0.26 depuis la v0.25 (T19k, A-VALIDER Q72 a 1, b 1, c 1 ; ajout compatible, protocole 2.0 inchangé) :
 - **`contact_at`** (BathyView → HydroBridge) et **`contact_at_ok`** (§ 4.3) : « Contact ici dans HydroBridge… » du menu
@@ -322,7 +327,7 @@ Liste ordonnée des traitements appliqués (nom, version, paramètres) + configu
 
 ### Produit d'imagerie (calculé par HydroBridge, rangé par BathyView dans sa base C3)
 Mosaïque de sonar latéral ou couche d'attribut de fond, envoyée en tuiles par les messages `tiles` (§ 4.3) et
-rangée par BathyView, seul écrivain de la base (§ 4 bis) : nature (`mosaic`, `bottom_intensity`, `hardness`), voie(s) et fréquence, unité (`dB` ou `niveau`),
+rangée par BathyView, seul écrivain de la base (§ 4 bis) : nature (`mosaic`, `bottom_intensity`, `hardness`, `classes`), voie(s) et fréquence, unité (`dB` ou `niveau`),
 valeur absente, étirement 2–98 %, pas du pixel, emprise, couverture (polygone GeoJSON WGS84), session, recette,
 date, **simulé**. Le format des fichiers de la base est celui de BathyView (futur `libs/c3`).
 Identifiant (v0.18) : UUID stable pour un même journal d'une même session (forme 8-4-4-4-12, version 5, tiré de
@@ -732,6 +737,13 @@ hausse de `order_refused`, au plus une fois toutes les 5 s).
   donnent à BathyView la géométrie et l'étirement de l'import du GeoTIFF de la même mosaïque (même niveau natif,
   même pas au sol, mêmes bornes d'affichage) ; `level` : niveau natif des tuiles (règle de l'import d'imagerie de
   BathyView : pas au sol à la latitude du milieu, `libs/geo` `GroundOf`).
+- Produit `classes` (v0.27) : `"unit":"classe"`, pas de `stretch`, et
+  `"classes":[{"n":1,"name":"vase","level_db":-5.6,"area_m2":4900}, …]` (2 à 6, écho le plus faible d'abord ; `name` vide :
+  non nommée ; `level_db` relatif à la moyenne), `"undetermined":0.05` (part des mailles, 0 à 1),
+  `"device":"SL2, 455 kHz, 40 m"`. `log` : journaux classés, séparés par « , ». Pixels : 0 absent, 1 à 6 numéro de classe,
+  255 « Indéterminé » ; **jamais de moyenne** entre pixels (BathyView : classe la plus fréquente). `rev` ne change pas
+  quand seuls les noms changent : BathyView met à jour sa source sans tuiles. Un nouveau classement remplace le précédent :
+  BathyView retire les couches en direct de la session qui ne sont plus annoncées, si au moins un produit `classes` l'est.
 - `nav` (v0.8, recette 0.2 ; PGN en v0.9) : source de chaque correction (connexion, phrase `HDT` / `THS` / `HDG` /
   `PASHR` / `XDR` / `COG` pour la route fond, ou PGN `PGN 127250` / `PGN 127257` / `PGN 127252`, variante de `$PASHR`, cadence sur 10 s) ; `null` si la grandeur n'est pas
   disponible. Ajout compatible : BathyView l'ignore.
@@ -779,7 +791,7 @@ hausse de `order_refused`, au plus une fois toutes les 5 s).
 (§ 4.4), un par tuile, dans l'ordre de `tiles`.
 ```json
 {"type":"tiles","proto":"2.0","session":"3f2a…","product":"b81e…uuid","seq":57,
- "kind":"mosaic",                                         // mosaic | bottom_intensity | hardness
+ "kind":"mosaic",                                         // mosaic | bottom_intensity | hardness | classes
  "level":19,                                              // niveau WebMercator natif (pyramide : BathyView)
  "tiles":[{"x":258412,"y":180023,"bin":1}],               // bin : numéro du message binaire joint (§ 4.4)
  "bbox":[-4.4950,48.3790,-4.4870,48.3830],                // ouest, sud, est, nord (WGS84) de la partie changée

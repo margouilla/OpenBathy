@@ -280,6 +280,23 @@ bancs de poissons, et les seuils ont été choisis sur ces journaux. 0,1 s pour 
 
 `EchoSwathPasses` (`Echogram.h`) : passages dont la fauchée couvre un point (`EchoSwathPosition` : le plus proche).
 
+## `SeabedClasses` : classes de fond (T19i, A-VALIDER Q73)
+
+`ReadSeabedLevels` lit les niveaux d'un journal (latéral sans égalisation, sinon sondeur à moins de 2 cm par échantillon),
+`ClassifySeabed` classe les journaux d'un même groupe (`SameSeabedGroup`) en mailles de 5 m. **Classes d'écho, pas une
+nature de fond.** Règles dans l'en-tête ; étude et mesures : [`T19i-etude.md`](../hydrobridge/taches/T19i-etude.md).
+
+Journal SIMULÉ des essais (vase, sable, gravier, roche à 12 m), mailles à plus de 5 m des limites :
+
+| Classes | Justes | Indéterminées |
+|---|---|---|
+| 4 | 97,2 % | 3,7 % |
+| 3 | 98,8 % | 3,1 % |
+| 2 | 99,9 % | 1,9 % |
+
+Limites : 67 % de justes quand chaque fond est à sa propre profondeur (6 à 20 m) ; un fond uniforme est quand même
+découpé (écarts de 0,1 à 0,2 dB). Jamais essayé sur de vrais fonds.
+
 ## `Echogram` : image d'une voie sur un intervalle de temps (T14g)
 
 `RenderEchogram(log, demande, image, err)` : `log` ouvert et indexé (`BuildIndex`), demande = voie, `t0Us` → `t1Us`

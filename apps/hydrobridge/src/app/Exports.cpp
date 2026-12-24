@@ -18,12 +18,14 @@
 #include "io/RawReader.h"
 #include "service/Contacts.h"
 #include "service/Journal.h"
+#include "service/Seabed.h"
 #include "service/SonarRecipe.h"
 
 #include "bathycore/c2/ContactExport.h"
 #include "bathycore/util/FileOpen.h"
 #include "bathycore/util/Json.h"
 #include "bathycore/util/JsonWriter.h"
+#include "bathycore/util/Sha256.h"
 #include "bathycore/util/Text.h"
 #include "bathycore/util/Time.h"
 
@@ -265,6 +267,56 @@ bool BuildSoundings(const ExportRequest& rq, ExportFile& out, ExportCounts& coun
   return true;
 }
 
+// Classes de fond (T19i, A-VALIDER Q73 k) : GeoTIFF (une maille par pixel) ou légende CSV
+std::string ClassesKey(const service::SeabedLayer& l) { return l.file.substr(0, l.file.find_first_of("_.", 6)); }
+
+std::string CsvField(const std::string& s) {
+  if (s.find_first_of(",\"") == std::string::npos) return s;
+  std::string o = "\"";
+  for (char c : s) o += c == '"' ? std::string("\"\"") : std::string(1, c);
+  return o + "\"";
+}
+
+bool BuildClasses(const ExportRequest& rq, ExportFile& out, ExportCounts& counts, std::string& err) {
+  service::SeabedFile f;
+  if (!service::LoadSeabed(rq.sessionDir, f, err)) return false;
+  const auto it = std::find_if(f.layers.begin(), f.layers.end(), [&](const auto& l) { return ClassesKey(l) == rq.log; });
+  if (it == f.layers.end()) {
+    err = Tr("aucune classe de fond dans cette session");
+    return false;
+  }
+  const service::SeabedLayer& l = *it;
+  counts.simulated = f.simulated;
+  counts.written = l.classes.size();
+  const bool tif = rq.product == "classes_tif";
+  out.name = ExportName(rq.sessionDir, l.file.substr(0, l.file.find_first_of("_.", 6)), tif ? "classes.tif" : "classes.csv",
+                        ExportRange(), counts.simulated);
+  if (tif) {
+    if (!util::ReadWholeFile((util::U8Path(rq.sessionDir) / "sonar" / util::U8Path(l.file)).u8string(), out.body) ||
+        util::Sha256::OfString(out.body) != l.sha256) {
+      err = Tr("lecture impossible");
+      return false;
+    }
+    out.contentType = "image/tiff";
+    return true;
+  }
+  // même forme que le CSV des sondes : virgule, point décimal ; commentaires en tête
+  std::string b = "\xEF\xBB\xBF";
+  if (f.simulated) b += "# SIMULATION\r\n";
+  b += "# " + service::SeabedCaution() + "\r\n# " + service::SeabedLayerLabel(l) + "\r\n";
+  b += "class,name,level_db,area_m2\r\n";
+  char n[64];
+  for (size_t k = 0; k < l.classes.size(); ++k) {
+    std::snprintf(n, sizeof n, ",%.2f,%.0f\r\n", l.classes[k].levelDb, l.classes[k].areaM2);
+    b += std::to_string(k + 1) + "," + CsvField(service::SeabedClassName(l, static_cast<int>(k) + 1)) + n;
+  }
+  std::snprintf(n, sizeof n, ",,%.0f\r\n", static_cast<double>(l.unknown) * service::kSeabedCellM * service::kSeabedCellM);
+  b += "255," + service::SeabedClassName(l, 255) + n;
+  out.body = std::move(b);
+  out.contentType = "text/csv; charset=utf-8";
+  return true;
+}
+
 bool BuildMosaic(const ExportRequest& rq, ExportFile& out, ExportCounts& counts, std::string& err) {
   const std::string f = SonarFile(rq.sessionDir, rq.log, kMosaic, counts.simulated);
   if (rq.log.empty() || f.empty()) {
@@ -367,6 +419,12 @@ std::vector<ExportItem> ListExports(const std::string& sessionDir, bool& simulat
     mosaic = true;
   }
   if (!mosaic) put("mosaic", "", Tr("aucune mosaïque : hydrobridge sonar --mosaique"));
+  service::SeabedFile seabed;
+  const bool classes = service::LoadSeabed(sessionDir, seabed, e);
+  for (const auto& l : seabed.layers)
+    for (const char* p : {"classes_tif", "classes_csv"}) put(p, ClassesKey(l), "");
+  if (seabed.layers.empty())
+    for (const char* p : {"classes_tif", "classes_csv"}) put(p, "", classes ? Tr("aucune classe de fond dans cette session") : HidePath(e, sessionDir));
   service::ContactSet set;
   std::string noContact;
   if (!service::LoadContactSet(sessionDir, set, e)) noContact = HidePath(e, sessionDir);
@@ -385,6 +443,7 @@ bool BuildExport(const ExportRequest& rq, ExportFile& out, ExportCounts& counts,
   bool ok = false;
   if (rq.product == "soundings") ok = BuildSoundings(rq, out, counts, err);
   else if (rq.product == "mosaic") ok = BuildMosaic(rq, out, counts, err);
+  else if (rq.product == "classes_tif" || rq.product == "classes_csv") ok = BuildClasses(rq, out, counts, err);
   else if (rq.product == "contacts_gpx" || rq.product == "contacts_geojson") ok = BuildContacts(rq, out, counts, err);
   else if (rq.product == "recipes") ok = BuildRecipes(rq, out, counts, err);
   else err = Format(Tr("produit inconnu : {0}"), {rq.product});

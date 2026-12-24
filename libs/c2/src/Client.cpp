@@ -411,6 +411,17 @@ struct Client::Impl {
         if (!r.empty() && r != p.rev) ptracks.erase(p.id);
         r = p.rev;
       }
+      // produit retiré : s'il revient, même identique, ses lots sont de nouveau attendus depuis le seq 1
+      if (!st.session.empty())
+        for (auto it = prevRev.begin(); it != prevRev.end();) {
+          const std::string& id = it->first;
+          if (std::any_of(st.products.begin(), st.products.end(), [&id](const StatusProduct& p) { return p.id == id; })) {
+            ++it;
+            continue;
+          }
+          ptracks.erase(id);
+          it = prevRev.erase(it);
+        }
       // journal tenu à jour par les messages journal entre deux status
       v.status = st;
       v.hasStatus = true;

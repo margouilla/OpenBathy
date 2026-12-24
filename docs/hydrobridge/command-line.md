@@ -330,3 +330,20 @@ aligning sounder. The output says where each value comes from:
 
 The recipe (version 0.4) keeps the display (`display`), the source of each value and the log's path (`log.path`),
 for the "Echogram" page. A-VALIDER **Q52**.
+
+### Seabed classes: `--classes` (T19i)
+
+```powershell
+hydrobridge sonar <session folder> Line1.sl3 Line2.sl3 --classes 4
+hydrobridge export <session folder> --product classes-tif          # or classes-csv (legend)
+```
+
+Sorts the seabed into 2 to 6 classes by echo strength, in 5 m cells. Logs from the same device, frequency and range are
+classified together; others get classes of their own, **not comparable**. A new run replaces the previous result. Names are
+given in the web page ("Echogram", "Seabed type").
+
+⚠️ **Echo classes, not verified: this is not a seabed type.** Confirm with a sample or an image. Tried on **simulated logs
+only**. Good to know:
+- seabeds at very different depths: unreliable classes (67% of cells right from 6 to 20 m);
+- uniform seabed: still split; classes a few tenths of a dB apart mean nothing;
+- display setting changed during the survey: reported, never corrected.

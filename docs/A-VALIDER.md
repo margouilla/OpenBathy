@@ -3746,3 +3746,132 @@ Matériel : aucun. HydroSim : rien de nécessaire pour T19k ; HS-4 se fait en pa
 - **Recommandation d'ensemble** : a 1, b 1, c 1, d 1, e 1, f 1, g 1, h 1, i 1.
 
 **Réponse de l'auteur (2026-12-24) à Q72** : oui aux recommandations — a 1, b 1, c 1, d 1, e 1, f 1, g 1, h 1, i 1.
+
+## Q73 — 2026-12-24 — T19i : classification des fonds (§ 6.2, points 1 et 4)
+
+Contexte : Q56 h 1 (classes non supervisées, nommées par l'utilisateur). Rien n'est codé. Mesures sur données SIMULÉES :
+[`T19i-etude.md`](hydrobridge/taches/T19i-etude.md). L'essentiel :
+
+- le **niveau du latéral, relu dans le journal sans l'égalisation**, sépare les 4 fonds simulés (94 à 99 % de mailles justes) ;
+- la **mosaïque actuelle ne le peut pas** (33 à 42 %, le hasard donne 25 %) : l'égalisation efface la nature du fond ;
+- `bi` et `e1` séparent vase, sable et fond dur, **pas gravier et roche** ; `e2` ne sert à rien ici ;
+- la **texture** ne peut pas être jugée avec HydroSim 0.9.17 ;
+- une classe n'est stable qu'à **même appareil, même fréquence, même portée et mêmes réglages**.
+
+PINGMapper classe avec un réseau **entraîné** (supervisé), contrairement à Q56 h 1. La référence devient Hamill et al. 2018.
+
+**a) Où lancer le calcul.**
+  1. **Dans HydroBridge, à la demande**, après le levé : bouton « Classer les fonds… » sous les bandes de l'onglet
+     « Échogramme », sur les journaux cochés ; aussi en ligne de commande (`sonar --classes`).
+  2. Dans BathyView, sur les mosaïques déjà rangées.
+  Recommandation : 1 (seul le journal garde le niveau d'origine ; BathyView n'a que l'image égalisée).
+
+**b) Attributs utilisés.**
+  1. **Latéral : niveau seul pour l'instant.** Sans latéral : `bi` et `e1` du sondeur, le long de la route seulement. Poids
+     de `e2` et de la texture : zéro. Texture ajoutée plus tard si HS-5 montre un gain.
+  2. Attendre HS-5 avant de coder.
+  3. Tout mélanger dès maintenant (mesuré : le résultat baisse de 94-99 % à 50-68 %).
+  Recommandation : 1, et HS-5 faite en parallèle ([`HS-5-texture-du-fond.md`](hydrobridge/taches/HS-5-texture-du-fond.md)).
+
+**c) Sondeur trop grossier** (pas de plus de 2 cm : Ping 1D dès quelques mètres, écrans en eau profonde).
+  1. **Refusé** au-delà de 2 cm, avec la raison : « Échantillons trop espacés (17,5 cm) pour classer le fond ». Entre 1 et
+     2 cm : accepté, avec « Classes moins sûres en eau profonde » (l'échelle automatique change le pas avec la profondeur).
+  2. Accepté avec un avertissement.
+  Recommandation : 1 (même dans le meilleur cas, 29 à 45 % des mesures du Ping 1D à 35 m seraient mal classées).
+
+**d) Nombre de classes.**
+  1. **Choisi par l'utilisateur, de 2 à 6, 4 au départ** ; changer le nombre refait le calcul.
+  2. Trouvé automatiquement (mesuré : 3 à 5 pour 4 fonds).
+  Recommandation : 1.
+
+**e) Noms.**
+  1. **Dans la page de HydroBridge** : classes rangées de l'écho le plus faible au plus fort, « Classe 1 » à « Classe N » au
+     départ ; nom libre, avec une liste d'aide (vase, sable, gravier, roche, herbier, autre). BathyView affiche ces noms et
+     les met à jour. Le programme ne propose jamais un nom de lui-même.
+  2. Dans BathyView, en surcouche, comme la validation des contacts.
+  Recommandation : 1 (un seul endroit ; les exports ont les mêmes noms).
+
+**f) Taille des mailles.** 1. **5 m** (taille mesurée). 2. Réglable de 2 à 20 m. Recommandation : 1.
+
+**g) Couleurs.**
+  1. **Six couleurs fixes, lisibles par les daltoniens**, dans l'ordre des classes ; légende avec les noms ; transparence de
+     la couche comme pour les autres images.
+  2. Couleurs au choix de l'utilisateur, classe par classe.
+  Recommandation : 1 (2 plus tard si vous le souhaitez).
+
+**h) Incertitude.**
+  1. **Mailles proches de la limite entre deux classes en gris, « Indéterminé »**, avec leur part affichée (« 6 % de mailles
+     indéterminées »). Aucun pourcentage de certitude par maille.
+  2. Certitude en % au clic (mesuré : trompeuse, un quart des mailles « sûres » peuvent être fausses).
+  3. Rien.
+  Recommandation : 1.
+
+**i) Journaux classés ensemble.**
+  1. **Une session ; journaux cochés de même appareil, fréquence et portée calculés ensemble**, donc mêmes classes. Portée ou
+     appareil différent : autre groupe, autre couche, et la page dit que les classes ne se comparent pas.
+  2. Plusieurs sessions ensemble.
+  Recommandation : 1 (2 demande de savoir que les réglages de l'écran n'ont pas changé, ce que le journal ne dit pas).
+
+**j) Changement de gain pendant le levé** (absent des journaux ; peut créer une fausse limite).
+  1. **Avertissement** quand le niveau saute d'un coup sur toute la largeur, avec l'heure ; aucune correction.
+  2. Correction automatique (effacerait aussi de vraies limites en travers de la route).
+  Recommandation : 1.
+
+**k) Exports** (fichiers seulement, dans la fenêtre d'export de T19h).
+  1. **GeoTIFF des classes et légende CSV** (numéro, nom, niveau moyen, surface).
+  2. Comme 1, plus les contours en GeoJSON.
+  Recommandation : 1.
+
+**l) Phrase de prudence**, toujours visible dans la page et la légende de BathyView, écrite aussi dans les exports.
+  1. **« Classes d'écho, non vérifiées : ce n'est pas une nature de fond. À confirmer par un prélèvement ou une image. »**
+  2. Comme 1, plus un avertissement à accepter au premier usage.
+  Recommandation : 1.
+
+**m) Essai sur de vrais journaux.** Les données simulées ne suffisent pas pour juger la qualité réelle.
+  1. **Essai local sur un journal réel que vous choisissez**, lu sur votre disque ; rien dans le dépôt, seuls des chiffres
+     sans position dans les documents.
+  2. HydroSim seulement ; le guide dit que rien n'a été essayé sur de vrais fonds.
+  Recommandation : 1, si vous avez un journal dont vous connaissez le fond.
+
+**n) Textes.** 1. **Tels quels.** 2. À reprendre. Recommandation : 1.
+
+| FR | EN | RU |
+|---|---|---|
+| Nature du fond (couche) | Seabed type | Тип дна |
+| Classer les fonds… | Classify seabed… | Классифицировать дно… |
+| Nombre de classes | Number of classes | Количество классов |
+| Classe 1 | Class 1 | Класс 1 |
+| Indéterminé | Undetermined | Не определено |
+| vase, sable, gravier, roche, herbier, autre | mud, sand, gravel, rock, seagrass, other | ил, песок, гравий, скала, морская трава, другое |
+| Échantillons trop espacés (17,5 cm) pour classer le fond | Samples too far apart (17.5 cm) to classify the seabed | Слишком большой шаг отсчётов (17,5 см) для классификации дна |
+| Classes moins sûres en eau profonde | Classes less reliable in deep water | Классы менее надёжны на большой глубине |
+| Classes non comparables : appareil ou portée différents | Classes not comparable: different device or range | Классы несопоставимы: другой прибор или диапазон |
+| Niveau changé d'un coup à 10:42 : réglage de l'écran ? | Sudden level change at 10:42: display setting? | Резкое изменение уровня в 10:42: настройка экрана? |
+| Classes d'écho, non vérifiées : ce n'est pas une nature de fond. À confirmer par un prélèvement ou une image. | Echo classes, not verified: this is not a seabed type. Confirm with a sample or an image. | Классы эхосигнала, не проверены: это не тип дна. Подтвердите пробой грунта или снимком. |
+
+Matériel : aucun. HydroSim : HS-5, utile mais pas bloquante. Contrat C2 : nouvelle nature `classes`, ajout compatible.
+
+- **Recommandation d'ensemble** : a 1, b 1 (HS-5 en parallèle), c 1, d 1, e 1, f 1, g 1, h 1, i 1, j 1, k 1, l 1, m 1, n 1.
+
+**Réponse de l'auteur (2026-12-24) à Q73** : oui aux recommandations — a 1, b 1, c 1, d 1, e 1, f 1, g 1, h 1, i 1, j 1,
+k 1, l 1, n 1. **m 2** : pas de journal réel au fond connu ; HydroSim seulement, le guide dit que rien n'a été essayé sur
+de vrais fonds. **HS-5** : à envoyer à HydroSim.
+
+## Q74 — 2026-12-24 — T19i : légende des classes de fond dans BathyView, et deux avertissements (§ 6.2, point 1)
+
+Essai à l'œil de l'auteur : « il faudra peut-être revoir la légende ». Corrigé sans question : accents, et une seule
+légende par classement (les couches d'un classement remplacé sont retirées).
+
+a) **Présentation de la légende.**
+   1. Compacte (recommandé) : couleurs et noms seulement, avec SIMULATION ; la phrase de prudence devient « Classes
+      d'écho, non vérifiées » ; appareil, part indéterminée et phrase entière au survol.
+   2. Comme maintenant : appareil, noms, part indéterminée et phrase entière.
+   3. Dans le bandeau de palette, à la place de l'échelle 0 – 100 % (qui ne s'applique pas aux classes).
+
+b) **Position.** 1. à gauche du bandeau, comme maintenant ; 2. déplaçable à la souris, comme le bandeau (recommandé).
+
+c) **Avertissement « fond uniforme »** quand les classes sont trop proches (0,1 à 0,2 dB sur le fond uniforme simulé).
+   1. oui (recommandé) : « Classes très proches : le fond est peut-être uniforme » ; 2. non, guide seulement.
+
+d) **Avertissement « profondeurs différentes »** (67 % de mailles justes quand chaque fond est à sa profondeur, de 6 à
+   20 m). 1. oui (recommandé) : « Profondeur très variable : classes moins sûres » ; 2. non, guide seulement.
