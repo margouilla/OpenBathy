@@ -890,7 +890,9 @@ static bool ClassifyLogs(const SonarCommand& cmd, const CliContext& c, const std
       c.out(Format(Tr("  AVERTISSEMENT : {0}"),
                    {w.code == "jump" ? Format(Tr("Niveau changé d'un coup à {0} : réglage de l'écran ?"),
                                               {bathycore::util::IsoUtc(w.tUs, 0).substr(11, 5) + " UTC"})
-                                     : Tr("Classes moins sûres en eau profonde")}));
+                   : w.code == "uniform" ? Tr("Classes très proches : le fond est peut-être uniforme")
+                   : w.code == "depths" ? Tr("Profondeur très variable : classes moins sûres")
+                                        : Tr("Classes moins sûres en eau profonde")}));
   }
   c.out(service::SeabedCaution());
   return true;

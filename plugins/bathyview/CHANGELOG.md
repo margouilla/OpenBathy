@@ -208,7 +208,7 @@
   HydroBridge…"; the paired HydroBridge page opens its contact window on the nearest side-scan pass, or the browser is
   opened when no page is. BathyView stays read-only.
 - **"Seabed type" layer** (task T19i, C2 contract v0.27, A-VALIDER Q73): echo classes computed and named in HydroBridge,
-  shown in fixed colours (never blended, at any zoom) with a legend and a caution sentence; the cursor gives the class.
+  shown in fixed colours (never blended, at any zoom) with a compact legend (details on hover, movable with the mouse, A-VALIDER Q74); the cursor gives the class.
   Names follow HydroBridge; a new classification replaces the previous one. Not a verified seabed type. Tried on
   simulated data only.
 - Text on the chart (OpenGL): character images are kept per font size instead of being rebuilt several times per frame.
@@ -958,7 +958,7 @@ crash of OpenCPN when opening the plugin panel.
   HydroBridge… » ; la page appairée de HydroBridge ouvre sa fenêtre de contact sur le passage du sonar latéral le plus
   proche, ou le navigateur s'ouvre si aucune page ne l'est. BathyView reste en lecture seule.
 - **Couche « Nature du fond »** (tâche T19i, contrat C2 v0.27, A-VALIDER Q73) : classes d'écho calculées et nommées dans
-  HydroBridge, en couleurs fixes (jamais mélangées, à tous les zooms), avec une légende et une phrase de prudence ; le
+  HydroBridge, en couleurs fixes (jamais mélangées, à tous les zooms), avec une légende compacte (détails au survol, déplaçable à la souris, A-VALIDER Q74) ; le
   curseur donne la classe. Les noms suivent HydroBridge ; un nouveau classement remplace le précédent. Ce n'est pas une
   nature de fond vérifiée. Essayée sur des données simulées seulement.
 - Textes sur la carte (OpenGL) : images des caractères gardées par taille de police, au lieu d'être refaites plusieurs

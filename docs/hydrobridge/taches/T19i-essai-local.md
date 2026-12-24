@@ -27,20 +27,26 @@ Laisser cette fenêtre ouverte (Entrée pour arrêter). Page : `http://127.0.0.1
    du saut : c'est ce que l'avertissement annonce.
 5. Cocher `trop_espace.sl2` et classer : refus, « Échantillons trop espacés (76,2 cm)… » ; le résultat précédent reste.
 6. Cocher `appareil_2.xtf` et `appareil_3.jsf`, classer : deux tableaux et « Classes non comparables… ». Ce fond est
-   presque uniforme : les classes ne sont séparées que de 0,1 à 0,2 dB et ne veulent rien dire.
+   presque uniforme : les classes ne sont séparées que de 0,1 à 0,2 dB et ne veulent rien dire : « Classes très proches : le fond est peut-être
+   uniforme » sous chaque tableau (Q74).
 7. Onglet « Exports » : « Nature du fond (GeoTIFF) » et « Nature du fond, légende (CSV) ».
 
 Refaire le point 1 avant de passer à la carte.
 
 ## 3. BathyView
 
+Chaque lancement du programme d'essai crée une **nouvelle session** : les couches « Nature du fond » d'un essai précédent
+restent dans la base, sur la carte et dans la légende, comme celles d'un autre levé. Les supprimer d'abord (« Gestion des
+données »).
+
 OpenCPN, onglet *Direct* : « Recevoir le direct », `localhost`, port 10120. Aller vers 48,3801 N, 4,4902 O.
 
 8. La couche arrive en quelques secondes : quatre bandes de couleur, sans mélange entre elles ni flou, à tous les zooms.
    Classer ensuite un autre journal : la carte ne garde que le dernier classement, comme la page, en une dizaine de
    secondes. Cocher ou décocher un journal sans classer ne change pas la carte.
-9. **Légende** : au bord droit, au milieu de la hauteur, avec les noms, « Indéterminé », SIMULATION et la phrase de
-   prudence. Présentation et emplacement : A-VALIDER Q74.
+9. **Légende** (Q74), au bord droit : noms, « Indéterminé », SIMULATION et « Classes d'écho, non vérifiées ». Souris dessus :
+   appareil, part indéterminée et phrase entière. La faire glisser : elle suit, la carte ne bouge pas, et la place est
+   gardée après un redémarrage d'OpenCPN. Un simple clic dessus ne fait rien sur la carte.
 10. Curseur sur une bande : « Nature du fond : sable ».
 11. Changer un nom dans la page : la légende suit en une dizaine de secondes, sans que la couche clignote.
 12. Opacité de l'imagerie, inversion et palette : l'opacité agit, l'inversion et la palette ne changent pas les classes.

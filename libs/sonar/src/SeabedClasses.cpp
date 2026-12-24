@@ -491,6 +491,18 @@ bool ClassifySeabed(const std::vector<const SeabedLevels*>& logs, const SeabedMa
   const std::vector<double> centers = KMeans1D(level, k);
   if (centers.size() < static_cast<size_t>(k)) { err = few; return false; }
 
+  const std::vector<double> two = k == 2 ? centers : KMeans1D(level, 2);
+  m.twoClassDb = two.size() == 2 ? two[1] - two[0] : 0.0;
+  std::vector<double> heights;
+  for (const SeabedLevels* l : logs)
+    for (const auto& p : l->pings)
+      if (p.altitudeM > 0) heights.push_back(p.altitudeM);
+  if (!heights.empty()) {
+    std::sort(heights.begin(), heights.end());
+    const auto at = [&](double q) { return heights[static_cast<size_t>(q * static_cast<double>(heights.size() - 1))]; };
+    m.depthRatio = at(0.95) / at(0.05);
+  }
+
   // 4) image : une valeur par maille
   long long i0 = W, i1 = -1, j0 = H, j1 = -1;
   for (const Cell& c : cells) {

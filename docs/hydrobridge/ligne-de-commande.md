@@ -451,4 +451,5 @@ précédent. Les noms se donnent dans la page web (« Échogramme », « Nature 
 sur des journaux **simulés seulement**. À savoir :
 - fonds à des profondeurs très différentes : classes peu sûres (67 % de mailles justes de 6 à 20 m) ;
 - fond uniforme : découpé quand même ; des classes séparées de quelques dixièmes de dB ne veulent rien dire ;
+- ces deux cas donnent un avertissement, d'après des seuils réglés sur des données simulées ;
 - réglage de l'écran changé pendant le levé : signalé, jamais corrigé.

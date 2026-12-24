@@ -346,4 +346,5 @@ given in the web page ("Echogram", "Seabed type").
 only**. Good to know:
 - seabeds at very different depths: unreliable classes (67% of cells right from 6 to 20 m);
 - uniform seabed: still split; classes a few tenths of a dB apart mean nothing;
+- both cases give a warning, using thresholds set on simulated data;
 - display setting changed during the survey: reported, never corrected.

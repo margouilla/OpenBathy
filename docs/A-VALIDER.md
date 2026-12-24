@@ -3875,3 +3875,9 @@ c) **Avertissement « fond uniforme »** quand les classes sont trop proches (0,
 
 d) **Avertissement « profondeurs différentes »** (67 % de mailles justes quand chaque fond est à sa profondeur, de 6 à
    20 m). 1. oui (recommandé) : « Profondeur très variable : classes moins sûres » ; 2. non, guide seulement.
+
+**Réponse de l'auteur (2026-12-24)** : « oui aux recommandations » : a 1, b 2, c 1, d 1. Codé. Précisions de réalisation :
+avec plusieurs couches, la légende compacte garde l'appareil et « Classes non comparables » ; deux sessions du même
+appareil affichent « Classes non comparables : sessions différentes » (l'ancien texte, « appareil ou portée différents »,
+était faux dans ce cas). « Verrouiller » ne concerne que le bandeau. Les deux avertissements sont dans la page et la ligne
+de commande de HydroBridge.

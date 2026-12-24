@@ -1509,6 +1509,8 @@
 {"Nature du fond", "Seabed type"},
 {"Indéterminé", "Undetermined"},
 {"Indéterminé (%s %% des mailles)", "Undetermined (%s%% of cells)"},
+{"Classes d'écho, non vérifiées", "Echo classes, not verified"},
+{"Classes non comparables : sessions différentes", "Classes not comparable: different sessions"},
 {"Classes non comparables : appareil ou portée différents", "Classes not comparable: different device or range"},
 {"Classes d'écho, non vérifiées : ce n'est pas une nature de fond. À confirmer par un prélèvement ou une image.", "Echo classes, not verified: this is not a seabed type. Confirm with a sample or an image."},
 {"Classes de fond de HydroBridge, session", "HydroBridge seabed classes, session"},

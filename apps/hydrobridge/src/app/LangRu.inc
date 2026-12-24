@@ -1083,6 +1083,8 @@
     {"  {0} ({1}) : {2} mailles de 5 m, {3} % de mailles indéterminées", "  {0} ({1}): ячеек по 5 м: {2}, не определено {3} %"},
     {"    {0} : écho {1} dB, {2} m²", "    {0}: эхо {1} дБ, {2} м²"},
     {"Niveau changé d'un coup à {0} : réglage de l'écran ?", "Резкое изменение уровня в {0}: настройка экрана?"},
+    {"Classes très proches : le fond est peut-être uniforme", "Классы очень близки: дно, возможно, однородное"},
+    {"Profondeur très variable : classes moins sûres", "Глубина сильно меняется: классы менее надёжны"},
     {"Classes moins sûres en eau profonde", "Классы менее надёжны на большой глубине"},
     {"le classement des fonds se fait après le levé, sur un journal relu", "классификация дна выполняется после съёмки, по прочитанному журналу"},
     {"classes de fond {0} écartées : {1}", "классы дна {0} пропущены: {1}"},

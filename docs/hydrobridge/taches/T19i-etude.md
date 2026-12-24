@@ -107,3 +107,13 @@ Latéral, 4 classes, marge « Indéterminé » de 10 %, mailles à plus de 5 m d
 - **Saut de niveau** de ±3 dB signalé ; aucune fausse alerte sur 9 scènes.
 - Avec 5 ou 6 classes pour 4 fonds : 88 à 100 % (classes voisines d'un même fond réunies).
 - **`e2`** : jamais utilisé. **Texture** : à mesurer après HS-5.
+
+## 7. Seuils des deux avertissements (Q74, données SIMULÉES)
+
+- **« Classes très proches : le fond est peut-être uniforme »** : écart de niveau si le fond est coupé en **2** classes,
+  quel que soit le nombre demandé (à 6 classes, un fond uniforme s'étale jusqu'à 2,9 dB et ne se distingue plus). Portions
+  du journal d'un seul fond ou presque : 0,5 à 1,1 dB ; XTF et JSF presque uniformes : 0,3 dB ; journaux à plusieurs
+  fonds : 2,2 dB au moins. Seuil : **1,5 dB**.
+- **« Profondeur très variable : classes moins sûres »** : hauteur d'eau, 95e centile sur 5e centile. Scène à 67 % de
+  mailles justes : 3,1 ; autres journaux au latéral : 1,4 au plus. Seuil : **2**. Rien n'a été mesuré entre 1,4 et 3,1, ni
+  au sondeur seul (un journal à 5,8, justesse inconnue) : le même seuil y est repris par prudence.

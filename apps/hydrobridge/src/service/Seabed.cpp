@@ -329,6 +329,8 @@ bool RunSeabed(const SeabedRequest& rq, SeabedFile& out, std::string& err, const
       for (const auto& f : l.files) out.skipped.push_back({f, "error", e, 0});
       continue;
     }
+    if (m.uniform()) l.warnings.push_back({"uniform", -1, ""});
+    if (m.depthVaries()) l.warnings.push_back({"depths", -1, ""});
     l.source = sonar::SeabedSourceKey(first.source);
     l.device = first.device;
     l.fKHz = first.fKHz;

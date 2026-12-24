@@ -2223,6 +2223,8 @@
     call('seabed_rename', { session: echo.session, layer: layer.id, names: inputs.map((i) => i.value) }).then(seabedTake);
   }
   function seabedWarning(w) {
+    if (w.code === 'uniform') return T('Classes très proches : le fond est peut-être uniforme');
+    if (w.code === 'depths') return T('Profondeur très variable : classes moins sûres');
     if (w.code === 'deep') return T('Classes moins sûres en eau profonde');
     return F(T("Niveau changé d'un coup à {0} : réglage de l'écran ?"), utcFmt(w.t_us).slice(-8, -3) + ' UTC');
   }
@@ -2249,7 +2251,7 @@
       if (layers.length > 1) parts.push(el('p', { class: 'warn' }, T('Classes non comparables : appareil ou portée différents')));
       for (const l of layers) {
         parts.push(el('h4', null, l.label + ' · ' + l.log_files.join(', ')));
-        for (const w of l.warnings) parts.push(el('p', { class: 'warn' }, seabedWarning(w) + ' (' + w.log + ')'));
+        for (const w of l.warnings) parts.push(el('p', { class: 'warn' }, seabedWarning(w) + (w.log ? ' (' + w.log + ')' : '')));
         const inputs = l.classes.map((c, k) => el('input', { type: 'text', list: 'seabedNames', maxlength: '40', disabled: !may,
           value: c.name, placeholder: F(T('Classe {0}'), k + 1), 'aria-label': F(T('Classe {0}'), k + 1),
           onchange: () => seabedRename(l, inputs) }));

@@ -1083,6 +1083,8 @@
     {"  {0} ({1}) : {2} mailles de 5 m, {3} % de mailles indéterminées", "  {0} ({1}): {2} cells of 5 m, {3}% undetermined cells"},
     {"    {0} : écho {1} dB, {2} m²", "    {0}: echo {1} dB, {2} m²"},
     {"Niveau changé d'un coup à {0} : réglage de l'écran ?", "Sudden level change at {0}: display setting?"},
+    {"Classes très proches : le fond est peut-être uniforme", "Classes very close: the seabed may be uniform"},
+    {"Profondeur très variable : classes moins sûres", "Depth varies a lot: classes less reliable"},
     {"Classes moins sûres en eau profonde", "Classes less reliable in deep water"},
     {"le classement des fonds se fait après le levé, sur un journal relu", "seabed classification is done after the survey, on a replayed log"},
     {"classes de fond {0} écartées : {1}", "seabed classes {0} skipped: {1}"},

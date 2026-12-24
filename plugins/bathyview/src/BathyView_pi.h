@@ -104,6 +104,7 @@ struct DisplaySettings {
   int bannerPos = 0;          // 0 bas centré, 1 haut centré, 2 bas gauche, 3 libre
   float bannerFx = 0.5f, bannerFy = 0.85f;  // position libre : centre (fraction du canevas)
   bool bannerLock = false;    // bandeau non déplaçable à la souris
+  float legendFx = -1.f, legendFy = -1.f;  // légende des classes de fond : centre (fraction) ; < 0 : place d'origine
   bool shown = true;          // affichage du plugin (bascule par l'icône de la barre d'outils)
   int toolbarMode = 0;        // icône de la barre d'outils : 0 ouvre le panneau, 1 affiche / masque
   int panelTab = 0;           // onglet ouvert du panneau principal
@@ -506,6 +507,9 @@ class BathyView_pi : public opencpn_plugin_118 {
   // classes de fond (T19i) : couches visibles dans la vue ; légende dessinée tant qu'il y en a une
   std::vector<const pd::DbSource*> SeabedSources() const;
   void RenderSeabedLegend(wxDC* dc, PlugIn_ViewPort* vp);
+  bool SeabedLegendMouse(wxMouseEvent& e);  // survol (détails), déplacement ; vrai : évènement pris
+  bool m_legendOpen = false, m_legendDown = false, m_legendDrag = false, m_legendUpDue = false;
+  wxPoint m_legendDownPt, m_legendGrab;     // appui ; prise par rapport au centre de la légende
   bool m_imgSetClasses = false;
   void UpdateDbView();
   void UpdateAutoPalette(bool force);

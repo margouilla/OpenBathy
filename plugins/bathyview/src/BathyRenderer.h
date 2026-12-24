@@ -83,13 +83,29 @@ class BathyRenderer {
   // Étiquette du curseur seule (passe d'interface, jamais mise en cache)
   void RenderCursorGL(PlugIn_ViewPort* vp, const wxString& text, int fontSize);
   // Bandeau seul (imagerie affichée sans bathymétrie)
-  // Légende des classes de fond (T19i) : bord droit, au milieu de la hauteur ; décalée si le bandeau est là
+  // Légende des classes de fond (T19i, Q74) : compacte ; détails au survol (agrandie autour du même centre). Bord droit,
+  // au milieu de la hauteur et décalée si le bandeau est là, ou à la place choisie à la souris
   struct ClassLegend {
     wxString title;
     std::vector<std::pair<uint32_t, wxString>> rows;  // couleur (RGBA), nom
   };
-  void RenderClassLegend(wxDC* dc, PlugIn_ViewPort* vp, const std::vector<ClassLegend>& legends, const wxString& note,
-                         int fontSize);
+  struct ClassLegends {
+    std::vector<ClassLegend> legends;
+    wxString note;  // phrase de prudence
+  };
+  struct ClassLegendPlace {
+    double fx = -1, fy = -1;  // centre (fraction du canevas) ; < 0 : place d'origine
+    bool open = false;        // survol : détails
+  };
+  struct ClassLegendHit {
+    bool valid = false;
+    wxRect brief, box;  // légende compacte ; légende dessinée
+    int pixW = 0, pixH = 0;
+  };
+  void RenderClassLegend(wxDC* dc, PlugIn_ViewPort* vp, const ClassLegends& brief, const ClassLegends& full,
+                         const ClassLegendPlace& at, int fontSize);
+  const ClassLegendHit& LegendHit() const { return m_legendHit; }
+  void HideClassLegend() { m_legendHit.valid = false; }
   void RenderBannerGL(PlugIn_ViewPort* vp, const DisplaySettings& s);
   void RenderBannerDC(wxDC& dc, PlugIn_ViewPort* vp, const DisplaySettings& s);
   void RenderCursorDC(wxDC& dc, PlugIn_ViewPort* vp, const wxString& text, int fontSize);
@@ -201,8 +217,8 @@ class BathyRenderer {
   void EnsureGlyphs(const wxString& t);
   // Bandeau : une seule mise en page, dessinée en OpenGL ou en wxDC
   void DrawBanner(struct BannerPainter& p, PlugIn_ViewPort* vp, const DisplaySettings& s);
-  void DrawClassLegend(struct BannerPainter& p, PlugIn_ViewPort* vp, const std::vector<ClassLegend>& legends,
-                       const wxString& note);
+  void DrawClassLegend(struct BannerPainter& p, PlugIn_ViewPort* vp, const ClassLegends& brief, const ClassLegends& full,
+                       const ClassLegendPlace& at);
   void DrawBannerGL(PlugIn_ViewPort* vp, const DisplaySettings& s);
   void DrawBannerDC(wxDC& dc, PlugIn_ViewPort* vp, const DisplaySettings& s);
   void BuildGlyphs(int fontSize);
@@ -229,6 +245,7 @@ class BathyRenderer {
   double m_ppd = 1e5;
   bool m_curOn = false;
   BannerHit m_banner;
+  ClassLegendHit m_legendHit;
   bool m_glLight = false;  // texte GL clair (sur fond sombre)
   bool m_glPlain = false;  // texte GL sans halo, teinté par glColor
   // Sondes déjà sélectionnées et désencombrées pour la vue courante

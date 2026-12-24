@@ -929,12 +929,15 @@ paired with HydroBridge to save.
 on a single ping).
 
 **Seabed type** (HydroBridge page, "Echogram" tab, "Classify seabed…"). HydroBridge sorts the seabed into 2 to 6 classes by
-echo strength; you name them in the page. BathyView shows the layer, its legend and the class under the cursor. A new
+echo strength; you name them in the page. BathyView shows the layer, its legend and the class under the cursor. The legend
+only shows colours and names; hover over it for the device, the undetermined share and the full caution, and drag it to
+move it. A new
 classification replaces the previous one; ticking a log without classifying does not change the chart.
 
 ⚠️ **These are echo classes, not a verified seabed type**: confirm with a sample or an image before anchoring or dredging.
 Nothing was tried on real seabeds, only on simulated data. Classes are unreliable when the depth varies a lot, and a uniform
 seabed is split anyway: look at the "Echo (dB)" column of the page; a few tenths of a dB mean nothing.
+HydroBridge warns in both cases, using thresholds set on simulated data: no warning is no guarantee.
 
 ## 10. Units and language
 

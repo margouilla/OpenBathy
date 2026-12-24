@@ -1664,47 +1664,76 @@ struct DCBannerPainter : BannerPainter {
 };
 }  // namespace
 
-void BathyRenderer::DrawClassLegend(BannerPainter& P, PlugIn_ViewPort* vp, const std::vector<ClassLegend>& legends,
-                                    const wxString& note) {
+void BathyRenderer::DrawClassLegend(BannerPainter& P, PlugIn_ViewPort* vp, const ClassLegends& brief,
+                                    const ClassLegends& full, const ClassLegendPlace& at) {
   const int W = vp->pix_width, H = vp->pix_height, lineH = P.lineH(), rowH = lineH + 4, pad = 10, sw = lineH;
   int inner = 0;
-  for (const auto& l : legends) {
-    inner = std::max(inner, P.textW(l.title));
-    for (const auto& r : l.rows) inner = std::max(inner, sw + 8 + P.textW(r.second));
-  }
-  inner = std::min(std::max(inner, P.textW("0") * 30), std::max(120, W / 3));
+  std::vector<wxString> lines;  // phrase de prudence, coupée aux mots
   const auto cut = [&](wxString t, int w) {  // texte trop long : coupé
     if (P.textW(t) <= w) return t;
     while (!t.empty() && P.textW(t + "..") > w) t.RemoveLast();
     return t + "..";
   };
-  std::vector<wxString> lines;  // phrase de prudence, coupée aux mots
-  wxString line;
-  wxStringTokenizer words(note, " ");
-  while (words.HasMoreTokens()) {
-    const wxString w = words.GetNextToken();
-    if (!line.empty() && P.textW(line + " " + w) > inner) {
-      lines.push_back(line);
-      line.clear();
+  const auto measure = [&](const ClassLegends& c, int least) {  // taille ; remplit `inner` et `lines`
+    inner = least;
+    for (const auto& l : c.legends) {
+      inner = std::max(inner, P.textW(l.title));
+      for (const auto& r : l.rows) inner = std::max(inner, sw + 8 + P.textW(r.second));
     }
-    line += (line.empty() ? wxString() : wxString(" ")) + w;
+    inner = std::min(inner, std::max(120, W / 3));
+    lines.clear();
+    wxString line;
+    wxStringTokenizer words(c.note, " ");
+    while (words.HasMoreTokens()) {
+      const wxString w = words.GetNextToken();
+      if (!line.empty() && P.textW(line + " " + w) > inner) {
+        lines.push_back(line);
+        line.clear();
+      }
+      line += (line.empty() ? wxString() : wxString(" ")) + w;
+    }
+    if (!line.empty()) lines.push_back(line);
+    int h = 2 * pad + 6 + (int)lines.size() * (lineH + 2);
+    for (const auto& l : c.legends) h += ((int)l.rows.size() + 1) * rowH + 4;
+    return wxSize(inner + 2 * pad, h);
+  };
+  const auto inside = [&](wxRect r) {  // entière dans le canevas
+    r.x = std::max(0, std::min(W - r.width, r.x));
+    r.y = std::max(0, std::min(H - r.height, r.y));
+    return r;
+  };
+  const wxSize s = measure(brief, P.textW("0") * 18);
+  wxRect box(W - std::max(24, W * 5 / 100 + 10) - s.x, (H - s.y) / 2, s.x, s.y);
+  if (at.fx >= 0 && at.fy >= 0) {
+    box.x = (int)std::lround(at.fx * W - s.x / 2.0);
+    box.y = (int)std::lround(at.fy * H - s.y / 2.0);
+  } else if (m_banner.valid && m_banner.box.Intersects(box)) {
+    box.x = m_banner.box.x - s.x - 8 >= 0 ? m_banner.box.x - s.x - 8 : m_banner.box.GetRight() + 9;
   }
-  if (!line.empty()) lines.push_back(line);
-  int h = 2 * pad + 6 + (int)lines.size() * (lineH + 2);
-  for (const auto& l : legends) h += ((int)l.rows.size() + 1) * rowH + 4;
-  const int w = inner + 2 * pad, m = std::max(24, W * 5 / 100 + 10);
-  int x = std::max(0, W - m - w), y = std::max(0, (H - h) / 2);
-  if (m_banner.valid && m_banner.box.Intersects(wxRect(x, y, w, h)))
-    x = m_banner.box.x - w - 8 >= 0 ? m_banner.box.x - w - 8 : std::max(0, std::min(W - w, m_banner.box.GetRight() + 9));
-  P.fill(wxRect(x, y, w, h), kBannerBg, 0.92f, 6);
-  int cy = y + pad;
-  for (const auto& l : legends) {
+  box = inside(box);
+  m_legendHit.valid = true;
+  m_legendHit.brief = box;
+  m_legendHit.pixW = W;
+  m_legendHit.pixH = H;
+  if (at.open) {  // même centre, jamais plus petite : la souris reste dessus
+    const wxSize f = measure(full, std::max(s.x - 2 * pad, P.textW("0") * 30));
+    const int fh = std::max(f.y, s.y);
+    box = inside(wxRect(box.x - (f.x - s.x) / 2, box.y - (fh - s.y) / 2, f.x, fh));
+    if (m_banner.valid && m_banner.box.Intersects(box))  // à côté du bandeau, si elle couvre toujours la légende compacte
+      for (const int bx : {m_banner.box.x - 8 - f.x, m_banner.box.GetRight() + 9})
+        if (const wxRect r(bx, box.y, f.x, fh); bx >= 0 && bx + f.x <= W && r.Contains(m_legendHit.brief)) box = r;
+  }
+  m_legendHit.box = box;
+  const int x = box.x;
+  P.fill(box, kBannerBg, 0.92f, 6);
+  int cy = box.y + pad;
+  for (const auto& l : (at.open ? full : brief).legends) {
     P.text(x + pad, cy + rowH / 2.f, cut(l.title, inner), 0);
     cy += rowH;
     for (const auto& r : l.rows) {
-      const wxRect box(x + pad, cy + (rowH - sw) / 2, sw, sw);
-      P.fill(box, RGBA(255, 255, 255), 1.f, 0);  // filet clair : le violet foncé se voit sur le fond
-      P.fill(wxRect(box.x + 1, box.y + 1, sw - 2, sw - 2), r.first, 1.f, 0);
+      const wxRect key(x + pad, cy + (rowH - sw) / 2, sw, sw);
+      P.fill(key, RGBA(255, 255, 255), 1.f, 0);  // filet clair : le violet foncé se voit sur le fond
+      P.fill(wxRect(key.x + 1, key.y + 1, sw - 2, sw - 2), r.first, 1.f, 0);
       P.text(x + pad + sw + 8, cy + rowH / 2.f, cut(r.second, inner - sw - 8), 0);
       cy += rowH;
     }
@@ -1717,13 +1746,13 @@ void BathyRenderer::DrawClassLegend(BannerPainter& P, PlugIn_ViewPort* vp, const
   }
 }
 
-void BathyRenderer::RenderClassLegend(wxDC* dc, PlugIn_ViewPort* vp, const std::vector<ClassLegend>& legends,
-                                      const wxString& note, int fontSize) {
-  if (legends.empty()) return;
+void BathyRenderer::RenderClassLegend(wxDC* dc, PlugIn_ViewPort* vp, const ClassLegends& brief, const ClassLegends& full,
+                                      const ClassLegendPlace& at, int fontSize) {
+  if (brief.legends.empty()) return;
   if (dc) {
     dc->SetFont(wxFont(fontSize, wxFONTFAMILY_SWISS, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD));
     DCBannerPainter P(*dc);
-    DrawClassLegend(P, vp, legends, note);
+    DrawClassLegend(P, vp, brief, full, at);
     return;
   }
   GLHostState hostState(vp->pix_width, vp->pix_height);
@@ -1736,7 +1765,7 @@ void BathyRenderer::RenderClassLegend(wxDC* dc, PlugIn_ViewPort* vp, const std::
       *this, [this](float x, float y, const wxString& t, bool c) { DrawGLText(x, y, t, 1.f, c); },
       [this](const wxString& t) { return GLTextWidth(t, 1.f); }, m_glyphs->lineH);
   m_glLight = true;
-  DrawClassLegend(P, vp, legends, note);
+  DrawClassLegend(P, vp, brief, full, at);
   m_glLight = false;
   glDisable(GL_TEXTURE_2D);
 }

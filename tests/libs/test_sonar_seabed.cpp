@@ -143,6 +143,7 @@ int Journal(const std::string& data, const std::string& coarse, const std::strin
     CHECK(s.cells > 500 && s.right >= least[k - 2] && s.unknown < 12);
     CHECK(static_cast<int>(m.classes.size()) == k && std::is_sorted(m.classes.begin(), m.classes.end(),
           [](const auto& a, const auto& b) { return a.levelDb < b.levelDb; }));
+    CHECK(!m.uniform() && !m.depthVaries());
     if (k == 4) four = m.raster.data;
   }
   {  // le même journal deux fois : mêmes classes
@@ -154,6 +155,19 @@ int Journal(const std::string& data, const std::string& coarse, const std::strin
       if (four[i]) ++n, same += m.raster.data[i] == four[i];
     std::printf("Journal compté deux fois : %.1f %% de mailles identiques\n", 100.0 * static_cast<double>(same) / static_cast<double>(n));
     CHECK(n > 500 && same * 100 >= n * 97);
+  }
+  {  // avertissements : un seul fond (dernier quart du journal), puis une moitié du journal trois fois plus profonde
+    sonar::SeabedMap m;
+    sonar::SeabedLevels one = v[0];
+    one.pings.erase(one.pings.begin(), one.pings.begin() + static_cast<std::ptrdiff_t>(one.pings.size() * 31 / 40));
+    CHECK(sonar::ClassifySeabed({&one}, o, m, err));
+    std::printf("Un seul fond : %.2f dB entre deux classes\n", m.twoClassDb);
+    CHECK(m.uniform() && !m.depthVaries());
+    sonar::SeabedLevels deep = v[0];
+    for (size_t i = deep.pings.size() / 2; i < deep.pings.size(); ++i) deep.pings[i].altitudeM *= 3;
+    CHECK(sonar::ClassifySeabed({&deep}, o, m, err));
+    std::printf("Profondeur changée : rapport %.1f\n", m.depthRatio);
+    CHECK(m.depthVaries());
   }
   // sondeur seul : voies latérales effacées (voie inconnue)
   std::string log, b;

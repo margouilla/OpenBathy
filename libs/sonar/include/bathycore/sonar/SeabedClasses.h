@@ -95,12 +95,19 @@ struct SeabedClass {
   uint64_t cells = 0;
   double areaM2 = 0;
 };
+// Avertissements (A-VALIDER Q74 ; seuils mesurés : docs/hydrobridge/taches/T19i-etude.md § 7)
+constexpr double kSeabedUniformDb = 1.5;   // écart de niveau entre deux classes : au-dessous, fond peut-être uniforme
+constexpr double kSeabedDepthRatio = 2.0;  // grande profondeur / petite : au-dessus, classes moins sûres
 struct SeabedMap {
   std::vector<SeabedClass> classes;  // écho le plus faible d'abord
   uint64_t cells = 0, unknown = 0;   // mailles renseignées, dont « Indéterminé »
   double cellM = 0;
   geo::GeoRaster8 raster;            // une valeur par maille
   std::vector<float> levelDb;        // niveau de chaque maille (NaN : sans donnée)
+  double twoClassDb = 0;             // écart de niveau si le fond était coupé en deux classes (tout nombre demandé)
+  double depthRatio = 1;             // hauteur d'eau sous l'appareil : 95e centile / 5e centile
+  bool uniform() const { return twoClassDb < kSeabedUniformDb; }
+  bool depthVaries() const { return depthRatio > kSeabedDepthRatio; }
 };
 // Classes d'un groupe (SameSeabedGroup) ; false si trop peu de mailles pour `classes` ou emprise trop grande
 bool ClassifySeabed(const std::vector<const SeabedLevels*>& logs, const SeabedMapOptions& o, SeabedMap& m,

@@ -290,6 +290,11 @@ int Run(const fs::path& base, const std::string& t19i, const std::string& other,
     CHECK(r["layers"].size() == 1 && r["layers"][size_t(0)]["warnings"].size() == 1 &&
           r["layers"][size_t(0)]["warnings"][size_t(0)]["code"].str() == "jump" &&
           r["layers"][size_t(0)]["warnings"][size_t(0)]["t_us"].num() > 1.79e15);
+    // ---- un seul fond (XTF) : classé, « fond peut-être uniforme » pour toute la couche (Q74)
+    r = p.run(S + R"(,"logs":["autre_SIMULATION"],"classes":4)");
+    CHECK(r["layers"].size() == 1 && r["layers"][size_t(0)]["warnings"].size() == 1 &&
+          r["layers"][size_t(0)]["warnings"][size_t(0)]["code"].str() == "uniform" &&
+          r["layers"][size_t(0)]["warnings"][size_t(0)]["log"].str().empty());
     // ---- un journal, quatre fonds
     const size_t told = p.count("seabed_changed");
     r = p.run(one);

@@ -1509,6 +1509,8 @@
 {"Nature du fond", "Тип дна"},
 {"Indéterminé", "Не определено"},
 {"Indéterminé (%s %% des mailles)", "Не определено (%s %% ячеек)"},
+{"Classes d'écho, non vérifiées", "Классы эхосигнала, не проверены"},
+{"Classes non comparables : sessions différentes", "Классы несопоставимы: разные сессии"},
 {"Classes non comparables : appareil ou portée différents", "Классы несопоставимы: другой прибор или диапазон"},
 {"Classes d'écho, non vérifiées : ce n'est pas une nature de fond. À confirmer par un prélèvement ou une image.", "Классы эхосигнала, не проверены: это не тип дна. Подтвердите пробой грунта или снимком."},
 {"Classes de fond de HydroBridge, session", "Классы дна HydroBridge, сеанс"},

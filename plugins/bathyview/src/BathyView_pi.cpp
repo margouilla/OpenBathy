@@ -1388,6 +1388,8 @@ void BathyView_pi::SaveConfig() {
   c->Write("BannerFx", (double)m_set.bannerFx);
   c->Write("BannerFy", (double)m_set.bannerFy);
   c->Write("BannerLock", m_set.bannerLock);
+  c->Write("SeabedLegendFx", (double)m_set.legendFx);
+  c->Write("SeabedLegendFy", (double)m_set.legendFy);
   c->Write("Shown", m_set.shown);
   c->Write("ToolbarMode", m_set.toolbarMode);
   c->Write("PanelTab", m_set.panelTab);
@@ -1545,6 +1547,12 @@ void BathyView_pi::LoadConfig() {
     m_set.bannerFy = (float)std::min(1.0, std::max(0.0, fy));
   }
   c->Read("BannerLock", &m_set.bannerLock, m_set.bannerLock);
+  {
+    double fx = -1, fy = -1;
+    c->Read("SeabedLegendFx", &fx, fx);
+    c->Read("SeabedLegendFy", &fy, fy);
+    if (fx >= 0 && fx <= 1 && fy >= 0 && fy <= 1) m_set.legendFx = (float)fx, m_set.legendFy = (float)fy;
+  }
   c->Read("Shown", &m_set.shown, m_set.shown);
   c->Read("ToolbarMode", &m_set.toolbarMode, m_set.toolbarMode);
   if (m_set.toolbarMode != 1) { m_set.toolbarMode = 0; m_set.shown = true; }
@@ -2661,6 +2669,7 @@ void BathyView_pi::ApplyPreset(const std::string& name) {
 // ------------------------------------------------------ bandeau de palette
 bool BathyView_pi::MouseEventHook(wxMouseEvent& e) {
   if (m_editState == 1) return EditMouse(e);  // tracé d'une zone (T20) : le bandeau attend
+  if (!m_bannerDrag && m_bannerDown == BannerHit::NoPart && SeabedLegendMouse(e)) return true;
   if (!m_set.banner || !m_renderer) return false;
   const BannerHit& h = m_renderer->Banner();
   if (!h.valid) return false;
@@ -3128,8 +3137,10 @@ static uint32_t SeabedRgba(int n) {
 }
 
 void BathyView_pi::RenderSeabedLegend(wxDC* dc, PlugIn_ViewPort* vp) {
-  std::vector<BathyRenderer::ClassLegend> v;
-  for (const DbSource* d : SeabedSources()) {
+  BathyRenderer::ClassLegends brief, full;
+  m_renderer->HideClassLegend();
+  const auto sources = SeabedSources();
+  for (const DbSource* d : sources) {
     BathyRenderer::ClassLegend l;
     const std::string dev = ParamValue(d->params, "device");
     l.title = U8("Nature du fond") + (dev.empty() ? wxString() : U8(" · ") + wxString::FromUTF8(dev.c_str())) +
@@ -3138,13 +3149,91 @@ void BathyView_pi::RenderSeabedLegend(wxDC* dc, PlugIn_ViewPort* vp) {
     for (int k = 1; k <= n; ++k) l.rows.emplace_back(SeabedRgba(k), wxString::FromUTF8(SeabedClassName(*d, k).c_str()));
     l.rows.emplace_back(SeabedRgba(255), wxString::Format(U8("Indéterminé (%s %% des mailles)"),
                                                           ParamValue(d->params, "undetermined")));
-    v.push_back(std::move(l));
-    if (v.size() == 3) break;
+    BathyRenderer::ClassLegend c = l;  // compacte : l'appareil seulement s'il faut distinguer plusieurs couches
+    if (sources.size() < 2)
+      c.title = U8("Nature du fond") + (pd::IsSimulatedSource(*d) ? U8(" · SIMULATION") : wxString());
+    c.rows.back().second = U8("Indéterminé");
+    brief.legends.push_back(std::move(c));
+    full.legends.push_back(std::move(l));
+    if (full.legends.size() == 3) break;
   }
-  if (v.empty()) return;
-  wxString note = U8("Classes d'écho, non vérifiées : ce n'est pas une nature de fond. À confirmer par un prélèvement ou une image.");
-  if (v.size() > 1) note = U8("Classes non comparables : appareil ou portée différents") + ". " + note;
-  m_renderer->RenderClassLegend(dc, vp, v, note, m_set.fontSize);
+  if (full.legends.empty()) {
+    m_legendOpen = m_legendDown = m_legendDrag = false;
+    return;
+  }
+  brief.note = U8("Classes d'écho, non vérifiées");
+  full.note = U8("Classes d'écho, non vérifiées : ce n'est pas une nature de fond. À confirmer par un prélèvement ou une image.");
+  if (sources.size() > 1) {
+    bool same = true;  // même appareil : ce sont deux sessions, classées séparément
+    for (const DbSource* d : sources) same = same && ParamValue(d->params, "device") == ParamValue(sources[0]->params, "device");
+    const wxString why = same ? U8("Classes non comparables : sessions différentes")
+                              : U8("Classes non comparables : appareil ou portée différents");
+    for (wxString* n : {&brief.note, &full.note}) *n = why + ". " + *n;
+  }
+  BathyRenderer::ClassLegendPlace at;
+  at.fx = m_set.legendFx;
+  at.fy = m_set.legendFy;
+  const wxWindow* canvas = GetOCPNCanvasWindow();  // souris sortie du canevas : OpenCPN ne le dit pas
+  if (m_legendOpen && !m_legendDown && canvas && !canvas->GetScreenRect().Contains(wxGetMousePosition())) m_legendOpen = false;
+  at.open = m_legendOpen && !m_legendDrag;
+  m_renderer->RenderClassLegend(dc, vp, brief, full, at, m_set.fontSize);
+}
+
+// Légende des classes de fond (Q74) : détails au survol ; se déplace en la faisant glisser. OpenCPN ne
+// transmet pas les doubles clics, et envoie en retard le relâchement d'un simple clic (m_legendUpDue)
+bool BathyView_pi::SeabedLegendMouse(wxMouseEvent& e) {
+  const auto redraw = [] { RequestRefresh(GetOCPNCanvasWindow()); };
+  if (!m_renderer || !m_renderer->LegendHit().valid || SeabedSources().empty()) {
+    m_legendOpen = m_legendDown = m_legendDrag = false;
+    return false;
+  }
+  const BathyRenderer::ClassLegendHit& h = m_renderer->LegendHit();
+  wxWindow* win = wxDynamicCast(e.GetEventObject(), wxWindow);
+  double k = 1.0;  // points de la souris -> pixels du point de vue
+  if (win && win->GetClientSize().x > 0 && h.pixW > 0) {
+    k = (double)h.pixW / win->GetClientSize().x;
+    if (std::fabs(k - 1.0) < 0.05) k = 1.0;
+  }
+  const wxPoint p((int)std::lround(e.GetX() * k), (int)std::lround(e.GetY() * k));
+  if (e.LeftDown()) m_legendUpDue = false;
+  if (m_legendDown) {
+    if (!e.LeftIsDown() && !e.LeftUp()) {  // bouton relâché hors du canevas
+      if (m_legendDrag) SaveConfig();
+      m_legendDown = m_legendDrag = false;
+    } else {
+      if (!m_legendDrag && e.Dragging() && (std::abs(p.x - m_legendDownPt.x) > 4 || std::abs(p.y - m_legendDownPt.y) > 4))
+        m_legendDrag = true;
+      if (m_legendDrag) {  // la légende compacte reste entière dans le canevas
+        const auto part = [](int at, int size, int all) {
+          const double half = std::min(0.5, size / 2.0 / std::max(1, all));
+          return (float)std::min(1.0 - half, std::max(half, (double)at / std::max(1, all)));
+        };
+        m_set.legendFx = part(p.x - m_legendGrab.x, h.brief.width, h.pixW);
+        m_set.legendFy = part(p.y - m_legendGrab.y, h.brief.height, h.pixH);
+        redraw();
+      }
+      if (e.LeftUp()) {
+        if (m_legendDrag) SaveConfig();
+        m_legendDown = m_legendDrag = m_legendUpDue = false;
+      }
+      return true;
+    }
+  }
+  const bool onBanner = m_set.banner && m_renderer->Banner().valid && m_renderer->Banner().box.Contains(p);
+  const bool on = !e.Leaving() && h.box.Contains(p) && (m_legendOpen || !onBanner);
+  if (on != m_legendOpen && !e.Dragging()) {
+    m_legendOpen = on;
+    redraw();
+  }
+  if (e.LeftUp() && m_legendUpDue) {
+    m_legendUpDue = false;
+    return true;
+  }
+  if (!on || !e.LeftDown()) return false;  // survol, molette, autres boutons : à la carte
+  m_legendDown = m_legendUpDue = true;
+  m_legendDownPt = p;
+  m_legendGrab = wxPoint(p.x - (h.brief.x + h.brief.width / 2), p.y - (h.brief.y + h.brief.height / 2));
+  return true;
 }
 
 const DisplaySettings& BathyView_pi::ImgSettings() {

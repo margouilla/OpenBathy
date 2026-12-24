@@ -36,9 +36,10 @@
 namespace hb::service {
 
 struct SeabedWarning {
-  std::string code;   // « jump » : niveau changé d'un coup ; « deep » : pas du sondeur entre 1 et 2 cm
+  std::string code;   // « jump » : niveau changé d'un coup ; « deep » : pas du sondeur entre 1 et 2 cm ;
+                      // « uniform » : classes très proches ; « depths » : profondeur très variable (tout le groupe)
   int64_t tUs = -1;   // heure GNSS du saut (µs UTC), sinon heure du journal
-  std::string log;    // nom du journal
+  std::string log;    // nom du journal ; vide : tout le groupe
 };
 struct SeabedClassRow {
   std::string name;   // donné par l'utilisateur ; vide : « Classe n »

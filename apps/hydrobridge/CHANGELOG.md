@@ -8,7 +8,8 @@
   l'écho, mailles de 5 m ; sonar latéral, sinon sondeur le long de la route. Les classes n'ont pas de nom : on les nomme
   dans la page. Couche « Nature du fond » servie à BathyView ; un nouveau calcul remplace le précédent.
   **Classes d'écho, non vérifiées : ce n'est pas une nature de fond.**
-- Avertissements : niveau changé d'un coup, appareils ou portées différents, échantillons du sondeur trop espacés.
+- Avertissements : niveau changé d'un coup, appareils ou portées différents, échantillons du sondeur trop espacés, classes
+  très proches (fond peut-être uniforme), profondeur très variable (Q74).
 - Exports « Nature du fond » : GeoTIFF et légende CSV. Ligne de commande : `sonar --classes <2-6>`, `export --produit
   classes-tif` ou `classes-csv`.
 - Essayé sur des journaux **simulés seulement**. Limites : fonds à des profondeurs très différentes (67 % de mailles
