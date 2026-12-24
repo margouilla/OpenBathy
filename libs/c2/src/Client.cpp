@@ -441,6 +441,15 @@ struct Client::Impl {
       }
     } else if (type == "cursor") {
       onCursor(j);
+    } else if (type == "contact_at_ok") {
+      ContactAtOk a;
+      const bool ok = Decode(j, a, err);
+      if (j["req"].integer(-1) == v.contactReq && v.contactPending) {
+        v.contactPending = false;
+        v.contactAnswer = a;
+        v.contactErrorCode = ok ? "" : "invalid";
+        ++v.changes;
+      }
     } else if (type == "fetch_end") {
       FetchEnd fe;
       Decode(j, fe, err);
@@ -462,6 +471,12 @@ struct Client::Impl {
         v.state = LinkState::Incompatible;
         fail(v.error);
       }
+      if (e.req >= 0 && e.req == v.contactReq && v.contactPending) {  // contact_at sans suite (T19k)
+        v.contactPending = false;
+        v.contactErrorCode = e.code.empty() ? "invalid" : e.code;
+        v.error.clear();  // réponse attendue, pas une panne
+        ++v.changes;
+      }
       if (e.req >= 0 && e.req == v.cursorReq && v.cursorPending) {  // demande cursor_at refusée (T16)
         answerCursor();
         v.cursorErrorCode = e.code;
@@ -481,6 +496,11 @@ struct Client::Impl {
 
   // connexion perdue : curseur oublié (renvoyé au hello suivant), demande en cours sans réponse
   void dropCursor() {
+    if (v.contactPending) {
+      v.contactPending = false;
+      v.contactErrorCode = "lost";
+      ++v.changes;
+    }
     if (v.hasCursor) ++v.cursorChanges;
     v.hasCursor = false;
     v.cursor = Cursor();
@@ -685,6 +705,24 @@ int64_t Client::requestCursorAt(double lat, double lon, double radiusM, const st
   d_->cursorSent = std::chrono::steady_clock::now();
   d_->v.cursorReq = c.req;
   d_->v.cursorPending = true;
+  ++d_->v.changes;
+  d_->cv.notify_all();
+  return c.req;
+}
+
+int64_t Client::requestContactAt(double lat, double lon, const std::string& session) {
+  std::lock_guard<std::mutex> lk(d_->m);
+  if (d_->stop || d_->v.state != LinkState::Connected) return -1;
+  ContactAt c;
+  c.req = d_->nextReq++;
+  c.lat = lat;
+  c.lon = lon;
+  c.session = session;
+  d_->outbox.push_back(Encode(c));
+  d_->v.contactReq = c.req;
+  d_->v.contactPending = true;
+  d_->v.contactAnswer = ContactAtOk();
+  d_->v.contactErrorCode.clear();
   ++d_->v.changes;
   d_->cv.notify_all();
   return c.req;

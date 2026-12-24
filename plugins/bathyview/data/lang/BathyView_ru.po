@@ -5358,6 +5358,39 @@ msgstr "Прямой приём: характеристики дна"
 msgid "HydroBridge log: bottom attributes"
 msgstr "Журнал HydroBridge: характеристики дна"
 
+#. fr: Contact ici dans HydroBridge…
+msgid "Contact here in HydroBridge…"
+msgstr "Контакт здесь в HydroBridge…"
+
+#. fr: Contact : à compléter dans la page de HydroBridge
+msgid "Contact: complete it in the HydroBridge page"
+msgstr "Контакт: заполните его на странице HydroBridge"
+
+#. fr: Contact : page de HydroBridge ouverte dans le navigateur
+msgid "Contact: HydroBridge page opened in the browser"
+msgstr "Контакт: страница HydroBridge открыта в браузере"
+
+#. fr: Aucun sonar latéral à cet endroit
+msgid "No side-scan sonar at this place"
+msgstr "В этом месте нет данных гидролокатора бокового обзора"
+
+#. fr: Contact : HydroBridge lit encore la navigation, réessayer dans un instant
+msgid "Contact: HydroBridge is still reading the navigation, try again in a moment"
+msgstr "Контакт: HydroBridge ещё читает навигацию, повторите чуть позже"
+
+#. fr: Contact : HydroBridge trop ancien pour cette demande
+msgid "Contact: HydroBridge too old for this request"
+msgstr "Контакт: слишком старая версия HydroBridge для этого запроса"
+
+#. fr: Contact : HydroBridge non connecté
+msgid "Contact: HydroBridge not connected"
+msgstr "Контакт: нет связи с HydroBridge"
+
+#. fr: Contact : demande refusée (%s)
+#, c-format
+msgid "Contact: request refused (%s)"
+msgstr "Контакт: запрос отклонён (%s)"
+
 #. fr: Échogramme : ping le plus proche
 msgid "Echogram: nearest ping"
 msgstr "Эхограмма: ближайшая посылка"

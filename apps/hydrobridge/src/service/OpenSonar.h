@@ -73,6 +73,7 @@ struct OpenSonarHit {
   int64_t tUs = 0;       // heure du ping (µs UTC)
   double distM = 0;      // distance du point au ping
   bool swath = false;    // point dans la fauchée du ping (sonar latéral), sinon près de la route
+  double acrossM = 0;    // fauchée : distance en travers du cap (bâbord < 0)
 };
 
 class OpenSonar {
@@ -106,6 +107,8 @@ class OpenSonar {
   // (position du ping, celle du curseur) à moins de `maxM` m, et le ping dont la fauchée latérale couvre le point
   // (toute distance, `swath`) ; zéro, un ou deux par connexion (le choix entre eux : EchogramService::cursorAt)
   std::vector<OpenSonarHit> nearestAt(double lat, double lon, double maxM) const;
+  // Tous les passages dont la fauchée latérale couvre (lat, lon) (T19k)
+  std::vector<OpenSonarHit> passesAt(double lat, double lon) const;
   std::string error() const;  // envoi de la mosaïque refusé
   std::string session() const;  // session du service (start)
 

@@ -954,6 +954,15 @@ est connecté à HydroBridge) ; HydroBridge cherche le ping le plus proche dans 
 moins de 24 pixels de la carte), y pose le curseur, et la page de l'échogramme le suit. Sans ping assez proche, un
 bandeau le dit pendant 5 s. Le curseur se retire depuis la page (« Retirer le curseur »).
 
+**Contact depuis la carte** (sonar latéral). Clic droit sur la carte, **Contact ici dans HydroBridge…** : la page de
+HydroBridge ouvre sa fenêtre « Contact ici » sur le passage du sonar latéral le plus proche du point (« Autre passage »
+pour en changer) ; on y mesure et on enregistre, et le contact revient sur la carte. Sans page ouverte, BathyView ouvre
+le navigateur ; ce navigateur doit être appairé à HydroBridge pour enregistrer.
+
+**Chercher des objets** (page de HydroBridge, onglet « Échogramme ») propose des endroits où un écho fort est suivi
+d'une ombre. ⚠️ C'est une aide au repérage : **l'absence de suggestion ne veut pas dire absence de danger**, des objets
+peuvent manquer (petits, sans ombre, vus sur un seul ping).
+
 ## 10. Unités et langue
 
 - Les **unités** suivent OpenCPN : *Options › Affichage › Unités* (mètres ou

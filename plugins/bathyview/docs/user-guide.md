@@ -919,6 +919,15 @@ for the nearest ping in the logs read back for the session (within 24 pixels of 
 it, and the echogram page follows. Without a ping close enough, a banner says so for 5 s. The cursor is removed
 from the page ("Remove the cursor").
 
+**Contact from the chart** (side scan). Right-click on the chart, **Contact here in HydroBridge…**: the HydroBridge page
+opens its contact window on the side-scan pass nearest to the point ("Other pass" to change it); measure and save
+there, and the contact comes back to the chart. When no page is open, BathyView opens the browser; that browser must be
+paired with HydroBridge to save.
+
+**Search for objects** (HydroBridge page, "Echogram" tab) suggests places where a strong echo is followed by a shadow.
+⚠️ It is a spotting aid: **no suggestion does not mean no danger**; objects may be missed (small, without a shadow, seen
+on a single ping).
+
 ## 10. Units and language
 
 - **Units** follow OpenCPN: *Options › Display › Units* (metres or feet;

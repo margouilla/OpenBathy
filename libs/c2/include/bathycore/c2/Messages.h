@@ -287,6 +287,21 @@ struct CursorAt {
   std::string session;      // dossier de la session ; vide : session de l'échogramme par défaut
 };
 
+// ---- contact_at (BathyView → HydroBridge, T19k, A-VALIDER Q72 a) : « Contact ici » demandé depuis la carte ; aucun
+// contact n'est créé : une page de HydroBridge ouvre sa fenêtre. Réponse contact_at_ok, ou error : not_found (aucun
+// sonar latéral ne couvre le point), pending (navigation en lecture : à redemander)
+struct ContactAt {
+  int64_t req = 0;
+  double lat = 0, lon = 0;  // WGS84
+  std::string session;      // dossier de la session ; vide : session de l'échogramme par défaut
+};
+struct ContactAtOk {
+  int64_t req = -1;
+  std::string id;   // demande, à ouvrir par « #contact=<id> » si aucune page appairée n'est ouverte
+  int pages = 0;    // pages appairées prévenues
+  int passes = 0;   // passages du sonar latéral sur le point
+};
+
 // ---- écriture (texte JSON d'un message)
 std::string Encode(const Hello& m);
 std::string Encode(const Status& m);
@@ -300,6 +315,8 @@ std::string Encode(const FetchEnd& m);
 std::string Encode(const Error& m);
 std::string Encode(const Cursor& m);
 std::string Encode(const CursorAt& m);
+std::string Encode(const ContactAt& m);
+std::string Encode(const ContactAtOk& m);
 // Champs d'un curseur dans un objet ouvert (message `cursor`, réponse `sonar_cursor` de la page : une seule écriture)
 void WriteCursorFields(util::JsonWriter& w, const Cursor& m);
 
@@ -324,6 +341,9 @@ bool Decode(const util::Json& j, Error& m, std::string& err);
 bool Decode(const util::Json& j, Cursor& m, std::string& err);
 // cursor_at : lat, lon et radius_m obligatoires et dans leurs limites
 bool Decode(const util::Json& j, CursorAt& m, std::string& err);
+bool Decode(const util::Json& j, ContactAt& m, std::string& err);
+// contact_at_ok : id fait de chiffres, de lettres et de « - » seulement (il entre dans une adresse)
+bool Decode(const util::Json& j, ContactAtOk& m, std::string& err);
 
 // ---- messages binaires joints (§ 4.4) : entête petit-boutien uint32 bin, uint32 taille, puis les octets
 std::string EncodeBinary(uint32_t bin, const std::string& payload);

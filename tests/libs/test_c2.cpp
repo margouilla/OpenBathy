@@ -965,6 +965,29 @@ int TestCursorMessages() {
     CHECK(ParseEnvelope(x, j, type, major, err));
     CHECK(!Decode(j, a2, err));
   }
+  // contact_at et sa réponse (T19k)
+  ContactAt k;
+  k.req = 5;
+  k.lat = 48.3801;
+  k.lon = -4.4923;
+  k.session = "s";
+  ContactAt k2;
+  CHECK(ParseEnvelope(Encode(k), j, type, major, err) && type == "contact_at" && Decode(j, k2, err));
+  CHECK(k2.req == 5 && std::fabs(k2.lat - k.lat) < 1e-12 && std::fabs(k2.lon - k.lon) < 1e-12 && k2.session == "s");
+  for (const char* x : {R"({"type":"contact_at","proto":"2.0","lat":91,"lon":0})", R"({"type":"contact_at","proto":"2.0","lat":1})"})
+    CHECK(ParseEnvelope(x, j, type, major, err) && !Decode(j, k2, err));
+  ContactAtOk ko;
+  ko.req = 5;
+  ko.id = "0a-B";
+  ko.pages = 2;
+  ko.passes = 3;
+  ContactAtOk ko2;
+  CHECK(ParseEnvelope(Encode(ko), j, type, major, err) && type == "contact_at_ok" && Decode(j, ko2, err));
+  CHECK(ko2.id == "0a-B" && ko2.pages == 2 && ko2.passes == 3);
+  for (const char* id : {"", "a b", "a&b", "a/../b"}) {  // il entre dans une adresse
+    ko.id = id;
+    CHECK(ParseEnvelope(Encode(ko), j, type, major, err) && !Decode(j, ko2, err));
+  }
   // erreur avec motif (not_found)
   Error e;
   e.code = "not_found";
@@ -1057,13 +1080,32 @@ int TestCursorClient() {
   CHECK(v.cursorErrorCode == "not_found" && v.cursorErrorReason == "no_ping" && v.cursorAnswers == 2);
   CHECK(v.hasCursor && v.error.empty());  // le curseur précédent reste
 
+  // contact demandé depuis la carte (T19k) : réponse, refus
+  const int64_t r3 = cl.requestContactAt(48.38, -4.49, "s");
+  CHECK(r3 > r2 && cl.view().contactPending && hb.wait(4, msg));
+  ContactAt ka;
+  CHECK(ParseEnvelope(msg, j, type, major, err) && type == "contact_at" && Decode(j, ka, err) && ka.req == r3 && ka.session == "s");
+  ContactAtOk kr;
+  kr.req = r3;
+  kr.id = "id-1";
+  kr.passes = 2;
+  hb.send(Encode(kr));
+  CHECK(WaitFor([&] { return !cl.view().contactPending; }));
+  CHECK(cl.view().contactErrorCode.empty() && cl.view().contactAnswer.id == "id-1" && cl.view().contactAnswer.passes == 2);
+  e.req = cl.requestContactAt(10, 10);
+  CHECK(hb.wait(5, msg));
+  hb.send(Encode(e));
+  CHECK(WaitFor([&] { return !cl.view().contactPending; }));
+  CHECK(cl.view().contactErrorCode == "not_found" && cl.view().error.empty() && cl.view().cursorAnswers == 2);
+
   // déconnexion : curseur oublié, demande en cours close (« lost ») ; reconnexion : hello avec « cursor »
   cl.requestCursorAt(10, 10, 20);
-  CHECK(hb.wait(4, msg));
+  cl.requestContactAt(10, 10);
+  CHECK(hb.wait(7, msg));
   hb.srv.close(hb.client);
   CHECK(WaitFor([&] { return !cl.view().hasCursor && !cl.view().cursorPending; }));
-  CHECK(cl.view().cursorErrorCode == "lost");
-  CHECK(hb.wait(5, msg) && msg.find("\"cursor\"") != std::string::npos);
+  CHECK(cl.view().cursorErrorCode == "lost" && !cl.view().contactPending && cl.view().contactErrorCode == "lost");
+  CHECK(hb.wait(8, msg) && msg.find("\"cursor\"") != std::string::npos);
   cl.stop();
   std::printf("Client et curseur : OK\n");
   return 0;

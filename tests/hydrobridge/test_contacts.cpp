@@ -19,7 +19,8 @@
 // 1. Sur journal (T19e, .sl2, mosaïque) : épave, roche et bloc mesurés sur chaque ping dont l'ombre est entière ;
 //    commandes de la page (contact_measure, contact_save, contact_delete, contact_list), refus (appareil non appairé,
 //    demande invalide, ombre de l'autre bord, voie), vignette, GPX relu, client de libs/c2 (comme BathyView) : ajout,
-//    modification, suppression, reprise ; contacts et suppressions gardés après un redémarrage.
+//    modification, suppression, reprise ; contacts et suppressions gardés après un redémarrage ; recherche d'objets et
+//    contact demandé depuis la carte (T19k) : suggestions, écartées, passages, première page servie, droits.
 // 2. En direct (T19d, écritures envoyées au rythme du levé pendant un enregistrement) : contact sur la roche, rangé dans
 //    la session, reçu par le client avec sa vignette une fois la mosaïque arrivée.
 // --seul journal | direct : une seule partie. Les fichiers sont effacés à la fin (gardés en cas d'échec ou avec --garder).
@@ -680,6 +681,38 @@ int TestLog(const fs::path& base, const std::string& capturePath, const fs::path
     const int64_t t0 = r["t0_us"].integer();
     q0 = R"("session":"session","log":")" + id + R"(","channel":)" + std::to_string(channel);
 
+    // recherche d'objets (T19k) : roche et épave proposées, traits de l'ombre près de la vérité ; roche écartée : plus
+    // proposée, quel que soit le réglage
+    const std::string f0 = R"("session":"session","log":")" + id + R"(","mode":")";
+    r = P.call("targets_find", f0 + "careful\"");
+    CHECK(r["type"].str() == "targets_find" && r["simulated"].boolean() && r["next"].integer() == 375 && r["total"].integer() == 375);
+    CHECK(r["targets"].size() == 2);
+    for (const Json& t : r["targets"].items()) {
+      const double sim = firstPing + static_cast<double>(t["t_log_us"].integer() - t0) / 1e6;
+      bool seen = false;
+      for (size_t i = 0; i < side.rows.size(); ++i)
+        seen = seen || (std::fabs(side.num(i, "t_sim") - sim) < 0.1 && (side.str(i, "side") == "port") == (t["slant_m"].num() < 0) &&
+                        std::fabs(std::fabs(t["shadow_end_m"].num()) - side.num(i, "shadow_end_m")) < 0.5);
+      std::printf("Suggestion : %.1f m, au sol %.1f m, ombre %.1f à %.1f m, %d pings\n", t["slant_m"].num(), t["ground_m"].num(),
+                  t["shadow_start_m"].num(), t["shadow_end_m"].num(), static_cast<int>(t["pings"].integer()));
+      CHECK(seen && t["ground_m"].num() > 5 && t["ground_m"].num() < std::fabs(t["slant_m"].num()));
+    }
+    const Json rock = r["targets"][size_t(0)];
+    CHECK(rock["slant_m"].num() > 0);
+    const std::string dismiss = R"("session":"session","log":")" + id + "\",\"t0_us\":" + std::to_string(rock["t0_us"].integer()) +
+                                ",\"t1_us\":" + std::to_string(rock["t1_us"].integer()) + ",\"slant_m\":" + Num(rock["slant_m"].num());
+    CHECK(P.call("target_dismiss", dismiss)["type"].str() == "target_dismiss");
+    for (const char* mode : {"careful\"", "sensitive\""}) {
+      r = P.call("targets_find", f0 + mode);
+      CHECK(r["targets"].size() == 1 && r["targets"][size_t(0)]["slant_m"].num() < 0);
+    }
+    const std::string past = f0 + "careful\",\"from\":375", badMode = f0 + "x\"";
+    CHECK(P.call("targets_find", past)["targets"].size() == 0);
+    CHECK(P.call("targets_find", badMode)["code"].str() == "invalid");
+    CHECK(P.call("targets_find", R"("session":"session","log":"live:x","mode":"careful")")["code"].str() == "invalid");
+    CHECK(P.call("target_dismiss", R"("session":"../x","log":"a","t0_us":1,"t1_us":1,"slant_m":1)")["code"].str() == "invalid");
+    CHECK(P.call("contact_list", R"("session":"session")")["contacts"].size() == 0);  // une suggestion n'est pas un contact
+
     // chaque ping dont l'ombre est entière : ombre de la fin de l'écho à shadow_end_m
     std::map<std::string, std::vector<double>> dist, center, height, alt, shadow;
     std::map<std::string, std::string> best;  // demande du ping médian
@@ -834,6 +867,50 @@ int TestLog(const fs::path& base, const std::string& capturePath, const fs::path
     CHECK(body.find("contour : 48.") != std::string::npos);
     CHECK(HttpGet(port, "GET", "/contacts.gpx?session=../session", body) == 404);
 
+    // suggestion devenue un contact : plus proposée
+    CHECK(P.call("targets_find", f0 + "careful\"")["targets"].size() == 0);
+
+    // contact demandé depuis la carte (T19k, A-VALIDER Q72 a à c) : deux pages appairées prévenues, la première qui ouvre
+    // l'emporte ; le point rendu par la mesure est celui de la carte ; aucun contact n'est créé
+    {
+      RawClient P2;
+      CHECK(P2.connect(port) && P2.hello({"state"}));
+      CHECK(P.call("contact_ready")["type"].str() == "contact_ready" && P2.call("contact_ready")["type"].str() == "contact_ready");
+      const auto ask = [&](double lat, double lon) {
+        const int64_t rq = B.cl.requestContactAt(lat, lon, "session");
+        return rq > 0 && WaitFor([&] { return !B.cl.view().contactPending; });
+      };
+      for (const char* t : {"epave_A", "roche_B", "bloc_C"}) {
+        const size_t from = P.count(), from2 = P2.count();
+        const double la = targets[t].lat, lo = targets[t].lon;
+        CHECK(ask(la, lo));
+        const c2::ClientView v = B.cl.view();
+        CHECK(v.contactErrorCode.empty() && v.contactAnswer.pages == 2 && v.contactAnswer.passes >= 1);
+        CHECK(WaitFor([&] { return P.find("contact_request", from, v.contactAnswer.id) >= 0 && P2.find("contact_request", from2, v.contactAnswer.id) >= 0; }));
+        const std::string idq = "\"id\":\"" + v.contactAnswer.id + "\"";
+        r = P2.call("contact_request_take", idq);
+        CHECK(r["type"].str() == "contact_request_take" && r["session"].str() == "session");
+        CHECK(static_cast<int>(r["passes"].size()) == v.contactAnswer.passes);
+        CHECK(WaitFor([&] { return P.find("contact_request_end", from, v.contactAnswer.id) >= 0; }));
+        CHECK(P.call("contact_request_take", idq)["code"].str() == "not_found");
+        double last = 0;
+        for (const Json& x : r["passes"].items()) {
+          const Json m = P2.call("contact_measure", R"("session":"session","log":")" + x["log"].str() + "\",\"channel\":" +
+                                 std::to_string(x["channel"].integer()) + ",\"t_us\":" + std::to_string(x["t_log_us"].integer()) + ",\"y_m\":" + Num(x["y_m"].num()));
+          CHECK(m["type"].str() == "contact_measure");
+          const double off = DistanceM(la, lo, m["lat"].num(), m["lon"].num());
+          std::printf("Depuis la carte, %s : passage à %.1f m, %.1f m oblique ; point mesuré à %.2f m du point demandé\n", t,
+                      x["distance_m"].num(), x["slant_m"].num(), off);
+          CHECK(off < 1.0 && x["distance_m"].num() >= last);
+          last = x["distance_m"].num();
+        }
+      }
+      CHECK(ask(48.0, -4.0) && B.cl.view().contactErrorCode == "not_found");
+      P2.ws.close();
+      CHECK(WaitFor([&] { return ask(targets["epave_A"].lat, targets["epave_A"].lon) && B.cl.view().contactAnswer.pages == 1; }));
+      CHECK(P.call("contact_list", R"("session":"session")")["contacts"].size() == 3);
+    }
+
     // suppression
     const std::string delBlock = "\"session\":\"session\",\"id\":\"" + blockId + "\"";
     CHECK(P.call("contact_delete", delBlock)["type"].str() == "contact_delete");
@@ -851,6 +928,14 @@ int TestLog(const fs::path& base, const std::string& capturePath, const fs::path
     CHECK(P.call("contact_save", q0 + R"(,"t_us":1,"y_m":20,"kind":"rock")")["code"].str() == "refused");
     const std::string delWreck = "\"session\":\"session\",\"id\":\"" + wreckId + "\"";
     CHECK(P.call("contact_delete", delWreck)["code"].str() == "refused");
+    // recherche libre (roche écartée et épave gardée retenues) ; écarter, se dire prête et ouvrir : appareils appairés
+    const std::string find = "\"mode\":\"careful\"," + q0;
+    CHECK(P.call("targets_find", find)["targets"].size() == 0);
+    CHECK(P.call("target_dismiss", q0 + R"(,"t0_us":1,"t1_us":1,"slant_m":1)")["code"].str() == "refused");
+    CHECK(P.call("contact_ready")["code"].str() == "refused");
+    CHECK(P.call("contact_request_take", R"("id":"x")")["code"].str() == "refused");
+    const Json at = P.call("contact_at", "\"lat\":" + std::to_string(targets["epave_A"].lat) + ",\"lon\":" + std::to_string(targets["epave_A"].lon));
+    CHECK(at["type"].str() == "contact_at_ok" && at["pages"].integer() == 0 && !at["id"].str().empty());
     std::string body;
     CHECK(HttpGet(a.port(), "GET", "/contacts.gpx?session=session", body) == 200);
     std::vector<GpxPoint> g;

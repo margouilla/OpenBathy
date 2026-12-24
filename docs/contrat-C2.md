@@ -1,13 +1,18 @@
-# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.25)
+# Contrat C2 — sondes et échanges HydroBridge → BathyView (v0.26)
 
-Statut : **v0.25 du 2026-12-22** (contour des contacts, T19e suite, A-VALIDER Q70 b).
+Statut : **v0.26 du 2026-12-24** (contact demandé depuis la carte, T19k, A-VALIDER Q72 a à c).
 Protocole **2.0** (types ajoutés, compatibles) ; les commandes
 de la page web (types ajoutés, `proto` 2.1) sont décrites à part : [`hydrobridge/interface-commande.md`](hydrobridge/interface-commande.md).
 Implémenté :
 `hello`, `status` (avec `products`), `soundings`, `journal`, `session_end`, `tiles` et ses binaires joints,
-`fetch` (sondes, tuiles, contacts), `fetch_end`, `error`, `cursor`, `cursor_at`, `contacts` — messages dans `libs/c2` (une seule implémentation pour les deux
+`fetch` (sondes, tuiles, contacts), `fetch_end`, `error`, `cursor`, `cursor_at`, `contacts`, `contact_at`, `contact_at_ok` — messages dans `libs/c2` (une seule implémentation pour les deux
 produits), découpage en tuiles dans `libs/geo`, transport WebSocket dans `libs/net` (CivetWeb 1.16), service dans
 `apps/hydrobridge/src/service/`, client du direct dans BathyView.
+
+Changements de la v0.26 depuis la v0.25 (T19k, A-VALIDER Q72 a 1, b 1, c 1 ; ajout compatible, protocole 2.0 inchangé) :
+- **`contact_at`** (BathyView → HydroBridge) et **`contact_at_ok`** (§ 4.3) : « Contact ici dans HydroBridge… » du menu
+  de la carte. BathyView reste **en lecture seule** : rien n'est créé ni changé ; HydroBridge prévient les pages
+  appairées, où l'on mesure et enregistre comme d'habitude. Un HydroBridge antérieur répond `refused` ou `invalid`.
 
 Changements de la v0.25 depuis la v0.24 (T19e suite, A-VALIDER Q70 b ; ajout compatible, protocole 2.0 inchangé) :
 - **`outline`** facultatif dans un contact de `contacts` : contour de l'objet au sol, `[[lat, lon], …]` de 3 à 64
@@ -660,7 +665,7 @@ de la page (`live.path_offsets`) et par `rejeu`.
 ### 4.1 Enveloppe et versions
 - Chaque message texte : `{"type":"<nom>","proto":"2.0", …}`. Noms en minuscules (`hello`, `status`,
   `soundings`, `journal`, `session_end`, `tiles`, `contacts`, `fetch`, `fetch_end`, `error`, `cursor`,
-  `cursor_at`).
+  `cursor_at`, `contact_at`, `contact_at_ok`).
 - `proto` `majeure.mineure` : un lecteur ignore les champs et les types inconnus de même majeure ; une majeure
   inconnue ferme la connexion avec `error` (`"code":"proto"`). La v0.4 (`proto` 1.x, messages de plugin) n'a
   jamais été implémentée : aucune compatibilité à garder.
@@ -685,6 +690,7 @@ de la page (`live.path_offsets`) et par `rejeu`.
 - **Sens unique pour la donnée** : BathyView n'envoie à HydroBridge que `hello`, `fetch` et (v0.20) `cursor_at` ;
   aucune commande de configuration ni d'acquisition (règle de la v0.4 conservée ; D8). `cursor_at` ne fait que lire
   (journaux relus, navigation) ; il déplace le curseur partagé, comme un clic dans l'échogramme d'une page.
+  `contact_at` (v0.26) : demande faite aux pages appairées, sans effet sur les données.
 - **Accès** (A-VALIDER Q5, validé par l'auteur) : le service écoute sur le **réseau du bord** ; la **lecture**
   (`hello`, `fetch` et les messages de ce contrat) est **libre**, sans saisie, pour tout appareil du réseau local ;
   les **commandes** de la page web (réglages, début / fin d'enregistrement, édition) demandent un **code
@@ -894,6 +900,19 @@ plus `origin`, `file`, `simulated` et, en réponse à `cursor_at`, `distance_m` 
   retrouvé, ni sonar en direct) ou `no_ping` (aucun ping à moins de `radius_m`), `failed` (journal illisible ou changé depuis la
   recette). Un HydroBridge antérieur à la v0.20 répond `refused`.
 - Accès : lecture libre (§ 4.2, A-VALIDER Q53 e), comme `fetch` et l'échogramme de la page (Q52 f).
+
+**`contact_at`** (BathyView → HydroBridge, v0.26) : ouvrir la fenêtre « Contact ici » d'une page sur un point de la carte.
+```json
+{"type":"contact_at","proto":"2.0","req":8,"lat":48.3796,"lon":-4.4906,"session":"2026-11-26_1000"}   // session facultative
+{"type":"contact_at_ok","proto":"2.0","req":8,"id":"5e0c…uuid","pages":1,"passes":2}
+```
+- `passes` : passages dont la fauchée latérale couvre le point (règle de `cursor_at` ; pings couvrants séparés de plus
+  de 20 pings : autre passage), journaux relus de la session et sonars en direct, 9 au plus, le plus proche d'abord.
+- `pages` : pages appairées prévenues. 0 : BathyView ouvre `http://<hôte>:<port>/#contact=<id>` dans le navigateur ; la
+  demande est gardée 5 minutes, le temps d'appairer. Une nouvelle demande remplace la précédente.
+- `error` avec `req` : `not_found` (aucun sonar latéral à cet endroit), `pending` (navigation de la session en lecture :
+  BathyView redemande chaque seconde, 15 fois au plus), `invalid`, `failed`. Demande refusée si elle vient de la page
+  d'un autre site.
 
 **`error`** : `{"type":"error","proto":"2.0","code":"proto|session|refused|invalid|busy|not_found|failed","message":"…","req":12}`
 (message en français ; la traduction est faite par le client ; codes : voir les changements de la v0.6 ; `reason`

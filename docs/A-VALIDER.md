@@ -3744,3 +3744,5 @@ danger.
 Matériel : aucun. HydroSim : rien de nécessaire pour T19k ; HS-4 se fait en parallèle, avant T19i.
 
 - **Recommandation d'ensemble** : a 1, b 1, c 1, d 1, e 1, f 1, g 1, h 1, i 1.
+
+**Réponse de l'auteur (2026-12-24) à Q72** : oui aux recommandations — a 1, b 1, c 1, d 1, e 1, f 1, g 1, h 1, i 1.

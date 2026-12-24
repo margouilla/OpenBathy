@@ -16,6 +16,7 @@
   const LANG_KEY = 'hydrobridge.lang';    // langue de la page, retenue par appareil (A-VALIDER Q45 b)
   const LANGS = [['fr', 'Français'], ['en', 'English'], ['ru', 'Русский']];
   const CLIENT_KEY = 'hydrobridge.client';
+  const SEARCH_KEY = 'hydrobridge.search';  // réglage de la recherche d'objets (T19k), retenu par appareil
   const RETRY_MS = 2000;
 
   // ------------------------------------------------------------------ traduction
@@ -180,6 +181,8 @@
       else if (m.type === 'config') onConfig(m);
       else if (m.type === 'cursor') echoShared(m);
       else if (m.type === 'contacts_changed') contactsLoad();
+      else if (m.type === 'contact_request') mapRequest(m);
+      else if (m.type === 'contact_request_end') { if (mapReq === m.id) mapEnd(); }
     };
     ws.onclose = () => {
       connected = false;
@@ -197,6 +200,7 @@
       if (tab === 'exports') csbLoad();
       if (who.authorized) call('devices').then((d) => { if (d.type === 'devices') { devices = d.devices; renderDevices(); } });
       renderAll();
+      if (who.authorized) call('contact_ready').then(() => { if (mapAsked) { const id = mapAsked; mapAsked = ''; mapTake(id); } });
     });
   }
 
@@ -252,6 +256,11 @@
   for (const b of document.querySelectorAll('.tab')) b.addEventListener('click', () => showTab(b.dataset.tab));
   $('roPair').addEventListener('click', () => showTab('devices'));
   function showTab(t) {
+    const asked = EV.contactHash('#' + t);  // adresse ouverte par BathyView (T19k)
+    if (asked) {
+      t = 'echogram';
+      if (connected && who.authorized) mapTake(asked); else mapAsked = asked;  // après l'appairage si besoin
+    }
     if (!['status', 'echogram', 'exports', 'settings', 'devices'].includes(t)) t = 'status';
     tab = t;
     if (location.hash !== '#' + t) history.replaceState(null, '', '#' + t);
@@ -1183,7 +1192,9 @@
                  checked: [], view: null, pal: load(ECHO_PAL_KEY) === 'gray' ? 'gray' : 'amber', lines: true,
                  cursor: null, bands: [], timer: null, built: false, opened: false, mapCursor: null, follow: null,
                  liveTimer: null, liveBusy: false, layout: EV.parseLayout(load(ECHO_LAYOUT_KEY)), saveTimer: null,
-                 alignEls: new Map(), timeBar: null, contacts: [], showContacts: true, selected: '', dlg: null };
+                 alignEls: new Map(), timeBar: null, contacts: [], showContacts: true, selected: '', dlg: null,
+                 targets: [], searched: false, search: null, searchMsg: '',
+                 searchMode: load(SEARCH_KEY) === 'sensitive' ? 'sensitive' : 'careful' };
 
   function echoSave(now) {
     clearTimeout(echo.saveTimer);
@@ -1310,6 +1321,7 @@
     echo.built = false;
     echoRender();
     if (echo.follow && echo.infos.has(echo.follow.log)) { const f = echo.follow; echo.follow = null; echoApply(f); }
+    else if (echo.follow && echo.follow.pass) { const e = echo.errs.get(echo.follow.log); echo.follow = null; if (e) alert(e); }
   }
   function echoToggle(id, on) {
     const ids = echo.checked.filter((x) => x !== id);
@@ -1380,6 +1392,7 @@
     const t = EV.toAxis(info, m.t_log_us);
     const span = echo.view ? echo.view.t1 - echo.view.t0 : EV.LIVE_SPAN;
     echo.view = { t0: t - span / 2, t1: t + span / 2 };
+    if (m.pass) { echoDraw(false); passOpen(m.pass); return; }  // contact demandé depuis la carte
     if (m.contact) { echo.selected = m.contact; echoDraw(false); return; }  // « Voir » de la liste des contacts
     echo.cursor = { t, log: m.log, chan: m.chan, info: m };
     echoDraw(false);
@@ -1556,10 +1569,12 @@
         el('button', { type: 'button', title: T('Écran suivant (flèche droite)'), onclick: () => echoShift(1) }, '▶')));
       parts.push(el('div', { id: 'echoCursor', class: 'cursor' }));
     }
+    parts.push(el('div', { id: 'targetBox', class: 'contacts' }));
     parts.push(el('div', { id: 'contactBox', class: 'contacts' }));
     card.replaceChildren(...parts);
     echo.built = true;
     contactsRender();
+    targetsRender();
     if (list.length) { echoCursorText(); echoDraw(false); }  // largeur des bandes lue tout de suite
   }
 
@@ -1965,7 +1980,9 @@
     call('contact_list', { session }).then((r) => {
       if (r.type !== 'contact_list' || session !== echo.session) return;
       echo.contacts = r.contacts;
+      echo.targets = EV.targetsLeft(echo.targets, r.contacts);
       contactsRender();
+      targetsRender();
       for (const b of echo.bands) if (echo.view) echoPaint(b);
     });
   }
@@ -2005,7 +2022,11 @@
   // journal du contact coché, vue centrée sur lui
   function contactSee(c) {
     if (!contactEntry(c)) return;
-    const m = { contact: c.id, log: c.log, session: echo.session, t_log_us: c.t_log_us, chan: c.chan };
+    echoGo({ contact: c.id || c.key, log: c.log, session: echo.session, t_log_us: c.t_log_us, chan: c.chan }, c);
+    contactsRender();
+    targetsRender();
+  }
+  function echoGo(m, c) {
     const info = echo.infos.get(c.log);
     const key = EV.bandKey(echo.session, c.log, c.channel);
     if (echo.layout.hidden.includes(key)) {  // voie cachée : remontrée
@@ -2023,7 +2044,6 @@
       for (const x of [...echo.infos.keys()]) if (!echo.checked.includes(x)) echo.infos.delete(x);
       echoLoad(echo.checked, false);
     }
-    contactsRender();
   }
   function contactDelete(c) {
     if (!confirm(F(T("Supprimer le contact « {0} » ? Il sera aussi retiré de BathyView, sauf s'il y a été validé ou rejeté."), c.label))) return;
@@ -2041,9 +2061,29 @@
     }
     return out;
   }
+  function targetsPaint(b, ctx, W, H, dpr, ink) {  // suggestions : cercles en pointillé, sans nom
+    if (!echo.view || !EV.isSide(b.ch.chan)) return;
+    const v = echo.view, d = echoDepth(b);
+    for (const t of echo.targets) {
+      if (t.log !== b.id || t.channel !== b.ch.channel || t.session !== echo.session) continue;
+      const x = (EV.toAxis(b.info, t.t_log_us) - v.t0) / (v.t1 - v.t0) * W;
+      const y = (EV.slantToY(b.ch, t.slant_m) - d.top) / (d.bottom - d.top) * H;
+      if (!(x >= 0 && x <= W && y >= 0 && y <= H)) continue;
+      for (const [w, c] of [[4, '#000'], [2, ink]]) {
+        ctx.setLineDash([4 * dpr, 3 * dpr]);
+        ctx.lineWidth = w * dpr;
+        ctx.strokeStyle = c;
+        ctx.beginPath();
+        ctx.arc(x, y, (t.key === echo.selected ? 13 : 10) * dpr, 0, 2 * Math.PI);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+    }
+  }
   function contactsPaint(b, ctx, W, H, dpr, ink) {
     const night = document.documentElement.dataset.theme === 'night';
     ctx.globalAlpha = 1;
+    targetsPaint(b, ctx, W, H, dpr, night ? ink : '#ffd54f');
     ctx.textBaseline = 'middle';
     for (const m of contactMarks(b, W, H)) {
       const r = (m.c.id === echo.selected ? 9 : 6) * dpr;
@@ -2065,6 +2105,120 @@
       ctx.fillText(m.c.label, tx, m.y);
     }
     ctx.fillStyle = ink;
+  }
+
+  // ---------------------------------------------------------------- recherche d'objets (T19k, A-VALIDER Q72 d à h)
+  // Sur demande, sur les journaux relus cochés, tronçon par tronçon ; suggestions gardées par cette page seulement.
+  function targetLogs() {
+    return echo.checked.filter((id) => {
+      const i = echo.infos.get(id);
+      return i && !i.live && !id.startsWith(ECHO_LIVE_IDS) && i.channels.some((c) => EV.isSide(c.chan));
+    });
+  }
+  async function targetsSearch() {
+    const run = { session: echo.session }, logs = targetLogs(), found = [];
+    if (!logs.length || echo.search) return;
+    echo.search = run;
+    echo.searchMsg = '';
+    let failed = '';
+    const text = (v) => { const p = $('targetState'); if (p) p.textContent = F(T('Recherche en cours : {0} %'), numFmt(v)); };
+    targetsRender();
+    text(0);
+    for (let k = 0; k < logs.length && !failed; ++k) {
+      for (let from = 0, more = true; more;) {
+        const r = await call('targets_find', { session: run.session, log: logs[k], mode: echo.searchMode, from });
+        if (echo.search !== run || echo.session !== run.session) { if (echo.search === run) echo.search = null; targetsRender(); return; }
+        if (r.type !== 'targets_find') { failed = r.message || T('recherche interrompue'); break; }
+        for (const t of r.targets) found.push(Object.assign(t, { session: run.session, simulated: r.simulated, key: t.log + '/' + t.channel + '/' + t.t_log_us + '/' + t.slant_m }));
+        more = r.next < r.total && r.next > from;
+        from = r.next;
+        text((k + (r.total ? r.next / r.total : 1)) / logs.length * 100);
+      }
+    }
+    echo.search = null;
+    echo.searchMsg = failed;
+    if (!failed) {
+      echo.searched = true;
+      echo.targets = EV.targetsLeft(EV.mergeTargets(found), echo.contacts);
+    }
+    targetsRender();
+    echoDraw(false);
+  }
+  function targetsRender() {
+    const box = $('targetBox');
+    if (!box) return;
+    const logs = targetLogs(), list = echo.targets.filter((t) => t.session === echo.session && echo.checked.includes(t.log));
+    if (!logs.length && !list.length) { box.replaceChildren(); return; }
+    const mode = el('select', { title: T('Réglage de la recherche'), disabled: !!echo.search, onchange: () => {
+      echo.searchMode = mode.value;
+      store(SEARCH_KEY, mode.value);
+    } }, el('option', { value: 'careful' }, T('Prudente')), el('option', { value: 'sensitive' }, T('Sensible')));
+    mode.value = echo.searchMode;
+    const parts = [el('h3', null, T('Suggestions')),
+      el('div', { class: 'bar' }, el('button', { type: 'button', disabled: !!echo.search, onclick: targetsSearch }, T('Chercher des objets')), mode,
+        el('span', null, T('Aide au repérage : des objets peuvent manquer.'))),
+      el('p', { id: 'targetState', class: echo.searchMsg ? 'errors' : 'muted' }, echo.searchMsg)];
+    if (list.length) {
+      const may = canCommand();
+      parts.push(el('table', null, el('tr', null, [T('Heure'), T('Bord et distance'), T('Journal'), ''].map((h) => el('th', null, h))),
+        list.map((t) => {
+          const i = echo.infos.get(t.log), e = echoEntry(t.log);
+          return el('tr', t.key === echo.selected ? { class: 'sel' } : null,
+            el('td', null, i ? echoTimeText(EV.toAxis(i, t.t_log_us)) : '—'),
+            el('td', null, (t.slant_m < 0 ? T('bâbord') : T('tribord')) + ' · ' + numFmt(t.ground_m, 1) + ' m'),
+            el('td', null, (e ? e.file : t.log) + (t.simulated ? ' · ' + T('SIMULATION') : '')),
+            el('td', null, el('button', { type: 'button', onclick: () => contactSee(t) }, T('Voir')), ' ',
+              el('button', { type: 'button', disabled: !may || !i, onclick: () => targetKeep(t) }, T('Garder…')), ' ',
+              el('button', { type: 'button', disabled: !may, onclick: () => targetDrop(t) }, T('Écarter'))));
+        })));
+    } else if (echo.searched && !echo.search && !echo.searchMsg) {
+      parts.push(el('p', { class: 'muted' }, T('Aucune suggestion.')));
+    }
+    box.replaceChildren(...parts);
+  }
+  function targetKeep(t) {
+    const info = echo.infos.get(t.log), ch = info && info.channels.find((c) => c.channel === t.channel);
+    if (!ch) return;
+    contactSee(t);
+    contactDialog({ band: { id: t.log, info, ch }, t: t.t_log_us, y: EV.slantToY(ch, t.slant_m),
+                    shadow: { start: EV.slantToY(ch, t.shadow_start_m), end: EV.slantToY(ch, t.shadow_end_m) } }, null);
+  }
+  function targetDrop(t) {
+    call('target_dismiss', { session: t.session, log: t.log, t0_us: t.t0_us, t1_us: t.t1_us, slant_m: t.slant_m }).then((r) => {
+      if (r.type !== 'target_dismiss') { showCmdError(r); return; }
+      echo.targets = echo.targets.filter((x) => x !== t);
+      targetsRender();
+      echoDraw(false);
+    });
+  }
+
+  // ---------------------------------------------------------------- contact demandé depuis la carte (T19k, Q72 a à c)
+  // Une seule page appairée : sa fenêtre s'ouvre ; plusieurs : bandeau « Ouvrir / Ignorer », la première l'emporte.
+  let mapReq = '';    // demande montrée dans le bandeau
+  let mapAsked = '';  // demande de l'adresse, à ouvrir une fois la page connectée et appairée
+  function mapEnd() { mapReq = ''; $('mapBanner').hidden = true; }
+  function mapRequest(m) {
+    if (m.pages === 1 && !document.querySelector('dialog[open]')) { mapEnd(); mapTake(m.id); return; }
+    mapReq = m.id;
+    $('mapBanner').hidden = false;
+  }
+  $('mapOpen').addEventListener('click', () => { const id = mapReq; mapEnd(); mapTake(id); });
+  $('mapIgnore').addEventListener('click', mapEnd);
+  function mapTake(id) {
+    call('contact_request_take', { id }).then((r) => {
+      if (r.type !== 'contact_request_take') { showCmdError(r); return; }
+      passShow({ session: r.session, list: r.passes, k: 0, keep: null });
+    });
+  }
+  // Passage `x.k` montré dans l'échogramme, puis sa fenêtre « Contact ici » (passOpen)
+  function passShow(x) {
+    const p = x.list[x.k];
+    echo.mapCursor = { origin: 'map', session: x.session, log: p.log, t_log_us: p.t_log_us, chan: p.chan, pass: x };
+    if (tab !== 'echogram') showTab('echogram'); else echoShared(echo.mapCursor);
+  }
+  function passOpen(x) {
+    const p = x.list[x.k], info = echo.infos.get(p.log), ch = info && info.channels.find((c) => c.channel === p.channel);
+    if (ch) contactDialog({ band: { id: p.log, info, ch }, t: p.t_log_us, y: p.y_m, passes: x }, null);
   }
 
   let menuEl = null;
@@ -2107,7 +2261,7 @@
     }
     const session = echo.session;
     const p = { t: old ? old.t_log_us : at.t, y: old ? (band ? EV.slantToY(band.ch, old.slant_m) : 0) : at.y };
-    let m = { start: null, end: null }, data = null, busy = false, again = false, gone = false;
+    let m = at && at.shadow ? at.shadow : { start: null, end: null }, data = null, busy = false, again = false, gone = false;
     let img = null, imgView = null, lp = null, lp0 = null, fetchTimer = null, want = '';
     // mode des clics dans la loupe (Q70 b) : « shadow » (traits de l'ombre) ou « outline » (contour de l'objet)
     let mode = 'shadow', verts = [], closed = false, outlineTouched = false, autoSize = null;
@@ -2121,10 +2275,11 @@
     const facts = el('div'), shadow = el('p', { class: 'shadow' }), outl = el('p', { class: 'shadow' });
     const msg = el('p', { class: 'errors' }), help = el('p', { class: 'muted help' });
     const kind = el('select', null, ['wreck', 'rock', 'structure', 'other'].map((k) => el('option', { value: k }, kindName(k))));
-    kind.value = old ? old.kind : 'other';
-    const name = el('input', { maxlength: '80', value: old ? old.label : '', placeholder: T('Contact 1, Contact 2…') });
+    const kept = at && at.passes ? at.passes.keep : null;  // champs déjà saisis sur un autre passage
+    kind.value = old ? old.kind : kept ? kept.kind : 'other';
+    const name = el('input', { maxlength: '80', value: old ? old.label : kept ? kept.name : '', placeholder: T('Contact 1, Contact 2…') });
     const note = el('textarea', { rows: '2', maxlength: '1000' });
-    note.value = old ? old.note : '';
+    note.value = old ? old.note : kept ? kept.note : '';
     const len = el('input', { class: 'n', inputmode: 'decimal', value: old && old.length_m !== null ? fieldFmt(old.length_m) : '' });
     const wid = el('input', { class: 'n', inputmode: 'decimal', value: old && old.width_m !== null ? fieldFmt(old.width_m) : '' });
     if (old && old.outline_length_m !== undefined && old.length_m !== null && old.width_m !== null &&
@@ -2140,8 +2295,14 @@
     const modeOutline = el('button', { type: 'button', onclick: () => setMode('outline') }, T('Contour'));
     const zoomBtn = (text, title, k) => el('button', { type: 'button', title, onclick: () => setView(EV.loupeZoom(lp, k, 0.5, 0.5, band.ch, p.t, false)) }, text);
     const ok = el('button', { type: 'button', class: 'primary', disabled: true, onclick: save1 }, T('Enregistrer'));
+    let next = null;
+    const ps = at && at.passes, nPass = ps ? ps.list.length : 0;
+    const other = nPass > 1 ? el('button', { type: 'button', onclick: () => {
+      next = { session: ps.session, list: ps.list, k: (ps.k + 1) % nPass, keep: { kind: kind.value, name: name.value, note: note.value } };
+      dlg.close();
+    } }, F(T('Autre passage ({0} sur {1})'), (ps.k + 1) % nPass + 1, nPass)) : null;
     const dlg = el('dialog', { class: 'contact' },
-      el('h2', null, old ? T('Modifier le contact') : T('Contact ici')), facts,
+      el('h2', null, old ? T('Modifier le contact') : T('Contact ici')), other ? el('div', { class: 'bar' }, other) : null, facts,
       band ? [el('div', { class: 'bar tools' }, el('span', { class: 'seg' }, modeShadow, modeOutline), el('span', { class: 'grow' }),
                 zoomBtn('−', T('Zoom arrière'), 2), zoomBtn('+', T('Zoom avant'), 0.5),
                 el('button', { type: 'button', onclick: () => setView(lp0) }, T('Vue de départ'))),
@@ -2152,7 +2313,7 @@
       el('div', { class: 'fields' }, lbl(T('Type'), kind), lbl(T('Nom'), name), lbl(T('Longueur (m)'), len), lbl(T('Largeur (m)'), wid)),
       el('label', { class: 'note' }, T('Note'), note), msg,
       el('div', { class: 'actions' }, el('button', { type: 'button', onclick: () => dlg.close() }, T('Annuler')), ok));
-    dlg.addEventListener('close', () => { gone = true; echo.dlg = null; clearTimeout(fetchTimer); if (img) img.close(); dlg.remove(); });
+    dlg.addEventListener('close', () => { gone = true; echo.dlg = null; clearTimeout(fetchTimer); if (img) img.close(); dlg.remove(); if (next) passShow(next); });
     echo.dlg = dlg;  // en direct, la vue n'avance plus tant que la fenêtre est ouverte
     document.body.append(dlg);
     dlg.showModal();
@@ -2165,6 +2326,7 @@
       help.textContent = x === 'shadow'
         ? T("Ombre : cliquer au début puis à la fin de l'ombre ; glisser un trait pour le déplacer.")
         : T("Contour : cliquer autour de l'écho de l'objet, puis sur le premier sommet (ou double-clic) pour fermer ; glisser un sommet pour le déplacer.");
+      if (at && at.shadow && x === 'shadow') help.prepend(T("Traits placés par la recherche : à vérifier."), ' ');
       help.append(' ', T('Molette : zoom (Maj : profondeur seule) ; glisser ailleurs : déplacer la vue.'));
       paint();
     }

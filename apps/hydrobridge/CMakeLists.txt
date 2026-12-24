@@ -102,6 +102,7 @@ add_library(hb_service STATIC
   src/service/Echogram.cpp
   src/service/Contacts.h
   src/service/Contacts.cpp
+  src/service/Suggestions.cpp
   src/service/SonarLive.h
   src/service/SonarLive.cpp
   src/service/Journal.h

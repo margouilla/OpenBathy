@@ -446,6 +446,23 @@ std::string Encode(const CursorAt& m) {
   return w.str();
 }
 
+std::string Encode(const ContactAt& m) {
+  JsonWriter w;
+  Head(w, "contact_at");
+  w.key("req").value(m.req).key("lat").value(Round(m.lat, 1e9)).key("lon").value(Round(m.lon, 1e9));
+  if (!m.session.empty()) w.key("session").value(m.session);
+  w.endObject();
+  return w.str();
+}
+
+std::string Encode(const ContactAtOk& m) {
+  JsonWriter w;
+  Head(w, "contact_at_ok");
+  w.key("req").value(m.req).key("id").value(m.id).key("pages").value(m.pages).key("passes").value(m.passes);
+  w.endObject();
+  return w.str();
+}
+
 // ============================================================ lecture
 
 bool ParseEnvelope(const std::string& text, Json& root, std::string& type, bool& majorOk, std::string& err) {
@@ -943,6 +960,33 @@ bool Decode(const Json& j, CursorAt& m, std::string& err) {
   m.radiusM = r.num();
   m.session = j["session"].str();
   return true;
+}
+
+bool Decode(const Json& j, ContactAt& m, std::string& err) {
+  m = ContactAt();
+  m.req = Int64(j["req"], 0);
+  const Json &la = j["lat"], &lo = j["lon"];
+  if (la.type() != Json::Number || lo.type() != Json::Number || !std::isfinite(la.num()) || !std::isfinite(lo.num()) ||
+      std::fabs(la.num()) > 90 || std::fabs(lo.num()) > 180) {
+    err = "contact_at : position invalide";
+    return false;
+  }
+  m.lat = la.num();
+  m.lon = lo.num();
+  m.session = j["session"].str();
+  return true;
+}
+
+bool Decode(const Json& j, ContactAtOk& m, std::string& err) {
+  m = ContactAtOk();
+  m.req = Int64(j["req"], -1);
+  m.id = j["id"].str();
+  m.pages = IntOr(j["pages"], -1);
+  m.passes = IntOr(j["passes"], 0);
+  bool ok = !m.id.empty() && m.id.size() <= 64 && m.pages >= 0;
+  for (const char c : m.id) ok = ok && ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '-');
+  if (!ok) err = "contact_at_ok : champs invalides";
+  return ok;
 }
 
 // ============================================================ binaires joints

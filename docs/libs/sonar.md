@@ -22,6 +22,7 @@ HydroBridge v0.3, § 7.2 à § 7.4).
 | `bathycore/sonar/LiveSideScan.h` | `LiveSideScan`, `LiveSideScanOptions`, `LivePing`, `LiveSideScanStats`, `LivePingOf` | **mosaïque au fil des pings** (T19a) : pings poussés un par un avec leur navigation, égalisation sur une fenêtre passée, blocs réglés ; même calcul que `BuildSideScanMosaic` (`SideScanCore`) ; voir ci-dessous |
 | `bathycore/sonar/SideScan.h` | `MosaicExtentOf`, `MosaicExtent`, `MosaicGridSteps`, `MosaicRegionToRaster` | emprise des pixels renseignés, pas de la grille, image d'un rectangle de pixels de la mosaïque (T19b) ; `MosaicToRaster` = `MosaicRegionToRaster` sur l'emprise (même calcul qu'avant, empreintes inchangées) |
 | `bathycore/sonar/LiveTiles.h` | `MosaicBlockTiles`, `MosaicGridOf`, `MosaicGrid` | **tuiles d'une mosaïque qui se construit** (T19b) : tuiles Web Mercator touchées par des blocs changés, recalculées en entier ; grille et niveau natif d'une emprise ; voir ci-dessous |
+| `bathycore/sonar/TargetDetect.h` | `FindTargets`, `TargetPing`, `TargetOptions`, `SensitiveTargets`, `Target` | **recherche d'objets** sur un sonar latéral (T19k) : écho suivi d'une ombre ; voir ci-dessous |
 | `bathycore/sonar/PingProtocol.h` | `PingFramer`, `PingDecoder`, `PingStream`, `PingEcho`, `PingSideScan`, `Read…` des messages, `PingEncodeFrame`, `PingParseFrame` | **protocole Ping** de Blue Robotics (T19c) : trames « BR » découpées dans un flux, messages du Ping 1D et de l'Omniscan 450, pings sous les formes de `PingBottom` et de `LiveSideScan` ; voir ci-dessous |
 | `bathycore/sonar/PingProtocol.h` | `EchoBottom` | attributs `bi`, `e1`, `e2` d'un ping du Ping 1D (`PingBottom` sur son profil ; T19d, sondes en direct) |
 | `bathycore/sonar/Echogram.h` | `RenderEchogramPings`, `EchoPing`, `LiveEchogram`, `LiveEchoPing` | **cœur du rendu** d'un échogramme sur une suite de pings quelconque (journal relu ou pings en direct) ; **échogramme en direct** (T19d) : derniers pings de chaque voie en mémoire bornée ; voir ci-dessous |
@@ -262,6 +263,22 @@ Une seule implémentation pour HydroBridge (`sonar --sondes`) et tout autre appe
 `test_sonar --bottom <journal>` écrit les attributs ping par ping (outil de mesure). Sur le set de nature du fond de
 HydroSim 0.9.4 (journal complet), corrélation avec la dureté vraie : voie primaire 0,96 (`bi`) et 0,97 (`e1`),
 DownScan 0,84 (`bi`) ; pente selon la profondeur non significative (HydroSim n'applique pas de gain).
+
+## `TargetDetect` : recherche d'objets (T19k, A-VALIDER Q72 d à h)
+
+`FindTargets(pings, réglage)` : écho plus fort que le fond voisin suivi d'une ombre, sur 2 pings au moins (règles dans
+l'en-tête). **Aide au repérage : une absence de proposition ne dit rien.** Sur les journaux SIMULÉS de T19e et T14d
+(10 passages : épave 4, roche 3, bloc 3) :
+
+| Réglage | Passages vus | Fausses | Fin de l'ombre |
+|---|---|---|---|
+| prudent (3 σ, 1,5 σ) | 5 sur 10 | 0 | à 0,36 m au plus |
+| sensible (2 σ, 1 σ) | 6 sur 10 | 0 | à 0,17 m au plus |
+
+Bloc de 1 m (1 ou 2 pings) jamais vu. Fausses propositions sûrement sous-estimées : le fond simulé n'a ni rides, ni
+bancs de poissons, et les seuils ont été choisis sur ces journaux. 0,1 s pour 1 000 pings de 400 échantillons.
+
+`EchoSwathPasses` (`Echogram.h`) : passages dont la fauchée couvre un point (`EchoSwathPosition` : le plus proche).
 
 ## `Echogram` : image d'une voie sur un intervalle de temps (T14g)
 

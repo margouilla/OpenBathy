@@ -2,6 +2,11 @@
 
 ## Non publié
 
+### 2026-12-24 — recherche d'objets et contact depuis la carte (T19k, A-VALIDER Q72)
+
+- `sonar` : `TargetDetect` (`FindTargets` : écho suivi d'une ombre), `EchoSwathPasses` (passages sur un point).
+- `c2` : `contact_at`, `contact_at_ok` (contrat v0.26), `Client::requestContactAt`.
+
 ### 2026-12-24 — `sonar` : `e2` sur au moins 4 échantillons (suite de HS-4)
 
 - `PingBottom` : fenêtre du 2ᵉ écho d'au moins 4 échantillons (`e2WindowMinSamples`). Profil grossier (Ping 1D à 35 m,

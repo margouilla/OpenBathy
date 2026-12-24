@@ -219,5 +219,21 @@ check(E.axisOf([recal, dated]) === 'gnss' && E.axisOf([dated]) === 'log' && E.ax
         ['0', '-1', 'abc', '1001', '1e2', '1 2'].every((x) => Number.isNaN(E.parseSize(x))), 'longueur saisie');
 }
 
+// ---- suggestions de la recherche d'objets, contact demandé depuis la carte (T19k)
+{
+  const t = (o) => Object.assign({ session: 'A', log: 'x', channel: 5, t_log_us: 1e8, t0_us: 1e8, t1_us: 1.01e8, slant_m: 20, pings: 4 }, o);
+  check(E.sameObject(t({}), t({ slant_m: 22.9 })) && !E.sameObject(t({}), t({ slant_m: 23.1 })) && !E.sameObject(t({}), t({ slant_m: -20 })) &&
+        !E.sameObject(t({}), t({ log: 'y' })) && E.sameObject(t({}), t({ t0_us: 1.03e8, t1_us: 1.04e8 })) &&
+        !E.sameObject(t({}), t({ t0_us: 1.05e8, t1_us: 1.06e8 })), 'même objet');
+  const a = t({ channel: 3, pings: 4 }), b = t({ channel: 7, pings: 9 }), c = t({ channel: 3, t_log_us: 5e7, t0_us: 5e7, t1_us: 5e7 });
+  const d = t({ log: 'w', t_log_us: 1 , t0_us: 1, t1_us: 1 });
+  check(same(E.mergeTargets([a, c, b, d]), [c, b, d]), 'deux voies : une suggestion ; rangées');
+  check(E.mergeTargets([a, t({ channel: 3, slant_m: 21 })]).length === 2, 'même voie : deux objets voisins gardés');
+  check(E.targetsLeft([a, c], [{ session: 'A', log: 'x', t_log_us: 1e8, slant_m: 21 }]).length === 1 &&
+        E.targetsLeft([a, c], [{ session: 'B', log: 'x', t_log_us: 1e8, slant_m: 21 }]).length === 2, 'suggestion devenue un contact');
+  check(E.contactHash('#contact=0a-B') === '0a-B' && E.contactHash('#contact=') === '' && E.contactHash('#contact=a&b') === '' &&
+        E.contactHash('#echogram') === '' && E.contactHash('') === '', "adresse d'une demande");
+}
+
 console.log(checks + ' contrôles, ' + fails + ' échec(s)');
 process.exit(fails ? 1 : 0);

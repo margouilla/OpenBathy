@@ -180,7 +180,8 @@ add_library(bathycore_sonar STATIC
   sonar/src/LiveTiles.cpp
   sonar/src/LiveSideScan.cpp
   sonar/src/PingProtocol.cpp
-  sonar/src/Contact.cpp)
+  sonar/src/Contact.cpp
+  sonar/src/TargetDetect.cpp)
 target_include_directories(bathycore_sonar PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/sonar/include)
 target_link_libraries(bathycore_sonar PUBLIC bathycore::util bathycore::geo)
 set_target_properties(bathycore_sonar PROPERTIES POSITION_INDEPENDENT_CODE ON
@@ -261,6 +262,11 @@ if(OPENBATHY_LIBS_TESTS)
   target_link_libraries(test_sonar_data PRIVATE bathycore::sonar)
   add_test(NAME sonar_data_t19d COMMAND test_sonar_data --t19d ${_t}/data/sonar/t19d)
   add_test(NAME sonar_data_t19e COMMAND test_sonar_data --t19e ${_t}/data/sonar/t19e)
+  # T19k : recherche d'objets (écho suivi d'une ombre), pings fabriqués et journaux SIMULÉS contre leur vérité
+  add_executable(test_sonar_targets ${_t}/test_sonar_targets.cpp)
+  target_link_libraries(test_sonar_targets PRIVATE bathycore::sonar)
+  add_test(NAME sonar_targets COMMAND test_sonar_targets --t19e ${_t}/data/sonar/t19e
+    --t14d ${OPENBATHY_ROOT}/tests/hydrobridge/data)
   # geo : tuiles Web Mercator (valeurs de référence), GeoTIFF écrit relu octet par octet (T14d)
   add_executable(test_geo ${_t}/test_geo.cpp)
   target_link_libraries(test_geo PRIVATE bathycore::geo)

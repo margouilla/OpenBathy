@@ -21,6 +21,7 @@
 
 #include "bathycore/sonar/BottomAttributes.h"
 #include "bathycore/sonar/Contact.h"
+#include "bathycore/sonar/TargetDetect.h"
 #include "bathycore/sonar/Echogram.h"
 #include "bathycore/sonar/SonarLog.h"
 #include "bathycore/util/FileOpen.h"
@@ -647,6 +648,62 @@ struct EchogramService::CursorWork {
     p.hasLever = SonarRecipeLever(recipe, p.lever, ls);
     return p;
   }
+
+  // Route des pings d'un journal ouvert (voie de référence et voies latérales), gardée en mémoire
+  static std::shared_ptr<const Impl::Route> RouteOf(Impl& d, const LogEntry& e, Impl::OpenLog& ol, const PingPlacer& pl) {
+    // route gardée : refaite si la navigation de la session est devenue prête depuis
+    std::shared_ptr<const Impl::Route> route;
+    {
+      std::lock_guard<std::mutex> lk(d.m);
+      auto it = d.routes.find(e.path);
+      if (it != d.routes.end() && it->second->size == e.size && it->second->navReady == pl.ready &&
+          it->second->sha256 == e.sha256)
+        route = it->second;
+    }
+    if (!route) {
+      const auto r0 = std::chrono::steady_clock::now();
+      auto rt = std::make_shared<Impl::Route>();
+      rt->size = e.size;
+      rt->sha256 = e.sha256;
+      rt->navReady = pl.ready;
+      size_t points = 0;
+      {
+        std::lock_guard<std::mutex> lk(ol.lm);
+        const int ref = RouteChannel(ol.channels);
+        for (const auto& ch : ol.channels) {
+          const bool isRef = static_cast<int>(ch.channel) == ref, side = IsSideChan(ch.chan);
+          if (ch.pings == 0 || (!isRef && !side)) continue;
+          Impl::Track tr;
+          tr.channel = static_cast<int>(ch.channel);
+          tr.reference = isRef;
+          tr.swath = side;
+          const auto& frames = ol.log.Frames();
+          const std::vector<uint32_t>& idx = ol.log.ChannelFrames(ch.channel);
+          tr.pts.reserve(idx.size());
+          for (uint32_t k : idx) {
+            const sonar::SonarFrame& f = frames[k];
+            sonar::EchoRoutePoint p;
+            p.tUs = sonar::EchoTimeUs(ol.log, f);
+            bool td = false;
+            pl.at(f, p.tUs, p.lat, p.lon, td, &p.headingRad);
+            if (side) sonar::EchoSwathOf(f.chan, f.UpperM(), f.LowerM(), p.portM, p.starboardM);
+            tr.pts.push_back(p);
+          }
+          points += tr.pts.size();
+          rt->tracks.push_back(std::move(tr));
+        }
+      }
+      const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - r0).count();
+      std::lock_guard<std::mutex> lk(d.m);
+      if (d.routes.size() >= 16) d.routes.clear();  // journaux de plusieurs sessions : refaites à la demande
+      d.routes[e.path] = rt;
+      ++d.st.routes;
+      d.st.lastRoutePoints = points;
+      d.st.lastRouteS = sec;
+      route = rt;
+    }
+    return route;
+  }
 };
 
 bool EchogramService::cursor(const std::string& session, const std::string& log, int channel, int64_t tUs,
@@ -800,57 +857,7 @@ bool EchogramService::cursorAt(const std::string& session, double lat, double lo
     service::ParseSonarAlignment(e.j, r, o);
     if (r.hbNavigation) d_->startNav(dir);
     const PingPlacer pl = CursorWork::Placer(*d_, dir, e.j, r);
-    // route gardée : refaite si la navigation de la session est devenue prête depuis
-    std::shared_ptr<const Impl::Route> route;
-    {
-      std::lock_guard<std::mutex> lk(d_->m);
-      auto it = d_->routes.find(e.path);
-      if (it != d_->routes.end() && it->second->size == e.size && it->second->navReady == pl.ready &&
-          it->second->sha256 == e.sha256)
-        route = it->second;
-    }
-    if (!route) {
-      const auto r0 = std::chrono::steady_clock::now();
-      auto rt = std::make_shared<Impl::Route>();
-      rt->size = e.size;
-      rt->sha256 = e.sha256;
-      rt->navReady = pl.ready;
-      size_t points = 0;
-      {
-        std::lock_guard<std::mutex> lk(ol->lm);
-        const int ref = RouteChannel(ol->channels);
-        for (const auto& ch : ol->channels) {
-          const bool isRef = static_cast<int>(ch.channel) == ref, side = IsSideChan(ch.chan);
-          if (ch.pings == 0 || (!isRef && !side)) continue;
-          Impl::Track tr;
-          tr.channel = static_cast<int>(ch.channel);
-          tr.reference = isRef;
-          tr.swath = side;
-          const auto& frames = ol->log.Frames();
-          const std::vector<uint32_t>& idx = ol->log.ChannelFrames(ch.channel);
-          tr.pts.reserve(idx.size());
-          for (uint32_t k : idx) {
-            const sonar::SonarFrame& f = frames[k];
-            sonar::EchoRoutePoint p;
-            p.tUs = sonar::EchoTimeUs(ol->log, f);
-            bool td = false;
-            pl.at(f, p.tUs, p.lat, p.lon, td, &p.headingRad);
-            if (side) sonar::EchoSwathOf(f.chan, f.UpperM(), f.LowerM(), p.portM, p.starboardM);
-            tr.pts.push_back(p);
-          }
-          points += tr.pts.size();
-          rt->tracks.push_back(std::move(tr));
-        }
-      }
-      const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - r0).count();
-      std::lock_guard<std::mutex> lk(d_->m);
-      if (d_->routes.size() >= 16) d_->routes.clear();  // journaux de plusieurs sessions : refaites à la demande
-      d_->routes[e.path] = rt;
-      ++d_->st.routes;
-      d_->st.lastRoutePoints = points;
-      d_->st.lastRouteS = sec;
-      route = rt;
-    }
+    const std::shared_ptr<const Impl::Route> route = CursorWork::RouteOf(*d_, e, *ol, pl);
     for (const Impl::Track& tr : route->tracks) {
       double dist = 0;
       if (tr.reference) {
@@ -895,6 +902,176 @@ bool EchogramService::cursorAt(const std::string& session, double lat, double lo
   if (best.swath) ++d_->st.cursorAtSwath;
   if (IsLiveLog(best.id)) ++d_->st.cursorAtLive;
   d_->st.lastCursorAtS = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+  return true;
+}
+
+bool EchogramService::sidePasses(const std::string& session, double lat, double lon, std::string& chosen,
+                                 std::vector<EchoPass>& out, std::string& code, std::string& err) {
+  constexpr size_t kMaxPasses = 9;
+  struct Found {
+    std::string id;
+    int channel;
+    int64_t tUs;
+    double distM, acrossM;
+  };
+  std::vector<Found> found;
+  out.clear();
+  std::string dir, lastErr;
+  bool haveDir = true;
+  if (session.empty() || !d_->sessionDir(session, chosen, dir)) haveDir = d_->sessionDir(std::string(), chosen, dir);
+  for (const LogEntry& e : haveDir ? Impl::logsOf(dir) : std::vector<LogEntry>()) {
+    if (e.path.empty()) continue;
+    std::string c, er;
+    auto ol = d_->openLog(e, c, er);
+    if (!ol) {
+      lastErr = er;
+      continue;
+    }
+    if (std::none_of(ol->channels.begin(), ol->channels.end(), [](const auto& ch) { return IsSideChan(ch.chan); })) continue;
+    sonar::TimeAlignResult r;
+    sonar::TimeAlignOptions o;
+    service::ParseSonarAlignment(e.j, r, o);
+    if (r.hbNavigation) d_->startNav(dir);
+    const PingPlacer pl = CursorWork::Placer(*d_, dir, e.j, r);
+    if (pl.hbNav && !pl.ready && !pl.failed) {  // positions pas encore sûres : la page mesurerait ailleurs
+      code = "pending";
+      err = Tr("navigation de la session en cours de lecture");
+      return false;
+    }
+    const std::shared_ptr<const Impl::Route> route = CursorWork::RouteOf(*d_, e, *ol, pl);
+    for (const Impl::Track& tr : route->tracks)
+      if (tr.swath)
+        for (const auto& p : sonar::EchoSwathPasses(tr.pts, lat, lon))
+          found.push_back({e.id, tr.channel, tr.pts[p.index].tUs, p.distM, p.acrossM});
+  }
+  if (const std::shared_ptr<OpenSonar> os = d_->liveSonar())
+    for (const OpenSonarHit& h : os->passesAt(lat, lon))
+      found.push_back({kLiveLogPrefix + h.connection, static_cast<int>(h.chan), h.tUs, h.distM, h.acrossM});
+  std::stable_sort(found.begin(), found.end(), [](const Found& a, const Found& b) { return a.distM < b.distM; });
+  for (const Found& f : found) {
+    if (out.size() >= kMaxPasses) break;
+    c2::Cursor cur;
+    std::string c, er;
+    if (!cursor(chosen, f.id, f.channel, f.tUs, cur, c, er)) continue;
+    const auto yOf = [&](double slant) {  // inverse de slantOf
+      return cur.chan == sonar::kChanSideComposite ? slant + 0.5 * (cur.upperM + cur.lowerM)
+             : cur.lowerM <= 0                     ? -std::fabs(slant)
+                                                   : std::fabs(slant);
+    };
+    // distance oblique : distance en travers et hauteur au-dessus du fond (lue autour du ping, comme pour un contact)
+    EchoContactPoint pt;
+    if (!contactPoint(chosen, f.id, f.channel, cur.tLogUs, yOf(f.acrossM), pt, c, er)) {
+      lastErr = er;
+      continue;
+    }
+    const double h = std::isfinite(pt.altitudeM) ? pt.altitudeM : 0.0;
+    EchoPass p;
+    p.slantM = std::copysign(std::hypot(f.acrossM, h), f.acrossM);
+    p.yM = yOf(p.slantM);
+    if (!std::isfinite(slantOf(cur.chan, cur.upperM, cur.lowerM, p.yM))) continue;  // au bout de la portée, sous l'image
+    p.log = f.id;
+    p.file = cur.file;
+    p.channel = f.channel;
+    p.chan = cur.chan;
+    p.tLogUs = cur.tLogUs;
+    p.distM = f.distM;
+    p.live = IsLiveLog(f.id);
+    p.simulated = cur.simulated;
+    out.push_back(std::move(p));
+  }
+  if (!out.empty()) return true;
+  code = found.empty() && !lastErr.empty() ? "failed" : "not_found";
+  err = code == "failed" ? lastErr : std::string(Tr("aucun sonar latéral à cet endroit"));
+  return false;
+}
+
+bool EchogramService::findTargets(const std::string& session, const std::string& log, bool sensitive, size_t from,
+                                  EchoTargetPart& out, std::string& code, std::string& err) {
+  out = EchoTargetPart();
+  if (IsLiveLog(log)) {
+    code = "invalid";
+    err = Tr("la recherche d'objets se fait après le levé, sur un journal relu");
+    return false;
+  }
+  std::string dir;
+  LogEntry e;
+  if (!d_->findLog(session, log, dir, e, code, err)) return false;
+  auto ol = d_->openLog(e, code, err);
+  if (!ol) return false;
+  out.simulated = e.j["simulated"].boolean();
+  std::vector<std::vector<uint8_t>> px;
+  std::vector<sonar::SidePing> images;
+  std::vector<int64_t> tm;
+  size_t a = 0, b = 0, c0 = 0;  // tronçon [a, b) de la voie, premier ping lu
+  int channel = -1, chan = -1;
+  {
+    std::lock_guard<std::mutex> lk(ol->lm);  // échantillons copiés : la recherche se fait hors du verrou
+    const auto& frames = ol->log.Frames();
+    const std::vector<uint32_t>* idx = nullptr;
+    for (const auto& ch : ol->channels) {
+      if (!IsSideChan(ch.chan)) continue;
+      const auto& v = ol->log.ChannelFrames(ch.channel);
+      if (!idx && from < out.total + v.size()) {
+        idx = &v;
+        channel = static_cast<int>(ch.channel);
+        chan = static_cast<int>(ch.chan);
+        a = (from - out.total) / sonar::kTargetBlock * sonar::kTargetBlock;
+        b = std::min(v.size(), a + kTargetPart);
+        out.next = out.total + b;
+      }
+      out.total += v.size();
+    }
+    if (!idx) {
+      out.next = out.total;
+      return true;
+    }
+    c0 = a > sonar::kTargetContext ? a - sonar::kTargetContext : 0;
+    const size_t c1 = std::min(idx->size(), b + sonar::kTargetContext);
+    px.reserve(c1 - c0);
+    for (size_t k = c0; k < c1; ++k) {
+      const sonar::SonarFrame& f = frames[(*idx)[k]];
+      const uint8_t* s = ol->log.Samples(f);
+      px.emplace_back(s ? std::vector<uint8_t>(s, s + f.samples) : std::vector<uint8_t>());
+      sonar::SidePing p;
+      p.chan = f.chan;
+      p.samples = px.back().empty() ? nullptr : px.back().data();
+      p.n = static_cast<int>(px.back().size());
+      p.upperM = f.UpperM();
+      p.lowerM = f.LowerM();
+      p.depthM = f.DepthM();
+      images.push_back(p);
+      tm.push_back(sonar::EchoTimeUs(ol->log, f));
+    }
+  }
+  std::vector<sonar::TargetPing> pings(images.size());
+  double altitude = std::numeric_limits<double>::quiet_NaN();
+  for (size_t k = 0; k < images.size(); ++k) {
+    if (k % sonar::kTargetBlock == 0) {  // hauteur au-dessus du fond : pings voisins, comme la mosaïque
+      const size_t m = std::min(images.size() - 1, k + sonar::kTargetBlock / 2), half = sonar::kAltitudeHalfPings;
+      const std::vector<sonar::SidePing> near(images.begin() + static_cast<std::ptrdiff_t>(m > half ? m - half : 0),
+                                              images.begin() + static_cast<std::ptrdiff_t>(std::min(images.size(), m + half + 1)));
+      bool img = false;
+      if (!sonar::SideAltitude(near, altitude, img)) altitude = std::numeric_limits<double>::quiet_NaN();
+    }
+    pings[k].image = images[k];
+    pings[k].altitudeM = altitude;
+  }
+  for (const sonar::Target& t : sonar::FindTargets(pings, sensitive ? sonar::SensitiveTargets() : sonar::TargetOptions())) {
+    if (t.first + c0 < a || t.first + c0 >= b) continue;  // trouvé par le tronçon voisin
+    EchoTarget x;
+    x.channel = channel;
+    x.chan = chan;
+    x.tLogUs = tm[t.ping];
+    x.t0LogUs = tm[t.first];
+    x.t1LogUs = tm[t.last];
+    x.slantM = t.slantM;
+    x.shadowStartM = t.shadowStartM;
+    x.shadowEndM = t.shadowEndM;
+    const double h = pings[t.ping].altitudeM;
+    x.groundM = std::sqrt(std::max(0.0, t.slantM * t.slantM - h * h));
+    x.pings = t.count;
+    out.targets.push_back(x);
+  }
   return true;
 }
 

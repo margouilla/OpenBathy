@@ -48,4 +48,10 @@ std::string CursorLabel(const LiveCursorInfo& c);
 // « lost » : connexion perdue, « offline » : HydroBridge non connecté), rayon demandé (m) ; vide si `code` est vide
 std::string CursorErrorText(const std::string& code, const std::string& reason, double radiusM);
 
+// « Contact ici dans HydroBridge… » (T19k, A-VALIDER Q72 a, b) : bandeau après la réponse de HydroBridge ; code vide et
+// `pages` > 0 : à compléter dans la page ouverte ; code vide et `pages` = 0 : navigateur ouvert
+std::string MapContactText(const std::string& code, int pages);
+// Adresse de la page de HydroBridge ouverte sur la demande `id` ; hôte IPv6 entre crochets
+std::string MapContactUrl(const std::string& host, int port, const std::string& id);
+
 }  // namespace pd

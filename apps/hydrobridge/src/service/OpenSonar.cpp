@@ -350,6 +350,25 @@ std::vector<OpenSonarHit> OpenSonar::nearestAt(double lat, double lon, double ma
   return v;
 }
 
+std::vector<OpenSonarHit> OpenSonar::passesAt(double lat, double lon) const {
+  std::vector<OpenSonarHit> v;
+  std::lock_guard<std::mutex> lk(d_->m);
+  for (const auto& p : d_->src) {
+    if (!p) continue;
+    for (const auto& x : sonar::EchoSwathPasses(p->route, lat, lon)) {
+      OpenSonarHit h;
+      h.connection = p->name;
+      h.chan = p->routeChan;
+      h.tUs = p->route[x.index].tUs;
+      h.distM = x.distM;
+      h.swath = true;
+      h.acrossM = x.acrossM;
+      v.push_back(std::move(h));
+    }
+  }
+  return v;
+}
+
 std::string OpenSonar::session() const { return d_->s.session; }
 
 std::string OpenSonar::error() const {

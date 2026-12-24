@@ -148,6 +148,11 @@ struct ClientView {
   std::string cursorErrorReason;  // not_found : no_ping | no_logs
   std::string cursorError;       // message d'erreur du service (français)
   double cursorRttMs = std::numeric_limits<double>::quiet_NaN();  // aller-retour de la dernière réponse
+  // contact demandé depuis la carte (T19k) : dernière demande contact_at (-1 : aucune) et sa réponse
+  int64_t contactReq = -1;
+  bool contactPending = false;
+  ContactAtOk contactAnswer;
+  std::string contactErrorCode;  // vide : réussie ; not_found, pending, refused, invalid, lost…
   // essais
   uint64_t connects = 0, hellos = 0, fetches = 0;
   std::string lastHello;       // texte du dernier hello envoyé
@@ -185,6 +190,9 @@ class Client {
   // Ping le plus proche du point (`cursor_at`, T16) ; rend le numéro de la demande, -1 si le client n'est pas
   // connecté (réponse dans la vue : cursorReq, cursorPending, cursor ou cursorErrorCode)
   int64_t requestCursorAt(double lat, double lon, double radiusM, const std::string& session = std::string());
+  // « Contact ici » dans une page de HydroBridge (`contact_at`, T19k) ; numéro de la demande, -1 si non connecté
+  // (réponse dans la vue : contactReq, contactPending, contactAnswer ou contactErrorCode)
+  int64_t requestContactAt(double lat, double lon, const std::string& session = std::string());
 
  private:
   struct Impl;

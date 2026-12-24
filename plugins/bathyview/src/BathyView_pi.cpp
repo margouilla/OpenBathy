@@ -166,6 +166,7 @@ bool BathyView_pi::DeInit() {
   m_live.reset();
   if (m_ctxMenuId >= 0) RemoveCanvasContextMenuItem(m_ctxMenuId);
   if (m_ctxCursorId >= 0) RemoveCanvasContextMenuItem(m_ctxCursorId);
+  if (m_ctxHbContactId >= 0) RemoveCanvasContextMenuItem(m_ctxHbContactId);
   if (m_ctxContactsId >= 0) RemoveCanvasContextMenuItem(m_ctxContactsId);
   if (m_timer) m_timer->Stop();
   m_timer.reset();
@@ -222,6 +223,7 @@ void BathyView_pi::ShowPreferencesDialog(wxWindow*) { ShowPanel(); }
 void BathyView_pi::OnContextMenuItemCallback(int id) {
   if (id == m_ctxMenuId) ShowPanel();
   if (id == m_ctxContactsId) ShowContacts(ContactNear(m_curLat, m_curLon));
+  if (id == m_ctxHbContactId) AskContactAt(m_curLat, m_curLon);
   if (id == m_ctxCursorId) AskCursorAt(m_curLat, m_curLon);  // position du clic droit (dernière du curseur)
 }
 
@@ -3763,6 +3765,10 @@ void BathyView_pi::UpdateLive() {
     UpdateCursorMenu(false);
     return;
   }
+  if (m_contactRetryAt > 0 && wxGetLocalTimeMillis() >= m_contactRetryAt) {  // contact depuis la carte : redemandé
+    m_contactRetryAt = 0;
+    m_contactReq = m_live->requestContactAt(m_contactLat, m_contactLon, m_liveView.cursorSession);
+  }
   const bathycore::c2::ClientView v = m_live->view();
   if (v.changes == m_liveChanges) return;
   m_liveChanges = v.changes;
@@ -3793,6 +3799,7 @@ void BathyView_pi::UpdateLive() {
     m_liveLost = true;
   m_liveView = v;
   CursorTick(v);
+  ContactAtTick(v);
   UpdateCursorMenu(false);
   if (m_dlg) m_dlg->RefreshLive();
   RequestRefresh(GetOCPNCanvasWindow());
@@ -3862,16 +3869,20 @@ bool BathyView_pi::CursorShown() const {
 void BathyView_pi::UpdateCursorMenu(bool rebuild) {
   if (rebuild && m_ctxCursorId >= 0) {  // langue changée : texte refait
     RemoveCanvasContextMenuItem(m_ctxCursorId);
-    m_ctxCursorId = -1;
+    if (m_ctxHbContactId >= 0) RemoveCanvasContextMenuItem(m_ctxHbContactId);
+    m_ctxCursorId = m_ctxHbContactId = -1;
   }
   if (m_ctxCursorId < 0) {
     m_ctxCursorId =
         AddCanvasContextMenuItem(new wxMenuItem(nullptr, wxID_ANY, U8("Échogramme : ping le plus proche")), this);
+    m_ctxHbContactId =
+        AddCanvasContextMenuItem(new wxMenuItem(nullptr, wxID_ANY, U8("Contact ici dans HydroBridge…")), this);
     m_ctxCursorViz = true;
   }
   const bool viz = m_live && m_set.liveOn && m_liveView.state == bathycore::c2::LinkState::Connected;
   if (viz != m_ctxCursorViz && m_ctxCursorId >= 0) {
     SetCanvasContextMenuItemViz(m_ctxCursorId, viz);
+    if (m_ctxHbContactId >= 0) SetCanvasContextMenuItemViz(m_ctxHbContactId, viz);
     m_ctxCursorViz = viz;
   }
 }
@@ -3885,6 +3896,41 @@ void BathyView_pi::AskCursorAt(double lat, double lon) {
     m_cursorNoteUntil = wxGetLocalTimeMillis() + 5000;
     RequestRefresh(GetOCPNCanvasWindow());
   }
+}
+
+void BathyView_pi::ShowCursorNote(const std::string& text) {
+  m_cursorNote = wxString::FromUTF8(text.c_str());
+  m_cursorNoteUntil = wxGetLocalTimeMillis() + 5000;
+  RequestRefresh(GetOCPNCanvasWindow());
+}
+
+// Contact demandé depuis la carte (T19k) : BathyView n'écrit rien, une page de HydroBridge ouvre sa fenêtre
+void BathyView_pi::AskContactAt(double lat, double lon) {
+  m_contactLat = lat;
+  m_contactLon = lon;
+  m_contactTries = 0;
+  m_contactRetryAt = 0;
+  m_contactReq = m_live && m_set.liveOn ? m_live->requestContactAt(lat, lon, m_liveView.cursorSession) : -1;
+  if (m_contactReq < 0) ShowCursorNote(pd::MapContactText("offline", 0));
+}
+
+void BathyView_pi::ContactAtTick(const bathycore::c2::ClientView& v) {
+  if (m_contactReq < 0 || v.contactReq != m_contactReq || v.contactPending) return;
+  m_contactReq = -1;
+  if (v.contactErrorCode == "pending" && m_contactTries < 15) {  // navigation en lecture : redemandé par UpdateLive
+    ++m_contactTries;
+    m_contactRetryAt = wxGetLocalTimeMillis() + 1000;
+    return;
+  }
+  const int pages = v.contactAnswer.pages;
+  if (v.contactErrorCode.empty() && pages == 0) {
+    const std::string url = pd::MapContactUrl(m_set.liveHost, m_set.livePort, v.contactAnswer.id);
+    if (!wxLaunchDefaultBrowser(wxString::FromUTF8(url.c_str()))) {
+      ShowCursorNote(url);  // pas de navigateur : adresse à ouvrir à la main
+      return;
+    }
+  }
+  ShowCursorNote(pd::MapContactText(v.contactErrorCode, pages));
 }
 
 void BathyView_pi::CursorTick(const bathycore::c2::ClientView& v) {

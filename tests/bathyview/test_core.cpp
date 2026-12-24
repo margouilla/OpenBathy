@@ -2216,7 +2216,15 @@ int main(int argc, char** argv) {
     CHECK(pd::CursorErrorText("not_found", "no_ping", 60.4) == "Échogramme : aucun ping à moins de 60 m");
     CHECK(pd::CursorErrorText("not_found", "no_logs", 60) == "Échogramme : aucun journal relu par HydroBridge");
     CHECK(pd::CursorErrorText("invalid", "", 60) == "Échogramme : demande refusée (invalid)");
+    // contact demandé depuis la carte (T19k)
+    CHECK(pd::MapContactText("", 1) == "Contact : à compléter dans la page de HydroBridge");
+    CHECK(pd::MapContactText("", 0) == "Contact : page de HydroBridge ouverte dans le navigateur");
+    CHECK(pd::MapContactText("not_found", 0) == "Aucun sonar latéral à cet endroit");
+    CHECK(pd::MapContactText("failed", 0) == "Contact : demande refusée (failed)");
+    CHECK(pd::MapContactUrl("localhost", 10120, "0a-1") == "http://localhost:10120/#contact=0a-1");
+    CHECK(pd::MapContactUrl("fe80::1", 80, "a") == "http://[fe80::1]:80/#contact=a");
     pd::SetLanguage(pd::kEnglish);
+    CHECK(pd::MapContactText("offline", 0) == "Contact: HydroBridge not connected");
     CHECK(pd::CursorLabel(c) == "Echogram 10:01:45 UTC · 12.4 m · SIMULATION");
     CHECK(pd::CursorLabel(u) == "Echogram 10:01:45 (log time) · log position");
     CHECK(pd::CursorErrorText("not_found", "no_ping", 60) == "Echogram: no ping within 60 m");

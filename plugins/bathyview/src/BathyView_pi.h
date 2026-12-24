@@ -457,6 +457,9 @@ class BathyView_pi : public opencpn_plugin_118 {
   void UpdateCursorMenu(bool rebuild);  // entrée « Échogramme : ping le plus proche » (créée, visible si connecté)
   void AskCursorAt(double lat, double lon);
   void CursorTick(const bathycore::c2::ClientView& v);  // réponse reçue : bandeau en cas d'erreur
+  void AskContactAt(double lat, double lon);  // « Contact ici dans HydroBridge… » (T19k)
+  void ContactAtTick(const bathycore::c2::ClientView& v);  // réponse : bandeau, navigateur si aucune page n'est ouverte
+  void ShowCursorNote(const std::string& text);            // bandeau de 5 s
   bool CursorShown() const;  // marqueur du curseur à dessiner
   void SaveConfig();
   void TideChanged();              // réglage de marée modifié dans le panneau
@@ -520,9 +523,14 @@ class BathyView_pi : public opencpn_plugin_118 {
   int m_ctxMenuId = -1;  // menu contextuel de la carte : « BathyView… »
   int m_ctxContactsId = -1;  // menu contextuel : « Contacts… » (T19e)
   int m_ctxCursorId = -1;  // menu contextuel : « Échogramme : ping le plus proche » (T16)
-  bool m_ctxCursorViz = true;  // visibilité appliquée
+  int m_ctxHbContactId = -1;   // menu contextuel : « Contact ici dans HydroBridge… » (T19k)
+  bool m_ctxCursorViz = true;  // visibilité appliquée (les deux entrées)
   int64_t m_cursorReq = -1;    // demande cursor_at en cours (-1 : aucune)
   double m_cursorRadiusM = 0;  // rayon de la demande en cours
+  int64_t m_contactReq = -1;   // demande contact_at en cours (-1 : aucune)
+  double m_contactLat = 0, m_contactLon = 0;
+  int m_contactTries = 0;      // navigation en lecture chez HydroBridge : redemandé chaque seconde, 15 fois au plus
+  wxLongLong m_contactRetryAt = 0;
   wxString m_cursorNote;       // bandeau d'une demande sans curseur (5 s)
   wxLongLong m_cursorNoteUntil = 0;
   double m_vpPpm = 0;          // pixels par mètre de la carte (dernière vue)

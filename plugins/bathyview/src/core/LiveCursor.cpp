@@ -81,4 +81,20 @@ std::string CursorErrorText(const std::string& code, const std::string& reason, 
   return Fmt("Échogramme : demande refusée (%s)", code);
 }
 
+std::string MapContactText(const std::string& code, int pages) {
+  if (code.empty())
+    return pages > 0 ? tr("Contact : à compléter dans la page de HydroBridge")
+                     : tr("Contact : page de HydroBridge ouverte dans le navigateur");
+  if (code == "not_found") return tr("Aucun sonar latéral à cet endroit");
+  if (code == "pending") return tr("Contact : HydroBridge lit encore la navigation, réessayer dans un instant");
+  if (code == "refused" || code == "invalid") return tr("Contact : HydroBridge trop ancien pour cette demande");
+  if (code == "lost" || code == "offline") return tr("Contact : HydroBridge non connecté");
+  return Fmt("Contact : demande refusée (%s)", code);
+}
+
+std::string MapContactUrl(const std::string& host, int port, const std::string& id) {
+  const bool v6 = host.find(':') != std::string::npos && host[0] != '[';
+  return "http://" + (v6 ? "[" + host + "]" : host) + ":" + std::to_string(port) + "/#contact=" + id;
+}
+
 }  // namespace pd

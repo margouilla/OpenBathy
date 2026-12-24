@@ -102,6 +102,32 @@ struct EchoContactPoint {
   bool logPosition = false;    // position du journal (sans navigation de HydroBridge)
 };
 
+// Passage d'un sonar latéral sur un point de la carte (T19k, A-VALIDER Q72 c)
+struct EchoPass {
+  std::string log, file;  // journal ou sonar en direct
+  int channel = -1, chan = -1;
+  int64_t tLogUs = 0;     // ping (heure du journal)
+  double yM = 0;          // ordonnée du point dans l'image
+  double slantM = 0;      // distance oblique signée (bâbord < 0)
+  double distM = 0;       // distance du point au ping
+  bool live = false, simulated = false;
+};
+
+// Objet proposé par la recherche (T19k, A-VALIDER Q72 d à g) : heures du journal, distances obliques signées
+struct EchoTarget {
+  int channel = -1, chan = -1;
+  int64_t tLogUs = 0, t0LogUs = 0, t1LogUs = 0;  // ping retenu, premier et dernier ping
+  double slantM = 0, shadowStartM = 0, shadowEndM = 0;
+  double groundM = 0;  // distance au sol
+  int pings = 0;
+};
+struct EchoTargetPart {
+  std::vector<EchoTarget> targets;
+  size_t next = 0, total = 0;  // pings latéraux déjà cherchés, en tout (next == total : fini)
+  bool simulated = false;
+};
+constexpr size_t kTargetPart = 1000;  // pings cherchés par demande (la page demande la suite)
+
 class EchogramService {
  public:
   explicit EchogramService(EchoNavLoader navLoader = nullptr);
@@ -142,6 +168,15 @@ class EchogramService {
   // redemander) ou « failed »
   bool contactPoint(const std::string& session, const std::string& log, int channel, int64_t tUs, double yM,
                     EchoContactPoint& out, std::string& code, std::string& err);
+  // Passages des sonars latéraux qui couvrent (lat, lon) : journaux relus de la session (`session` vide ou inconnue :
+  // celle par défaut ; `chosen` : la session prise) et sonars en direct ; du plus proche au plus lointain, 9 au plus.
+  // false : `code` « not_found » (aucun), « pending » (navigation en lecture) ou « failed »
+  bool sidePasses(const std::string& session, double lat, double lon, std::string& chosen, std::vector<EchoPass>& out,
+                  std::string& code, std::string& err);
+  // Recherche d'objets dans les voies latérales d'un journal relu, `kTargetPart` pings à partir de `from` (compté sur
+  // toutes ses voies latérales, l'une après l'autre) ; jamais sur un sonar en direct (Q72 d 1)
+  bool findTargets(const std::string& session, const std::string& log, bool sensitive, size_t from,
+                   EchoTargetPart& out, std::string& code, std::string& err);
   // Distance oblique signée de l'ordonnée `yM` d'un ping latéral ; NaN : voie non latérale ou hors de l'image
   static double slantOf(int chan, double upperM, double lowerM, double yM);
   // Dossier d'une session désignée par son nom (sonar_logs) ; vide : inconnue

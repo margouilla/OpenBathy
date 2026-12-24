@@ -197,5 +197,13 @@ bool EchoSwathOf(uint8_t chan, double upperM, double lowerM, double& portM, doub
 // à plus de 5 m ignoré ; 0,25 m au moins). Plusieurs : le plus proche de la position du ping (`distM`). -1 : aucun.
 // Cap inconnu : direction de la route sur ± 5 m (au moins 2 m entre les extrémités, sinon ping ignoré).
 long long EchoSwathPosition(const std::vector<EchoRoutePoint>& route, double lat, double lon, double& distM);
+// Passages dont la fauchée couvre (lat, lon) (T19k, A-VALIDER Q72 c) : même recherche ; un passage = pings couvrants
+// séparés de moins de 20 pings, représenté par le plus proche ; dans l'ordre de la route
+struct EchoSwathPass {
+  size_t index = 0;    // ping
+  double distM = 0;    // distance du point à la position du ping
+  double acrossM = 0;  // distance en travers du cap (bâbord < 0)
+};
+std::vector<EchoSwathPass> EchoSwathPasses(const std::vector<EchoRoutePoint>& route, double lat, double lon);
 
 }  // namespace bathycore::sonar

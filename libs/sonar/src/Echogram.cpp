@@ -264,12 +264,13 @@ bool EchoRouteHeading(const std::vector<EchoRoutePoint>& route, size_t k, double
   return true;
 }
 
-long long EchoSwathPosition(const std::vector<EchoRoutePoint>& route, double lat, double lon, double& distM) {
+std::vector<EchoSwathPass> EchoSwathPasses(const std::vector<EchoRoutePoint>& route, double lat, double lon) {
   constexpr double kDegM = 111194.92664;  // mètres par degré (comme SideScan)
   constexpr double kGapM = 5.0;           // voisin plus loin : trou de la route, pas de bande jusqu'à lui
   constexpr double kMinHalfM = 0.25;      // demi-largeur minimale de la bande d'un ping
-  distM = std::numeric_limits<double>::quiet_NaN();
-  if (!std::isfinite(lat) || !std::isfinite(lon)) return -1;
+  constexpr size_t kPassGap = 20;         // pings sans couvrir le point : autre passage
+  std::vector<EchoSwathPass> out;
+  if (!std::isfinite(lat) || !std::isfinite(lon)) return out;
   const double kx = kDegM * std::cos(lat * M_PI / 180.0);
   // position (m, est et nord) du ping k par rapport au point demandé
   auto xy = [&](size_t k, double& x, double& y) {
@@ -282,15 +283,14 @@ long long EchoSwathPosition(const std::vector<EchoRoutePoint>& route, double lat
     y = (p.lat - lat) * kDegM;
     return true;
   };
-  long long best = -1;
-  double bestD = std::numeric_limits<double>::infinity();
+  size_t last = 0;  // dernier ping couvrant
   for (size_t k = 0; k < route.size(); ++k) {
     const EchoRoutePoint& p = route[k];
     if (!(p.portM > 0) && !(p.starboardM > 0)) continue;
     double x = 0, y = 0, h = 0;
     if (!xy(k, x, y)) continue;
     const double d = std::hypot(x, y);
-    if (!(d <= std::max(p.portM, p.starboardM) + kGapM) || d >= bestD || !EchoRouteHeading(route, k, h)) continue;
+    if (!(d <= std::max(p.portM, p.starboardM) + kGapM) || !EchoRouteHeading(route, k, h)) continue;
     const double s = std::sin(h), c = std::cos(h);
     const double along = -x * s - y * c, across = -x * c + y * s;  // point demandé dans le repère du ping (tribord > 0)
     if (across < -p.portM || across > p.starboardM) continue;
@@ -304,10 +304,23 @@ long long EchoSwathPosition(const std::vector<EchoRoutePoint>& route, double lat
       half = std::max(half, 0.5 * (gap + std::fabs(across) * turn));
     }
     if (std::fabs(along) > half) continue;
-    best = static_cast<long long>(k);
-    bestD = d;
+    if (out.empty() || k - last > kPassGap)
+      out.push_back({k, d, across});
+    else if (d < out.back().distM)
+      out.back() = {k, d, across};
+    last = k;
   }
-  if (best >= 0) distM = bestD;
+  return out;
+}
+
+long long EchoSwathPosition(const std::vector<EchoRoutePoint>& route, double lat, double lon, double& distM) {
+  distM = std::numeric_limits<double>::quiet_NaN();
+  long long best = -1;
+  for (const EchoSwathPass& p : EchoSwathPasses(route, lat, lon))
+    if (best < 0 || p.distM < distM) {
+      best = static_cast<long long>(p.index);
+      distM = p.distM;
+    }
   return best;
 }
 

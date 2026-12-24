@@ -204,6 +204,9 @@
 - **Export of accepted contacts** (task T19h, A-VALIDER Q71 l): button "Export accepted contacts…" in the "Contacts"
   window; GPX or GeoJSON chosen in the save window, same files as HydroBridge; `_SIMULATION` is always added to the name
   when a contact is simulated.
+- **Contact from the chart** (task T19k, C2 contract v0.26, A-VALIDER Q72): chart right-click menu "Contact here in
+  HydroBridge…"; the paired HydroBridge page opens its contact window on the nearest side-scan pass, or the browser is
+  opened when no page is. BathyView stays read-only.
 - **Contact outline** (T19e follow-up, C2 contract v0.25, A-VALIDER Q70 b): an outline drawn in the HydroBridge
   echogram is received with the contact, stored in the database (`outline` column, added when an older database is
   opened) and drawn around the marker from 1:5,000 (thin line in the marker colour, white edge). "Contacts…" shows
@@ -946,6 +949,9 @@ crash of OpenCPN when opening the plugin panel.
 - **Export des contacts validés** (tâche T19h, A-VALIDER Q71 l) : bouton « Exporter les contacts validés… » de la
   fenêtre « Contacts » ; GPX ou GeoJSON choisi dans la fenêtre d'enregistrement, mêmes fichiers que HydroBridge ;
   `_SIMULATION` toujours ajouté au nom si un contact est simulé.
+- **Contact depuis la carte** (tâche T19k, contrat C2 v0.26, A-VALIDER Q72) : clic droit sur la carte, « Contact ici dans
+  HydroBridge… » ; la page appairée de HydroBridge ouvre sa fenêtre de contact sur le passage du sonar latéral le plus
+  proche, ou le navigateur s'ouvre si aucune page ne l'est. BathyView reste en lecture seule.
 - **Contour d'un contact** (suite de T19e, contrat C2 v0.25, A-VALIDER Q70 b) : le contour tracé dans l'échogramme
   de HydroBridge est reçu avec le contact, rangé dans la base (colonne `outline`, ajoutée à l'ouverture d'une base
   plus ancienne) et dessiné autour de la pastille à partir de 1:5 000 (trait fin de la couleur de la pastille,

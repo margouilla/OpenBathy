@@ -24,6 +24,7 @@
 #include "io/Message.h"
 #include "io/Transport.h"
 #include "service/Contacts.h"
+#include "service/Suggestions.h"
 #include "service/Service.h"
 
 #include "bathycore/c2/Messages.h"
@@ -49,6 +50,7 @@
 #include <limits>
 #include <map>
 #include <mutex>
+#include <set>
 #include <thread>
 
 namespace hb::app {
@@ -446,6 +448,166 @@ struct App::Impl {
     }
     const auto a = o.find_first_not_of(" \n"), b = o.find_last_not_of(" \n");
     return a == std::string::npos ? std::string() : o.substr(a, b - a + 1);
+  }
+
+  // ---------------------------------------------- contact demandé depuis la carte, recherche d'objets (T19k, Q72)
+  // Dernière demande `contact_at` de BathyView : prévient les pages appairées (`contact_ready`) ; la première qui
+  // l'ouvre (`contact_request_take`) la prend. Aucun contact n'est créé ici.
+  struct MapRequest {
+    std::string id, session;
+    std::vector<service::EchoPass> passes;
+    int64_t untilNs = 0;
+  };
+  std::mutex mapM;  // mapReq, readyPages
+  MapRequest mapReq;
+  std::set<uint64_t> readyPages;
+  std::mutex suggestM;  // fichiers des objets écartés
+
+  void sendPages(const std::set<uint64_t>& pages, const char* type, const std::string& id, uint64_t except = 0) {
+    JsonWriter w;
+    begin(w, type, -1);
+    w.key("id").value(id).key("pages").value(static_cast<int64_t>(pages.size())).endObject();
+    for (uint64_t k : pages)
+      if (k != except) svc.sendTo(k, w.str());
+  }
+
+  bool mapCommand(uint64_t c, const bathycore::net::WsPeer& peer, const std::string& type, const Json& j, int64_t req) {
+    const bool ready = type == "contact_ready", take = type == "contact_request_take", drop = type == "target_dismiss";
+    if (!ready && !take && !drop && type != "contact_at" && type != "targets_find") return false;
+    if ((ready || take || drop) && !authorized(c, peer)) {
+      sendError(c, "refused", Tr("commande refusée : appareil non appairé (code d'appairage demandé)"), req);
+      return true;
+    }
+    JsonWriter w;
+    std::string code, err;
+    if (ready) {
+      {
+        std::lock_guard<std::mutex> lk(mapM);
+        readyPages.insert(c);
+      }
+      begin(w, "contact_ready", req);
+      w.endObject();
+      svc.sendTo(c, w.str());
+      return true;
+    }
+    if (take) {
+      MapRequest r;
+      std::set<uint64_t> pages;
+      {
+        std::lock_guard<std::mutex> lk(mapM);
+        if (!mapReq.id.empty() && mapReq.id == j["id"].str() && MonoNs() < mapReq.untilNs) std::swap(r, mapReq);
+        pages = readyPages;
+      }
+      if (r.id.empty()) {
+        sendError(c, "not_found", Tr("demande de contact expirée, ou déjà ouverte sur un autre appareil"), req);
+        return true;
+      }
+      begin(w, "contact_request_take", req);
+      w.key("session").value(r.session).key("passes").beginArray();
+      for (const auto& p : r.passes) {
+        w.beginObject().key("log").value(p.log).key("file").value(p.file).key("channel").value(p.channel);
+        w.key("chan").value(p.chan).key("t_log_us").value(p.tLogUs).key("y_m").value(p.yM).key("slant_m").value(p.slantM);
+        w.key("distance_m").value(p.distM).key("simulated").value(p.simulated).endObject();
+      }
+      w.endArray().endObject();
+      svc.sendTo(c, w.str());
+      sendPages(pages, "contact_request_end", r.id, c);
+      return true;
+    }
+    echoPlaces();
+    if (type == "contact_at") {
+      bathycore::c2::ContactAt q;
+      if (!OriginAllowed(peer.origin, peer.host) || !bathycore::c2::Decode(j, q, err)) {
+        sendError(c, "invalid", Tr("demande de contact invalide"), req);
+        return true;
+      }
+      MapRequest r;
+      if (!echo->sidePasses(q.session, q.lat, q.lon, r.session, r.passes, code, err)) {
+        sendError(c, code, err, req);
+        return true;
+      }
+      r.id = bathycore::util::Uuid::Random().str();
+      r.untilNs = MonoNs() + 300000000000LL;  // 5 min : le temps d'appairer le navigateur ouvert par BathyView
+      bathycore::c2::ContactAtOk a;
+      a.req = req;
+      a.id = r.id;
+      a.passes = static_cast<int>(r.passes.size());
+      std::set<uint64_t> pages;
+      std::string old;
+      {
+        std::lock_guard<std::mutex> lk(mapM);
+        old = mapReq.id;
+        mapReq = std::move(r);
+        pages = readyPages;
+      }
+      a.pages = static_cast<int>(pages.size());
+      if (!old.empty()) sendPages(pages, "contact_request_end", old);  // la dernière demande remplace l'autre
+      sendPages(pages, "contact_request", a.id);
+      svc.sendTo(c, bathycore::c2::Encode(a));
+      return true;
+    }
+    const std::string session = j["session"].str(), logId = j["log"].str(), dir = echo->sessionPath(session);
+    if (drop) {
+      service::SeenObject x;
+      x.log = logId;
+      const Json &a = j["t0_us"], &b = j["t1_us"], &y = j["slant_m"];
+      if (dir.empty() || logId.empty() || a.type() != Json::Number || b.type() != Json::Number ||
+          y.type() != Json::Number || !std::isfinite(y.num())) {
+        sendError(c, "invalid", Tr("demande de contact invalide"), req);
+        return true;
+      }
+      x.t0Us = static_cast<int64_t>(a.integer());
+      x.t1Us = static_cast<int64_t>(b.integer());
+      x.slantM = y.num();
+      std::lock_guard<std::mutex> lk(suggestM);
+      if (!service::AddDismissed(dir, x, err)) {
+        sendError(c, "failed", err, req);
+        return true;
+      }
+      begin(w, "target_dismiss", req);
+      w.endObject();
+      svc.sendTo(c, w.str());
+      return true;
+    }
+    // targets_find : un tronçon ; ni les objets écartés ni ceux déjà devenus des contacts
+    const std::string mode = j["mode"].str();
+    const Json& f = j["from"];
+    const int64_t from = f.type() == Json::Number ? static_cast<int64_t>(f.integer()) : 0;
+    if ((mode != "careful" && mode != "sensitive") || from < 0) {
+      sendError(c, "invalid", Tr("demande d'échogramme invalide"), req);
+      return true;
+    }
+    service::EchoTargetPart part;
+    if (!echo->findTargets(session, logId, mode == "sensitive", static_cast<size_t>(from), part, code, err)) {
+      sendError(c, code, err, req);
+      return true;
+    }
+    std::vector<service::SeenObject> known;
+    {
+      std::lock_guard<std::mutex> lk(suggestM);
+      if (!service::LoadDismissed(dir, known, err)) {
+        sendError(c, "failed", err, req);
+        return true;
+      }
+    }
+    syncContacts();
+    if (const service::ContactSetPtr set = contacts.findByName(session))
+      for (const auto& s : set->contacts) known.push_back({s.log, s.tLogUs, s.tLogUs, s.slantM});
+    begin(w, "targets_find", req);
+    w.key("next").value(static_cast<int64_t>(part.next)).key("total").value(static_cast<int64_t>(part.total));
+    w.key("simulated").value(part.simulated).key("targets").beginArray();
+    for (const auto& t : part.targets) {
+      const service::SeenObject x{logId, t.t0LogUs, t.t1LogUs, t.slantM};
+      if (std::any_of(known.begin(), known.end(), [&](const auto& k) { return service::SameObject(k, x); })) continue;
+      w.beginObject().key("log").value(logId).key("channel").value(t.channel).key("chan").value(t.chan);
+      w.key("t_log_us").value(t.tLogUs).key("t0_us").value(t.t0LogUs).key("t1_us").value(t.t1LogUs);
+      w.key("slant_m").value(t.slantM).key("ground_m").value(t.groundM);
+      w.key("shadow_start_m").value(t.shadowStartM).key("shadow_end_m").value(t.shadowEndM);
+      w.key("pings").value(t.pings).endObject();
+    }
+    w.endArray().endObject();
+    svc.sendTo(c, w.str());
+    return true;
   }
 
   bool contactCommand(uint64_t c, const bathycore::net::WsPeer& peer, const std::string& type, const Json& j,
@@ -1115,7 +1277,8 @@ struct App::Impl {
       svc.sendTo(c, configText(authorized(c, peer), req));
       return;
     }
-    if (echoCommand(c, type, j, req) || contactCommand(c, peer, type, j, req) || exportCommand(c, peer, type, j, req))
+    if (echoCommand(c, type, j, req) || contactCommand(c, peer, type, j, req) || mapCommand(c, peer, type, j, req) ||
+        exportCommand(c, peer, type, j, req))
       return;
     if (type == "whoami") {
       const bool ok = authorized(c, peer);
@@ -1246,8 +1409,11 @@ struct App::Impl {
       }
       {
         std::lock_guard<std::mutex> lk(authM);
-        for (auto it = auth.begin(); it != auth.end();)
+        std::lock_guard<std::mutex> lk2(mapM);
+        for (auto it = auth.begin(); it != auth.end();) {
+          if (it->second == id) readyPages.erase(it->first);
           it = it->second == id ? auth.erase(it) : std::next(it);
+        }
       }
       log("info", [&] { return std::string(Format(Tr("appareil révoqué : {0}"), {name})); });
       JsonWriter w;
@@ -1950,6 +2116,8 @@ bool App::start(const AppOptions& o, std::vector<std::string>& errors) {
     std::lock_guard<std::mutex> lk(p->authM);
     p->auth.erase(c);
     p->clientLang.erase(c);
+    std::lock_guard<std::mutex> lk2(p->mapM);
+    p->readyPages.erase(c);
   };
   if (!d.svc.start(so)) {
     errors.push_back(io::Render(d.svc.error()));

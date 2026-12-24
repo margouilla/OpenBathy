@@ -293,6 +293,32 @@
   function contactsShown(list, session, liveIds) {
     return list.filter((c) => c.session === session || liveIds.includes(c.log));
   }
+  // Suggestions de la recherche d'objets (T19k) : même objet que `b` (même règle que le service : journal, bord, moins de
+  // 3 s et de 3 m d'écart) ; `t0_us`, `t1_us` : premier et dernier ping
+  function sameObject(a, b) {
+    return a.log === b.log && a.slant_m * b.slant_m > 0 && Math.abs(a.slant_m - b.slant_m) < 3 &&
+      a.t0_us - 3e6 < b.t1_us && b.t0_us - 3e6 < a.t1_us;
+  }
+  // Liste rangée par journal puis par heure ; objet vu sur deux voies : gardé une fois, là où il a le plus de pings
+  function mergeTargets(list) {
+    const out = [];
+    for (const t of list) {
+      const k = out.findIndex((x) => x.channel !== t.channel && sameObject(x, t));
+      if (k < 0) out.push(t); else if (t.pings > out[k].pings) out[k] = t;
+    }
+    const logs = [...new Set(list.map((t) => t.log))];
+    return out.sort((a, b) => logs.indexOf(a.log) - logs.indexOf(b.log) || a.t_log_us - b.t_log_us);
+  }
+  // Suggestions sans celles devenues des contacts (gardées ici ou sur un autre appareil)
+  function targetsLeft(list, contacts) {
+    return list.filter((t) => !contacts.some((c) => c.session === t.session &&
+      sameObject(t, { log: c.log, slant_m: c.slant_m, t0_us: c.t_log_us, t1_us: c.t_log_us })));
+  }
+  // Demande de contact dans l'adresse (« #contact=<id> », ouverte par BathyView) ; '' sinon
+  function contactHash(hash) {
+    const m = /^#contact=([0-9a-zA-Z-]{1,64})$/.exec(hash || '');
+    return m ? m[1] : '';
+  }
   // Longueur ou largeur saisie : null si vide, NaN si invalide (0 à 1000 m, virgule acceptée)
   function parseSize(text) {
     const s = String(text).trim().replace(',', '.');
@@ -305,7 +331,8 @@
                 atEnd, follow, overlaps, fullRange, clampDepth, zoomDepth, panDepth, depthAt, twoFingerMode,
                 isDoubleTap, logKey, bandKey, defaultHeight, clampHeight, emptyLayout, parseLayout, serializeLayout,
                 resetLayout, orderBands, moveTo, moveBy, dropIndex, sortChannels, isSide, slantToY, yToSlant,
-                loupe, loupeClamp, loupeZoom, loupePan, vertexAt, outlineClick, trimDouble, OUTLINE_MAX, placeShadow, hit, contactsShown, parseSize, H_MIN, H_MAX, LIVE_SPAN };
+                loupe, loupeClamp, loupeZoom, loupePan, vertexAt, outlineClick, trimDouble, OUTLINE_MAX, placeShadow, hit, contactsShown, sameObject,
+                mergeTargets, targetsLeft, contactHash, parseSize, H_MIN, H_MAX, LIVE_SPAN };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.HbEcho = api;
 })(typeof window === 'object' ? window : globalThis);

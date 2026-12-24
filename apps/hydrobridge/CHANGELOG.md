@@ -2,6 +2,16 @@
 
 ## Non publié
 
+### 2026-12-24 — contact depuis la carte, recherche d'objets (T19k, A-VALIDER Q72)
+
+- « Contact ici dans HydroBridge… » (menu de la carte de BathyView) : la page appairée ouvre sa fenêtre « Contact ici »
+  sur le passage le plus proche ; « Autre passage (2 sur 3) » pour en changer. Plusieurs pages : bandeau « Ouvrir /
+  Ignorer », la première l'emporte. Aucune : BathyView ouvre le navigateur.
+- Échogramme, « Chercher des objets » : sur demande, journaux relus cochés, réglage « Prudente » ou « Sensible ». Les
+  suggestions (cercles en pointillé) restent dans la page : « Voir », « Garder… » (traits de l'ombre déjà placés, à
+  vérifier), « Écarter » (plus proposée). Jamais envoyées à BathyView ni exportées avant d'être gardées.
+  **Aide au repérage : des objets peuvent manquer.**
+
 ### 2026-12-24 — `e2` du Ping 1D plus stable (suite de HS-4)
 
 - 2ᵉ écho mesuré sur au moins 4 échantillons ; réglage écrit dans les recettes (`e2_window_min_samples`). Avec les
