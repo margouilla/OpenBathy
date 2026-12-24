@@ -64,7 +64,8 @@ catalogue d'OpenCPN, annonce) avant ce choix ; le dépôt reste public (code, CI
   état), T19g journaux XTF et EdgeTech JSF (HydroBridge `sonar`, import d'imagerie de BathyView), T19d sonars ouverts en direct (sondes, échogramme,
   mosaïque), T19j affichage de l'échogramme (plusieurs journaux sur un axe du temps GNSS, zoom de la profondeur), T19e contacts (repérés dans l'échogramme, rangés et validés dans BathyView) et sa suite (loupe zoomable, contour de l'objet : A-VALIDER Q70),
   T19h exports recherche (CSV, GeoTIFF, GPX, GeoJSON, recettes, CSB de l'OHI : fichiers seulement, rien n'est envoyé ;
-  A-VALIDER Q71) ; **à faire** T19i classification des fonds (non supervisée, plus tard).
+  A-VALIDER Q71), T19k contact demandé depuis la carte de BathyView et recherche d'objets (suggestions, aide au repérage ;
+  A-VALIDER Q72) ; **à faire** T19i classification des fonds (non supervisée, plus tard).
 
 ### 2.2 État de BathyView
 
