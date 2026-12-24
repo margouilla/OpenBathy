@@ -1,6 +1,6 @@
 # T19d — essai croisé avec HydroSim (en local)
 
-Données **SIMULÉES** seulement : HydroSim (0.9.16 ou plus, non modifié) diffuse en temps réel les flux du set
+Données **SIMULÉES** seulement : HydroSim (0.9.17 ou plus, non modifié) diffuse en temps réel les flux du set
 `sets/essai_ping_cibles.json` avec les réglages des données de T19d (3 nœuds, Omniscan à 10 pings/s, portée de
 35 m et aération du Ping 1D : `tools/make_t19d_data.py`), sans autre réduction (Omniscan 1 000 points par bord, GGA et HDT à 10 Hz).
 HydroBridge les reçoit pendant un enregistrement ; sondes, attributs, échogramme et mosaïque **en direct** sont jugés
@@ -47,7 +47,7 @@ Fenêtre 1, à la fin : « Essai croisé avec HydroSim réussi », après :
 - échogramme en direct des deux sonars (tous les pings du Ping 1D, pings sans fond compris), images, curseur, ping
   le plus proche d'un point de la carte ;
 - sondes du Ping 1D : profondeur et position comparées à `truth_depth` ping par ping ; pings sans fond : ni sonde ni
-  attribut ; `e2` inconnu quand le 2ᵉ écho sort du profil, sa valeur comparée au modèle de HydroSim et à la dureté vraie
+  attribut ; `e2` inconnu quand le 2ᵉ écho sort du profil, sa valeur comparée au modèle de HydroSim, par tranches de dureté vraie
   (`truth_bottom.csv`, écrit par l'outil) ;
 - mosaïque en direct de l'Omniscan : épave, roche et bloc retrouvés à moins de 1,5 m de la mosaïque des mêmes pings
   placés avec la navigation vraie ;

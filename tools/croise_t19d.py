@@ -13,7 +13,7 @@
 # GNU General Public License for more details.
 #
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Essai croisé de T19d (A-VALIDER Q60 g) : HydroSim (0.9.16 ou plus, non modifié : son moteur est importé) diffuse en
+"""Essai croisé de T19d (A-VALIDER Q60 g) : HydroSim (0.9.17 ou plus, non modifié : son moteur est importé) diffuse en
 temps réel, sur le réseau local, les flux du set sets/essai_ping_cibles.json avec les réglages des données de T19d
 (tools/make_t19d_data.py : SPEED_KN, OMNI_RATE_HZ, portée et aération du Ping 1D) :
   NMEA 0183 du HS75 en UDP (--nmea, 10115 par défaut : 10110 est souvent pris par OpenCPN),

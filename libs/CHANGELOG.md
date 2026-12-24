@@ -2,6 +2,11 @@
 
 ## Non publié
 
+### 2026-12-24 — `sonar` : `e2` sur au moins 4 échantillons (suite de HS-4)
+
+- `PingBottom` : fenêtre du 2ᵉ écho d'au moins 4 échantillons (`e2WindowMinSamples`). Profil grossier (Ping 1D à 35 m,
+  17,5 cm) : plus de `e2` nul, dispersion réduite. Inchangé sous 7,5 cm par échantillon.
+
 ### 2026-12-23 — exports pour la recherche (T19h)
 
 - `c2` : `ContactExport.h`, contacts en GPX (repris de HydroBridge) et en GeoJSON (anneaux fermés, antihoraires ; contour

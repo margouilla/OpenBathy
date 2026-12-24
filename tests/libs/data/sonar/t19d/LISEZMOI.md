@@ -1,6 +1,6 @@
 # Données d'essai de T19d (sonars ouverts en direct) — SIMULATION
 
-Données **SIMULÉES** par HydroSim 0.9.16 (non modifié), refaites octet pour octet par
+Données **SIMULÉES** par HydroSim 0.9.17 (non modifié), refaites octet pour octet par
 `tools/make_t19d_data.py` (détail des réductions dans l'outil). Aucune donnée réelle.
 
 - Set : copie réduite de `sets/essai_ping_cibles.json` (`set_t19d.json`), session HydroSim `T19D`.
@@ -25,7 +25,7 @@ D:\Bathymetry\Projets\HydroSim\.venv\Scripts\python.exe -I -B tools\make_t19d_da
 | `set_t19d.json` | 7484 | `bea8cf323ee829110aebc68fe3173a7a77e2b1cc04b9e14e1e27c581219cd43e` |
 | `simule_nmea_t19d.nmea` | 320856 | `d3122902dbf1a781fadd342ccd7bf6a93bb34cf88504f647ae3cd780ada9a79e` |
 | `simule_omniscan450_t19d.bin` | 8673085 | `cf56fa8b84c75c7b28aaf3e26a846272020aeadaac3ef890d9b137daf952e391` |
-| `simule_ping1d_t19d.bin` | 1323094 | `96cf196fd24e8bd0faf0fa911f772b8808256e4c502569b739d514671cd4f476` |
+| `simule_ping1d_t19d.bin` | 1323094 | `6d33e1eb3085d835758c148b17c60bbb729f99b28ca82bd37b87c54b23ac9961` |
 | `truth_bottom_t19d.csv` | 156820 | `8f459b8d0f534d4c27ba0306bfdc8403dc2fc015b67be97c59239d435edcc2bd` |
 | `truth_depth_t19d.csv` | 854593 | `d71c00e2b3ec8ea883a22af4c681b82e3404864847591c5066dc4df49309f3a1` |
 | `truth_nav_t19d.csv` | 480443 | `462446d89fa9667a2e4ebd364acc6e3c1868f14f99944dafd515bb805b4d02ab` |

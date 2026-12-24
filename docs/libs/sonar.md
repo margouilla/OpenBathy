@@ -247,7 +247,7 @@ Une seule implémentation pour HydroBridge (`sonar --sondes`) et tout autre appe
 - **`e1`** = moyenne de `a²` sur [fond, fond + 0,20 m] moins le plancher de la colonne d'eau (médiane de `a²` entre
   0,5 et 0,9 fois le fond) ;
 - **`e2`** = (moyenne de `a` sur [2·fond − 0,05 ; 2·fond + 0,30 m] moins celle des 0,25 m juste avant)², la
-  fenêtres jamais plus fines que les échantillons (au moins 1 échantillon avant 2·fond, base d'au moins 3 : profil
+  fenêtres jamais plus fines que les échantillons (au moins 1 échantillon avant 2·fond, 4 après, base d'au moins 3 : profil
   du Ping 1D, 17,5 cm par échantillon à 35 m de portée) ; la
   soustraction faite sur l'amplitude (la queue du premier écho, longue sur fond meuble, ne compte pas) ; absent si
   la fenêtre sort de l'image (échelle trop courte : profondeur au-delà d'environ 3 m sur HydroSim) ;

@@ -2,6 +2,11 @@
 
 ## Non publié
 
+### 2026-12-24 — `e2` du Ping 1D plus stable (suite de HS-4)
+
+- 2ᵉ écho mesuré sur au moins 4 échantillons ; réglage écrit dans les recettes (`e2_window_min_samples`). Avec les
+  échantillons grossiers du Ping 1D à grande portée, `e2` ne renseigne pas sur la dureté du fond.
+
 ### 2026-12-23 — exports pour la recherche (T19h, A-VALIDER Q71)
 
 - Page, nouvel onglet « Exports » : session, intervalle UTC facultatif, sondes (CSV), mosaïques (GeoTIFF), contacts (GPX et

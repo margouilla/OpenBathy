@@ -217,7 +217,8 @@ void PingBottom(const uint8_t* s, int n, double upperM, double lowerM, double de
     double base = 0;
     const double lead = std::max(o.e2LeadM, o.e2LeadMinSamples * dr);
     const double baseLen = std::max(o.e2BaseM, o.e2BaseMinSamples * dr);
-    if (window(2 * pick - lead, 2 * pick + o.e2WindowM, false, m) &&
+    const double echoLen = std::max(o.e2WindowM, o.e2WindowMinSamples * dr);
+    if (window(2 * pick - lead, 2 * pick + echoLen, false, m) &&
         window(2 * pick - lead - baseLen, 2 * pick - lead, false, base)) {
       const double a2 = std::max(m - base, 0.0);
       out.e2Raw = static_cast<float>(std::max(a2 * a2, kMinEnergy));

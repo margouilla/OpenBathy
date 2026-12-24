@@ -602,10 +602,20 @@ int CheckSoundings(const std::vector<c2::LiveSounding>& got, const Csv& truth,
       continue;
     }
     if (std::isfinite(s.e2)) {
-      // amplitude moyenne du 2e écho de HydroSim (encoders/sl2.py) sur les 0,30 m qui suivent 2 × fond, sans bruit
+      // 2e écho de HydroSim (encoders/sl2.py, front montant de HS-4 : 0.9.17) sans bruit : amplitude moyenne de 1
+      // échantillon avant à 4 après 2 × fond, moins celle des 3 échantillons d'avant
       const double h = hard[echoOf[best]];
       const double decay = 1.5 * (0.25 + 1.2 * (1 - h)) * std::pow(200.0 / 115.0, 0.3);
-      const double a2 = 0.22 * (0.55 + 0.4 * h) * decay / 0.30 * (1 - std::exp(-0.30 / decay));
+      const double dr = (e.lowerM - e.upperM) / double(e.samples.size()), edge = std::max(0.02, 2 * dr);
+      const auto mean2 = [&](double from, double to) {  // moyenne du 2e écho, distances comptées depuis 2 × fond
+        double sum = 0;
+        for (int k = 0; k < 200; ++k) {
+          const double x = from + (to - from) * (k + 0.5) / 200;
+          if (x >= -edge) sum += std::exp(-std::max(0.0, x) / decay) / (1 + std::exp(-x / (0.3 * edge)));
+        }
+        return 0.22 * (0.55 + 0.4 * h) * sum / 200;
+      };
+      const double a2 = mean2(-dr, 4 * dr) - mean2(-4 * dr, -dr);
       if (s.e2 < 1e-6f) ++e2Zero;  // plancher : 2e écho perdu
       e2v.push_back({h, 10 * std::log10(double(s.e2)), 20 * std::log10(a2)});
     }
@@ -645,20 +655,23 @@ int CheckSoundings(const std::vector<c2::LiveSounding>& got, const Csv& truth,
   // valeur de e2 (A-VALIDER Q68) : contre le modèle de HydroSim et la dureté vraie ; un ping seul est bruité
   // (chatoiement de ±20 %, 2 ou 3 échantillons de 17,5 cm) : médianes par tranches de dureté
   std::sort(e2v.begin(), e2v.end());
-  std::vector<double> diff, med;
+  std::vector<double> diff, med, mod;
   for (const auto& x : e2v) diff.push_back(x[1] - x[2]);
   for (size_t k = 0; k < 4; ++k) {
     std::vector<double> v, m;
     for (size_t i = e2v.size() * k / 4; i < e2v.size() * (k + 1) / 4; ++i) v.push_back(e2v[i][1]), m.push_back(e2v[i][2]);
     med.push_back(pct(v, 0.5));
+    mod.push_back(pct(m, 0.5));
     std::printf("  e2, dureté vraie %.2f à %.2f : médiane %.2f dB (modèle de HydroSim %.2f dB)\n",
-                e2v[e2v.size() * k / 4][0], e2v[e2v.size() * (k + 1) / 4 - 1][0], med.back(), pct(m, 0.5));
+                e2v[e2v.size() * k / 4][0], e2v[e2v.size() * (k + 1) / 4 - 1][0], med.back(), mod.back());
   }
   std::printf("  e2 : %zu valeurs, %zu nulles, écart médian au modèle %+.2f dB (5 %% %+.2f, 95 %% %+.2f)\n", e2v.size(),
               e2Zero, pct(diff, 0.5), pct(diff, 0.05), pct(diff, 0.95));
   CHECK(e2v.size() > 1000 && e2Zero * 100 < e2v.size());
   CHECK(std::fabs(pct(diff, 0.5)) < 2.0);
-  CHECK(med[0] < med[1] && med[1] < med[2] && med[2] < med[3] && med[3] - med[0] > 1.0);
+  // avec le front montant, le modèle lui-même ne croît plus avec la dureté (écho plus fort mais plus court, échantillons
+  // de 17,5 cm) : chaque tranche est comparée au modèle, sans exiger d'ordre entre elles
+  for (size_t k = 0; k < 4; ++k) CHECK(std::fabs(med[k] - mod[k]) < 2.0);
   // sans attribut : seulement des échos aberrants (surface, trop près pour des échantillons de 17,5 cm ; double, au
   // bord du profil)
   CHECK(attrs + noAttr == got.size() && noAttrBad == 0 && noAttr < 20);

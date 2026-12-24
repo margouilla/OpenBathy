@@ -14,7 +14,7 @@
 #
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Flux SIMULÉS de T19d (sonars ouverts en direct : sondes du Ping 1D, échogramme et mosaïque en direct de l'Omniscan
-450 SS), écrits par HydroSim (0.9.16 ou plus), qui n'est pas modifié : son moteur est importé ; son set
+450 SS), écrits par HydroSim (0.9.17 ou plus), qui n'est pas modifié : son moteur est importé ; son set
 sets/essai_ping_cibles.json (HS-1) est lu, copié et réduit en mémoire ; chaque écriture d'une sortie est horodatée par
 une enveloppe posée sur `Engine._write` dans ce processus seulement (comme la table PACKET de make_t14d_data.py).
 
@@ -32,7 +32,7 @@ Réglages du set (A-VALIDER Q60 g ; tout le reste est gardé : fond, cibles, lig
     « HydroSim SIMULATED DATA », version, type d'appareil ; $PHBSIM) ; dans la fenêtre : roche_B (≈ 196 et 337 s),
     bloc_C (≈ 402 et 672 s), épave_A (≈ 447 s, puis survolée par les deux sonars ≈ 620 s).
 Le 2ᵉ écho (e2, au double de la profondeur) est dans le profil : portée manuelle du Ping 1D (`range_m` =
-PING1D_RANGE_M, HydroSim 0.9.16 ou plus : demande HS-3, A-VALIDER Q68).
+PING1D_RANGE_M, HydroSim 0.9.17 ou plus : demandes HS-3 et HS-4, A-VALIDER Q68).
 
 Écrit dans tests/libs/data/sonar/t19d (données SIMULÉES) :
   simule_ping1d_t19d.bin       octets émis par le Ping 1D (protocole Ping), dans l'ordre

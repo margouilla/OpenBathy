@@ -1,9 +1,17 @@
-# HS-4 — front montant du 2ᵉ écho dans HydroSim (en attente)
+# HS-4 — front montant du 2ᵉ écho dans HydroSim (fait)
 
-Décision de l'auteur (2026-12-24) : **à faire maintenant**, avant T19i, qui se sert de `e2` (le 2026-12-21, elle devait
-attendre une autre demande). Code relu le 2026-12-24 dans HydroSim 0.9.16 : inchangé, texte toujours exact. Trouvé en jugeant `e2` (T19d, A-VALIDER Q68) ; non bloquant.
+**Fait le 2026-12-24** par l'auteur (HydroSim 0.9.17). Trouvé en jugeant `e2` (T19d, A-VALIDER Q68). Suite ici, le même
+jour : données de T14f, T19c et T19d refaites ; les autres jeux sont inchangés (contrôlés par `--check`).
 
-Texte à coller :
+- **Avant HS-4**, `e2` du Ping 1D semblait croître avec la dureté du fond : c'était dû au départ trop précoce du 2ᵉ écho.
+- **Après**, avec des échantillons de 17,5 cm, `e2` ne suit plus la dureté, **même sans bruit** : l'écho d'un fond dur est
+  plus fort mais plus court, et le front montant (2 échantillons) en cache le début. Avec des échantillons de 2 à 5 cm
+  (écrans), il croît encore d'environ 2 dB jusqu'à une dureté de 0,8 (calcul sans bruit).
+- `PingBottom` : 2ᵉ écho mesuré sur au moins 4 échantillons. Valeurs nulles : 51 sur 4 628 sans cette règle, 0 avec ;
+  écart médian au modèle −1,2 dB.
+- **Pour T19i** : ne pas donner à `e2` d'un Ping 1D à grande portée un poids dans les classes sans l'avoir mesuré.
+
+Texte de la demande :
 
 ```text
 Demande HS-4 d'OpenBathy (réalisme du 2e écho) : hydrosim/encoders/sl2.py, SonarSynth.ping.
@@ -20,6 +28,3 @@ l'échelle : mettre à jour les références de non-régression, le journal et l
 Essai : profil de 200 points sur 35 m, fond à 15 m ; moyenne sur plusieurs pings : mi-hauteur du 2e écho à
 2 x fond, à un échantillon près.
 ```
-
-Ensuite, dans OpenBathy : refaire les données de T19d (`tools/make_t19d_data.py`), revérifier la valeur de `e2`
-(`hydrobridge_open_sonar`), et contrôler les autres données tirées des profils simulés (`.sl2`, capture figée).

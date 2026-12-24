@@ -26,7 +26,8 @@
 //  - e2 (voie primaire) : carré de l'amplitude moyenne sur [2 r_f − e2LeadM, 2 r_f + e2WindowM] (double écho, fond –
 //    surface – fond) au-dessus de celle des e2BaseM qui précèdent (traîne du 1er écho, longue sur fond meuble, et
 //    bruit ; soustraite en amplitude, où les deux s'ajoutent) ; absent si ces fenêtres sortent de l'image du ping
-//    (échelle de l'écran trop courte : petits fonds seulement) ;
+//    (échelle de l'écran trop courte : petits fonds seulement). Échantillons grossiers (Ping 1D, 17,5 cm) : `e2` ne
+//    dit rien de la dureté (écho d'un fond dur plus fort mais plus court ; mesuré sur HydroSim, HS-4) ;
 //  - normalisation selon la profondeur (étape « depth_slope » de la recette, A-VALIDER Q46 d 1) : par voie, pente des
 //    attributs en dB (bi, 10 log10 e1, 10 log10 e2) en fonction de log10(profondeur), estimée **à l'intérieur de blocs
 //    de pings voisins** (où la nature du fond change peu et la profondeur un peu : une zone dure plus profonde
@@ -55,6 +56,7 @@ struct BottomOptions {
   double e2BaseM = 0.25;      // 2e écho : niveau de base mesuré juste avant (traîne du 1er écho)
   int e2LeadMinSamples = 1;   // … ouverture d'au moins 1 échantillon et base d'au moins 3 : profil grossier
   int e2BaseMinSamples = 3;   // (Ping 1D : 200 points, 17,5 cm à 35 m), sinon la base tombe sur le 2e écho
+  int e2WindowMinSamples = 4; // … et 2e écho sur au moins 4 : son front montant dure 2 échantillons (HS-4)
   double pickTolM = 0.30;     // fond lu / profondeur de l'appareil : écart admis (m)…
   double pickTolFrac = 0.10;  // … ou fraction de la profondeur, la plus grande des deux
   bool normalize = true;      // normalisation selon la profondeur (A-VALIDER Q46 d 1)

@@ -196,7 +196,7 @@ ping1d	192	25508	236	1300	1	0	1	distance=15439;confidence=100;transmit_duration=
 ping1d	193	25744	34	1212	1	0	1	distance=15535;confidence=100;transmit_duration=245;ping_number=95;scan_start=0;scan_length=24384;gain_setting=3;measured_m=15.535;t_sim=9.531
 ping1d	194	25778	236	1300	1	0	1	distance=15535;confidence=100;transmit_duration=245;ping_number=95;scan_start=0;scan_length=24384;gain_setting=3;points=200;fnv=2916547454;measured_m=15.535;t_sim=9.531
 ping1d	195	26014	34	1212	1	0	1	distance=950;confidence=100;transmit_duration=74;ping_number=96;scan_start=0;scan_length=3048;gain_setting=0;measured_m=0.950;t_sim=9.631
-ping1d	196	26048	236	1300	1	0	1	distance=950;confidence=100;transmit_duration=74;ping_number=96;scan_start=0;scan_length=3048;gain_setting=0;points=200;fnv=178660017;measured_m=0.950;t_sim=9.631
+ping1d	196	26048	236	1300	1	0	1	distance=950;confidence=100;transmit_duration=74;ping_number=96;scan_start=0;scan_length=3048;gain_setting=0;points=200;fnv=2602281646;measured_m=0.950;t_sim=9.631
 ping1d	197	26284	34	1212	1	0	1	distance=15430;confidence=100;transmit_duration=245;ping_number=97;scan_start=0;scan_length=24384;gain_setting=3;measured_m=15.430;t_sim=9.731
 ping1d	198	26318	236	1300	1	0	1	distance=15430;confidence=100;transmit_duration=245;ping_number=97;scan_start=0;scan_length=24384;gain_setting=3;points=200;fnv=3791540736;measured_m=15.430;t_sim=9.731
 ping1d	199	26554	34	1212	1	0	1	distance=15231;confidence=100;transmit_duration=220;ping_number=98;scan_start=0;scan_length=21336;gain_setting=2;measured_m=15.231;t_sim=9.831
