@@ -689,3 +689,5 @@ architecture (`OpenBathy-archive-ancienne-architecture.md`, Projet Claude Deskto
 | 2026-12-24 | T19i : CI verte sur les 9 plateformes (5cebd3a) ; ASan : la recette d'un classement gardait sa propre demande en mémoire (fuite), corrigé | contrôles de la tâche |
 | 2026-12-24 | Q74 : fond « peut-être uniforme » jugé sur l'écart entre **2** classes (moins de 1,5 dB) quel que soit le nombre demandé ; profondeur « très variable » : 95e centile / 5e centile de plus de 2 | mesuré : 0,3 à 1,1 dB contre 2,2 au moins ; 3,1 contre 1,4 au plus (T19i-etude.md § 7) |
 | 2026-12-24 | Q74 : légende agrandie au survol autour du même centre, pas d'info-bulle ; pas de double-clic | info-bulles peu sûres sur un canevas OpenGL ; OpenCPN ne transmet pas les doubles clics aux plugins |
+| 2026-12-25 | Q74 : CI verte sur les 9 plateformes (356d31a) | contrôles de la tâche |
+| 2026-12-25 | T19i : texture à mesurer **divisée par l'amplitude moyenne** et lissée sur 15 m ; poids proposé 0,35 | sinon elle répète le niveau ; 20 scènes SIMULÉES, T19i-etude.md § 8 ; ajout soumis à Q75 |

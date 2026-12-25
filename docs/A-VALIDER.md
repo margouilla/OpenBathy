@@ -3881,3 +3881,21 @@ avec plusieurs couches, la légende compacte garde l'appareil et « Classes non 
 appareil affichent « Classes non comparables : sessions différentes » (l'ancien texte, « appareil ou portée différents »,
 était faux dans ce cas). « Verrouiller » ne concerne que le bandeau. Les deux avertissements sont dans la page et la ligne
 de commande de HydroBridge.
+
+## Q75 — 2026-12-25 — T19i : ajouter la texture au classement des fonds (§ 6.2, point 4)
+
+HS-5 est faite, et la texture montre un gain (Q73 b prévoyait de l'ajouter dans ce cas). Mesures :
+[`T19i-etude.md`](hydrobridge/taches/T19i-etude.md) § 8, données SIMULÉES, textures supposées. Question posée parce que
+le sens des classes change : deux classes pourront avoir **la même force d'écho** et ne différer que par la texture.
+
+a) **Texture dans le classement** (latéral seulement).
+   1. Oui, poids faible de 0,35, pour tous (recommandé) : sable et gravier de même écho 77 → 98 % de mailles justes, fonds à
+      des profondeurs différentes 60 à 66 → 89 % ; jusqu'à 2 points perdus quand le fond n'a pas de texture (99 → 97 %).
+   2. Oui, avec une case « Tenir compte de la texture » dans la page, décochée au départ.
+   3. Non : niveau seul, comme maintenant, jusqu'à un essai sur un vrai journal.
+
+b) **Ordre et affichage des classes**, si a 1 ou a 2.
+   1. Toujours rangées de l'écho le plus faible au plus fort, avec une colonne « Texture » (lisse, moyenne, marquée) à côté
+      de « Écho (dB) » dans la page (recommandé) ; 2. rien de plus dans la page.
+
+**Réponse de l'auteur** : en attente.

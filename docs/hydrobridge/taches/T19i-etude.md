@@ -117,3 +117,32 @@ Latéral, 4 classes, marge « Indéterminé » de 10 %, mailles à plus de 5 m d
 - **« Profondeur très variable : classes moins sûres »** : hauteur d'eau, 95e centile sur 5e centile. Scène à 67 % de
   mailles justes : 3,1 ; autres journaux au latéral : 1,4 au plus. Seuil : **2**. Rien n'a été mesuré entre 1,4 et 3,1, ni
   au sondeur seul (un journal à 5,8, justesse inconnue) : le même seuil y est repris par prudence.
+
+## 8. Texture (HS-5, HydroSim 0.9.18, données SIMULÉES, 2026-12-25)
+
+Vingt scènes tirées de `essai_texture_fond.json` (copies hors de HydroSim) : 4 bandes de 120 m, 3 lignes. Niveau : code
+actuel. Texture : écart-type, dans la maille de 5 m, des variations de 0,6 à 5 m en travers et de 0,6 à 5,5 m le long de la
+route, **divisé par l'amplitude moyenne** (sans cela elle suit le niveau, même sans texture), puis moyenne sur 3 x 3 mailles
+(15 m). Scripts hors dépôt ; **rien n'est codé**. Part des mailles justes, 4 classes non supervisées, sans marge :
+
+| Scène | Niveau seul | poids 0,25 | poids 0,35 | poids 0,5 |
+|---|---|---|---|---|
+| Texture, 4 niveaux différents (5 scènes) | 97 à 100 % | 99 à 100 % | 100 % | 99 à 100 % |
+| **Sable et gravier au même niveau** (2 graines) | 76 à 77 % | 98 à 99 % | 98 à 99 % | 98 à 99 % |
+| … texture deux fois plus faible | 76 % | 91 % | 91 % | 91 % |
+| … à 22 m de fond | 73 % | 74 % | 96 % | 96 % |
+| **Chaque fond à sa profondeur** (6 à 20 m, 2 graines) | 60 à 66 % | 67 % | 89 % | 91 à 92 % |
+| Tous les fonds au même niveau | 29 % | 29 % | 29 % | 44 % |
+| Sans texture, 4 niveaux différents (3 scènes) | 99 % | 99 % | 97 à 99 % | 89 à 95 % |
+| Sans texture, chaque fond à sa profondeur | 67 % | 67 % | 67 % | 68 % |
+| Gain de l'écran + 4 dB à 60 s, avec texture | 68 % | 69 % | 70 % | 96 % |
+
+- **La texture aide** là où le niveau échoue. Trop lourde, elle abîme le cas où il suffit : 0,35 est le compromis mesuré
+  (2 points perdus au plus sans texture).
+- Elle ne sauve ni un fond de même niveau partout, ni un journal au gain changé. Le saut de gain est signalé dans les deux
+  scènes ; sans texture, le résultat y monte aussi à 97 %, donc la hausse ne prouve rien.
+- Lissage sur 15 m utile : sans lui, 94 % au lieu de 98 %, et 91 % au lieu de 97 % sans texture. Contrepartie : limites
+  entre fonds moins fines (mailles à moins de 5 m d'une limite non comptées ici).
+- **Limites** : poids réglé sur ces mêmes scènes, textures **supposées** ; sable et gravier de même niveau et sans texture
+  restent confondus. Roche près du nadir saturée dans HydroSim : zone déjà écartée (moins de 0,7 fois la hauteur). Cadence
+  de 5 pings/s : à cadence plus lente, les rides le long de la route se verront moins (non mesuré).

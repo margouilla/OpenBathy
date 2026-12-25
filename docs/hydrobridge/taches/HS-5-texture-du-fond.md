@@ -1,5 +1,8 @@
 # HS-5 — texture du fond et gain de l'écran dans HydroSim (demande)
 
+**Faite le 2026-12-25** (HydroSim 0.9.18, set `essai_texture_fond.json`) ; mesures : [`T19i-etude.md`](T19i-etude.md) § 8.
+Reste à confirmer sur un appareil réel : la loi du gain de l'écran (20 log).
+
 **Demandée le 2026-12-24** (T19i, A-VALIDER Q73 b). Utile, mais pas bloquante : les classes tirées du **niveau** du latéral
 s'essaient sans elle. Sans elle, le poids de la **texture** ne peut pas être mesuré et reste nul.
 
