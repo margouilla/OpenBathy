@@ -3985,4 +3985,5 @@ perçue (contraste d'au moins 2 sur leur bord noir). Les boutons « couleur des 
 couleur de jour ; seul le tableau de la palette est assombri. L'image d'un contact est assombrie comme la mosaïque.
 
 **Codé le 2026-12-25** ; essai à l'œil de l'auteur sous Windows : « l'affichage m'a l'air bon ». Contrôles : MSVC x86 et x64,
-WSL (GCC 12, GCC 14, Clang 19, Clang ASan + UBSan), 0 avertissement.
+WSL (GCC 12, GCC 14, Clang 19, Clang ASan + UBSan), 0 avertissement ; CI verte sur les 9 plateformes (commit `cafb5e4`,
+run 51803169882).
