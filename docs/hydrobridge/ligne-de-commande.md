@@ -443,7 +443,7 @@ hydrobridge sonar <dossier de session> Ligne1.sl3 Ligne2.sl3 --classes 4
 hydrobridge export <dossier de session> --produit classes-tif      # ou classes-csv (légende)
 ```
 
-Classe le fond en 2 à 6 classes d'après la force de l'écho, en mailles de 5 m. Les journaux de même appareil, fréquence et
+Classe le fond en 2 à 6 classes d'après la force de l'écho et, au latéral, la texture, en mailles de 5 m. Les journaux de même appareil, fréquence et
 portée sont classés ensemble ; les autres ont chacun leurs classes, **non comparables**. Un nouveau calcul remplace le
 précédent. Les noms se donnent dans la page web (« Échogramme », « Nature du fond »).
 

@@ -929,7 +929,7 @@ paired with HydroBridge to save.
 on a single ping).
 
 **Seabed type** (HydroBridge page, "Echogram" tab, "Classify seabed…"). HydroBridge sorts the seabed into 2 to 6 classes by
-echo strength; you name them in the page. BathyView shows the layer, its legend and the class under the cursor. The legend
+echo strength and, for side-scan sonar, texture (ripples, boulders); you name them in the page. BathyView shows the layer, its legend and the class under the cursor. The legend
 only shows colours and names; hover over it for the device, the undetermined share and the full caution, and drag it to
 move it. A new
 classification replaces the previous one; ticking a log without classifying does not change the chart.

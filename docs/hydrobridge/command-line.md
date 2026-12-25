@@ -338,7 +338,7 @@ hydrobridge sonar <session folder> Line1.sl3 Line2.sl3 --classes 4
 hydrobridge export <session folder> --product classes-tif          # or classes-csv (legend)
 ```
 
-Sorts the seabed into 2 to 6 classes by echo strength, in 5 m cells. Logs from the same device, frequency and range are
+Sorts the seabed into 2 to 6 classes by echo strength and, for side-scan, texture, in 5 m cells. Logs from the same device, frequency and range are
 classified together; others get classes of their own, **not comparable**. A new run replaces the previous result. Names are
 given in the web page ("Echogram", "Seabed type").
 

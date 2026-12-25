@@ -964,7 +964,7 @@ d'une ombre. ⚠️ C'est une aide au repérage : **l'absence de suggestion ne v
 peuvent manquer (petits, sans ombre, vus sur un seul ping).
 
 **Nature du fond** (page de HydroBridge, onglet « Échogramme », « Classer les fonds… »). HydroBridge range les fonds en 2 à
-6 classes d'après la force de l'écho ; vous les nommez dans la page. BathyView montre la couche, sa légende et, sous le
+6 classes d'après la force de l'écho et, au sonar latéral, la texture (rides, blocs) ; vous les nommez dans la page. BathyView montre la couche, sa légende et, sous le
 curseur, la classe. La légende est réduite aux couleurs et aux noms ; passez la souris dessus pour voir l'appareil, la part
 indéterminée et la mise en garde entière, et faites-la glisser pour la déplacer. Un nouveau classement remplace le précédent ; cocher un journal sans classer ne change pas la carte.
 

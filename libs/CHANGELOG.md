@@ -2,6 +2,11 @@
 
 ## Non publié
 
+### 2026-12-25 — texture dans les classes de fond (A-VALIDER Q75)
+
+- `sonar` : `SeabedLevels::across` et `along`, `SeabedMapOptions::textureWeight`, `SeabedClass::texture`,
+  `SeabedTextureKey` ; classes d'après le niveau et la texture du latéral, chacun rapporté à son bruit.
+
 ### 2026-12-24 — classes de fond (T19i, A-VALIDER Q73)
 
 - `sonar` : `SeabedClasses` (`ReadSeabedLevels`, `ClassifySeabed`, `KMeans1D`, `EnlargeSeabedRaster`) ;

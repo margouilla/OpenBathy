@@ -691,3 +691,6 @@ architecture (`OpenBathy-archive-ancienne-architecture.md`, Projet Claude Deskto
 | 2026-12-24 | Q74 : légende agrandie au survol autour du même centre, pas d'info-bulle ; pas de double-clic | info-bulles peu sûres sur un canevas OpenGL ; OpenCPN ne transmet pas les doubles clics aux plugins |
 | 2026-12-25 | Q74 : CI verte sur les 9 plateformes (356d31a) | contrôles de la tâche |
 | 2026-12-25 | T19i : texture à mesurer **divisée par l'amplitude moyenne** et lissée sur 15 m ; poids proposé 0,35 | sinon elle répète le niveau ; 20 scènes SIMULÉES, T19i-etude.md § 8 ; ajout soumis à Q75 |
+| 2026-12-25 | T19i : niveau et texture rapportés à leur **bruit** (écart entre mailles à 15 m), poids 0,8 ; remplace la ligne précédente (dispersion totale, 0,35) | 0,35 perdait 23 points sur deux journaux sans texture ; 29 scènes SIMULÉES, T19i-etude.md § 9 |
+| 2026-12-25 | T19i : fenêtre de texture le long de la route en mètres (± 2,75 m), pas en pings ; rien en virage (10°) ; départs des k-moyennes tirés d'une suite fixe | même mesure à toute cadence ; même résultat à chaque calcul et sur chaque plateforme |
+| 2026-12-25 | T19i : noms donnés aux classes du niveau seul non repris après un nouveau calcul du latéral | les classes ont changé : un nom pourrait désigner un autre fond |

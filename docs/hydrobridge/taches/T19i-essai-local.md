@@ -56,3 +56,12 @@ Si OpenCPN se bloque : noter l'heure et la dernière action, et **le laisser ouv
 
 Rapporter : captures de 2, 6 et 9, et tout ce qui gêne. À la fin, supprimer dans « Gestion des données » les couches de
 cet essai.
+
+## 4. Texture (Q75)
+
+Ajouter `--texture "$env:TEMP\t19i_texture.sl2"` à la commande du § 1 : journal de HydroSim (HS-5, hors du dépôt), 4 bandes de
+120 m, **sable et gravier au même niveau**. Seul `texture.sl2` coché (décocher les autres d'abord), « Classer les fonds… » :
+
+14. Échos −5,3, 1,2, 1,3 et 3,8 dB ; textures lisse, marquée, moyenne, marquée ; environ 4 % de mailles indéterminées.
+15. Carte : quatre bandes franches ; sans la texture, les deux du milieu seraient mélangées.
+16. `fonds.sl2` : les quatre bandes d'avant, noms à redonner. `appareil_2.xtf` et `appareil_3.jsf` : toujours « peut-être uniforme ».

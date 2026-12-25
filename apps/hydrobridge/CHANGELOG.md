@@ -2,6 +2,13 @@
 
 ## Non publié
 
+### 2026-12-25 — texture dans les classes de fond (A-VALIDER Q75)
+
+- Sonar latéral : les fonds sont classés d'après la force de l'écho **et la texture** (rides, blocs). Deux classes peuvent
+  avoir le même écho ; colonne « Texture » (lisse, moyenne, marquée) dans la page. Le sondeur n'est pas concerné.
+- « Fond peut-être uniforme » n'est plus donné quand la texture change. Un classement refait repart avec des classes sans
+  nom. Réglé sur des données **simulées seulement**.
+
 ### 2026-12-24 — classes de fond (T19i, A-VALIDER Q73)
 
 - Échogramme, « Classer les fonds… » : journaux relus cochés classés en 2 à 6 classes (4 au départ) d'après la force de

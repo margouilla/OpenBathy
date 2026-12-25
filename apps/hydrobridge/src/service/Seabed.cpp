@@ -103,7 +103,7 @@ bool LoadFrom(const std::string& path, SeabedFile& out, std::string& err) {
     l.t1 = static_cast<int64_t>(x["t1_us"].integer(-1));
     l.cells = static_cast<uint64_t>(x["cells"].integer(0));
     l.unknown = static_cast<uint64_t>(x["undetermined"].integer(0));
-    for (const Json& c : x["classes"].items()) l.classes.push_back({c["name"].str(), c["level_db"].num(0), c["area_m2"].num(0)});
+    for (const Json& c : x["classes"].items()) l.classes.push_back({c["name"].str(), c["level_db"].num(0), c["area_m2"].num(0), c["texture"].str()});
     for (const Json& w : x["warnings"].items())
       l.warnings.push_back({w["code"].str(), static_cast<int64_t>(w["t_us"].integer(-1)), w["log"].str()});
     if (l.id.empty() || l.file.find_first_of("/\\") != std::string::npos) continue;
@@ -133,7 +133,7 @@ std::string TextOf(const SeabedFile& f, const std::string& hbVersion) {
     w.endArray().key("t0_us").value(l.t0).key("t1_us").value(l.t1);
     w.key("cells").value(l.cells).key("undetermined").value(l.unknown).key("classes").beginArray();
     for (const auto& c : l.classes)
-      w.beginObject().key("name").value(c.name).key("level_db").value(c.levelDb).key("area_m2").value(c.areaM2).endObject();
+      w.beginObject().key("name").value(c.name).key("level_db").value(c.levelDb).key("area_m2").value(c.areaM2).key("texture").value(c.texture).endObject();
     w.endArray().key("warnings").beginArray();
     for (const auto& x : l.warnings)
       w.beginObject().key("code").value(x.code).key("t_us").value(x.tUs).key("log").value(x.log).endObject();
@@ -337,12 +337,13 @@ bool RunSeabed(const SeabedRequest& rq, SeabedFile& out, std::string& err, const
     l.rangeM = first.rangeM;
     l.id = StableUuid("hydrobridge/classes/" + out.session + "/" + l.source + "/" + SeabedLayerLabel(l));
     std::sort(shas.begin(), shas.end());
-    std::string key = l.id + "/" + std::to_string(out.classes);
+    // « t1 » : classes avec la texture (Q75) ; les noms donnés aux classes du niveau seul ne leur sont pas repris
+    std::string key = l.id + "/" + std::to_string(out.classes) + (first.source == sonar::SeabedSource::kSideScan ? "/t1" : "");
     for (const auto& s : shas) key += "/" + s;
     l.key = util::Sha256::OfString(key).substr(0, 16);
     l.cells = m.cells;
     l.unknown = m.unknown;
-    for (const auto& c : m.classes) l.classes.push_back({std::string(), c.levelDb, c.areaM2});
+    for (const auto& c : m.classes) l.classes.push_back({std::string(), c.levelDb, c.areaM2, sonar::SeabedTextureKey(c.texture)});
     m.raster.description = std::string(out.simulated ? "SIMULATION. " : "") + "Classes d'echo, non verifiees : ce n'est pas "
                            "une nature de fond. 1 = echo le plus faible, 255 = indetermine, 0 = sans donnee.";
     std::string bytes;

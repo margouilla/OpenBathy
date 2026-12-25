@@ -118,12 +118,12 @@ Latéral, 4 classes, marge « Indéterminé » de 10 %, mailles à plus de 5 m d
   mailles justes : 3,1 ; autres journaux au latéral : 1,4 au plus. Seuil : **2**. Rien n'a été mesuré entre 1,4 et 3,1, ni
   au sondeur seul (un journal à 5,8, justesse inconnue) : le même seuil y est repris par prudence.
 
-## 8. Texture (HS-5, HydroSim 0.9.18, données SIMULÉES, 2026-12-25)
+## 8. Texture : première mesure (HS-5, HydroSim 0.9.18, données SIMULÉES, 2026-12-25)
 
 Vingt scènes tirées de `essai_texture_fond.json` (copies hors de HydroSim) : 4 bandes de 120 m, 3 lignes. Niveau : code
 actuel. Texture : écart-type, dans la maille de 5 m, des variations de 0,6 à 5 m en travers et de 0,6 à 5,5 m le long de la
 route, **divisé par l'amplitude moyenne** (sans cela elle suit le niveau, même sans texture), puis moyenne sur 3 x 3 mailles
-(15 m). Scripts hors dépôt ; **rien n'est codé**. Part des mailles justes, 4 classes non supervisées, sans marge :
+(15 m). Scripts hors dépôt. **Poids 0,35 non retenu : § 9.** Part des mailles justes, 4 classes non supervisées, sans marge :
 
 | Scène | Niveau seul | poids 0,25 | poids 0,35 | poids 0,5 |
 |---|---|---|---|---|
@@ -146,3 +146,34 @@ route, **divisé par l'amplitude moyenne** (sans cela elle suit le niveau, même
 - **Limites** : poids réglé sur ces mêmes scènes, textures **supposées** ; sable et gravier de même niveau et sans texture
   restent confondus. Roche près du nadir saturée dans HydroSim : zone déjà écartée (moins de 0,7 fois la hauteur). Cadence
   de 5 pings/s : à cadence plus lente, les rides le long de la route se verront moins (non mesuré).
+
+## 9. Texture dans le code (Q75, données SIMULÉES, 2026-12-25)
+
+**Correction du § 8** : le poids 0,35 était réglé sur les scènes mêmes de la mesure. Sur les neuf scènes du § 6, sans texture
+et jamais utilisées pour le régler, il faisait tomber « deux journaux ensemble » de 98,9 à 76,2 % et les dunes de 99,5 à
+93,8 %. Cause : chaque mesure était rapportée à sa dispersion totale ; sans texture vraie, c'était agrandir du bruit.
+
+**Retenu** : niveau et texture rapportés chacun à leur **bruit** (écart médian entre mailles à 15 m l'une de l'autre). Un poids
+de 1 est alors naturel ; stable de 0,7 à 0,85, il est mis à **0,8**. Code C++, 4 classes, marge de 10 % :
+
+| Scène | Niveau seul | Niveau et texture |
+|---|---|---|
+| Texture, 4 niveaux différents (5 scènes) | 98,7 à 99,9 % | 99,7 à 100 % |
+| Sable et gravier au même niveau (2 graines) | 78,6 et 79,2 % | 97,7 et 98,8 % |
+| … à 22 m de fond | 76,2 % | 97,0 % |
+| … texture deux fois plus faible | 78,7 % | 78,6 % |
+| Chaque fond à sa profondeur, avec texture (2 graines) | 66,1 et 62,6 % | 92,3 et 88,8 % |
+| Tous les fonds au même niveau | 29,8 % | 87,2 % |
+| Sans texture, scènes de HS-5 à 4 niveaux (3) | 99,4 à 99,7 % | 99,4 à 99,7 % |
+| Sans texture, chaque fond à sa profondeur, ou deux fonds confondus | 66,8 et 78,5 % | 65,3 et 77,7 % |
+| Sans texture, scènes du § 6 (9) | 67,4 à 100 % | au pire 0,8 point de moins |
+| Gain de l'écran + 4 dB en route | 68,4 % | 68,9 % |
+
+- Avec **3** classes demandées pour 4 fonds, la scène « chaque fond à sa profondeur » sans texture perd 11 points (66 → 55 %,
+  mesuré au poids 1) ; elle donne l'avertissement de profondeur.
+- Texture d'une classe : écart à la moyenne de la couche, en écarts-types du bruit ; « lisse » au-dessous de −2, « marquée »
+  au-dessus de 2. Sans texture vraie, toutes « moyenne » sur les scènes planes à 12 m ; faux « lisse » ou « marquée » possibles
+  en eau plus profonde, en pente ou après un saut de gain.
+- « Fond peut-être uniforme » : plus donné si la texture change (écart de 4 bruits ou plus entre deux classes de texture ;
+  mesuré : 2,1 à 2,9 sur fond uniforme, 11,7 avec texture).
+- Limite entière : textures **supposées**, aucun journal réel.

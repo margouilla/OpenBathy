@@ -197,7 +197,7 @@ int Compare(const std::string& tif, const std::string& truth, double& right, dou
 // Essai à l'œil (docs/hydrobridge/taches/T19i-essai-local.md) : HydroBridge lancé ici, session en cours avec les journaux
 // prêts à classer, couches servies à BathyView ; arrêt par Entrée
 int Serve(const fs::path& base, int port, const std::string& t19i, const std::string& other, const std::string& coarse,
-          const std::string& third) {
+          const std::string& third, const std::string& textured) {
   std::error_code ec;
   fs::remove_all(base, ec);
   const fs::path data = base / "sessions", conf = base / "conf" / "hydrobridge.json";
@@ -224,7 +224,8 @@ int Serve(const fs::path& base, int port, const std::string& t19i, const std::st
   fs::create_directories(dir / "sonar", ec);
   CHECK(MakeJump(t19i + "/simule_fonds_t19i.sl2", base / "saut.sl2"));
   if (AddLog(dir, "fonds", t19i + "/simule_fonds_t19i.sl2") || AddLog(dir, "saut_de_niveau", (base / "saut.sl2").u8string()) ||
-      AddLog(dir, "appareil_2", other) || (!third.empty() && AddLog(dir, "appareil_3", third)) || AddLog(dir, "trop_espace", coarse)) return 1;
+      AddLog(dir, "appareil_2", other) || (!third.empty() && AddLog(dir, "appareil_3", third)) ||
+      (!textured.empty() && AddLog(dir, "texture", textured)) || AddLog(dir, "trop_espace", coarse)) return 1;
   std::printf("SIMULATION. Page : http://127.0.0.1:%d/#echogram\nEntrée pour arrêter.\n", a.port());
   std::fflush(stdout);
   std::getchar();
@@ -284,6 +285,7 @@ int Run(const fs::path& base, const std::string& t19i, const std::string& other,
     // ---- sondeur seul, pas entre 1 et 2 cm : classé, avec l'avertissement
     r = p.run(S + R"(,"logs":["profond_SIMULATION"],"classes":2)");
     CHECK(r["layers"].size() == 1 && r["layers"][size_t(0)]["source"].str() == "sounder" &&
+          r["layers"][size_t(0)]["classes"][size_t(0)]["texture"].str().empty() &&
           r["layers"][size_t(0)]["warnings"][size_t(0)]["code"].str() == "deep");
     // ---- niveau changé d'un coup : signalé, à l'heure du changement
     r = p.run(S + R"(,"logs":["saut_SIMULATION"],"classes":4)");
@@ -303,6 +305,8 @@ int Run(const fs::path& base, const std::string& t19i, const std::string& other,
     layer = l["id"].str();
     CHECK(l["classes"].size() == 4 && l["warnings"].size() == 0 && l["label"].str() == "SL2, 455 kHz, 40 m");
     CHECK(l["classes"][size_t(0)]["color"].str() == "#440154" && l["classes"][size_t(0)]["name"].str().empty());
+    for (const Json& c : l["classes"].items())  // Q75
+      CHECK(c["texture"].str() == "smooth" || c["texture"].str() == "medium" || c["texture"].str() == "strong");
     CHECK(p.count("seabed_changed") > told);
     double right = 0, unknown = 0;
     if (Compare(sd + "/fonds_1_SIMULATION.classes.tif", t19i + "/verite_t19i.tsv", right, unknown)) return 1;
@@ -383,7 +387,7 @@ int main(int argc, char** argv) {
 #if defined(_WIN32)
   SetConsoleOutputCP(CP_UTF8);
 #endif
-  std::string dir = "tmp_seabed", t19i, other, coarse, deep, third;
+  std::string dir = "tmp_seabed", t19i, other, coarse, deep, third, textured;
   int port = 0;  // --servir <port> : essai à l'œil
   for (int k = 1; k + 1 < argc; k += 2) {
     const std::string a = argv[k];
@@ -393,8 +397,9 @@ int main(int argc, char** argv) {
     if (a == "--autre") other = argv[k + 1];
     if (a == "--espace") coarse = argv[k + 1];
     if (a == "--autre2") third = argv[k + 1];
+    if (a == "--texture") textured = argv[k + 1];  // journal de HydroSim (HS-5), hors du dépôt
     if (a == "--profond") deep = argv[k + 1];
   }
-  if (port > 0) return Serve(util::U8Path(dir), port, t19i, other, coarse, third);
+  if (port > 0) return Serve(util::U8Path(dir), port, t19i, other, coarse, third, textured);
   return Run(util::U8Path(dir), t19i, other, coarse, deep);
 }

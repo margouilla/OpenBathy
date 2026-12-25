@@ -3898,4 +3898,6 @@ b) **Ordre et affichage des classes**, si a 1 ou a 2.
    1. Toujours rangées de l'écho le plus faible au plus fort, avec une colonne « Texture » (lisse, moyenne, marquée) à côté
       de « Écho (dB) » dans la page (recommandé) ; 2. rien de plus dans la page.
 
-**Réponse de l'auteur** : en attente.
+**Réponse de l'auteur (2026-12-25)** : « oui aux recommandations » : a 1, b 1. **Codé, avec un autre calcul du poids** : 0,35
+faisait perdre jusqu'à 23 points sur des scènes neuves sans texture, pas 2 comme annoncé en a. Niveau et texture sont
+maintenant rapportés à leur bruit (poids 0,8) : 0,8 point perdu au plus sur les neuf scènes neuves (T19i-etude.md § 9).

@@ -710,7 +710,8 @@ struct App::Impl {
         char color[8];
         std::snprintf(color, sizeof color, "#%06X", static_cast<unsigned>(bathycore::c2::SeabedColor(static_cast<int>(n) + 1)));
         w.beginObject().key("name").value(x.classes[n].name).key("color").value(color);
-        w.key("level_db").value(x.classes[n].levelDb).key("area_m2").value(x.classes[n].areaM2).endObject();
+        w.key("level_db").value(x.classes[n].levelDb).key("area_m2").value(x.classes[n].areaM2);
+        w.key("texture").value(x.classes[n].texture).endObject();
       }
       w.endArray().key("warnings").beginArray();
       for (const auto& n : x.warnings)

@@ -2228,6 +2228,9 @@
     if (w.code === 'deep') return T('Classes moins sûres en eau profonde');
     return F(T("Niveau changé d'un coup à {0} : réglage de l'écran ?"), utcFmt(w.t_us).slice(-8, -3) + ' UTC');
   }
+  function seabedTexture(k) {
+    return k === 'smooth' ? T('lisse') : k === 'medium' ? T('moyenne', 'texture') : k === 'strong' ? T('marquée') : '—';
+  }
   function seabedRender() {
     const box = $('seabedBox');
     if (!box) return;
@@ -2255,10 +2258,11 @@
         const inputs = l.classes.map((c, k) => el('input', { type: 'text', list: 'seabedNames', maxlength: '40', disabled: !may,
           value: c.name, placeholder: F(T('Classe {0}'), k + 1), 'aria-label': F(T('Classe {0}'), k + 1),
           onchange: () => seabedRename(l, inputs) }));
-        parts.push(el('table', { class: 'seabed' }, el('tr', null, ['', T('Nom'), T('Écho (dB)'), T('Surface (m²)')].map((h) => el('th', null, h))),
+        parts.push(el('table', { class: 'seabed' }, el('tr', null, ['', T('Nom'), T('Écho (dB)'), T('Texture'), T('Surface (m²)')].map((h) => el('th',
+            h === T('Texture') ? { title: T('Par rapport aux autres classes de ce tableau') } : null, h))),
           l.classes.map((c, k) => el('tr', null, el('td', null, swatch(c.color)), el('td', null, inputs[k]),
-            el('td', null, numFmt(c.level_db, 1)), el('td', null, numFmt(c.area_m2)))),
-          el('tr', null, el('td', null, swatch('#B4B4B4')), el('td', { colspan: '3' }, 
+            el('td', null, numFmt(c.level_db, 1)), el('td', null, seabedTexture(c.texture)), el('td', null, numFmt(c.area_m2)))),
+          el('tr', null, el('td', null, swatch('#B4B4B4')), el('td', { colspan: '4' },
             F(T('{0} % de mailles indéterminées'), numFmt(l.undetermined * 100))))));
       }
       if (layers.length)

@@ -44,6 +44,7 @@ struct SeabedWarning {
 struct SeabedClassRow {
   std::string name;   // donné par l'utilisateur ; vide : « Classe n »
   double levelDb = 0, areaM2 = 0;
+  std::string texture;  // par rapport aux autres classes de la couche : smooth, medium, strong ; vide : non mesurée
 };
 struct SeabedLayer {
   std::string id, file, sha256;       // produit C2 ; GeoTIFF (nom) et son empreinte

@@ -739,7 +739,7 @@ hausse de `order_refused`, au plus une fois toutes les 5 s).
   BathyView : pas au sol à la latitude du milieu, `libs/geo` `GroundOf`).
 - Produit `classes` (v0.27) : `"unit":"classe"`, pas de `stretch`, et
   `"classes":[{"n":1,"name":"vase","level_db":-5.6,"area_m2":4900}, …]` (2 à 6, écho le plus faible d'abord ; `name` vide :
-  non nommée ; `level_db` relatif à la moyenne), `"undetermined":0.05` (part des mailles, 0 à 1),
+  non nommée ; `level_db` relatif à la moyenne ; deux classes peuvent avoir le même, séparées par la texture), `"undetermined":0.05` (part des mailles, 0 à 1),
   `"device":"SL2, 455 kHz, 40 m"`. `log` : journaux classés, séparés par « , ». Pixels : 0 absent, 1 à 6 numéro de classe,
   255 « Indéterminé » ; **jamais de moyenne** entre pixels (BathyView : classe la plus fréquente). `rev` ne change pas
   quand seuls les noms changent : BathyView met à jour sa source sans tuiles. Un nouveau classement remplace le précédent :

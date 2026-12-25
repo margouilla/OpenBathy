@@ -16,6 +16,7 @@
 #include "bathycore/sonar/SeabedClasses.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 
@@ -42,6 +43,14 @@ constexpr double kNoiseRatio = 1.5;      // latéral : niveau moyen minimal, en 
 constexpr double kStretchM = 10.0;        // latéral : tronçon de route au même niveau propre
 constexpr int kAngles = 91;              // angles depuis la verticale (1°)
 constexpr long long kMaxCells = 40000000;
+// texture du latéral
+constexpr double kTexStepM = 0.125;      // pas au sol
+constexpr int kTexFine = 2, kTexMid = 4, kTexWide = 20;  // demi-fenêtres (pas) : 0,6 m, 1,1 m, 5,1 m
+constexpr double kTexRouteM = 2.75;      // demi-fenêtre le long de la route
+constexpr size_t kTexRoutePings = 5, kTexMaxPings = 40;  // pings par fenêtre : au moins, au plus de chaque côté
+constexpr double kTexTurnRad = 0.175;    // virage : cap changé de plus de 10° dans la fenêtre
+constexpr long long kNoiseLag = 3;      // mailles : au-delà du lissage de la texture
+constexpr float kTexMinBins = 12;        // tranches de 1 m par maille
 
 double Db(double a) { return 20.0 * std::log10(std::max(a, 0.05)); }
 
@@ -85,6 +94,86 @@ void FindJumps(SeabedLevels& l, double jumpDb) {
   }
 }
 
+// Moyenne glissante centrée, valeurs NaN ignorées
+void Smooth(const std::vector<float>& v, int half, std::vector<float>& out) {
+  const int n = static_cast<int>(v.size());
+  out.assign(v.size(), std::numeric_limits<float>::quiet_NaN());
+  double s = 0;
+  int c = 0, a = 0, b = 0;  // fenêtre [a, b[
+  for (int i = 0; i < n; ++i) {
+    for (; b < std::min(n, i + half + 1); ++b)
+      if (std::isfinite(v[static_cast<size_t>(b)])) { s += v[static_cast<size_t>(b)]; ++c; }
+    for (; a < i - half; ++a)
+      if (std::isfinite(v[static_cast<size_t>(a)])) { s -= v[static_cast<size_t>(a)]; --c; }
+    if (c > 0) out[static_cast<size_t>(i)] = static_cast<float>(s / c);
+  }
+}
+
+// Texture le long de la route : chaque ping comparé à la moyenne des pings à moins de kTexRouteM
+class RouteTexture {
+ public:
+  struct Strip {
+    double lat = 0, lon = 0, headingRad = 0;
+    size_t first = 0;         // 1re tranche du ping dans `along`
+    int count = 0;            // tranches par bord
+    std::vector<float> side[2];  // amplitude moyenne sur 1,1 m, tous les kTexStepM
+  };
+  void add(Strip s, std::vector<uint16_t>& along) {
+    strips_.push_back(std::move(s));
+    while (at_ < strips_.size() && (Far(strips_[at_], strips_.back()) || strips_.size() - at_ > kTexMaxPings)) next(along);
+  }
+  void finish(std::vector<uint16_t>& along) {
+    while (at_ < strips_.size()) next(along);
+    strips_.clear();
+    at_ = 0;
+  }
+
+ private:
+  static bool Far(const Strip& a, const Strip& b) {
+    return std::hypot((a.lat - b.lat) * kDegM, (a.lon - b.lon) * kDegM * std::cos(a.lat * M_PI / 180.0)) > kTexRouteM;
+  }
+  void next(std::vector<uint16_t>& along) {
+    const Strip& c = strips_[at_];
+    size_t a = at_, b = at_ + 1;
+    while (a > 0 && at_ - a < kTexMaxPings && !Far(strips_[a - 1], c)) --a;
+    while (b < strips_.size() && b - at_ <= kTexMaxPings && !Far(strips_[b], c)) ++b;
+    bool turn = false;
+    for (size_t i = a; i < b; ++i) turn = turn || std::cos(strips_[i].headingRad - c.headingRad) < std::cos(kTexTurnRad);
+    if (!turn && b - a >= kTexRoutePings) {
+      const int per = static_cast<int>(std::lround(1.0 / kTexStepM));
+      for (int sd = 0; sd < 2; ++sd)
+        for (int k = 0; k < c.count; ++k) {
+          double s2 = 0;
+          int n = 0;
+          for (size_t x = static_cast<size_t>(k * per); x < std::min(c.side[sd].size(), static_cast<size_t>((k + 1) * per)); ++x) {
+            if (!std::isfinite(c.side[sd][x])) continue;
+            double s = 0;
+            size_t m = 0;
+            for (size_t i = a; i < b; ++i)
+              if (x < strips_[i].side[sd].size() && std::isfinite(strips_[i].side[sd][x])) { s += strips_[i].side[sd][x]; ++m; }
+            if (m < kTexRoutePings) continue;
+            const double d = c.side[sd][x] - s / static_cast<double>(m);
+            s2 += d * d;
+            ++n;
+          }
+          if (n > 0) along[c.first + static_cast<size_t>(sd * c.count + k)] = Rms(s2 / n);
+        }
+    }
+    ++at_;
+    if (a > 256) {  // pings trop loin derrière : oubliés
+      strips_.erase(strips_.begin(), strips_.begin() + static_cast<std::ptrdiff_t>(a));
+      at_ -= a;
+    }
+  }
+
+ public:
+  static uint16_t Rms(double s2) { return static_cast<uint16_t>(std::min(65535.0, std::max(1.0, std::round(256.0 * std::sqrt(s2))))); }
+
+ private:
+  std::vector<Strip> strips_;
+  size_t at_ = 0;  // prochain ping à mesurer
+};
+
 std::string DeviceOf(const SonarLog& log) {
   return log.Variant().empty() ? std::string(log.Kind()) : std::string(log.Kind()) + " " + log.Variant();
 }
@@ -104,7 +193,9 @@ SeabedReadStatus ReadSide(const std::string& path, const SeabedReadOptions& o, s
   SonarFrame fr;
   size_t k = 0;
   std::vector<SeabedLevels> groups;
-  std::vector<double> bs, bn;
+  std::vector<double> bs, bn, cum;
+  std::vector<RouteTexture> route;  // un par groupe
+  std::vector<float> ground, fine, wide;
   while (log.Next(fr) && !fr.truncated) {
     detail::Ping p;
     double range = 0;
@@ -123,7 +214,10 @@ SeabedReadStatus ReadSide(const std::string& path, const SeabedReadOptions& o, s
     one.fKHz = std::isfinite(fr.FreqKHz()) ? fr.FreqKHz() : 0.0;
     one.rangeM = range;
     auto g = std::find_if(groups.begin(), groups.end(), [&](const SeabedLevels& x) { return SameSeabedGroup(x, one); });
-    if (g == groups.end()) g = groups.insert(groups.end(), std::move(one));
+    if (g == groups.end()) {
+      g = groups.insert(groups.end(), std::move(one));
+      route.emplace_back();
+    }
     const int n = p.samples / 2;
     const double dr = range / n, h = t.altitudeM;
     const int nb = static_cast<int>(std::sqrt(range * range - h * h)) + 1;
@@ -154,7 +248,48 @@ SeabedReadStatus ReadSide(const std::string& path, const SeabedReadOptions& o, s
     for (size_t b = 0; b < bs.size(); ++b)
       g->bins.push_back(bn[b] > 0 ? static_cast<uint16_t>(std::max(1.0, std::round(256.0 * bs[b] / bn[b]))) : uint16_t{0});
     g->pings.push_back(q);
+    // texture : amplitude ramenée au sol tous les kTexStepM, hors du lobe vertical
+    g->across.resize(g->bins.size(), 0);
+    g->along.resize(g->bins.size(), 0);
+    RouteTexture::Strip st;
+    st.lat = t.lat;
+    st.lon = t.lon;
+    st.headingRad = t.headingRad;
+    st.first = q.first;
+    st.count = nb;
+    const int per = static_cast<int>(std::lround(1.0 / kTexStepM));
+    for (int side = 0; side < 2; ++side) {
+      cum.assign(static_cast<size_t>(n) + 1, 0.0);
+      for (int j = 0; j < n; ++j) cum[static_cast<size_t>(j) + 1] = cum[static_cast<size_t>(j)] + (side == 0 ? dd[n - 1 - j] : dd[n + j]);
+      ground.assign(static_cast<size_t>(nb * per), std::numeric_limits<float>::quiet_NaN());
+      for (size_t i = 0; i < ground.size(); ++i) {
+        const double x = (static_cast<double>(i) + 0.5) * kTexStepM;
+        if (x <= kMinGround * h || std::hypot(x, h) >= range - 1.0) continue;
+        const int j0 = std::min(n - 1, static_cast<int>(std::hypot(x - 0.5 * kTexStepM, h) / dr));
+        const int j1 = std::min(n, std::max(j0 + 1, static_cast<int>(std::hypot(x + 0.5 * kTexStepM, h) / dr)));
+        ground[i] = static_cast<float>((cum[static_cast<size_t>(j1)] - cum[static_cast<size_t>(j0)]) / (j1 - j0));
+      }
+      Smooth(ground, kTexFine, fine);
+      Smooth(ground, kTexWide, wide);
+      Smooth(ground, kTexMid, st.side[side]);
+      for (int b = 0; b < nb; ++b) {
+        double s2 = 0;
+        int c = 0;
+        for (size_t i = static_cast<size_t>(b * per); i < static_cast<size_t>((b + 1) * per); ++i) {
+          if (!std::isfinite(ground[i])) {
+            st.side[side][i] = std::numeric_limits<float>::quiet_NaN();
+            continue;
+          }
+          const double d = fine[i] - wide[i];
+          s2 += d * d;
+          ++c;
+        }
+        if (c > 0) g->across[q.first + static_cast<size_t>(side * nb + b)] = RouteTexture::Rms(s2 / c);
+      }
+    }
+    route[static_cast<size_t>(g - groups.begin())].add(std::move(st), g->along);
   }
+  for (size_t i = 0; i < groups.size(); ++i) route[i].finish(groups[i].along);
   for (auto& g : groups) {
     if (g.pings.size() < kMinGroupPings) continue;
     FindJumps(g, o.jumpDb);
@@ -240,9 +375,104 @@ void Merge(std::vector<Sample>& v) {
   }
   v.resize(o);
 }
+
+// Texture d'une maille à une distance oblique : sommes sur les tranches de 1 m
+struct TexSample {
+  uint64_t key;  // maille (32 bits hauts), distance oblique
+  float amp, across2, along2, n;
+};
+void Merge(std::vector<TexSample>& v) {
+  std::sort(v.begin(), v.end(), [](const TexSample& a, const TexSample& b) { return a.key < b.key; });
+  size_t o = 0;
+  for (size_t i = 0; i < v.size(); ++i) {
+    if (o && v[o - 1].key == v[i].key) {
+      v[o - 1].amp += v[i].amp;
+      v[o - 1].across2 += v[i].across2;
+      v[o - 1].along2 += v[i].along2;
+      v[o - 1].n += v[i].n;
+    } else {
+      v[o++] = v[i];
+    }
+  }
+  v.resize(o);
+}
+
+using Point = std::array<double, 3>;  // niveau, texture en travers, texture le long de la route
+double Dist2(const Point& a, const Point& b) {
+  double s = 0;
+  for (size_t i = 0; i < a.size(); ++i) s += (a[i] - b[i]) * (a[i] - b[i]);
+  return s;
+}
+size_t Nearest(const Point& p, const std::vector<Point>& c) {
+  size_t q = 0;
+  for (size_t i = 1; i < c.size(); ++i)
+    if (Dist2(p, c[i]) < Dist2(p, c[q])) q = i;
+  return q;
+}
+// Affine les centres sur les points ; rend la somme des carrés
+double Refine(const std::vector<Point>& v, std::vector<Point>& c, int rounds) {
+  double cost = 0;
+  for (int it = 0; it < rounds; ++it) {
+    std::vector<Point> s(c.size(), Point{});
+    std::vector<double> n(c.size(), 0);
+    cost = 0;
+    for (const Point& p : v) {
+      const size_t q = Nearest(p, c);
+      cost += Dist2(p, c[q]);
+      for (size_t i = 0; i < p.size(); ++i) s[q][i] += p[i];
+      ++n[q];
+    }
+    double move = 0;
+    for (size_t q = 0; q < c.size(); ++q) {
+      if (n[q] <= 0) continue;
+      for (double& x : s[q]) x /= n[q];
+      move = std::max(move, Dist2(s[q], c[q]));
+      c[q] = s[q];
+    }
+    if (move < 1e-12) break;
+  }
+  return cost;
+}
+// k-moyennes à trois dimensions : départ des classes du niveau seul (`start`), puis 30 départs espacés (« k-means++ »)
+// tirés d'une suite fixe ; essais sur 6 000 points au plus, meilleur résultat affiné sur tous
+std::vector<Point> KMeans(const std::vector<Point>& v, std::vector<Point> start) {
+  std::vector<Point> w;
+  const size_t step = v.size() / 6000 + 1;
+  for (size_t i = 0; i < v.size(); i += step) w.push_back(v[i]);
+  uint64_t seed = 0x9e3779b97f4a7c15ull;
+  auto draw = [&seed] {  // splitmix64 : même suite sur toutes les plateformes ; [0, 1[
+    uint64_t z = (seed += 0x9e3779b97f4a7c15ull);
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
+    return static_cast<double>((z ^ (z >> 31)) >> 11) / 9007199254740992.0;
+  };
+  std::vector<Point> best = start;
+  double least = Refine(w, best, 80);
+  for (int t = 0; t < 30; ++t) {
+    std::vector<Point> c{w[static_cast<size_t>(draw() * static_cast<double>(w.size()))]};
+    std::vector<double> d(w.size());
+    while (c.size() < start.size()) {
+      double sum = 0;
+      for (size_t i = 0; i < w.size(); ++i) sum += d[i] = Dist2(w[i], c[Nearest(w[i], c)]);
+      double at = draw() * sum;
+      size_t i = 0;
+      while (i + 1 < w.size() && (at -= d[i]) > 0) ++i;
+      c.push_back(w[i]);
+    }
+    const double cost = Refine(w, c, 80);
+    if (cost < least * (1 - 1e-9)) { least = cost; best = c; }
+  }
+  Refine(v, best, 80);
+  return best;
+}
 }  // namespace
 
 const char* SeabedSourceKey(SeabedSource s) { return s == SeabedSource::kSideScan ? "sidescan" : "sounder"; }
+
+const char* SeabedTextureKey(double t) {
+  constexpr double kMarked = 2.0;  // écarts-types du bruit : sans texture vraie, les classes restent presque toujours dedans
+  return !std::isfinite(t) ? "" : t < -kMarked ? "smooth" : t > kMarked ? "strong" : "medium";
+}
 
 bool SameSeabedGroup(const SeabedLevels& a, const SeabedLevels& b) {
   return a.source == b.source && a.device == b.device && std::fabs(a.fKHz - b.fKHz) < 1.0 &&
@@ -358,6 +588,8 @@ bool ClassifySeabed(const std::vector<const SeabedLevels*>& logs, const SeabedMa
   // 1) niveaux par maille, angle et distance oblique
   // … et, pour la loi du niveau, par tronçon de route de 10 m et par bord (`T`)
   std::vector<Sample> S, T;
+  std::vector<TexSample> X;
+  const bool textured = side && o.textureWeight > 0;
   uint64_t stretch = 0;
   size_t mergeAt = 4000000;
   const size_t slants = static_cast<size_t>(reach) + 3;
@@ -386,11 +618,17 @@ bool ClassifySeabed(const std::vector<const SeabedLevels*>& logs, const SeabedMa
           const double a = v / 256.0;
           S.push_back({cellOf(p.lat + g * cs / kDegM, p.lon + g * sn / kx) << 32 | ab << 24 | rb, a, 1.0});
           T.push_back({(2 * stretch + static_cast<uint64_t>(sd)) << 32 | ab << 24 | rb, a, 1.0});
+          const size_t at = p.first + static_cast<size_t>(sd * p.count + b);
+          if (textured && at < l->across.size() && at < l->along.size() && l->across[at] && l->along[at]) {
+            const double c = l->across[at] / 256.0, d = l->along[at] / 256.0;
+            X.push_back({S.back().key >> 32 << 32 | rb, static_cast<float>(a), static_cast<float>(c * c), static_cast<float>(d * d), 1.f});
+          }
           if (std::isfinite(p.water)) { lev[rb] += a; wat[rb] += p.water; ++levN[rb]; }
         }
       if (S.size() > mergeAt) {
         Merge(S);
         Merge(T);
+        Merge(X);
         mergeAt = std::max<size_t>(4000000, 2 * S.size());
         if (cancel && *cancel) { err = "Annulé"; return false; }
       }
@@ -405,9 +643,11 @@ bool ClassifySeabed(const std::vector<const SeabedLevels*>& logs, const SeabedMa
       if (levN[r] > 0 && lev[r] < kNoiseRatio * wat[r]) end = r;
     for (std::vector<Sample>* v : {&S, &T})
       v->erase(std::remove_if(v->begin(), v->end(), [&](const Sample& s) { return (s.key & 0xffffff) >= end; }), v->end());
+    X.erase(std::remove_if(X.begin(), X.end(), [&](const TexSample& s) { return (s.key & 0xffffff) >= end; }), X.end());
   }
   Merge(S);
   Merge(T);
+  Merge(X);
 
   // 2) mailles assez vues
   struct Cell { uint32_t id; size_t a, b; double n; };
@@ -488,11 +728,85 @@ bool ClassifySeabed(const std::vector<const SeabedLevels*>& logs, const SeabedMa
     mean += level[c] / static_cast<double>(cells.size());
   }
   for (double& x : level) x -= mean;
-  const std::vector<double> centers = KMeans1D(level, k);
-  if (centers.size() < static_cast<size_t>(k)) { err = few; return false; }
+  const std::vector<double> alone = KMeans1D(level, k);
+  if (alone.size() < static_cast<size_t>(k)) { err = few; return false; }
 
-  const std::vector<double> two = k == 2 ? centers : KMeans1D(level, 2);
+  // texture : logarithme (variations / amplitude moyenne) par maille, moyenne sur 3 x 3 mailles
+  std::vector<std::array<double, 2>> own(cells.size(), {kNaN, kNaN}), tex = own;
+  for (size_t i = 0, c = 0; i < X.size();) {
+    const uint32_t id = static_cast<uint32_t>(X[i].key >> 32);
+    double amp = 0, a2 = 0, r2 = 0, n = 0;
+    for (; i < X.size() && static_cast<uint32_t>(X[i].key >> 32) == id; ++i) { amp += X[i].amp; a2 += X[i].across2; r2 += X[i].along2; n += X[i].n; }
+    while (c < cells.size() && cells[c].id < id) ++c;
+    if (c < cells.size() && cells[c].id == id && n >= kTexMinBins)
+      own[c] = {std::log(std::sqrt(a2 / n) / (amp / n)), std::log(std::sqrt(r2 / n) / (amp / n))};
+  }
+  std::array<double, 2> tm{}, ts{};
+  double tn = 0;
+  if (!X.empty())
+    for (size_t c = 0; c < cells.size(); ++c) {
+      std::array<double, 2> s{};
+      double n = 0;
+      for (int dj = -1; dj <= 1; ++dj)
+        for (int di = -1; di <= 1; ++di) {
+          const long long i = cells[c].id % W + di, j = cells[c].id / W + dj;
+          if (i < 0 || j < 0 || i >= W || j >= H) continue;
+          const uint32_t id = static_cast<uint32_t>(j * W + i);
+          const auto it = std::lower_bound(cells.begin(), cells.end(), id, [](const Cell& x, uint32_t v) { return x.id < v; });
+          if (it == cells.end() || it->id != id) continue;
+          const auto& q = own[static_cast<size_t>(it - cells.begin())];
+          if (!std::isfinite(q[0]) || !std::isfinite(q[1])) continue;
+          s[0] += q[0]; s[1] += q[1]; ++n;
+        }
+      if (n <= 0) continue;
+      tex[c] = {s[0] / n, s[1] / n};
+      for (size_t q = 0; q < 2; ++q) tm[q] += tex[c][q];
+      ++tn;
+    }
+  // chaque mesure est rapportée à son **bruit** : écart médian entre mailles à kNoiseLag l'une de l'autre, presque toujours
+  // sur le même fond. Rapportée à sa dispersion totale, une texture sans contraste ne serait que du bruit agrandi
+  const auto noise = [&](auto value) {
+    std::vector<double> d;
+    for (size_t c = 0; c < cells.size(); ++c)
+      for (const long long to : {static_cast<long long>(kNoiseLag), static_cast<long long>(kNoiseLag) * W}) {
+        if (to < W && cells[c].id % W + to >= W) continue;
+        const long long id = cells[c].id + to;
+        const auto it = std::lower_bound(cells.begin() + static_cast<std::ptrdiff_t>(c), cells.end(), id,
+                                         [](const Cell& x, long long v) { return x.id < v; });
+        if (it == cells.end() || it->id != id) continue;
+        const double x = value(c) - value(static_cast<size_t>(it - cells.begin()));
+        if (std::isfinite(x)) d.push_back(std::fabs(x));
+      }
+    if (d.size() < 20) return 0.0;
+    std::nth_element(d.begin(), d.begin() + static_cast<std::ptrdiff_t>(d.size() / 2), d.end());
+    return d[d.size() / 2] / (0.6745 * std::sqrt(2.0));
+  };
+  const double ls = X.empty() ? 0.0 : noise([&](size_t c) { return level[c]; });
+  for (size_t q = 0; q < 2 && tn > 0; ++q) { tm[q] /= tn; ts[q] = noise([&](size_t c) { return tex[c][q]; }); }
+  // assez de mailles à texture mesurée : trois dimensions ; sinon le niveau seul
+  const bool use = tn >= 0.5 * static_cast<double>(cells.size()) && ls > 1e-6 && ts[0] > 1e-6 && ts[1] > 1e-6;
+  std::vector<Point> points(cells.size(), Point{});
+  for (size_t c = 0; c < cells.size(); ++c) {
+    points[c][0] = use ? level[c] / ls : level[c];
+    for (size_t q = 0; use && q < 2; ++q)  // texture inconnue : moyenne du journal
+      if (std::isfinite(tex[c][q])) points[c][q + 1] = o.textureWeight / std::sqrt(2.0) * (tex[c][q] - tm[q]) / ts[q];
+  }
+  std::vector<Point> centers(alone.size(), Point{});
+  for (size_t q = 0; q < alone.size(); ++q) centers[q][0] = use ? alone[q] / ls : alone[q];
+  if (use) {
+    centers = KMeans(points, centers);
+    std::sort(centers.begin(), centers.end());  // écho le plus faible d'abord
+  }
+
+  const std::vector<double> two = k == 2 ? alone : KMeans1D(level, 2);
   m.twoClassDb = two.size() == 2 ? two[1] - two[0] : 0.0;
+  if (use) {
+    std::vector<double> t;
+    for (const auto& x : tex)
+      if (std::isfinite(x[0]) && std::isfinite(x[1])) t.push_back(0.5 * ((x[0] - tm[0]) / ts[0] + (x[1] - tm[1]) / ts[1]));
+    const std::vector<double> g = KMeans1D(t, 2);
+    if (g.size() == 2) m.textureGap = g[1] - g[0];
+  }
   std::vector<double> heights;
   for (const SeabedLevels* l : logs)
     for (const auto& p : l->pings)
@@ -520,15 +834,13 @@ bool ClassifySeabed(const std::vector<const SeabedLevels*>& logs, const SeabedMa
   m.levelDb.assign(g.data.size(), std::numeric_limits<float>::quiet_NaN());
   m.classes.assign(centers.size(), SeabedClass());
   m.cellM = o.cellM;
-  for (size_t q = 0; q < centers.size(); ++q) m.classes[q].levelDb = centers[q];
+  for (size_t q = 0; q < centers.size(); ++q) m.classes[q].levelDb = use ? centers[q][0] * ls : centers[q][0];
+  std::vector<double> classTex(centers.size(), 0), classN(centers.size(), 0);
   for (size_t c = 0; c < cells.size(); ++c) {
-    size_t q = 0;
-    bool sure = true;
-    for (size_t b = 0; b + 1 < centers.size(); ++b) {
-      const double lim = 0.5 * (centers[b] + centers[b + 1]);
-      if (level[c] > lim) q = b + 1;
-      if (std::fabs(level[c] - lim) < o.margin * (centers[b + 1] - centers[b])) sure = false;
-    }
+    const size_t q = Nearest(points[c], centers);
+    bool sure = true;  // distance à la limite avec chaque autre classe, en part de l'écart entre leurs centres
+    for (size_t b = 0; b < centers.size(); ++b)
+      if (b != q && Dist2(points[c], centers[b]) - Dist2(points[c], centers[q]) < 2 * o.margin * Dist2(centers[b], centers[q])) sure = false;
     const size_t at = static_cast<size_t>((cells[c].id / W - j0) * g.width + (cells[c].id % W - i0));
     g.data[at] = sure ? static_cast<uint8_t>(q + 1) : kSeabedUnknown;
     m.levelDb[at] = static_cast<float>(level[c]);
@@ -536,7 +848,13 @@ bool ClassifySeabed(const std::vector<const SeabedLevels*>& logs, const SeabedMa
     if (!sure) { ++m.unknown; continue; }
     ++m.classes[q].cells;
     m.classes[q].areaM2 += o.cellM * o.cellM;
+    if (use && std::isfinite(tex[c][0]) && std::isfinite(tex[c][1])) {
+      for (size_t t = 0; t < 2; ++t) classTex[q] += 0.5 * (tex[c][t] - tm[t]) / ts[t];
+      ++classN[q];
+    }
   }
+  for (size_t q = 0; q < centers.size(); ++q)
+    if (classN[q] > 0) m.classes[q].texture = classTex[q] / classN[q];
   return true;
 }
 
