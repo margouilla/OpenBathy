@@ -3901,3 +3901,88 @@ b) **Ordre et affichage des classes**, si a 1 ou a 2.
 **Réponse de l'auteur (2026-12-25)** : « oui aux recommandations » : a 1, b 1. **Codé, avec un autre calcul du poids** : 0,35
 faisait perdre jusqu'à 23 points sur des scènes neuves sans texture, pas 2 comme annoncé en a. Niveau et texture sont
 maintenant rapportés à leur bruit (poids 0,8) : 0,8 point perdu au plus sur les neuf scènes neuves (T19i-etude.md § 9).
+
+## Q76 — 2026-12-25 — BathyView suit les couleurs jour, crépuscule et nuit d'OpenCPN (§ 6.2, point 1)
+
+Reportée en Q45, acceptée le 2026-12-25. Seul l'affichage change : base, réglages enregistrés et exports restent les mêmes.
+
+**Vérifié dans l'API 1.21 et le code d'OpenCPN 5.14.2.**
+- OpenCPN appelle `SetColorScheme` à chaque changement et une fois au démarrage, mais pas quand BathyView est activé en
+  cours de route : le mode est alors lu avec `GetAppColorScheme` (API 1.19 et suivantes). « RGB » est traité comme le jour.
+- Rien n'est assombri à notre place sur la carte. OpenCPN multiplie ses cartes MBTiles par 0,8 (crépuscule) et 0,3
+  (nuit), et ses propres couleurs (`GetDimColor`) par 0,5 et 0,25. En ENC, le fond profond passe de 212, 234, 238 à
+  7, 7, 7 dans les deux modes, et les sondes deviennent claires sur fond noir.
+- `DimeWindow` grise les fenêtres, mais laisse des textes foncés sur gris foncé la nuit (contraste 2,0) et ne change ni
+  nos courbes, ni nos couleurs fixes. Elle ne fait rien sous macOS ni quand le système est déjà en couleurs sombres.
+
+**Ce que BathyView dessine.**
+
+| Élément | Aujourd'hui | Choix |
+|---|---|---|
+| Couleurs de profondeur, ombrage, zones interpolées | palette de l'utilisateur | b, h |
+| Imagerie : mosaïques, intensité, dureté | gris, cuivre ou sépia | b |
+| « Nature du fond » et sa légende | six couleurs et gris, fond de légende sombre | b, d |
+| Sondes chiffrées ; isobathes et leurs valeurs | encre foncée à halo blanc ; couleur de l'utilisateur | c |
+| Bandeau de palette et de marée | fond sombre, texte blanc | b, c |
+| Étiquette de lecture près du curseur | texte foncé sur blanc | c |
+| Sondes du direct, sondes rejetées, zone d'édition, contacts, curseur de l'échogramme | couleurs vives, filets blancs | e |
+| SIMULATION, GNSS à l'estime, déconnecté, sondes rejetées limitées | texte blanc sur fond de couleur | e |
+| Dix fenêtres, dont deux avec une courbe (marée, niveau d'eau) | couleurs du système, courbes sur blanc | f, g |
+
+Maquette (données SIMULÉES, hors dépôt) : fichier donné dans la session. Les valeurs ci-dessous en viennent ; elles
+seront ajustées à votre essai à l'œil. Contraste : rapport entre clair et foncé, 1 = invisible.
+
+a) **Réglage.**
+   1. Aucun : BathyView suit OpenCPN (recommandé, comme dans Q45).
+   2. Une case « Suivre les couleurs d'OpenCPN », cochée au départ.
+   3. Deux curseurs, luminosité au crépuscule et la nuit.
+
+b) **Assombrissement des couches et de leurs légendes** (même calcul pour la carte et la légende).
+   1. × 0,5 au crépuscule, × 0,25 la nuit, comme les couleurs propres d'OpenCPN (recommandé).
+   2. × 0,8 et × 0,3, comme ses cartes MBTiles : au crépuscule, bien plus clair qu'une ENC, dont le fond est noir.
+
+c) **Sondes chiffrées, isobathes et étiquette du curseur.**
+   1. Inversées au crépuscule et la nuit, comme en ENC : chiffres clairs à halo noir ; isobathes éclaircies dans leur
+      teinte, avec un fin bord noir (recommandé). Contraste des chiffres la nuit : 3,4.
+   2. Assombries comme le reste : contraste 1,9 ; isobathes invisibles sur une ENC quand les couleurs sont masquées.
+
+d) **« Nature du fond ».** Avec b seul, le violet de la classe 1 se confond la nuit avec le fond noir de l'ENC
+   (contraste 1,0) : on croirait qu'il n'y a pas de donnée.
+   1. Luminosité minimale pour les classes trop sombres, même teinte, sur la carte et dans la légende (recommandé).
+   2. Comme les autres couches.
+
+e) **SIMULATION, autres bandeaux et symboles** (direct, contacts, curseur de l'échogramme, édition).
+   1. Moins assombris que les couches, environ × 0,55 et × 0,4, texte clair (recommandé). SIMULATION reste rouge :
+      contraste 7,2 au crépuscule et 5,1 la nuit.
+   2. Assombris comme les couches.
+   3. SIMULATION garde ses couleurs de jour : très visible, mais éblouit la nuit.
+
+f) **Fenêtres.**
+   1. Fond gris d'OpenCPN (`DimeWindow`), textes remis à un contraste d'au moins 3,5, courbes sur fond sombre (recommandé).
+   2. `DimeWindow` seule : textes peu lisibles, courbes blanches.
+   3. Fenêtres inchangées.
+
+   Dans tous les cas, les messages, le choix de fichier et le choix de couleur restent ceux du système. Sous macOS et quand
+   le système est déjà en couleurs sombres, OpenCPN ne touche pas aux fenêtres : seules nos courbes et nos couleurs fixes suivent.
+
+g) **Couleurs dans la fenêtre des réglages** (tableau de la palette, couleur des isobathes, zone de sécurité).
+   1. Tableau de la palette assombri comme la carte ; la vraie couleur de jour paraît quand on la modifie, et c'est elle qui
+      est enregistrée (recommandé).
+   2. Toujours les couleurs de jour : exactes, mais claires la nuit et différentes de la carte.
+
+h) **Palette « ENC OpenCPN (S-52) ».**
+   1. Assombrie comme les autres : les cinq teintes restent distinctes (recommandé).
+   2. Vraies couleurs S-52 du crépuscule et de la nuit : identiques à l'ENC, mais la nuit ses quatre teintes d'eau se
+      réduisent à deux.
+
+- **Recommandation d'ensemble** : a 1, b 1, c 1, d 1, e 1, f 1, g 1, h 1. Aucun texte nouveau dans l'interface.
+
+**Réponse de l'auteur (2026-12-25)** : « oui aux recommandations » : a 1, b 1, c 1, d 1, e 1, f 1, g 1, h 1.
+
+Précisions de réalisation : les **sondes du direct** (rangées en e) suivent l'assombrissement des couches, pour garder les
+mêmes couleurs que le bandeau ; leur contour et les sondes rejetées suivent e. Les isobathes sont réglées sur la luminosité
+perçue (contraste d'au moins 2 sur leur bord noir). Les boutons « couleur des isobathes » et « zone de sécurité » montrent la
+couleur de jour ; seul le tableau de la palette est assombri. L'image d'un contact est assombrie comme la mosaïque.
+
+**Codé le 2026-12-25** ; essai à l'œil de l'auteur sous Windows : « l'affichage m'a l'air bon ». Contrôles : MSVC x86 et x64,
+WSL (GCC 12, GCC 14, Clang 19, Clang ASan + UBSan), 0 avertissement.

@@ -19,6 +19,7 @@
 
 #include <unordered_map>
 #include "core/Lang.h"
+#include "core/NightColors.h"
 
 #include <wx/dcmemory.h>
 #include <wx/image.h>
@@ -166,6 +167,20 @@ static const float kInterpLighten = 0.45f;
 static const uint32_t kBannerBg = RGBA(32, 38, 48), kBadgeAuto = RGBA(0, 132, 196),
                       kBadgeMan = RGBA(96, 104, 118), kBadgeSrc = RGBA(70, 84, 104);
 
+// Couleurs déjà adaptées au mode jour / crépuscule / nuit (core/NightColors)
+static wxColour WxC(uint32_t c) { return wxColour(R_(c), G_(c), B_(c)); }
+static void GlC(uint32_t c, float a = 1.f) { glColor4f(R_(c) / 255.f, G_(c) / 255.f, B_(c) / 255.f, a); }
+static uint32_t White() { return DimSign(RGBA(255, 255, 255)); }  // halos et liserés blancs des symboles
+// Encre et bord des sondes chiffrées et de l'étiquette du curseur : foncée sur clair le jour, inverse ensuite
+static uint32_t InkColor(bool fromGrid = false) {
+  if (!DarkScheme()) return fromGrid ? RGBA(120, 130, 150) : kInk;
+  const int v = R_(LightText()) * (fromGrid ? 4 : 5) / 5;
+  return RGBA(v, v, v);
+}
+static uint32_t InkHalo() { return DarkScheme() ? NightHalo() : kHalo; }
+// Couleur des couches : l'imagerie a une palette déjà assombrie (ImgSettings)
+static float DimOf(const DisplaySettings& s) { return s.rampDimmed ? 1.f : LayerDim(); }
+
 struct BathyRenderer::Tile {
   GLuint tex = 0;    // couleurs précalculées (rendu sans lissage)
   GLuint dtex = 0;   // profondeur + ombrage 16 bits (rendu lissé)
@@ -205,7 +220,7 @@ const char* kFS =
     "uniform sampler1D lutTex;\n"
     "uniform sampler2D tideTex;\n"
     "uniform vec4 tideXf;\n"
-    "uniform float lutScale, lutOffset, shadeK, opacity, tideScale, interpK;\n"
+    "uniform float lutScale, lutOffset, shadeK, opacity, tideScale, interpK, dim;\n"
     "void main() {\n"
     "  vec4 d = texture2D(depthTex, gl_TexCoord[0].st);\n"
     "  if (d.a < 0.5) discard;\n"
@@ -215,7 +230,7 @@ const char* kFS =
     "  float f = 1.0 + shadeK * (d.g * (65535.0 / 160.0 / 256.0) - 1.0);\n"
     "  vec3 rgb = min(c.rgb * f, vec3(1.0));\n"
     "  rgb = mix(rgb, vec3(1.0), interpK * d.b);\n"  // zones interpolées éclaircies
-    "  gl_FragColor = vec4(rgb, c.a * opacity);\n"
+    "  gl_FragColor = vec4(rgb * dim, c.a * opacity);\n"
     "}\n";
 }  // namespace
 
@@ -224,7 +239,7 @@ struct BathyRenderer::SmoothGL {
   GLuint prog = 0, lutTex = 0, tideTex = 0;
   unsigned lutStamp = 0, tideVersion = ~0u;
   bool tideGrid = false;  // texture de marée maillée valide
-  GLint uDepth = -1, uLut = -1, uScale = -1, uOffset = -1, uShade = -1, uOpacity = -1, uInterp = -1;
+  GLint uDepth = -1, uLut = -1, uScale = -1, uOffset = -1, uShade = -1, uOpacity = -1, uInterp = -1, uDim = -1;
   GLint uTide = -1, uTideXf = -1, uTideScale = -1;
   PFN_Uniform4f uniform4f = nullptr;
   PFN_UseProgram2 useProgram = nullptr;
@@ -324,6 +339,7 @@ bool BathyRenderer::InitSmoothGL() {
   S.uShade = getUniform(S.prog, "shadeK");
   S.uOpacity = getUniform(S.prog, "opacity");
   S.uInterp = getUniform(S.prog, "interpK");
+  S.uDim = getUniform(S.prog, "dim");
   S.uTide = getUniform(S.prog, "tideTex");
   S.uTideXf = getUniform(S.prog, "tideXf");
   S.uTideScale = getUniform(S.prog, "tideScale");
@@ -733,7 +749,7 @@ void BathyRenderer::RenderGL(PlugIn_ViewPort* vp, const std::vector<LayerPtr>& l
   glEnable(GL_BLEND);
   glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
   glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
-  glColor4f(1, 1, 1, s.opacity / 100.f);
+  glColor4f(DimOf(s), DimOf(s), DimOf(s), s.opacity / 100.f);  // rendu sans shader
   const GLint filt = GL_NEAREST;
   std::vector<uint32_t> buf;
   std::vector<wxPoint2DDouble> vtx((kMesh + 1) * (kMesh + 1));
@@ -795,6 +811,7 @@ void BathyRenderer::RenderGL(PlugIn_ViewPort* vp, const std::vector<LayerPtr>& l
     S.uniform1f(S.uShade, s.hillshade ? s.shadeStrength : 0.f);
     S.uniform1f(S.uOpacity, s.opacity / 100.f);
     S.uniform1f(S.uInterp, s.interpDistinct ? kInterpLighten : 0.f);
+    S.uniform1f(S.uDim, DimOf(s));
   }
 
   for (auto& l : layers) {
@@ -920,24 +937,27 @@ void BathyRenderer::RenderGL(PlugIn_ViewPort* vp, const std::vector<LayerPtr>& l
   }
   for (const Label& L : m_labels) {
     if (L.contour) {  // valeur d'isobathe : teinte des lignes, centrée sur la ligne
-      uint32_t c = IsSafety(s, L.depth) ? s.ramp.safetyColor : s.contourColor;
-      // chiffres pleins à la couleur des lignes, sans liseré
-      glColor4f(R_(c) / 255.f, G_(c) / 255.f, B_(c) / 255.f, 1.f);
-      m_glPlain = true;
+      // chiffres pleins à la couleur des lignes : sans liseré le jour, à bord sombre au crépuscule et la nuit
+      GlC(DimLine(IsSafety(s, L.depth) ? s.ramp.safetyColor : s.contourColor));
+      (DarkScheme() ? m_glLight : m_glPlain) = true;
       DrawGLText(L.x, L.y, DepthText(s, L.depth), 1.f, true);
-      m_glPlain = false;
+      m_glLight = m_glPlain = false;
       continue;
     }
     FormatDepth(L.depth * s.depthK, s.decimals, ip, dp);
-    if (L.fromGrid) glColor4f(0.55f, 0.6f, 0.7f, 1.f); else glColor4f(1, 1, 1, 1);
+    m_glLight = DarkScheme();  // chiffres clairs à bord sombre
+    if (m_glLight) GlC(InkColor(L.fromGrid));
+    else if (L.fromGrid) glColor4f(0.55f, 0.6f, 0.7f, 1.f);
+    else glColor4f(1, 1, 1, 1);
     float wi = GLTextWidth(ip, 1.f), wd = GLTextWidth(dp, 0.72f);
     float x0 = L.x - (wi + wd) / 2;
     DrawGLText(x0, L.y, ip, 1.f, false);
     if (!dp.empty())
       DrawGLText(x0 + wi, L.y + m_glyphs->lineH * 0.28f, dp, 0.72f, false);
+    m_glLight = false;
     if (L.depth < 0) {  // découvrant : valeur soulignée (convention des cartes)
       glDisable(GL_TEXTURE_2D);
-      glColor4f(R_(kInk) / 255.f, G_(kInk) / 255.f, B_(kInk) / 255.f, 1);
+      GlC(InkColor());
       glLineWidth(1.5f);
       glBegin(GL_LINES);
       float yy = L.y + m_glyphs->lineH * 0.55f;
@@ -1120,7 +1140,10 @@ void BathyRenderer::DrawContoursGL(PlugIn_ViewPort* vp, const ScreenMapper& sm,
                             sm.a * c.ox + sm.b * c.oy + sm.c, sm.d * c.ox + sm.e * c.oy + sm.f, 0, 1};
     glPushMatrix();
     glMultMatrixd(M);
-    for (int style = 0; style < 3; ++style) {  // fines, maîtresses, sécurité : un état GL par passe
+    // crépuscule et nuit : bord sombre sous toutes les lignes, puis les lignes
+    for (int pass = DarkScheme() ? 0 : 3; pass < 6; ++pass) {  // fines, maîtresses, sécurité : un état GL par passe
+      const int style = pass % 3;
+      const bool edge = pass < 3;
       bool set = false;
       for (const ContourRun& r : c.runs) {
         const int st = IsSafety(s, r.level) ? 2 : IsMajor(s, r.level) ? 1 : 0;
@@ -1130,11 +1153,11 @@ void BathyRenderer::DrawContoursGL(PlugIn_ViewPort* vp, const ScreenMapper& sm,
         if (x1 < 0 || y1 < 0 || x0 > W || y0 > H) continue;  // hors écran
         if (x1 - x0 < 3 && y1 - y0 < 3) continue;           // bruit sous le pixel
         if (!set) {
-          uint32_t col = style == 2 ? s.ramp.safetyColor : s.contourColor;
+          const uint32_t col = edge ? NightHalo() : DimLine(style == 2 ? s.ramp.safetyColor : s.contourColor);
           const float width = style == 2 ? 2.6f : style == 1 ? 2.0f : 1.1f;
           const float alpha = style == 2 ? 1.f : style == 1 ? 0.95f : 0.8f;
           glColor4ub(R_(col), G_(col), B_(col), (GLubyte)(255 * alpha));
-          glLineWidth(width);
+          glLineWidth(edge ? width + 2.f : width);
           set = true;
         }
         const float* uv = &c.uv[2 * (size_t)r.first];
@@ -1155,6 +1178,7 @@ void BathyRenderer::DrawContoursDC(wxDC& dc, PlugIn_ViewPort* vp, const ScreenMa
   if (!s.contours) return;
   const int W = vp->pix_width, H = vp->pix_height;
   std::vector<wxPoint> pts;
+  for (int pass = DarkScheme() ? 0 : 1; pass < 2; ++pass)  // crépuscule et nuit : bord sombre, puis les lignes
   for (auto& lp : layers) {
     if (!lp->visible || lp->state() != BathyLayer::Ready) continue;
     for (const Isoline& il : Isolines(*lp, ContourLevelIndex(*lp), s)) {
@@ -1173,7 +1197,7 @@ void BathyRenderer::DrawContoursDC(wxDC& dc, PlugIn_ViewPort* vp, const ScreenMa
       int width = 1;
       if (IsSafety(s, il.level)) { c = s.ramp.safetyColor; width = 3; }
       else if (IsMajor(s, il.level)) width = 2;
-      dc.SetPen(wxPen(wxColour(R_(c), G_(c), B_(c)), width));
+      dc.SetPen(pass == 0 ? wxPen(WxC(NightHalo()), width + 2) : wxPen(WxC(DimLine(c)), width));
       dc.DrawLines((int)pts.size(), pts.data());
     }
   }
@@ -1245,19 +1269,21 @@ void BathyRenderer::DrawCursorGL(PlugIn_ViewPort* vp, const wxString& text) {
   int x, y;
   if (!CursorBox(vp, w, h, x, y)) return;
   glDisable(GL_TEXTURE_2D);
-  glColor4f(1, 1, 1, 0.92f);
+  GlC(DarkScheme() ? DimLayer(kBannerBg) : kHalo, 0.92f);
   glBegin(GL_QUADS);
   glVertex2i(x, y); glVertex2i(x + w, y); glVertex2i(x + w, y + h); glVertex2i(x, y + h);
   glEnd();
-  glColor4f(R_(kInk) / 255.f, G_(kInk) / 255.f, B_(kInk) / 255.f, 1);
+  GlC(InkColor());
   glLineWidth(1.f);
   glBegin(GL_LINE_LOOP);
   glVertex2f(x + 0.5f, y + 0.5f); glVertex2f(x + w - 0.5f, y + 0.5f);
   glVertex2f(x + w - 0.5f, y + h - 0.5f); glVertex2f(x + 0.5f, y + h - 0.5f);
   glEnd();
   glEnable(GL_TEXTURE_2D);
-  glColor4f(1, 1, 1, 1);
+  GlC(LightText());
+  m_glLight = DarkScheme();
   DrawGLText(x + 7.f, y + h / 2.f, text, 1.f, false);
+  m_glLight = false;
 }
 
 void BathyRenderer::DrawCursorDC(wxDC& dc, PlugIn_ViewPort* vp, const wxString& text) {
@@ -1265,10 +1291,10 @@ void BathyRenderer::DrawCursorDC(wxDC& dc, PlugIn_ViewPort* vp, const wxString& 
   const int w = t.x + 14, h = t.y + 8;
   int x, y;
   if (!CursorBox(vp, w, h, x, y)) return;
-  dc.SetPen(wxPen(wxColour(R_(kInk), G_(kInk), B_(kInk)), 1));
-  dc.SetBrush(*wxWHITE_BRUSH);
+  dc.SetPen(wxPen(WxC(InkColor()), 1));
+  dc.SetBrush(wxBrush(WxC(DarkScheme() ? DimLayer(kBannerBg) : kHalo)));
   dc.DrawRectangle(x, y, w, h);
-  dc.SetTextForeground(wxColour(R_(kInk), G_(kInk), B_(kInk)));
+  dc.SetTextForeground(WxC(InkColor()));
   dc.DrawText(text, x + 7, y + 4);
 }
 
@@ -1337,10 +1363,10 @@ void BathyRenderer::DrawBanner(BannerPainter& P, PlugIn_ViewPort* vp, const Disp
     b.modeT = s.autoPalette ? "A" : "M";
     b.autoOn = s.autoPalette;
     b.srcT = s.autoPalette ? wxString::FromUTF8(pd::tr(s.autoSource == 1 ? "Vue" : "Tout")) : wxString();
-    b.color = [&ramp, lo, hi](float t) { return ramp.colorAt(hi > lo ? lo + (hi - lo) * t : lo); };
+    b.color = [&ramp, lo, hi](float t) { return DimLayer(ramp.colorAt(hi > lo ? lo + (hi - lo) * t : lo)); };
     if (ramp.safetyOn && hi > lo && ramp.safetyDepth > lo && ramp.safetyDepth < hi) {
       b.safetyT = (ramp.safetyDepth - lo) / (hi - lo);
-      b.safetyColor = ramp.safetyColor;
+      b.safetyColor = DimLine(ramp.safetyColor);  // comme l'isobathe de sécurité
     }
     if (hi > lo)
       for (size_t i = 1; i + 1 < st.size(); ++i) b.ticks.push_back({(st[i].depth - lo) / (hi - lo), DepthText(s, st[i].depth)});
@@ -1358,7 +1384,7 @@ void BathyRenderer::DrawBanner(BannerPainter& P, PlugIn_ViewPort* vp, const Disp
     g.modeT = s.imgAuto ? "A" : "M";
     g.autoOn = s.imgAuto;
     g.srcT = s.imgAuto ? wxString::FromUTF8(pd::tr(s.imgAutoSource == 1 ? "Vue" : "Tout")) : wxString();
-    g.color = [&gray, lo, hi](float t) { return gray.colorAt(lo + (hi - lo) * t); };
+    g.color = [&gray, lo, hi](float t) { return DimLayer(gray.colorAt(lo + (hi - lo) * t)); };
     secs.push_back(g);
   }
   // icône isobathes / sondes (menu) : dès que des profondeurs sont chargées ;
@@ -1489,13 +1515,13 @@ void BathyRenderer::DrawBanner(BannerPainter& P, PlugIn_ViewPort* vp, const Disp
   const wxRect box(x, y, boxW, boxH);
 
   // ---- dessin
-  P.fill(box, kBannerBg, 0.86f, 5);
+  P.fill(box, DimLayer(kBannerBg), 0.86f, 5);
   for (int sp : seps)
     P.fill(vert ? wxRect(x + pad, y + sp, boxW - 2 * pad, 1) : wxRect(x + pad, y + sp, boxW - 2 * pad, 1),
-           RGBA(90, 100, 116), 1.f, 0);
+           DimSign(RGBA(90, 100, 116)), 1.f, 0);
   for (const auto& c : secs) {
-    P.fill(c.modeR, c.autoOn ? kBadgeAuto : kBadgeMan, 1.f, 3);
-    if (!c.srcR.IsEmpty()) P.fill(c.srcR, kBadgeSrc, 1.f, 3);
+    P.fill(c.modeR, DimSign(c.autoOn ? kBadgeAuto : kBadgeMan), 1.f, 3);
+    if (!c.srcR.IsEmpty()) P.fill(c.srcR, DimSign(kBadgeSrc), 1.f, 3);
     // rampe : une tranche par pixel, couleur exacte de la palette
     const wxRect& r = c.barR;
     const int len = vert ? r.height : r.width;
@@ -1506,31 +1532,31 @@ void BathyRenderer::DrawBanner(BannerPainter& P, PlugIn_ViewPort* vp, const Disp
     if (c.safetyT >= 0) {  // profondeur de sécurité : repère sur la rampe
       const int q = (int)(len * c.safetyT);
       if (vert) {
-        P.fill(wxRect(r.x - 3, r.y + q - 1, r.width + 6, 3), RGBA(255, 255, 255), 1.f, 0);
+        P.fill(wxRect(r.x - 3, r.y + q - 1, r.width + 6, 3), LightText(), 1.f, 0);
         P.fill(wxRect(r.x - 2, r.y + q, r.width + 4, 1), c.safetyColor, 1.f, 0);
       } else {
-        P.fill(wxRect(r.x + q - 1, r.y - 3, 3, r.height + 6), RGBA(255, 255, 255), 1.f, 0);
+        P.fill(wxRect(r.x + q - 1, r.y - 3, 3, r.height + 6), LightText(), 1.f, 0);
         P.fill(wxRect(r.x + q, r.y - 2, 1, r.height + 4), c.safetyColor, 1.f, 0);
       }
     }
   }
   for (const auto& t : ticks)
-    P.fill(wxRect(secs[t.sec].barR.GetRight() + 2, t.pos, 4, 1), RGBA(220, 225, 232), 1.f, 0);
+    P.fill(wxRect(secs[t.sec].barR.GetRight() + 2, t.pos, 4, 1), DimSign(RGBA(220, 225, 232)), 1.f, 0);
   {  // bouton d'orientation : petite rampe dans l'autre sens (couleurs de la 1re section)
     const wxRect& o = orientR;
     const wxRect ic = vert ? wxRect(o.x, o.y + o.height / 2 - 3, o.width, 7)    // vers horizontal
                            : wxRect(o.x + o.width / 2 - 3, o.y, 7, o.height);  // vers vertical
-    P.fill(wxRect(ic.x - 1, ic.y - 1, ic.width + 2, ic.height + 2), RGBA(220, 225, 232), 1.f, 0);
+    P.fill(wxRect(ic.x - 1, ic.y - 1, ic.width + 2, ic.height + 2), DimSign(RGBA(220, 225, 232)), 1.f, 0);
     const int n = vert ? ic.width : ic.height;
     const ColorRamp& pr = s.ramp;
     const float plo = st.empty() ? 0.f : st.front().depth, phi = st.empty() ? 1.f : st.back().depth;
     for (int i = 0; i < n; ++i) {
       const float t = (i + 0.5f) / n;
       P.fill(vert ? wxRect(ic.x + i, ic.y, 1, ic.height) : wxRect(ic.x, ic.y + i, ic.width, 1),
-             !secs.empty() ? secs[0].color(t) : pr.colorAt(plo + (phi - plo) * t), 1.f, 0);
+             !secs.empty() ? secs[0].color(t) : DimLayer(pr.colorAt(plo + (phi - plo) * t)), 1.f, 0);
     }
   }
-  P.gear(gearR, kBannerBg);
+  P.gear(gearR, DimLayer(kBannerBg));
   // textes
   if (tideH) {
     if (!vert) P.text(x + pad, y + pad + lineH / 2.f, tide, 0);
@@ -1554,7 +1580,7 @@ void BathyRenderer::DrawBanner(BannerPainter& P, PlugIn_ViewPort* vp, const Disp
   }
   for (const auto& t : ticks) P.text(secs[t.sec].barR.GetRight() + 8, (float)t.pos, t.t, 0);
   if (!chartR.IsEmpty()) {  // icône isobathes : anneaux concentriques (clairs si affichées)
-    const uint32_t on = s.contours || s.soundings ? RGBA(220, 225, 232) : RGBA(120, 130, 146);
+    const uint32_t on = s.contours || s.soundings ? DimSign(RGBA(220, 225, 232)) : DimSign(RGBA(120, 130, 146));
     const wxRect& c = chartR;
     const int r0 = std::min(c.width, c.height);
     for (int k = 0; k < 3; ++k) {
@@ -1563,7 +1589,7 @@ void BathyRenderer::DrawBanner(BannerPainter& P, PlugIn_ViewPort* vp, const Disp
       if (ring.width < 3) break;
       P.fill(ring, on, 1.f, ring.width / 2);
       if (ring.width > 4)
-        P.fill(wxRect(ring.x + 1, ring.y + 1, ring.width - 2, ring.height - 2), kBannerBg, 1.f, ring.width / 2 - 1);
+        P.fill(wxRect(ring.x + 1, ring.y + 1, ring.width - 2, ring.height - 2), DimLayer(kBannerBg), 1.f, ring.width / 2 - 1);
     }
     P.fill(wxRect(c.x + r0 / 2 - 1, c.y + r0 / 2 - 1, 2, 2), on, 1.f, 0);
   }
@@ -1609,13 +1635,13 @@ struct GLBannerPainter : BannerPainter {
   }
   void text(int x, float cy, const wxString& t, int align) override {
     glEnable(GL_TEXTURE_2D);
-    glColor4f(1, 1, 1, 1);
+    GlC(LightText());
     if (align == 1) draw((float)x, cy, t, true);
     else draw(align == 2 ? x - width(t) : (float)x, cy, t, false);
   }
   void gear(const wxRect& r, uint32_t bg) override {
     glDisable(GL_TEXTURE_2D);
-    glColor4f(0.85f, 0.88f, 0.92f, 1);
+    GlC(DimSign(RGBA(217, 224, 235)));
     const double gr = r.width / 2.0, gx = r.x + gr, gy = r.y + gr;
     const auto g = GearShape(gx, gy, gr);
     glBegin(GL_TRIANGLE_FAN);
@@ -1647,7 +1673,7 @@ struct DCBannerPainter : BannerPainter {
   void text(int x, float cy, const wxString& t, int align) override {
     const wxSize e = dc.GetTextExtent(t);
     const int tx = align == 1 ? x - e.x / 2 : align == 2 ? x - e.x : x;
-    dc.SetTextForeground(*wxWHITE);
+    dc.SetTextForeground(WxC(LightText()));
     dc.DrawText(t, tx, (int)std::lround(cy - e.y / 2.0));
   }
   void gear(const wxRect& r, uint32_t bg) override {
@@ -1656,7 +1682,7 @@ struct DCBannerPainter : BannerPainter {
     for (const auto& p : GearShape(gx, gy, gr))
       gp.emplace_back((int)std::lround(p.m_x), (int)std::lround(p.m_y));
     dc.SetPen(*wxTRANSPARENT_PEN);
-    dc.SetBrush(wxBrush(wxColour(217, 224, 235)));
+    dc.SetBrush(wxBrush(WxC(DimSign(RGBA(217, 224, 235)))));
     dc.DrawPolygon((int)gp.size(), gp.data());
     dc.SetBrush(wxBrush(wc(bg)));
     dc.DrawCircle((int)std::lround(gx), (int)std::lround(gy), (int)std::lround(gr * 0.32));
@@ -1725,14 +1751,14 @@ void BathyRenderer::DrawClassLegend(BannerPainter& P, PlugIn_ViewPort* vp, const
   }
   m_legendHit.box = box;
   const int x = box.x;
-  P.fill(box, kBannerBg, 0.92f, 6);
+  P.fill(box, DimLayer(kBannerBg), 0.92f, 6);
   int cy = box.y + pad;
   for (const auto& l : (at.open ? full : brief).legends) {
     P.text(x + pad, cy + rowH / 2.f, cut(l.title, inner), 0);
     cy += rowH;
     for (const auto& r : l.rows) {
       const wxRect key(x + pad, cy + (rowH - sw) / 2, sw, sw);
-      P.fill(key, RGBA(255, 255, 255), 1.f, 0);  // filet clair : le violet foncé se voit sur le fond
+      P.fill(key, LightText(), 1.f, 0);  // filet clair : le violet foncé se voit sur le fond
       P.fill(wxRect(key.x + 1, key.y + 1, sw - 2, sw - 2), r.first, 1.f, 0);
       P.text(x + pad + sw + 8, cy + rowH / 2.f, cut(r.second, inner - sw - 8), 0);
       cy += rowH;
@@ -1797,7 +1823,8 @@ void BathyRenderer::RenderDC(wxDC& dc, PlugIn_ViewPort* vp, const std::vector<La
   for (auto& l : layers) ready += (l->visible && l->state() == BathyLayer::Ready);
   wxString key = wxString::Format("%.8f %.8f %.6f %.5f %d %d %u %u %d %d %d", vp->clat, vp->clon,
                                   vp->view_scale_ppm, vp->rotation + vp->skew, W, H, m_lutStamp,
-                                  m_epoch, ready, s.opacity, s.smooth ? 1 : 0);
+                                  m_epoch, ready, s.opacity, s.smooth ? 1 : 0) +
+                 wxString::Format(" %.2f", DimOf(s));
   if ((parts & kTiles) && (key != m_dcKey || !m_dcBitmap.IsOk())) {
     // Grille de points de contrôle : lat/lon interpolées entre eux (exact à <1 px)
     const int step = 32, cw = W / step + 2, ch = H / step + 2;
@@ -1811,7 +1838,7 @@ void BathyRenderer::RenderDC(wxDC& dc, PlugIn_ViewPort* vp, const std::vector<La
     unsigned char* rgb = img.GetData();
     unsigned char* al = img.GetAlpha();
     std::fill(al, al + (size_t)W * H, 0);
-    const float op = s.opacity / 100.f, k = s.hillshade ? s.shadeStrength : 0.f;
+    const float dim = DimOf(s), op = s.opacity / 100.f, k = s.hillshade ? s.shadeStrength : 0.f;
     for (auto& l : layers) {
       if (!l->visible || l->state() != BathyLayer::Ready) continue;
       const GridLevel& g = l->grid.levels[l->grid.levelFor(m_ppd, 1.0)];
@@ -1853,9 +1880,9 @@ void BathyRenderer::RenderDC(wxDC& dc, PlugIn_ViewPort* vp, const std::vector<La
           size_t o = (size_t)y * W + x;
           const float li = (s.interpDistinct && g.isInterpFar(c)) ? kInterpLighten : 0.f;
           auto L = [li](float v) { return v + (255.f - v) * li; };  // zones interpolées éclaircies
-          rgb[3 * o] = (unsigned char)L(std::min(255.f, R_(col) * f));
-          rgb[3 * o + 1] = (unsigned char)L(std::min(255.f, G_(col) * f));
-          rgb[3 * o + 2] = (unsigned char)L(std::min(255.f, B_(col) * f));
+          rgb[3 * o] = (unsigned char)(L(std::min(255.f, R_(col) * f)) * dim);
+          rgb[3 * o + 1] = (unsigned char)(L(std::min(255.f, G_(col) * f)) * dim);
+          rgb[3 * o + 2] = (unsigned char)(L(std::min(255.f, B_(col) * f)) * dim);
           al[o] = (unsigned char)(A_(col) * op);
         }
       }
@@ -1870,9 +1897,9 @@ void BathyRenderer::RenderDC(wxDC& dc, PlugIn_ViewPort* vp, const std::vector<La
   wxFont fontBig(s.fontSize, wxFONTFAMILY_SWISS, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD);
   wxFont fontSmall(std::max(5, (int)(s.fontSize * 0.72)), wxFONTFAMILY_SWISS, wxFONTSTYLE_NORMAL,
                wxFONTWEIGHT_BOLD);
-  const wxColour ink(R_(kInk), G_(kInk), B_(kInk)), grey(120, 130, 150);
+  const wxColour ink = WxC(InkColor()), grey = WxC(InkColor(true)), edge = WxC(InkHalo());
   auto halo = [&](const wxString& t, int x, int y, const wxColour& c) {
-    dc.SetTextForeground(*wxWHITE);
+    dc.SetTextForeground(edge);
     for (int dx = -1; dx <= 1; ++dx)
       for (int dy = -1; dy <= 1; ++dy)
         if (dx || dy) dc.DrawText(t, x + dx, y + dy);
@@ -1910,8 +1937,12 @@ void BathyRenderer::RenderDC(wxDC& dc, PlugIn_ViewPort* vp, const std::vector<La
       wxString t = DepthText(s, L.depth);
       dc.SetFont(fontBig);
       wxSize e = dc.GetTextExtent(t);
-      dc.SetTextForeground(wxColour(R_(c), G_(c), B_(c)));
-      dc.DrawText(t, (int)L.x - e.x / 2, (int)L.y - e.y / 2);
+      const int tx = (int)L.x - e.x / 2, ty = (int)L.y - e.y / 2;
+      if (DarkScheme()) halo(t, tx, ty, WxC(DimLine(c)));
+      else {
+        dc.SetTextForeground(WxC(c));
+        dc.DrawText(t, tx, ty);
+      }
       continue;
     }
     FormatDepth(L.depth * s.depthK, s.decimals, ip, dp);
@@ -1994,7 +2025,7 @@ void ProjectLive(PlugIn_ViewPort* vp, const std::vector<bathycore::c2::LiveSound
     if (cell) continue;
     cell = 1;
     const int st = std::min(s.state(), 2);
-    out.push_back({static_cast<float>(x), static_cast<float>(y), st == 2 ? kLiveGrey : ramp.colorAt(s.z), st});
+    out.push_back({static_cast<float>(x), static_cast<float>(y), st == 2 ? DimSign(kLiveGrey) : DimLayer(ramp.colorAt(s.z)), st});
   }
   std::reverse(out.begin(), out.end());  // les plus anciens dessinés d'abord
 }
@@ -2010,21 +2041,21 @@ static void DCLabelBox(wxDC& dc, int x, int y, const wxString& text, int fontSiz
   const wxSize t = dc.GetTextExtent(text);
   const int by = y - (t.y + 6) / 2;
   dc.SetPen(*wxTRANSPARENT_PEN);
-  dc.SetBrush(wxBrush(wxColour(25, 25, 30)));
+  dc.SetBrush(wxBrush(WxC(DimLayer(RGBA(25, 25, 30)))));
   dc.DrawRectangle(x, by, t.x + 12, t.y + 6);
-  dc.SetTextForeground(*wxWHITE);
+  dc.SetTextForeground(WxC(LightText()));
   dc.DrawText(text, x + 6, by + 3);
 }
 
 void BathyRenderer::GLLabelBox(float x, float y, const wxString& t) {  // BuildGlyphs déjà fait
   const float w = GLTextWidth(t, 1.f) + 12, h = static_cast<float>(m_glyphs->lineH) + 6, by = y - h / 2;
-  glColor4f(0.1f, 0.1f, 0.12f, 0.8f);
+  GlC(DimLayer(RGBA(25, 25, 30)), 0.8f);
   glBegin(GL_QUADS);
   glVertex2f(x, by); glVertex2f(x + w, by); glVertex2f(x + w, by + h); glVertex2f(x, by + h);
   glEnd();
   glEnable(GL_TEXTURE_2D);
   glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
-  glColor4f(1, 1, 1, 1);
+  GlC(LightText());
   m_glLight = true;
   DrawGLText(x + w / 2, by + h / 2, t, 1.f, true);
   m_glLight = false;
@@ -2047,9 +2078,9 @@ void BathyRenderer::RenderLiveGL(PlugIn_ViewPort* vp, const std::vector<bathycor
     for (const auto& d : dots) {
       if (d.st == 2) continue;
       if (d.st == 1)
-        glColor4f(1, 1, 1, 1);
+        GlC(White(), 1);
       else
-        glColor4f(R_(kInk) / 255.f, G_(kInk) / 255.f, B_(kInk) / 255.f, 0.8f);
+        GlC(DimSign(kInk), 0.8f);
       glVertex2f(d.x, d.y);
     }
     glEnd();
@@ -2058,7 +2089,7 @@ void BathyRenderer::RenderLiveGL(PlugIn_ViewPort* vp, const std::vector<bathycor
       glBegin(GL_POINTS);
       for (const auto& d : dots) {
         if ((pass == 0) != (d.st == 0)) continue;  // 6 px : valides ; 4 px : douteuses (dans le cercle), rejetées
-        glColor4f(R_(d.c) / 255.f, G_(d.c) / 255.f, B_(d.c) / 255.f, 1);
+        GlC(d.c);
         glVertex2f(d.x, d.y);
       }
       glEnd();
@@ -2073,10 +2104,10 @@ void BathyRenderer::RenderLiveGL(PlugIn_ViewPort* vp, const std::vector<bathycor
       for (int pass = 0; pass < 2; ++pass) {  // halo blanc, puis magenta
         if (pass == 0) {
           glLineWidth(5.f);
-          glColor4f(1, 1, 1, 0.9f);
+          GlC(White(), 0.9f);
         } else {
           glLineWidth(2.f);
-          glColor4f(R_(kMarkInk) / 255.f, G_(kMarkInk) / 255.f, B_(kMarkInk) / 255.f, 1);
+          GlC(DimSign(kMarkInk), 1);
         }
         glBegin(GL_LINE_LOOP);
         for (int k = 0; k < 32; ++k) {
@@ -2109,12 +2140,12 @@ void BathyRenderer::RenderLiveGL(PlugIn_ViewPort* vp, const std::vector<bathycor
       const int y = n.top ? yTop : vp->pix_height - h - 8;
       if (n.top) yTop += h + 4;
       glDisable(GL_TEXTURE_2D);
-      glColor4f(R_(n.bg) / 255.f, G_(n.bg) / 255.f, B_(n.bg) / 255.f, 0.9f);
+      GlC(DimSign(n.bg), 0.9f);
       glBegin(GL_QUADS);
       glVertex2i(x, y); glVertex2i(x + w, y); glVertex2i(x + w, y + h); glVertex2i(x, y + h);
       glEnd();
       glEnable(GL_TEXTURE_2D);
-      glColor4f(1, 1, 1, 1);
+      GlC(SignText());
       m_glLight = true;
       DrawGLText(x + w / 2.f, y + h / 2.f, n.text, 1.f, true);
       m_glLight = false;
@@ -2128,16 +2159,16 @@ void BathyRenderer::RenderLiveDC(wxDC& dc, PlugIn_ViewPort* vp, const std::vecto
                                  const LiveMark* mark) {
   std::vector<LiveDot> dots;
   ProjectLive(vp, pts, ramp, dots);
-  const wxColour ink(R_(kInk), G_(kInk), B_(kInk));
+  const wxColour ink = WxC(DimSign(kInk));
   for (const auto& d : dots) {
-    const wxColour c(R_(d.c), G_(d.c), B_(d.c));
+    const wxColour c = WxC(d.c);
     const int x = (int)std::lround(d.x), y = (int)std::lround(d.y);
     if (d.st == 0) {
       dc.SetPen(wxPen(ink, 1));
       dc.SetBrush(wxBrush(c));
       dc.DrawRectangle(x - 3, y - 3, 6, 6);
     } else if (d.st == 1) {
-      dc.SetPen(wxPen(*wxWHITE, 2));
+      dc.SetPen(wxPen(WxC(White()), 2));
       dc.SetBrush(wxBrush(c));
       dc.DrawCircle(x, y, 4);
     } else {
@@ -2154,7 +2185,7 @@ void BathyRenderer::RenderLiveDC(wxDC& dc, PlugIn_ViewPort* vp, const std::vecto
     if (x > -100 && y > -100 && x < vp->pix_width + 100 && y < vp->pix_height + 100) {
       dc.SetBrush(*wxTRANSPARENT_BRUSH);
       for (int pass = 0; pass < 2; ++pass) {
-        dc.SetPen(pass == 0 ? wxPen(*wxWHITE, 5) : wxPen(wxColour(R_(kMarkInk), G_(kMarkInk), B_(kMarkInk)), 2));
+        dc.SetPen(pass == 0 ? wxPen(WxC(White()), 5) : wxPen(WxC(DimSign(kMarkInk)), 2));
         dc.DrawCircle(x, y, r);
         dc.DrawLine(x - out, y, x - in, y);
         dc.DrawLine(x + in, y, x + out, y);
@@ -2176,9 +2207,9 @@ void BathyRenderer::RenderLiveDC(wxDC& dc, PlugIn_ViewPort* vp, const std::vecto
     const int y = n.top ? yTop : vp->pix_height - h - 8;
     if (n.top) yTop += h + 4;
     dc.SetPen(*wxTRANSPARENT_PEN);
-    dc.SetBrush(wxBrush(wxColour(R_(n.bg), G_(n.bg), B_(n.bg))));
+    dc.SetBrush(wxBrush(WxC(DimSign(n.bg))));
     dc.DrawRectangle(x, y, w, h);
-    dc.SetTextForeground(*wxWHITE);
+    dc.SetTextForeground(WxC(SignText()));
     dc.DrawText(n.text, x + 10, y + 4);
   }
 }
@@ -2216,7 +2247,7 @@ void BathyRenderer::RenderContactsGL(PlugIn_ViewPort* vp, const std::vector<Cont
   glEnable(GL_BLEND);
   glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
   BuildGlyphs(fontSize);
-  const auto color = [](uint32_t c) { glColor4f(R_(c) / 255.f, G_(c) / 255.f, B_(c) / 255.f, 1); };
+  const auto color = [](uint32_t c) { GlC(DimSign(c), 1); };
   const auto disc = [](float x, float y, float r) {
     glBegin(GL_TRIANGLE_FAN);
     glVertex2f(x, y);
@@ -2228,7 +2259,7 @@ void BathyRenderer::RenderContactsGL(PlugIn_ViewPort* vp, const std::vector<Cont
     if (m.outline.size() < 3) continue;
     const uint32_t k = kContactFill[m.state >= 0 && m.state < 3 ? m.state : 0];
     for (int pass = 0; pass < 2; ++pass) {
-      if (pass == 0) glColor4f(1, 1, 1, 0.8f);
+      if (pass == 0) GlC(White(), 0.8f);
       else color(k);
       glLineWidth(pass == 0 ? 3.5f : 1.5f);
       glBegin(GL_LINE_LOOP);
@@ -2245,7 +2276,7 @@ void BathyRenderer::RenderContactsGL(PlugIn_ViewPort* vp, const std::vector<Cont
     float x, y;
     if (!ContactPixel(vp, m, x, y)) continue;
     const int st = m.state >= 0 && m.state < 3 ? m.state : 0;
-    glColor4f(1, 1, 1, 0.95f);
+    GlC(White(), 0.95f);
     disc(x, y, kContactR + (m.selected ? 5.f : 2.f));
     color(kContactFill[st]);
     disc(x, y, kContactR);
@@ -2261,7 +2292,7 @@ void BathyRenderer::RenderContactsGL(PlugIn_ViewPort* vp, const std::vector<Cont
       }
     }
     glEnd();
-    glColor4f(1, 1, 1, 1);
+    GlC(SignText());
     glBegin(GL_POLYGON);
     for (const wxRealPoint& p : ContactGlyph(m.kind)) glVertex2f(x + (float)p.x, y + (float)p.y);
     glEnd();
@@ -2292,9 +2323,9 @@ void BathyRenderer::RenderContactsDC(wxDC& dc, PlugIn_ViewPort* vp, const std::v
       o.emplace_back((int)std::lround(p.m_x), (int)std::lround(p.m_y));
     }
     dc.SetBrush(*wxTRANSPARENT_BRUSH);
-    dc.SetPen(wxPen(*wxWHITE, 3));
+    dc.SetPen(wxPen(WxC(White()), 3));
     dc.DrawPolygon((int)o.size(), o.data());
-    dc.SetPen(wxPen(wxColour(R_(k), G_(k), B_(k)), 1));
+    dc.SetPen(wxPen(WxC(DimSign(k)), 1));
     dc.DrawPolygon((int)o.size(), o.data());
   }
   for (const ContactMark& m : marks) {
@@ -2302,20 +2333,20 @@ void BathyRenderer::RenderContactsDC(wxDC& dc, PlugIn_ViewPort* vp, const std::v
     if (!ContactPixel(vp, m, fx, fy)) continue;
     const int x = (int)std::lround(fx), y = (int)std::lround(fy), r = (int)kContactR;
     const int st = m.state >= 0 && m.state < 3 ? m.state : 0;
-    const auto col = [](uint32_t c) { return wxColour(R_(c), G_(c), B_(c)); };
+    const auto col = [](uint32_t c) { return WxC(DimSign(c)); };
     dc.SetPen(*wxTRANSPARENT_PEN);
-    dc.SetBrush(*wxWHITE_BRUSH);
+    dc.SetBrush(wxBrush(WxC(White())));
     dc.DrawCircle(x, y, r + (m.selected ? 5 : 2));
     dc.SetBrush(wxBrush(col(kContactFill[st])));
     dc.SetPen(wxPen(col(kContactEdge[st]), 2, st == 0 ? wxPENSTYLE_SHORT_DASH : wxPENSTYLE_SOLID));
     dc.DrawCircle(x, y, r);
     std::vector<wxPoint> g;
     for (const wxRealPoint& p : ContactGlyph(m.kind)) g.emplace_back(x + (int)std::lround(p.x), y + (int)std::lround(p.y));
-    dc.SetPen(*wxWHITE_PEN);
-    dc.SetBrush(*wxWHITE_BRUSH);
+    dc.SetPen(wxPen(WxC(SignText()), 1));
+    dc.SetBrush(wxBrush(WxC(SignText())));
     dc.DrawPolygon((int)g.size(), g.data());
     if (m.kind == 0) {
-      dc.SetPen(wxPen(*wxWHITE, 2));
+      dc.SetPen(wxPen(WxC(SignText()), 2));
       dc.DrawLine(x, y, x, y - 6);
     }
     if (st == 2) {
@@ -2376,7 +2407,7 @@ void BathyRenderer::RenderEditGL(PlugIn_ViewPort* vp, const EditOverlay& o) {
     glBegin(GL_LINES);
     for (const EditCross& c : crosses) {
       const uint32_t k = c.manual ? kRejEdit : kRejFilter;
-      glColor4f(R_(k) / 255.f, G_(k) / 255.f, B_(k) / 255.f, 1);
+      GlC(DimSign(k), 1);
       glVertex2f(c.x - kCross, c.y - kCross);
       glVertex2f(c.x + kCross, c.y + kCross);
       glVertex2f(c.x - kCross, c.y + kCross);
@@ -2387,15 +2418,15 @@ void BathyRenderer::RenderEditGL(PlugIn_ViewPort* vp, const EditOverlay& o) {
   if (!poly.empty()) {
     for (int pass = 0; pass < 2; ++pass) {  // halo blanc, puis orange
       glLineWidth(pass == 0 ? 4.f : 2.f);
-      if (pass == 0) glColor4f(1, 1, 1, 0.85f);
-      else glColor4f(R_(kEditInk) / 255.f, G_(kEditInk) / 255.f, B_(kEditInk) / 255.f, 1);
+      if (pass == 0) GlC(White(), 0.85f);
+      else GlC(DimSign(kEditInk), 1);
       glBegin(o.closed ? GL_LINE_LOOP : GL_LINE_STRIP);
       for (const wxPoint2DDouble& p : poly) glVertex2d(p.m_x, p.m_y);
       glEnd();
     }
     glPointSize(6.f);
     glBegin(GL_POINTS);
-    glColor4f(R_(kEditInk) / 255.f, G_(kEditInk) / 255.f, B_(kEditInk) / 255.f, 1);
+    GlC(DimSign(kEditInk), 1);
     for (size_t i = 0; i < o.poly.size(); ++i) glVertex2d(poly[i].m_x, poly[i].m_y);
     glEnd();
     glPointSize(1.f);
@@ -2410,7 +2441,7 @@ void BathyRenderer::RenderEditDC(wxDC& dc, PlugIn_ViewPort* vp, const EditOverla
   const int a = (int)kCross;
   for (int manual = 0; manual < 2; ++manual) {
     const uint32_t k = manual ? kRejEdit : kRejFilter;
-    dc.SetPen(wxPen(wxColour(R_(k), G_(k), B_(k)), 1));
+    dc.SetPen(wxPen(WxC(DimSign(k)), 1));
     for (const EditCross& c : crosses) {
       if (c.manual != (manual == 1)) continue;
       const int x = (int)std::lround(c.x), y = (int)std::lround(c.y);
@@ -2424,10 +2455,10 @@ void BathyRenderer::RenderEditDC(wxDC& dc, PlugIn_ViewPort* vp, const EditOverla
   if (o.closed && pts.size() > 2) pts.push_back(pts.front());
   dc.SetBrush(*wxTRANSPARENT_BRUSH);
   for (int pass = 0; pass < 2; ++pass) {
-    dc.SetPen(pass == 0 ? wxPen(*wxWHITE, 4) : wxPen(wxColour(R_(kEditInk), G_(kEditInk), B_(kEditInk)), 2));
+    dc.SetPen(pass == 0 ? wxPen(WxC(White()), 4) : wxPen(WxC(DimSign(kEditInk)), 2));
     if (pts.size() > 1) dc.DrawLines((int)pts.size(), pts.data());
   }
   dc.SetPen(*wxTRANSPARENT_PEN);
-  dc.SetBrush(wxBrush(wxColour(R_(kEditInk), G_(kEditInk), B_(kEditInk))));
+  dc.SetBrush(wxBrush(WxC(DimSign(kEditInk))));
   for (size_t i = 0; i < o.poly.size(); ++i) dc.DrawRectangle(pts[i].x - 3, pts[i].y - 3, 6, 6);
 }

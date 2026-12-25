@@ -15,6 +15,7 @@
 
 #include "core/Lang.h"
 #include "SoundingEditDialog.h"
+#include "NightWindows.h"
 
 #include <algorithm>
 
@@ -30,6 +31,7 @@ SoundingEditDialog::SoundingEditDialog(DataDialog* parent, BathyView_pi* pi)
                wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
       m_data(parent),
       m_pi(pi) {
+  FollowScheme(this);
   auto* col = new wxBoxSizer(wxVERTICAL);
   auto* intro = new wxStaticText(this, wxID_ANY,
                                  U8("Tracer une zone sur la carte, puis en rejeter ou en rétablir les sondes. Les "

@@ -15,6 +15,7 @@
 
 #include "core/Lang.h"
 #include "TideChart.h"
+#include "NightWindows.h"
 
 #include <wx/control.h>
 #include <wx/dcbuffer.h>
@@ -82,13 +83,13 @@ class TideChartPanel : public wxPanel {
 
   void OnPaint(wxPaintEvent&) {
     wxAutoBufferedPaintDC pdc(this);
-    pdc.SetBackground(*wxWHITE_BRUSH);
+    pdc.SetBackground(wxBrush(ChartBack()));
     pdc.Clear();
     wxGCDC dc(pdc);
     const TideChartDialog& D = *m_dlg;
     const wxSize sz = GetClientSize();
     dc.SetFont(GetFont());
-    const wxColour ink(40, 40, 40), grid(225, 225, 225);
+    const wxColour ink = ChartInk(wxColour(40, 40, 40)), grid = ChartGrid(wxColour(225, 225, 225));
     m_hit.clear();
     if (D.m_series.empty()) {
       dc.SetTextForeground(ink);
@@ -114,7 +115,7 @@ class TideChartPanel : public wxPanel {
     const double ys = NiceStep(y1 - y0, 6);
     for (double v = std::ceil(y0 / ys) * ys; v <= y1 + 1e-9; v += ys) {
       const int y = (int)std::lround(Y(v));
-      dc.SetPen(wxPen(std::fabs(v) < 1e-9 ? wxColour(160, 160, 160) : grid, 1));
+      dc.SetPen(wxPen(std::fabs(v) < 1e-9 ? ChartLine(wxColour(160, 160, 160)) : grid, 1));
       dc.DrawLine(plot.x, y, plot.GetRight(), y);
       const wxString s = wxString::Format("%g", std::round(v * 1000) / 1000);
       const wxSize e = dc.GetTextExtent(s);
@@ -140,7 +141,7 @@ class TideChartPanel : public wxPanel {
         dc.DrawText(d, x - e.x / 2, plot.GetBottom() + 4 + e.y);
       }
     }
-    dc.SetPen(wxPen(wxColour(120, 120, 120), 1));
+    dc.SetPen(wxPen(ChartLine(wxColour(120, 120, 120)), 1));
     dc.SetBrush(*wxTRANSPARENT_BRUSH);
     dc.DrawRectangle(plot);
     {  // titres d'axes
@@ -156,7 +157,7 @@ class TideChartPanel : public wxPanel {
     dc.SetClippingRegion(plot);
     for (const auto& s : D.m_series) {
       if (!s.visible) continue;
-      dc.SetPen(wxPen(s.colour, 2));
+      dc.SetPen(wxPen(ChartLine(s.colour), 2));
       std::vector<wxPoint> run;
       auto flush = [&]() {
         if (run.size() > 1) dc.DrawLines((int)run.size(), run.data());
@@ -173,7 +174,7 @@ class TideChartPanel : public wxPanel {
     const bool mk = D.m_marker >= D.m_x0 && D.m_marker <= D.m_x1 && D.m_t.size() > 1;
     if (mk) {
       const double xm = X((double)D.m_marker);
-      dc.SetPen(wxPen(wxColour(200, 0, 0), 1, wxPENSTYLE_SHORT_DASH));
+      dc.SetPen(wxPen(ChartLine(wxColour(200, 0, 0)), 1, wxPENSTYLE_SHORT_DASH));
       dc.DrawLine((int)xm, plot.y, (int)xm, plot.GetBottom());
       const double f = (double)(D.m_marker - D.m_t.front()) / (double)(D.m_t.back() - D.m_t.front()) *
                        (double)(D.m_t.size() - 1);
@@ -184,14 +185,14 @@ class TideChartPanel : public wxPanel {
         if (i0 + 1 >= h.size() || std::isnan(h[i0]) || std::isnan(h[i0 + 1])) continue;
         atMarker[k] = h[i0] * (1 - w) + h[i0 + 1] * w;
         if (!D.m_series[k].visible) continue;
-        dc.SetPen(wxPen(D.m_series[k].colour, 2));
-        dc.SetBrush(*wxWHITE_BRUSH);
+        dc.SetPen(wxPen(ChartLine(D.m_series[k].colour), 2));
+        dc.SetBrush(wxBrush(ChartBack()));
         dc.DrawCircle((int)xm, (int)std::lround(Y(atMarker[k])), FromDIP(4));
       }
     }
     dc.DestroyClippingRegion();
     if (mk) {
-      dc.SetTextForeground(wxColour(200, 0, 0));
+      dc.SetTextForeground(ChartInk(wxColour(200, 0, 0)));
       const wxString s = wxDateTime(D.m_marker).Format("%d/%m %H:%M");
       const wxSize e = dc.GetTextExtent(s);
       const int xm = (int)X((double)D.m_marker);
@@ -200,7 +201,7 @@ class TideChartPanel : public wxPanel {
 
     // mesures du marégraphe en cours de téléchargement (bornes élargies…)
     if (D.Downloading()) {
-      dc.SetTextForeground(wxColour(150, 90, 0));
+      dc.SetTextForeground(ChartInk(wxColour(150, 90, 0)));
       dc.DrawText(U8("Téléchargement des mesures…"), plot.x + FromDIP(6), plot.y + FromDIP(4));
     }
 
@@ -214,12 +215,12 @@ class TideChartPanel : public wxPanel {
     const int box = FromDIP(12), lh = std::max(box, dc.GetTextExtent("Ag").y) + FromDIP(6);
     for (size_t k = 0; k < D.m_series.size(); ++k) {
       const auto& s = D.m_series[k];
-      dc.SetPen(wxPen(s.colour, 2));
-      dc.SetBrush(s.visible ? wxBrush(s.colour) : *wxWHITE_BRUSH);
+      dc.SetPen(wxPen(ChartLine(s.colour), 2));
+      dc.SetBrush(s.visible ? wxBrush(ChartLine(s.colour)) : wxBrush(ChartBack()));
       dc.DrawRectangle(lx, ly + (lh - box) / 2 - 2, box, box);
       wxString t = s.pt.name;
       if (!std::isnan(atMarker[k])) t += wxString::Format("  %+.2f %s", atMarker[k], D.m_unit);
-      dc.SetTextForeground(s.visible ? ink : wxColour(160, 160, 160));
+      dc.SetTextForeground(s.visible ? ink : ChartLine(wxColour(160, 160, 160)));
       const int room = legendW - box - FromDIP(10);
       if (dc.GetTextExtent(t).x > room) t = wxControl::Ellipsize(t, dc, wxELLIPSIZE_MIDDLE, room);
       dc.DrawText(t, lx + box + FromDIP(6), ly);
@@ -227,7 +228,7 @@ class TideChartPanel : public wxPanel {
       wxFont fSmall = GetFont();
       fSmall.SetPointSize(std::max(6, fSmall.GetPointSize() - 1));
       dc.SetFont(fSmall);
-      dc.SetTextForeground(wxColour(130, 130, 130));
+      dc.SetTextForeground(ChartInk(wxColour(130, 130, 130)));
       dc.DrawText(c, lx + box + FromDIP(6), ly + lh - FromDIP(4));
       dc.SetFont(GetFont());
       m_hit.push_back(wxRect(lx, ly, legendW, 2 * lh - FromDIP(4)));
@@ -244,6 +245,7 @@ TideChartDialog::TideChartDialog(wxWindow* parent, BathyView_pi* pi)
     : wxDialog(parent, wxID_ANY, U8("BathyView — courbe de marée"), wxDefaultPosition,
                wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
       m_pi(pi) {
+  FollowScheme(this);
   auto* col = new wxBoxSizer(wxVERTICAL);
   auto* r = new wxBoxSizer(wxHORIZONTAL);
   m_auto = new wxCheckBox(this, wxID_ANY, U8("Bornes automatiques"));

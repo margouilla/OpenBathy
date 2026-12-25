@@ -15,6 +15,7 @@
 
 #include "core/Lang.h"
 #include "DataDialog.h"
+#include "NightWindows.h"
 
 #include <wx/spinctrl.h>
 #include <wx/statline.h>
@@ -88,6 +89,7 @@ DataDialog::DataDialog(wxWindow* parent, BathyView_pi* pi)
     : wxDialog(parent, wxID_ANY, U8("BathyView — gestion des données"), wxDefaultPosition,
                wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
       m_pi(pi) {
+  FollowScheme(this);
   auto* col = new wxBoxSizer(wxVERTICAL);
 
   // règle de priorité et découpage des fichiers
@@ -163,7 +165,7 @@ DataDialog::DataDialog(wxWindow* parent, BathyView_pi* pi)
   r3->Add(m_edit, 0, wxRIGHT, 4);
   r3->Add(m_convert, 0, wxRIGHT, 4);
   m_convertWhy = new wxStaticText(this, wxID_ANY, "");
-  m_convertWhy->SetForegroundColour(wxColour(110, 110, 110));
+  SetTone(m_convertWhy, wxColour(110, 110, 110));
   r3->Add(m_convertWhy, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);
   r3->Add(m_del, 0, wxRIGHT, 4);
   r3->Add(m_clean, 0, wxRIGHT, 4);
@@ -390,6 +392,7 @@ void DataDialog::OnClean() {
   const auto ids = SelectedSources();
   if (ids.empty()) return;
   wxDialog d(this, wxID_ANY, U8("Nettoyer les sources"));
+  FollowScheme(&d);
   auto* col = new wxBoxSizer(wxVERTICAL);
   auto* t = new wxStaticText(
       &d, wxID_ANY,

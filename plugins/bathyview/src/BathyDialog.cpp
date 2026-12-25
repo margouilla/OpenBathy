@@ -33,7 +33,9 @@
 #include "DataDialog.h"
 #include "ExternalDataDialog.h"
 #include "GaugeDialog.h"
+#include "NightWindows.h"
 #include "BathyView_pi.h"
+#include "core/NightColors.h"
 #include "core/Projection.h"
 
 #define U8(s) wxString::FromUTF8(pd::tr(s))
@@ -58,6 +60,10 @@ BathyDialog::BathyDialog(wxWindow* parent, BathyView_pi* pi)
       m_pi(pi) {
   // onglets : Données / Marée / Affichage ; chaque page défile si la fenêtre
   // est petite ; lecture au curseur sous les onglets
+  FollowScheme(this, [this] {  // tableau de la palette et onglet Direct : couleurs propres
+    RefreshPalette();
+    RefreshLive();
+  });
   m_tabs = new wxNotebook(this, wxID_ANY);
   using Builder = wxSizer* (BathyDialog::*)(wxWindow*);
   const std::pair<const char*, Builder> pages[] = {
@@ -985,10 +991,14 @@ wxSizer* BathyDialog::BuildPaletteBox(wxWindow* p) {
 void BathyDialog::FillStopRow(int r) {
   const ColorStop& st = m_pi->Settings().ramp.stops[r];
   m_stops->SetCellValue(r, 0, wxString::FromCDouble(st.depth * K(), 2));
-  m_stops->SetCellBackgroundColour(r, 1, ToWx(st.rgba | 0xFF000000u));
+  // case assombrie comme la carte (A-VALIDER Q76 g) ; la couleur de jour, seule enregistrée, est gardée à part
+  if (m_stopRgba.size() <= (size_t)r) m_stopRgba.resize((size_t)r + 1);
+  m_stopRgba[(size_t)r] = st.rgba | 0xFF000000u;
+  const uint32_t shown = DimLayer(m_stopRgba[(size_t)r]);
+  m_stops->SetCellBackgroundColour(r, 1, ToWx(shown));
   m_stops->SetCellValue(r, 1, wxString::Format("#%02X%02X%02X", R_(st.rgba), G_(st.rgba), B_(st.rgba)));
   int lum = (R_(st.rgba) * 299 + G_(st.rgba) * 587 + B_(st.rgba) * 114) / 1000;
-  m_stops->SetCellTextColour(r, 1, lum > 128 ? *wxBLACK : *wxWHITE);
+  m_stops->SetCellTextColour(r, 1, CellText(lum > 128 ? *wxBLACK : *wxWHITE, ToWx(shown)));
   m_stops->SetReadOnly(r, 1, true);
 }
 
@@ -1149,7 +1159,7 @@ void BathyDialog::ApplyPaletteFromUI() {
     // seuil saisi dans l'unité affichée ; une ligne inchangée garde sa valeur exacte en m
     const float old = k < (int)r.stops.size() ? r.stops[k].depth : (float)(d / K());
     st.push_back({k < (int)r.stops.size() ? FromUi(d, old, 2) : (float)(d / K()),
-                  FromWx(m_stops->GetCellBackgroundColour(k, 1))});
+                  k < (int)m_stopRgba.size() ? m_stopRgba[(size_t)k] : RGBA(128, 128, 128)});
   }
   if (st.empty()) return;
   r.stops = st;
@@ -1247,11 +1257,13 @@ void BathyDialog::OnStopEdited(wxGridEvent& e) {
 void BathyDialog::OnStopColour(wxGridEvent& e) {
   if (e.GetCol() != 1) { e.Skip(); return; }
   wxColourData cd;
-  cd.SetColour(m_stops->GetCellBackgroundColour(e.GetRow(), 1));
+  const size_t row = (size_t)std::max(0, e.GetRow());
+  if (row >= m_stopRgba.size()) return;
+  cd.SetColour(ToWx(m_stopRgba[row]));  // vraie couleur, de jour
   cd.SetChooseFull(true);
   wxColourDialog dlg(this, &cd);
-  if (dlg.ShowModal() != wxID_OK) return;
-  m_stops->SetCellBackgroundColour(e.GetRow(), 1, dlg.GetColourData().GetColour());
+  if (dlg.ShowModal() != wxID_OK || row >= m_stopRgba.size()) return;
+  m_stopRgba[row] = FromWx(dlg.GetColourData().GetColour());
   m_preset->SetSelection(0);
   ApplyPaletteFromUI();
 }
@@ -2055,7 +2067,7 @@ wxSizer* BathyDialog::BuildLiveBox(wxWindow* p) {
   m_liveState->SetFont(m_liveState->GetFont().Bold());
   m_liveSession = new wxStaticText(sb, wxID_ANY, "");
   m_liveSim = new wxStaticText(sb, wxID_ANY, "");
-  m_liveSim->SetForegroundColour(wxColour(200, 30, 30));
+  SetTone(m_liveSim, wxColour(200, 30, 30));
   m_liveSim->SetFont(m_liveSim->GetFont().Bold());
   m_liveShow = new wxCheckBox(sb, wxID_ANY, U8("Afficher les sondes du direct"));
   m_liveShow->SetValue(s.liveShow);
@@ -2086,7 +2098,7 @@ wxSizer* BathyDialog::BuildLiveBox(wxWindow* p) {
   box->Add(m_liveSource, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 4);
   {  // bouton grisé pendant la session : raison écrite à côté (A-VALIDER Q33)
     m_liveConvertWhy = new wxStaticText(sb, wxID_ANY, "");
-    m_liveConvertWhy->SetForegroundColour(wxColour(110, 110, 110));
+    SetTone(m_liveConvertWhy, wxColour(110, 110, 110));
     auto* cr = new wxBoxSizer(wxHORIZONTAL);
     cr->Add(m_liveConvert, 0, wxRIGHT, 8);
     cr->Add(m_liveConvertWhy, 0, wxALIGN_CENTER_VERTICAL);
@@ -2169,7 +2181,7 @@ void BathyDialog::RefreshLive() {
   if (m_liveSim->GetLabel() != sim) m_liveSim->SetLabel(sim);
   bool warn = false;
   const wxString src = m_pi->LiveSourceText(warn);
-  const wxColour col = warn ? wxColour(215, 110, 0) : m_liveState->GetForegroundColour();  // orange (Q29 b)
+  const wxColour col = warn ? ToneOn(wxColour(215, 110, 0), m_liveSource) : m_liveState->GetForegroundColour();  // orange (Q29 b)
   if (m_liveSource->GetLabel() != src || m_liveSource->GetForegroundColour() != col) {
     m_liveSource->SetForegroundColour(col);
     m_liveSource->SetLabel(src);

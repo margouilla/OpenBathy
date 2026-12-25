@@ -36,7 +36,7 @@ catalogue d'OpenCPN, annonce) avant ce choix ; le dépôt reste public (code, CI
 
 | Produit | Nature | Contient | État (2026-12-12) |
 |---|---|---|---|
-| **HydroBridge** | **application autonome** (pas un plugin) : service + page web + ligne de commande ; PC ou Raspberry Pi, 64 bits | acquisition (connexions propres, multiplexeur du bord, brut MCAP), traitement en direct et en post-traitement, échogramme, renvoi de la navigation à OpenCPN (UDP) | **V0, V1, V2 faites ; V3 en cours** (détail ci-dessous) ; non publié, paquets d'essai seulement |
+| **HydroBridge** | **application autonome** (pas un plugin) : service + page web + ligne de commande ; PC ou Raspberry Pi, 64 bits | acquisition (connexions propres, multiplexeur du bord, brut MCAP), traitement en direct et en post-traitement, échogramme, renvoi de la navigation à OpenCPN (UDP) | **V0, V1, V2, V3 faites** (détail ci-dessous) ; non publié, paquets d'essai seulement |
 | **BathyView** (nom provisoire) | **seul plugin OpenCPN** (OpenCPN **5.14 minimum**) | constitution de la base (imports, mise en grille, interpolation, fusion, priorités, gestion des sources) + affichage (bathymétrie, imagerie, contacts, direct reçu de HydroBridge, état des sources, bandeau « GNSS à l'estime ») | **0.1.0 non publiée**, en développement : partie de PersonalDepth (2026-11-28), passée sur `libs/`, reçoit le direct de HydroBridge ; paquets d'essai seulement |
 | **PersonalDepth_pi** | ancien plugin | — | **gelé** : aucune correction, tout se corrige dans BathyView ; **supprimé définitivement** (pas archivé) quand BathyView l'aura remplacé |
 | **HydroSim** | logiciel indépendant | banc d'essai (sets d'instruments, défauts, vérité terrain) | indépendant ; évolue pour les besoins des essais de HydroBridge (§ 6.1) |
@@ -59,14 +59,14 @@ catalogue d'OpenCPN, annonce) avant ce choix ; le dépôt reste public (code, CI
   tuiles rangées par BathyView), attributs de fond (`bi`, `e1`, `e2` ; couches « Intensité » et « Dureté du fond »),
   échogramme en relecture dans la page, curseur partagé échogramme ↔ carte de BathyView. Pas de matériel sonar :
   développée et essayée sur HydroSim et des journaux synthétiques.
-- **V3 — en cours** (depuis le 2026-12-11, tâche T19) : **faits** T19a mosaïque incrémentale, T19b mosaïque en
+- **V3 — faite** (2026-12-11 au 2026-12-25, tâches T19a à T19k) : T19a mosaïque incrémentale, T19b mosaïque en
   direct, T19f journaux Humminbird et Garmin `.RSD`, T19c protocole Ping (Ping 1D, Omniscan 450 SS : connexion, brut,
   état), T19g journaux XTF et EdgeTech JSF (HydroBridge `sonar`, import d'imagerie de BathyView), T19d sonars ouverts en direct (sondes, échogramme,
   mosaïque), T19j affichage de l'échogramme (plusieurs journaux sur un axe du temps GNSS, zoom de la profondeur), T19e contacts (repérés dans l'échogramme, rangés et validés dans BathyView) et sa suite (loupe zoomable, contour de l'objet : A-VALIDER Q70),
   T19h exports recherche (CSV, GeoTIFF, GPX, GeoJSON, recettes, CSB de l'OHI : fichiers seulement, rien n'est envoyé ;
   A-VALIDER Q71), T19k contact demandé depuis la carte de BathyView et recherche d'objets (suggestions, aide au repérage ;
   A-VALIDER Q72), T19i classes de fond non supervisées, nommées par l'utilisateur, couche « Nature du fond » (données
-  simulées seulement ; A-VALIDER Q73, présentation de la légende : Q74).
+  simulées seulement ; A-VALIDER Q73, présentation de la légende : Q74, texture du latéral : Q75).
 
 ### 2.2 État de BathyView
 
@@ -74,7 +74,7 @@ Version 0.1.0, non publiée (`plugins/bathyview/CHANGELOG.md`) : comportement de
 et nouveaux identifiants (coexistence possible), code commun de `libs/` (une seule implémentation, sommes de contrôle
 vérifiées), 0 avertissement ; direct de HydroBridge (onglet « Direct », sondes rangées en source « Direct »,
 conversion en source normale, import des `.hbj`, `thu` / `tvu`) ; imagerie reçue de HydroBridge (mosaïques, couches
-de fond) ; curseur de l'échogramme sur la carte ; journaux `.sl2` / `.sl3`, Humminbird et Garmin ; très gros fichiers
+de fond) ; curseur de l'échogramme sur la carte ; couleurs jour, crépuscule et nuit d'OpenCPN (A-VALIDER Q76) ; journaux `.sl2` / `.sl3`, Humminbird et Garmin ; très gros fichiers
 XYZ à mémoire bornée ; chargement sous macOS corrigé. API des plugins **1.21** : OpenCPN 5.12 refuse le paquet, tout
 5.14.x l'accepte.
 

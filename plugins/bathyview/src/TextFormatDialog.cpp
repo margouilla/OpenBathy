@@ -14,6 +14,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "TextFormatDialog.h"
+#include "NightWindows.h"
 #include "bathycore/util/Number.h"
 
 #include <cmath>
@@ -73,6 +74,7 @@ TextFormatDialog::TextFormatDialog(wxWindow* parent, const std::string& path, co
       m_zSignV(zSign),
       m_zFeetV(zFeet),
       m_water(water) {
+  FollowScheme(this, [this] { RefreshPreview(); });  // cases de l'aperçu
   std::string err;
   if (!path.empty()) ReadTextHead(path, kPreviewLines, m_lines, err);
   m_fmt = init.custom && (water || init.colX > 0)
@@ -127,7 +129,7 @@ TextFormatDialog::TextFormatDialog(wxWindow* parent, const std::string& path, co
   auto role = [&](const char* name, const wxColour& c, wxChoice*& ch) {
     auto* t = new wxStaticText(sbw, wxID_ANY, U8(name), wxDefaultPosition, wxDefaultSize,
                                wxALIGN_CENTER_HORIZONTAL);
-    t->SetBackgroundColour(c);
+    SetBack(t, c);
     ch = new wxChoice(sbw, wxID_ANY);
     auto* v = new wxBoxSizer(wxVERTICAL);
     v->Add(t, 0, wxEXPAND | wxBOTTOM, 2);
@@ -428,8 +430,9 @@ void TextFormatDialog::RefreshPreview() {
           ok = false;
         }
       }
-      m_grid->SetCellBackgroundColour((int)r, c, bg);
-      m_grid->SetCellTextColour((int)r, c, fg);
+      const wxColour back = CellBack(bg);
+      m_grid->SetCellBackgroundColour((int)r, c, back);
+      m_grid->SetCellTextColour((int)r, c, CellText(fg, back));
     }
     if (ok && m_water) {
       bathycore::util::ParseNumber(v[f.colZ - 1], f.decimal, z);
@@ -474,7 +477,7 @@ void TextFormatDialog::RefreshPreview() {
     m_status->SetLabel(wxString::Format(U8("Aperçu : %d ligne(s) de données lisible(s) sur %d. "
                                            "Cases rouges : valeur illisible pour ce rôle."),
                                         good, data));
-  m_status->SetForegroundColour(good > 0 || m_lines.empty() ? *wxBLACK : wxColour(200, 0, 0));
+  m_status->SetForegroundColour(ToneOn(good > 0 || m_lines.empty() ? *wxBLACK : wxColour(200, 0, 0), m_status));
   m_ok->Enable(good > 0 || m_lines.empty());
   Layout();
 }
@@ -483,6 +486,7 @@ void TextFormatDialog::RefreshPreview() {
 void TextFormatDialog::ShowFormatHelp(wxWindow* parent) {
   wxDialog d(parent, wxID_ANY, U8("Aide sur les formats"), wxDefaultPosition, wxDefaultSize,
              wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
+  FollowScheme(&d);
   auto* col = new wxBoxSizer(wxVERTICAL);
   auto table = [&](const char* title, std::initializer_list<const char*> heads,
                    std::initializer_list<std::initializer_list<const char*>> rows, int h) {

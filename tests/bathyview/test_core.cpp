@@ -41,6 +41,8 @@
 #include "../src/core/TileCodec.h"
 #include "../src/core/Lang.h"
 #include "../src/core/LiveCursor.h"
+#include "../src/core/NightColors.h"
+#include "bathycore/c2/SeabedColors.h"
 #include "../src/core/Triangulate.h"
 #include "../src/core/WebMerc.h"
 #include <set>
@@ -3676,6 +3678,44 @@ int main(int argc, char** argv) {
           !KeepHbjState(3, true));
     std::filesystem::remove_all(dir);
     std::printf("Journaux de HydroBridge (.hbj) : suivants, états, marée par minute, nom : OK\n");
+  }
+  {  // couleurs de jour, de crépuscule et de nuit (A-VALIDER Q76)
+    using namespace pd;
+    const uint32_t black = RGBA(7, 7, 7), sim = RGBA(200, 30, 30), white = RGBA(255, 255, 255);
+    const uint32_t any = RGBA(12, 180, 240, 150);
+    SetCurrentScheme(DisplayScheme::Day);  // de jour : rien ne change
+    CHECK(LayerDim() == 1.f && DimLayer(any) == any && DimClass(any) == any && DimSign(any) == any && DimLine(any) == any);
+    CHECK(LightText() == white && SignText() == white);
+    for (const DisplayScheme s : {DisplayScheme::Dusk, DisplayScheme::Night}) {
+      SetCurrentScheme(s);
+      const bool night = s == DisplayScheme::Night;
+      CHECK(DimLayer(RGBA(200, 100, 40, 150)) == (night ? RGBA(50, 25, 10, 150) : RGBA(100, 50, 20, 150)));
+      // SIMULATION : rouge, texte lisible, moins sombre que les couches
+      const uint32_t bg = DimSign(sim);
+      CHECK(Contrast(SignText(), bg) >= 4.5 && R_(bg) > 3 * G_(bg) && R_(bg) > R_(DimLayer(sim)));
+      // chiffres et isobathes : lisibles sur leur bord noir, teinte gardée
+      CHECK(Contrast(LightText(), NightHalo()) >= 3.0);
+      const uint32_t blue = DimLine(RGBA(25, 45, 95)), red = DimLine(RGBA(230, 30, 30, 150));
+      CHECK(Contrast(blue, NightHalo()) >= 2.0 && B_(blue) > G_(blue) && G_(blue) > R_(blue));
+      CHECK(Contrast(red, NightHalo()) >= 2.0 && R_(red) > 2 * G_(red) && A_(red) == 150);
+      CHECK(DimLine(RGBA(0, 0, 0)) == LightText());
+      // classes de fond : distinctes du noir des cartes ENC et entre elles
+      uint32_t k[7];
+      for (int n = 1; n <= 7; ++n) {
+        const uint32_t c = bathycore::c2::SeabedColor(n);
+        k[n - 1] = DimClass(RGBA((int)(c >> 16), (int)(c >> 8 & 255), (int)(c & 255)));
+        CHECK(Contrast(k[n - 1], black) >= 1.25);
+        for (int m = 0; m < n - 1; ++m)
+          CHECK(std::abs(R_(k[m]) - R_(k[n - 1])) + std::abs(G_(k[m]) - G_(k[n - 1])) + std::abs(B_(k[m]) - B_(k[n - 1])) >= 20);
+      }
+      // textes des fenêtres sur le gris d'OpenCPN (DILG0 : 110 au crépuscule, 80 la nuit)
+      const uint32_t grey = night ? RGBA(80, 80, 80) : RGBA(110, 110, 110);
+      for (const uint32_t c : {RGBA(90, 90, 90), RGBA(110, 110, 110), sim, RGBA(215, 110, 0), RGBA(0, 110, 0), RGBA(180, 180, 180)})
+        CHECK(Contrast(ReadableOn(c, grey), grey) >= 3.5);
+    }
+    CHECK(ReadableOn(RGBA(90, 90, 90), white) == RGBA(90, 90, 90));  // déjà lisible : inchangée
+    SetCurrentScheme(DisplayScheme::Day);
+    std::printf("Couleurs jour / crépuscule / nuit : contrastes, teintes, classes : OK\n");
   }
   std::printf("\nTOUS LES TESTS PASSENT\n");
   return 0;

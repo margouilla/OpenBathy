@@ -15,6 +15,7 @@
 
 #include "core/Lang.h"
 #include "core/LiveCursor.h"
+#include "core/NightColors.h"
 #include "core/WaterLevel.h"
 #include "GaugeManager.h"
 #include "bathycore/util/FileOpen.h"
@@ -43,6 +44,7 @@
 #include <ctime>
 
 #include "BathyDialog.h"
+#include "NightWindows.h"
 #include "ImportDialog.h"
 #include "DataDialog.h"
 #include "ContactDialog.h"
@@ -122,6 +124,8 @@ wxString BathyView_pi::GetLongDescription() {
 int BathyView_pi::Init() {
   m_renderer = std::make_unique<BathyRenderer>();
   m_imgRenderer = std::make_unique<BathyRenderer>();
+  // OpenCPN n'annonce le mode qu'à son démarrage et aux changements : lu ici si le plugin est activé ensuite
+  SetColorScheme(GetAppColorScheme());
   LoadConfig();
   UpdateLanguage();  // langue de l'interface d'OpenCPN
   UpdateUnits();  // unités d'affichage d'OpenCPN (m / ft)
@@ -193,6 +197,21 @@ bool BathyView_pi::DeInit() {
   m_renderer.reset();
   m_imgRenderer.reset();
   return true;
+}
+
+// Mode jour, crépuscule ou nuit d'OpenCPN : affichage seulement (A-VALIDER Q76)
+void BathyView_pi::SetColorScheme(PI_ColorScheme cs) {
+  // OpenCPN transmet aussi ses modes « contraste élevé », absents de l'API : 4 (jour) et 5 (nuit) dans 5.14
+  constexpr int kNightHighContrast = 5;
+  const int v = static_cast<int>(cs);
+  const pd::DisplayScheme s = v == PI_GLOBAL_COLOR_SCHEME_DUSK ? pd::DisplayScheme::Dusk
+                              : v == PI_GLOBAL_COLOR_SCHEME_NIGHT || v == kNightHighContrast
+                                  ? pd::DisplayScheme::Night
+                                  : pd::DisplayScheme::Day;  // et « RGB »
+  if (s == pd::CurrentScheme()) return;
+  pd::SetCurrentScheme(s);
+  RefreshWindowsScheme();
+  RequestRefresh(GetOCPNCanvasWindow());
 }
 
 // ------------------------------------------------------------- interface
@@ -3133,7 +3152,7 @@ static std::string SeabedClassName(const DbSource& d, int n) {
 }
 static uint32_t SeabedRgba(int n) {
   const uint32_t c = bathycore::c2::SeabedColor(n);
-  return RGBA((int)(c >> 16), (int)(c >> 8 & 255), (int)(c & 255));
+  return pd::DimClass(RGBA((int)(c >> 16), (int)(c >> 8 & 255), (int)(c & 255)));  // carte et légende
 }
 
 void BathyView_pi::RenderSeabedLegend(wxDC* dc, PlugIn_ViewPort* vp) {
@@ -3239,9 +3258,13 @@ bool BathyView_pi::SeabedLegendMouse(wxMouseEvent& e) {
 const DisplaySettings& BathyView_pi::ImgSettings() {
   bool classes = false;  // une couche de classes dans la vue : couleurs propres, sans lissage entre classes
   for (const auto& d : m_imgSources) classes = classes || (d.visible && pd::IsClassesSource(d));
-  if (m_imgSetVersion == m_set.imgVersion && m_imgSetClasses == classes) return m_imgSet;
+  if (m_imgSetVersion == m_set.imgVersion && m_imgSetClasses == classes &&
+      m_imgSetScheme == (int)pd::CurrentScheme())
+    return m_imgSet;
   DisplaySettings& d = m_imgSet;
   d.ramp = ImageryRamp(m_set);
+  for (auto& st : d.ramp.stops) st.rgba = pd::DimLayer(st.rgba);  // les classes ont leur propre assombrissement
+  d.rampDimmed = true;
   if (classes) {
     d.ramp.stops.push_back({5.5f, d.ramp.stops.back().rgba});
     for (int n = 1; n <= 7; ++n)
@@ -3260,7 +3283,8 @@ const DisplaySettings& BathyView_pi::ImgSettings() {
   d.tideMode = 0;
   d.tide.reset();
   d.tideOk = false;
-  d.version = 2 * m_set.imgVersion + (classes ? 1 : 0);
+  m_imgSetScheme = (int)pd::CurrentScheme();
+  d.version = 3 * (2 * m_set.imgVersion + (classes ? 1 : 0)) + (unsigned)m_imgSetScheme;
   m_imgSetVersion = m_set.imgVersion;
   m_imgSetClasses = classes;
   return d;

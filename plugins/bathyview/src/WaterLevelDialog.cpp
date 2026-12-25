@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Marcaurelio Franzetti
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "WaterLevelDialog.h"
+#include "NightWindows.h"
 
 #include <wx/dcbuffer.h>
 #include <wx/dcgraph.h>
@@ -72,7 +73,7 @@ class WaterLevelPanel : public wxPanel {
     wxAutoBufferedPaintDC pdc(this);
     wxGCDC dc(pdc);
     const wxSize sz = GetClientSize();
-    dc.SetBackground(*wxWHITE_BRUSH);
+    dc.SetBackground(wxBrush(ChartBack()));
     dc.Clear();
     dc.SetFont(GetFont());
     const int lh = dc.GetTextExtent("0").y;
@@ -93,8 +94,8 @@ class WaterLevelPanel : public wxPanel {
     auto X = [&](double t) { return R.x + (t - m_x0) / (m_x1 - m_x0) * R.width; };
     auto Y = [&](double h) { return R.y + R.height - (h - y0) / (y1 - y0) * R.height; };
     // grille et graduations
-    dc.SetPen(wxPen(wxColour(225, 225, 225)));
-    dc.SetTextForeground(wxColour(90, 90, 90));
+    dc.SetPen(wxPen(ChartGrid(wxColour(225, 225, 225))));
+    dc.SetTextForeground(ChartInk(wxColour(90, 90, 90)));
     for (double v = y0; v <= y1 + ys * 0.01; v += ys) {
       const int y = (int)Y(v);
       dc.DrawLine(R.x, y, R.GetRight(), y);
@@ -113,12 +114,12 @@ class WaterLevelPanel : public wxPanel {
         dc.DrawText(W8(s.substr(0, 10).c_str()), x - dc.GetTextExtent(W8(s.substr(0, 10).c_str())).x / 2,
                     R.GetBottom() + 4 + lh);
     }
-    dc.SetPen(wxPen(wxColour(120, 120, 120)));
+    dc.SetPen(wxPen(ChartLine(wxColour(120, 120, 120))));
     dc.SetBrush(*wxTRANSPARENT_BRUSH);
     dc.DrawRectangle(R);
     // courbe
     dc.SetClippingRegion(R);
-    dc.SetPen(wxPen(wxColour(31, 119, 180), 2));
+    dc.SetPen(wxPen(ChartLine(wxColour(31, 119, 180)), 2));
     std::vector<wxPoint> pts;
     for (size_t i = 0; i < T.size(); ++i) {
       if (T[i] < m_x0 - st && i + 1 < T.size() && T[i + 1] < m_x0) continue;
@@ -127,27 +128,28 @@ class WaterLevelPanel : public wxPanel {
     }
     if (pts.size() > 1) dc.DrawLines((int)pts.size(), pts.data());
     if (pts.size() < 200) {
-      dc.SetBrush(wxBrush(wxColour(31, 119, 180)));
+      dc.SetBrush(wxBrush(ChartLine(wxColour(31, 119, 180))));
       for (const auto& p : pts) dc.DrawCircle(p, 2);
     }
     // lecture au curseur
     if (R.Contains(m_mouse)) {
       const double t = m_x0 + (double)(m_mouse.x - R.x) / R.width * (m_x1 - m_x0);
       float h;
-      dc.SetPen(wxPen(wxColour(214, 39, 40), 1, wxPENSTYLE_DOT));
+      dc.SetPen(wxPen(ChartLine(wxColour(214, 39, 40)), 1, wxPENSTYLE_DOT));
       dc.DrawLine(m_mouse.x, R.y, m_mouse.x, R.GetBottom());
       wxString txt = W8(pd::FormatTime((long long)t).c_str());
       if (m_s->at((long long)t, h)) {
         txt += wxString::Format("   %.2f ", h / m_k) + m_unit;
-        dc.SetBrush(wxBrush(wxColour(214, 39, 40)));
+        dc.SetBrush(wxBrush(ChartLine(wxColour(214, 39, 40))));
         dc.DrawCircle(m_mouse.x, (int)Y(h / m_k), 3);
       }
       const wxSize ts = dc.GetTextExtent(txt);
       int tx = std::min(m_mouse.x + 8, R.GetRight() - ts.x - 4);
-      dc.SetBrush(wxBrush(wxColour(255, 255, 255, 220)));
+      const wxColour cb = ChartBack();
+      dc.SetBrush(wxBrush(wxColour(cb.Red(), cb.Green(), cb.Blue(), 220)));
       dc.SetPen(*wxTRANSPARENT_PEN);
       dc.DrawRectangle(tx - 3, R.y + 3, ts.x + 6, ts.y + 4);
-      dc.SetTextForeground(*wxBLACK);
+      dc.SetTextForeground(ChartInk(*wxBLACK));
       dc.DrawText(txt, tx, R.y + 5);
     }
     dc.DestroyClippingRegion();
@@ -166,6 +168,7 @@ WaterLevelDialog::WaterLevelDialog(wxWindow* parent, std::shared_ptr<const pd::W
                                    double k, const wxString& unit)
     : wxDialog(parent, wxID_ANY, U8("Hauteurs d'eau observées"), wxDefaultPosition, wxDefaultSize,
                wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER) {
+  FollowScheme(this);
   auto* v = new wxBoxSizer(wxVERTICAL);
   wxString info = wxString::Format(U8("%d fichier(s), %d hauteurs du %s au %s ; de %.2f à %.2f %s"),
                                    (int)s->files().size(), (int)s->size(), W8(pd::FormatTime(s->tMin()).c_str()),

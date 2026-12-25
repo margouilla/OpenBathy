@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Marcaurelio Franzetti
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "GaugeDialog.h"
+#include "NightWindows.h"
 
 #include <wx/datectrl.h>
 #include <wx/dateevt.h>
@@ -56,6 +57,7 @@ GaugeDialog::GaugeDialog(wxWindow* parent, BathyView_pi* pi, Mode mode, const st
       m_pi(pi),
       m_mode(mode),
       m_selectedId(selectedId) {
+  FollowScheme(this);
   m_prov = FindGaugeProvider(providerId);
   if (!m_prov) m_prov = GaugeProviders().front();
   m_hasCenter = m_pi->ViewCenter(m_lat, m_lon);
@@ -106,7 +108,7 @@ GaugeDialog::GaugeDialog(wxWindow* parent, BathyView_pi* pi, Mode mode, const st
     v->Add(dr, 0, wxALL, 8);
   }
   m_lic = new wxStaticText(this, wxID_ANY, "");
-  m_lic->SetForegroundColour(wxColour(90, 90, 90));
+  SetTone(m_lic, wxColour(90, 90, 90));
   v->Add(m_lic, 0, wxLEFT | wxRIGHT | wxTOP, 8);
 
   auto* br = new wxBoxSizer(wxHORIZONTAL);

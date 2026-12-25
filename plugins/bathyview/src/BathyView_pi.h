@@ -97,6 +97,7 @@ struct DisplaySettings {
   bool bannerBathy = true, bannerImg = false;  // sections du bandeau (selon les couches affichées)
   bool bannerChart = true;    // ligne isobathes / sondes du bandeau (profondeurs chargées)
   bool interpShow = true;     // zones interpolées de la base affichées
+  bool rampDimmed = false;     // palette déjà assombrie (imagerie, ImgSettings) ; jamais enregistré
   bool interpDistinct = true; // … et éclaircies (distinguées des zones mesurées)
   bool rejectedShow = false;  // couche « Sondes rejetées » (T20, A-VALIDER Q64 d) : masquée par défaut
   bool contactsShow = true;       // contacts du sonar latéral (T19e, A-VALIDER Q69 l)
@@ -292,6 +293,7 @@ class BathyView_pi : public opencpn_plugin_118 {
   void OnToolbarToolCallback(int id) override;
   void ShowPreferencesDialog(wxWindow* parent) override;
   void SetCursorLatLon(double lat, double lon) override;
+  void SetColorScheme(PI_ColorScheme cs) override;  // jour, crépuscule, nuit (A-VALIDER Q76)
 
   using opencpn_plugin_118::RenderOverlayMultiCanvas;
   using opencpn_plugin_118::RenderGLOverlayMultiCanvas;
@@ -511,6 +513,7 @@ class BathyView_pi : public opencpn_plugin_118 {
   bool m_legendOpen = false, m_legendDown = false, m_legendDrag = false, m_legendUpDue = false;
   wxPoint m_legendDownPt, m_legendGrab;     // appui ; prise par rapport au centre de la légende
   bool m_imgSetClasses = false;
+  int m_imgSetScheme = -1;  // mode jour / crépuscule / nuit de m_imgSet
   void UpdateDbView();
   void UpdateAutoPalette(bool force);
   void BannerClick(int part, wxWindow* win, wxPoint pos);

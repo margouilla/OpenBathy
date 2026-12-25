@@ -662,8 +662,18 @@ voir la capture du § 6)
 | Lecture au curseur | Profondeur et source à côté du curseur |
 | Icône | Icône de la barre d'outils : *ouvre ce panneau* (défaut) ou *affiche / masque PersonalDepth* (bathymétrie, imagerie et bandeau d'un clic ; le panneau s'ouvre alors par le clic droit sur la carte, *PersonalDepth…*, la roue du bandeau ou *Options › Plugins › Préférences*) |
 
+**Jour, crépuscule, nuit** — BathyView suit le mode de couleurs d'OpenCPN
+(touche *F5*), sans réglage. Couches et légendes sont assombries ensemble :
+une couleur du bandeau est toujours celle de la carte. Sondes et isobathes
+deviennent claires à bord sombre ; SIMULATION reste rouge. Seul l'affichage
+change : le tableau de la palette est assombri comme la carte, mais la couleur
+de jour paraît quand on la modifie, et c'est elle qui est enregistrée. Les
+messages et les choix de fichier ou de couleur gardent les couleurs du système.
+Sous macOS et quand le système est déjà en couleurs sombres, OpenCPN ne change
+pas le fond des fenêtres, BathyView non plus.
+
 > 🧪 **Testeurs — à vérifier :** isobathes et sondes lisibles, sans trop de
-> chevauchements ; la lecture au curseur donne la même valeur que la sonde
+> chevauchements, de jour comme de nuit ; la lecture au curseur donne la même valeur que la sonde
 > sous le curseur.
 
 ## 8. Marée

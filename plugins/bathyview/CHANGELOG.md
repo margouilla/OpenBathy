@@ -89,7 +89,7 @@
   ping nearest to the clicked point (radius 24 pixels at the chart scale, 2 to 2,000 m); the page of the echogram
   follows. Without a ping nearby, a banner for 5 s ("Echogram: no ping within 60 m"…). Reply time written to
   opencpn.log. The live client now also connects to an idle HydroBridge that has not recorded anything yet.
-  English and Russian texts. Night colours: not changed (left for a later session).
+  English and Russian texts.
 - **Bottom intensity and hardness layers** (task T14f, contract C2 v0.19, A-VALIDER Q46 c option 1): soundings
   carrying bottom attributes (display logs processed by `hydrobridge sonar --soundings`: `bi`, `e1`) give two
   **imagery** layers, "Bottom intensity" (`bi`, dB) and "Bottom hardness" (10·log10 `e1`, dB), one per stream
@@ -207,6 +207,12 @@
 - **Contact from the chart** (task T19k, C2 contract v0.26, A-VALIDER Q72): chart right-click menu "Contact here in
   HydroBridge…"; the paired HydroBridge page opens its contact window on the nearest side-scan pass, or the browser is
   opened when no page is. BathyView stays read-only.
+- **Day, dusk and night colours** (A-VALIDER Q76): BathyView follows the colour scheme of OpenCPN, with no setting.
+  Depth colours, imagery and their legends are dimmed by the same calculation (half at dusk, a quarter at night);
+  soundings and depth contours become light with a dark edge; the darkest "Seabed type" classes keep a minimum
+  brightness; SIMULATION, the other banners and the symbols are dimmed less. Windows take the grey background of
+  OpenCPN with readable texts, tide and water level curves a dark background. Display only: databases, exports and
+  saved colours are unchanged.
 - **"Seabed type" layer** (task T19i, C2 contract v0.27, A-VALIDER Q73): echo classes computed and named in HydroBridge,
   shown in fixed colours (never blended, at any zoom) with a compact legend (details on hover, movable with the mouse, A-VALIDER Q74); the cursor gives the class.
   Names follow HydroBridge; a new classification replaces the previous one. Not a verified seabed type. Tried on
@@ -957,6 +963,12 @@ crash of OpenCPN when opening the plugin panel.
 - **Contact depuis la carte** (tâche T19k, contrat C2 v0.26, A-VALIDER Q72) : clic droit sur la carte, « Contact ici dans
   HydroBridge… » ; la page appairée de HydroBridge ouvre sa fenêtre de contact sur le passage du sonar latéral le plus
   proche, ou le navigateur s'ouvre si aucune page ne l'est. BathyView reste en lecture seule.
+- **Couleurs de jour, de crépuscule et de nuit** (A-VALIDER Q76) : BathyView suit le mode de couleurs d'OpenCPN, sans
+  réglage. Couleurs de profondeur, imagerie et leurs légendes sont assombries par le même calcul (moitié au
+  crépuscule, quart la nuit) ; sondes chiffrées et isobathes deviennent claires à bord sombre ; les classes les plus
+  sombres de « Nature du fond » gardent une luminosité minimale ; SIMULATION, les autres bandeaux et les symboles sont
+  moins assombris. Les fenêtres prennent le fond gris d'OpenCPN avec des textes lisibles, les courbes de marée et de
+  niveau d'eau un fond sombre. Affichage seulement : bases, exports et couleurs enregistrées ne changent pas.
 - **Couche « Nature du fond »** (tâche T19i, contrat C2 v0.27, A-VALIDER Q73) : classes d'écho calculées et nommées dans
   HydroBridge, en couleurs fixes (jamais mélangées, à tous les zooms), avec une légende compacte (détails au survol, déplaçable à la souris, A-VALIDER Q74) ; le
   curseur donne la classe. Les noms suivent HydroBridge ; un nouveau classement remplace le précédent. Ce n'est pas une

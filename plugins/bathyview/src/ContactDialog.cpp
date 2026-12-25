@@ -15,6 +15,8 @@
 
 #include "core/Lang.h"
 #include "ContactDialog.h"
+#include "NightWindows.h"
+#include "core/NightColors.h"
 
 #include <algorithm>
 #include <cmath>
@@ -48,6 +50,8 @@ wxBitmap ThumbBitmap(const std::string& png, int side) {
   wxImage img(w, h, false);
   unsigned char* d = img.GetData();
   for (size_t k = 0; k < px.size(); ++k) std::copy_n(&rgb[3 * (size_t)px[k]], 3, d + 3 * k);
+  if (const float dim = pd::LayerDim(); dim < 1.f)  // assombrie comme la mosaïque de la carte
+    for (size_t k = 0; k < 3 * px.size(); ++k) d[k] = (unsigned char)(d[k] * dim);
   return wxBitmap(img.Scale(side, side, wxIMAGE_QUALITY_NEAREST));
 }
 }  // namespace
@@ -56,6 +60,7 @@ ContactDialog::ContactDialog(wxWindow* parent, BathyView_pi* pi)
     : wxDialog(parent, wxID_ANY, U8("BathyView — contacts"), wxDefaultPosition, wxDefaultSize,
                wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
       m_pi(pi) {
+  FollowScheme(this, [this] { RefreshCard(); });  // vignette
   auto* col = new wxBoxSizer(wxVERTICAL);
   m_status = new wxStaticText(this, wxID_ANY, "");
   col->Add(m_status, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 8);

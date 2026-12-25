@@ -636,8 +636,17 @@ the screenshot in § 6)
 | Cursor readout | Depth and source next to the cursor |
 | Icon | Toolbar icon: *opens this panel* (default) or *shows / hides PersonalDepth* (bathymetry, imagery and banner with one click; the panel then opens from the chart's right-click menu, *PersonalDepth…*, the banner's gear or *Options › Plugins › Preferences*) |
 
+**Day, dusk, night** — BathyView follows the colour scheme of OpenCPN (*F5*
+key), with no setting. Layers and legends are dimmed together: a colour of the
+banner is always the colour of the chart. Soundings and contours become light
+with a dark edge; SIMULATION stays red. Only the display changes: the palette
+table is dimmed like the chart, but the day colour appears when you edit it,
+and it is the one saved. Messages, file and colour choosers keep the system
+colours. On macOS, and when the system already uses dark colours, OpenCPN does
+not change the background of windows, and neither does BathyView.
+
 > 🧪 **Testers — check:** contours and soundings are readable and do not
-> overlap too much; the cursor readout gives the same value as the sounding
+> overlap too much, by day and by night; the cursor readout gives the same value as the sounding
 > under the cursor.
 
 ## 8. Tide

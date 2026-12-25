@@ -15,6 +15,7 @@
 
 #include "core/Lang.h"
 #include "ImportDialog.h"
+#include "NightWindows.h"
 
 #include "core/BathyDb.h"
 #include "TextFormatDialog.h"
@@ -71,6 +72,7 @@ ImportDialog::ImportDialog(wxWindow* parent, BathyView_pi* pi,
                edit ? U8("Modifier les sources") : U8("Importer dans la base de bathymétrie"),
                wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
       m_pi(pi) {
+  FollowScheme(this);
   Build(edit);
 }
 
@@ -78,6 +80,7 @@ ImportDialog::ImportDialog(wxWindow* parent, BathyView_pi* pi, const DbSource& c
     : wxDialog(parent, wxID_ANY, U8("Convertir en source normale"), wxDefaultPosition, wxDefaultSize,
                wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
       m_pi(pi) {
+  FollowScheme(this);
   m_convert = true;
   m_convSrc = convert;
   Build(nullptr);
@@ -430,7 +433,7 @@ wxSizer* ImportDialog::BuildMain(wxWindow* p) {
                          "Y, Z, date et heure) réglé avec « Format… »."));
   m_fmtBtn = new wxButton(p, wxID_ANY, U8("Format…"), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
   m_fmtInfo = new wxStaticText(p, wxID_ANY, m_fmt.custom ? TextFormatDialog::Describe(m_fmt) : wxString());
-  m_fmtInfo->SetForegroundColour(wxColour(90, 90, 90));
+  SetTone(m_fmtInfo, wxColour(90, 90, 90));
   m_fmtBtn->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { OnFormat(); });
   m_order->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) {
     if (m_order->GetSelection() == 2 && !m_fmt.custom) OnFormat();
@@ -622,7 +625,7 @@ wxSizer* ImportDialog::BuildWater(wxWindow* p) {
                                "levé (France : REFMAR du Shom ; États-Unis : NOAA CO-OPS)."));
   m_waterFmtBtn = new wxButton(p, wxID_ANY, U8("Format…"), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
   m_waterInfo = new wxStaticText(p, wxID_ANY, "");
-  m_waterInfo->SetForegroundColour(wxColour(90, 90, 90));
+  SetTone(m_waterInfo, wxColour(90, 90, 90));
   m_waterFmt.deserialize(st.importWaterFormat);
   m_waterSignV = std::max(0, std::min(1, st.importWaterSign));
   m_waterFeet = st.importWaterFeet;
@@ -986,7 +989,7 @@ wxSizer* ImportDialog::BuildVref(wxWindow* p) {
   m_vrGeoid->SetHint(U8("géoïde(s) de la référence : .tac .mnt .gtx .asc (séparer par ;, par priorité)"));
   m_vrDirect->SetHint(U8("altitude du ZH dans la référence : .asc .gtx .tac .xyz"));
   m_vrHelp = new wxStaticText(sb, wxID_ANY, "");
-  m_vrHelp->SetForegroundColour(wxColour(90, 90, 90));
+  SetTone(m_vrHelp, wxColour(90, 90, 90));
   // une ligne par réglage ; seules celles du mode choisi sont affichées
   const int lw = FromDIP(110);
   auto row = [&](const char* label, wxSizer* content) {

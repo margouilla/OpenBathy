@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Marcaurelio Franzetti
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "ExternalDataDialog.h"
+#include "NightWindows.h"
 
 #include <wx/dirdlg.h>
 #include <wx/filedlg.h>
@@ -45,6 +46,7 @@ ExternalDataDialog::ExternalDataDialog(wxWindow* parent, BathyView_pi* pi)
     : wxDialog(parent, wxID_ANY, U8("Données externes"), wxDefaultPosition, wxDefaultSize,
                wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
       m_pi(pi) {
+  FollowScheme(this, [this] { Fill(); });  // lignes « installé » en vert
   m_cat = catalog::Load(CachePath(m_pi->ExternalDir()).ToStdString(wxConvUTF8));
   auto* v = new wxBoxSizer(wxVERTICAL);
   auto* intro = new wxStaticText(
@@ -78,7 +80,7 @@ ExternalDataDialog::ExternalDataDialog(wxWindow* parent, BathyView_pi* pi)
   wxWindow* sb = det->GetStaticBox();
   m_desc = new wxStaticText(sb, wxID_ANY, "");
   m_lic = new wxStaticText(sb, wxID_ANY, "");
-  m_lic->SetForegroundColour(wxColour(90, 90, 90));
+  SetTone(m_lic, wxColour(90, 90, 90));
   m_page = new wxHyperlinkCtrl(sb, wxID_ANY, U8("Page de la donnée"), "https://github.com/margouilla/OpenBathy");
   m_licLink = new wxHyperlinkCtrl(sb, wxID_ANY, U8("Texte de la licence"), "https://github.com/margouilla/OpenBathy");
   det->Add(m_desc, 0, wxEXPAND | wxALL, 4);
@@ -201,7 +203,7 @@ void ExternalDataDialog::Fill() {
     else if (it.downloadable()) st = U8("à télécharger");
     else st = U8("compte ou site du producteur");
     m_list->SetItem(r, 3, st);
-    if (ok) m_list->SetItemTextColour(r, wxColour(0, 110, 0));
+    if (ok) m_list->SetItemTextColour(r, ToneOn(wxColour(0, 110, 0), m_list));
     if (!ok && it.downloadable() && it.use == "france") missing = true;
   }
   m_all->Enable(missing);
@@ -502,6 +504,7 @@ void ExternalDataDialog::Convert(const CatalogItem& it) {
 // Grille de zéro des cartes : nom affiché et grandeur des valeurs
 bool ExternalDataDialog::AskGridOptions(const std::string& stem, PdgridOptions& opt) {
   wxDialog d(this, wxID_ANY, U8("Grille du zéro des cartes"));
+  FollowScheme(&d);
   auto* v = new wxBoxSizer(wxVERTICAL);
   auto* g = new wxFlexGridSizer(2, 6, 8);
   g->AddGrowableCol(1);
@@ -524,7 +527,7 @@ bool ExternalDataDialog::AskGridOptions(const std::string& stem, PdgridOptions& 
                                    "Une grille en projection se convertit d'abord en longitude / latitude "
                                    "(QGIS, GDAL)."));
   hint->Wrap(FromDIP(440));
-  hint->SetForegroundColour(wxColour(90, 90, 90));
+  SetTone(hint, wxColour(90, 90, 90));
   v->Add(hint, 0, wxLEFT | wxRIGHT | wxBOTTOM, 10);
   v->Add(d.CreateSeparatedButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, 8);
   d.SetSizerAndFit(v);

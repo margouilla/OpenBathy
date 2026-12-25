@@ -191,6 +191,7 @@ class BathyDialog : public wxDialog {
   wxCheckBox* m_safeOn;
   wxSpinCtrlDouble* m_safeDepth;
   wxColourPickerCtrl* m_safeColour;
+  std::vector<uint32_t> m_stopRgba;  // couleurs de jour du tableau de la palette (affiché assombri la nuit)
   // Affichage
   wxSlider *m_opacity, *m_shadeStrength, *m_spacing;
   wxCheckBox *m_shade, *m_sound, *m_smooth, *m_legend, *m_banner;
