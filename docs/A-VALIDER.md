@@ -3987,3 +3987,66 @@ couleur de jour ; seul le tableau de la palette est assombri. L'image d'un conta
 **Codé le 2026-12-25** ; essai à l'œil de l'auteur sous Windows : « l'affichage m'a l'air bon ». Contrôles : MSVC x86 et x64,
 WSL (GCC 12, GCC 14, Clang 19, Clang ASan + UBSan), 0 avertissement ; CI verte sur les 9 plateformes (commit `cafb5e4`,
 run 51803169882).
+
+## Q77 — 2026-12-26 — Paquet d'essai dev.200 pour les testeurs (§ 6.2, points 1, 3 et 5)
+
+Demande de l'auteur : un paquet d'essai de BathyView et de HydroBridge, comme `dev.122` (Q54). Source : commit `cafb5e4`, le
+dernier de `main` avec une CI verte (run 51803169882, n° 200). Tout est dans `dist/dev.200/` (hors dépôt), avec
+`SHA256SUMS.txt`. **Rien n'est envoyé ni publié** : l'envoi est fait par vous.
+
+| Paquet | Origine |
+|---|---|
+| BathyView : Windows, macOS, Debian 12 et 13 (x86_64, arm64), Debian 12 armhf | CI |
+| HydroBridge macOS universel | CI |
+| HydroBridge Windows x64 et Linux x86_64 (Debian 12) | compilés ici depuis le même commit (87 essais réussis sur chacun) : la CI les essaie, mais n'en garde pas de paquet |
+| HydroBridge Raspberry Pi (arm64) | **aucun** : essayé par la CI, paquet non gardé, non compilé ici |
+
+**a) Plateformes.**
+  1. **À chacun le fichier de son système**, BathyView et HydroBridge ; Raspberry Pi : BathyView seul.
+  2. BathyView seul pour tous ; HydroBridge à ceux qui le demandent.
+  3. Attendre un HydroBridge pour Raspberry Pi (voir b).
+  Recommandation : 1 (HydroBridge est annoncé comme facultatif dans le message).
+
+**b) Paquets HydroBridge gardés par la CI** (Windows x64, Debian 12 x86_64 et arm64). Ils seraient téléchargeables depuis la page
+publique des Actions par tout compte GitHub, comme ceux de BathyView et de HydroBridge macOS.
+  1. **Oui, pour le prochain paquet d'essai** (celui-ci part tel quel).
+  2. Oui, maintenant : nouvelle CI, tous les fichiers changent de numéro.
+  3. Non : compilation locale à chaque fois, sans Raspberry Pi.
+  Recommandation : 1.
+
+**c) Testeurs.** Le dépôt ne connaît que ceux-ci ; je ne sais pas si certains sont la même personne, ni ce qu'ils ont répondu
+depuis.
+
+| Testeur | Fichiers | À essayer d'abord |
+|---|---|---|
+| Mike (Windows, OpenCPN 5.14.2) | Windows | réimporter le levé « WCoast » avec le filtre des sondes aberrantes ; questions sur la bande blanche (Q64 g) |
+| Testeur macOS (T15) | macOS | l'import et le chargement de BathyView, le lancement de HydroBridge (aucun résultat noté depuis `dev.104`) |
+| Testeur du XYZ de plus de 2 Go (Q54) | selon son système | le même import, si `dev.122` n'a pas été essayé (aucun retour noté) |
+| Baikal (levé d'un lac déjà fourni pour PersonalDepth) | selon son système | **à qui demander d'abord un journal de sonar latéral** au fond connu, au moins par endroits, si son sondeur en a un |
+
+  1. **Ces testeurs seulement**, par message privé.
+  2. En plus, un appel aux journaux de sonar latéral sur le forum, sans le paquet (texte à écrire).
+  3. Paquet et appel sur le forum.
+  Recommandation : 1 d'abord ; 2 si personne n'a de journal au fond connu.
+  À me dire : d'autres testeurs, et qui a un sonar latéral.
+
+**d) Ce qu'on demande à tous**, dans cet ordre :
+  1. un vrai journal de sonar latéral dont la nature du fond est connue (aucun n'a encore servi à juger les classes de fond, Q73 m) ;
+  2. l'installation et un import habituel ;
+  3. les couleurs de nuit sous macOS et Linux (vues sous Windows seulement, Q76).
+  Recommandation : ainsi. Seul le point 1 est mis en tête du message.
+
+**e) Journaux reçus.** Le message promet : envoyés à vous seul, privés, jamais dans le dépôt. Je propose de les ranger dans
+`D:\Bathymetry\Essais\journaux-testeurs\` et de n'écrire dans les documents que des chiffres sans position ni nom.
+  1. **Ainsi.** 2. Autre endroit.
+  Recommandation : 1.
+
+**f) Messages** (dans `dist/dev.200/messages/`, pas dans le dépôt public) : `message-testeurs.md` (français et anglais) et
+`message-mike.md` (anglais, à ajouter pour Mike : filtre, quatre questions sur la bande blanche ; il dit qu'elle n'a pas été
+reproduite et que ce paquet ne prétend pas la corriger).
+  1. **Tels quels.** 2. À reprendre.
+  Recommandation : 1, après votre lecture.
+
+- **Recommandation d'ensemble** : a 1, b 1, c 1, d ainsi, e 1, f 1.
+
+**En attente de votre réponse.**
