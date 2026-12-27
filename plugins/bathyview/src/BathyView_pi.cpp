@@ -13,6 +13,7 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "core/NewZealand.h"
 #include "core/Lang.h"
 #include "core/LiveCursor.h"
 #include "core/NightColors.h"
@@ -881,7 +882,10 @@ bool BathyView_pi::TideZone(double box[4], std::string* sig) const {
       s += t;
     }
   }
-  if (la0 > la1 && m_vpValid && (!m_dbSources.empty() || !m_layers.empty())) {
+  // aucune donnée : la carte aussi, si l'utilisateur affiche la marée (station, marégraphe, port) ; la préparation
+  // de FES2022, plus longue, attend des données
+  if (la0 > la1 && m_vpValid &&
+      (!m_dbSources.empty() || !m_layers.empty() || (m_set.tideMode && m_set.tideSource != 1))) {
     lo0 = std::floor(v[0] * 20) / 20; lo1 = std::ceil(v[1] * 20) / 20;
     la0 = std::floor(v[2] * 20) / 20; la1 = std::ceil(v[3] * 20) / 20;
     char b[96];
@@ -1023,16 +1027,27 @@ void BathyView_pi::UpdateTide(bool findStation) {
         // marégraphe connu, les listes des autres réseaux sont demandées
         double best = 1e30;
         bool any = false;
-        for (int pass = 0; pass < 2 && best > 100; ++pass) {
-          for (const auto* p : GaugeProviders()) {
-            const auto* list = gm.Stations(*p, p == chosen || pass == 1);
-            if (!list || list->empty()) continue;
-            any = true;
-            double km = 0;
-            const int i = gauge::Nearest(*list, clon, clat, &km);
-            if (i >= 0 && km < best) { best = km; m_gauge = (*list)[(size_t)i]; prov = p; }
-          }
-        }
+        const bool future = (long long)t > (long long)std::time(nullptr) + 120;
+        auto nearest = [&](const GaugeProvider* p, bool background) {
+          const auto* list = gm.Stations(*p, background);
+          if (!list || list->empty()) return;
+          double km = 0;
+          const int i = gauge::Nearest(*list, clon, clat, &km);
+          // liste connue du plugin : toujours là, elle ne compte que dans sa région
+          const bool builtin = p->stationsUrl().empty();
+          if (builtin && km > 500) return;
+          any = true;
+          if (i >= 0 && km < best) { best = km; m_gauge = (*list)[(size_t)i]; prov = p; }
+        };
+        for (const auto* p : GaugeProviders())  // régions connues du plugin d'abord : rien à télécharger
+          if (p->stationsUrl().empty() && !p->predicted() && !future) nearest(p, false);
+        // marée prédite d'un port : à défaut de marégraphe à moins de 30 km, ou dans l'avenir
+        if (best > 30)
+          for (const auto* p : GaugeProviders())
+            if (p->predicted()) nearest(p, false);
+        for (int pass = 0; pass < 2 && best > 100; ++pass)
+          for (const auto* p : GaugeProviders())
+            if (!p->stationsUrl().empty()) nearest(p, p == chosen || pass == 1);
         if (!any)
           return gm.Busy() ? U8("Liste des marégraphes en cours de téléchargement…")
                            : U8("Liste des marégraphes indisponible (connexion Internet ?)");
@@ -1043,7 +1058,7 @@ void BathyView_pi::UpdateTide(bool findStation) {
       m_gaugeDistKm = gauge::DistanceKm(clon, clat, m_gauge.lon, m_gauge.lat);
       const wxString name = W8(m_gauge.label().c_str());
       const long long now = (long long)std::time(nullptr);
-      if ((long long)t > now + 120)
+      if ((long long)t > now + 120 && !prov->predicted())
         return wxString::Format(U8("%s : pas de mesure dans le futur (%s). Pour une prédiction, choisir FES2022 "
                                    "ou les stations OpenCPN."),
                                 name, when);
@@ -1069,11 +1084,21 @@ void BathyView_pi::UpdateTide(bool findStation) {
       s.tideOk = true;
       setUniform((float)h);
       s.tideLegend = legend((float)h);
+      if (prov->predicted()) {
+        wxString pi = wxString::Format(U8("Port %s (%.1f km, %s) : hauteur d'eau prédite %+.2f %s le %s"), name,
+                                       m_gaugeDistKm, W8(prov->title().c_str()), h * s.heightK, s.heightUnit, when);
+        const std::string std0 = nz::StandardPortOf(m_gauge.id);
+        if (!std0.empty()) pi += wxString::Format(U8(" — port secondaire, d'après %s"), W8(std0.c_str()));
+        if (!m_gauge.state.empty()) pi += W8(" — ") + W8(m_gauge.state.c_str());
+        if (m_gaugeDistKm > 30) pi += U8(" — port éloigné, à vérifier");
+        return pi;
+      }
       wxString info = wxString::Format(
           U8("Marégraphe %s (%.1f km, %s) : hauteur d'eau observée %+.2f %s le %s (mesure de %s UTC)"), name,
           m_gaugeDistKm, W8(prov->title().c_str()), h * s.heightK, s.heightUnit, when,
           W8(FormatTime(tObs).substr(11).c_str()));
       if (tObs > now - 7 * 86400) info += U8(" — mesures récentes brutes, non validées");
+      if (!prov->note().empty()) info += W8(" — ") + W8(prov->note().c_str());
       if (m_gaugeDistKm > 30) info += U8(" — marégraphe éloigné, à vérifier");
       return info;
     }
@@ -2424,6 +2449,17 @@ void BathyView_pi::DbUpdateDatum() {
 
 // Vue de la base : reconstruite en tâche de fond quand la carte sort de la
 // zone déjà préparée (marge de 50 %) ou quand le niveau de détail change
+// Marée affichée : recalculée quand sa zone change (sources à l'écran, ou carte elle-même)
+void BathyView_pi::CheckTideZone() {
+  if (!m_set.tideMode || !m_vpValid) return;
+  std::string sig;
+  double zb[4];
+  TideZone(zb, &sig);
+  if (sig == m_tideZoneSig) return;
+  m_tideZoneSig = sig;
+  UpdateTide(true);
+}
+
 void BathyView_pi::UpdateView(DbViewSlot& V, DbKind kind, BathyRenderer& R) {
   const bool depth = kind == DbKind::Depth;
   const auto& sources = depth ? m_dbSources : m_imgSources;
@@ -2440,6 +2476,7 @@ void BathyView_pi::UpdateView(DbViewSlot& V, DbKind kind, BathyRenderer& R) {
       R.Invalidate();
       RequestRefresh(GetOCPNCanvasWindow());
     }
+    if (depth && sources.empty()) CheckTideZone();  // sans données : marée du centre de la carte
     V.target = -1;  // couche réaffichée : vue recalculée
     return;
   }
@@ -2490,15 +2527,7 @@ void BathyView_pi::UpdateView(DbViewSlot& V, DbKind kind, BathyRenderer& R) {
     RequestRefresh(GetOCPNCanvasWindow());
   }
   if (!m_vpValid) return;
-  if (depth && m_set.tideMode) {  // zone de la marée : sources à l'écran
-    std::string sig;
-    double zb[4];
-    TideZone(zb, &sig);
-    if (sig != m_tideZoneSig) {
-      m_tideZoneSig = sig;
-      UpdateTide(true);
-    }
-  }
+  if (depth) CheckTideZone();
   // niveau : un pixel de la base ≈ un pixel d'écran
   const double ppd = std::max(1e-6, m_lastPpd);
   const int target = std::max(kDbMinLevel, std::min(kDbMaxLevel,
@@ -3687,9 +3716,11 @@ std::vector<TideChartPoint> BathyView_pi::TideChartPoints(wxString& source, wxSt
   }
   if (m_set.tideSource == 2) {  // marégraphe : mesures, et prédiction de la station OpenCPN voisine
     if (m_gauge.id.empty()) { why = U8("Aucun marégraphe"); return pts; }
-    source = U8("Marégraphe (hauteur observée)");
+    const GaugeProvider* gp = FindGaugeProvider(m_gauge.provider);
+    const bool pred = gp && gp->predicted();
+    source = pred ? U8("Port (marée prédite)") : U8("Marégraphe (hauteur observée)");
     TideChartPoint p;
-    p.name = W8(m_gauge.label().c_str()) + U8(" (mesures)");
+    p.name = W8(m_gauge.label().c_str()) + (pred ? U8(" (prédiction)") : U8(" (mesures)"));
     p.lon = m_gauge.lon;
     p.lat = m_gauge.lat;
     p.kind = 1;
@@ -4264,7 +4295,7 @@ int BathyView_pi::TideForMinutes(const std::map<int64_t, std::pair<double, doubl
     if (m_gauge.id.empty()) return Gauges().Busy() ? 0 : -1;
     const GaugeProvider* prov = FindGaugeProvider(m_gauge.provider);
     if (!prov) return -1;
-    label = std::string(pd::tr("marégraphe")) + " " + m_gauge.label();
+    label = std::string(prov->predicted() ? pd::tr("marée prédite") : pd::tr("marégraphe")) + " " + m_gauge.label();
     const long long t0 = need.begin()->first * 60, t1 = need.rbegin()->first * 60;
     Gauges().Ensure(*prov, m_gauge, t0 - 3600, t1 + 3600, 300);
     GaugeSeries gs;

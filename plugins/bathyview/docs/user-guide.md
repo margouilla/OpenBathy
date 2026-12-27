@@ -687,6 +687,9 @@ CO-OPS) — the water height
 - recent measurements are raw, not yet validated by the Shom; an Internet
   connection is needed; the downloaded measurements stay in the reference
   folder (`REFMAR`) and are also used by the import.
+- New Zealand: *GeoNet* network (measured, zero of the gauge estimated) and
+  *LINZ* network (predicted tide of the standard ports, future dates
+  allowed); see [external-data.md](external-data.md).
 
 ![Choosing an online tide gauge](images/en/18-tide-gauge-choice.png)
 

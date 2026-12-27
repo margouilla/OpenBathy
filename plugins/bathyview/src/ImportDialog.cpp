@@ -13,6 +13,7 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "core/Catalog.h"
 #include "core/Lang.h"
 #include "ImportDialog.h"
 #include "NightWindows.h"
@@ -251,7 +252,8 @@ void ImportDialog::UpdatePaneLabels() {
   // référence verticale
   static const char* vshort[kVrefModes] = {
       "zéro des cartes local", "niveau moyen", "LAT", "hauteurs ellipsoïdales", "IGN69 / IGN78C → ZH",
-      "autre référence → zéro des cartes (surfaces)", "grille d'écart → zéro des cartes", "non rattachée"};
+      "autre référence → zéro des cartes (surfaces)", "grille d'écart → zéro des cartes", "non rattachée",
+      "NZVD2016 (Nouvelle-Zélande)"};
   const wxString vref = U8(vshort[std::max(0, std::min(kVrefModes - 1, m_vref->GetSelection()))]);
   // hauteurs d'eau
   wxString water = U8("aucune");
@@ -622,7 +624,7 @@ wxSizer* ImportDialog::BuildWater(wxWindow* p) {
   m_waterCurve = new wxButton(p, wxID_ANY, U8("Courbe…"), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
   m_waterRefmar = new wxButton(p, wxID_ANY, U8("Marégraphe…"), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
   m_waterRefmar->SetToolTip(U8("Télécharger les hauteurs d'eau d'un marégraphe en ligne pour la période du "
-                               "levé (France : REFMAR du Shom ; États-Unis : NOAA CO-OPS)."));
+                               "levé (France : REFMAR du Shom ; États-Unis : NOAA CO-OPS ; Nouvelle-Zélande : GeoNet, LINZ)."));
   m_waterFmtBtn = new wxButton(p, wxID_ANY, U8("Format…"), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
   m_waterInfo = new wxStaticText(p, wxID_ANY, "");
   SetTone(m_waterInfo, wxColour(90, 90, 90));
@@ -966,7 +968,8 @@ wxSizer* ImportDialog::BuildVref(wxWindow* p) {
       U8("IGN69 (continent) / IGN78C (Corse) → ZH : BathyElli v2.1 + RAF20 + RAC23"),
       U8("Autre référence terrestre → zéro des cartes : surface ZH/ellipsoïde + géoïde (fichiers)"),
       U8("Autre → zéro des cartes : grille d'écart référence / ZH (fichier)"),
-      U8("Non rattachée (lac, retenue, plan d'eau sans marée)")};
+      U8("Non rattachée (lac, retenue, plan d'eau sans marée)"),
+      U8("NZVD2016 (altitudes de Nouvelle-Zélande) : NZGeoid2016")};
   m_vref = new wxChoice(sb, wxID_ANY, wxDefaultPosition, wxDefaultSize, kVrefModes, vrefs);
   auto fileRow = [&](wxTextCtrl*& t, wxButton*& b) {
     auto* r = new wxBoxSizer(wxHORIZONTAL);
@@ -1068,7 +1071,9 @@ void ImportDialog::UpdateVrefControls() {
       "chaque sonde (RAC23 en Corse, RAF20 ailleurs).",
       "Surface du zéro des cartes au-dessus de l'ellipsoïde et géoïde de la référence du fichier.",
       "Grille donnant directement l'altitude du zéro des cartes dans la référence du fichier.",
-      "Lac, retenue, plan d'eau sans marée : profondeurs gardées telles quelles, jamais converties."};
+      "Lac, retenue, plan d'eau sans marée : profondeurs gardées telles quelles, jamais converties.",
+      "Altitudes NZVD2016 (levés de LINZ, RTK corrigé du géoïde) : ramenées à l'ellipsoïde par NZGeoid2016 "
+      "(fenêtre Données externes), puis au niveau moyen par la surface moyenne océanique (MSS, .pdgrid)."};
   m_vrHelp->SetLabel(U8(help[std::max(0, std::min(kVrefModes - 1, m))]));
   m_vrHelp->Wrap(FromDIP(520));
   if (m_vrRows[0]) {
@@ -1141,6 +1146,15 @@ bool ImportDialog::CurrentVref(VerticalRefParams& v) {
       v.directFile = f.ToUTF8().data();
       v.directInvert = m_vrInvert->GetValue();
       v.label = std::string("Écart ") + wxFileName(f).GetName().ToUTF8().data();
+      break;
+    }
+    case 8: {  // altitude NZVD2016 = hauteur ellipsoïdale − N : profondeur / ellipsoïde = profondeur − N
+      const std::string f = catalog::FindFile(m_pi->ExternalDir().ToStdString(wxConvUTF8), "NZGeoid2016.gtx");
+      if (f.empty()) return fail(U8("NZGeoid2016 absent : le télécharger dans la fenêtre « Données externes… »."));
+      v.mode = VerticalRefParams::Mode::DirectGrid;
+      v.directFile = f;
+      v.directInvert = true;
+      v.label = "NZVD2016 (NZGeoid2016)";
       break;
     }
     default: break;

@@ -4050,3 +4050,34 @@ reproduite et que ce paquet ne prétend pas la corriger).
 - **Recommandation d'ensemble** : a 1, b 1, c 1, d ainsi, e 1, f 1.
 
 **En attente de votre réponse.**
+
+## Q78 — 2026-12-27 — T18 : Nouvelle-Zélande (LINZ, GeoNet, NZGeoid2016), avant l'envoi à Mike (§ 6.2, points 1 et 4)
+
+**Décisions de l'auteur (2026-12-27)** : pas de release GitHub pour l'instant ; ajouter avant l'envoi à Mike les
+prédictions LINZ (1), les marégraphes GeoNet (2), NZGeoid2016 (3) et les ports secondaires (4). T18 (Q55) est reprise.
+
+**Fait** : 1 à 4 (voir DECISIONS, 2026-12-27).
+
+**a) Ports secondaires** : CSV de l'almanach 2026-27 fourni par l'auteur (2026-12-27) ; 273 ports ajoutés, 32 laissés de
+  côté (données incomplètes chez LINZ). Table à refaire chaque année, en juillet.
+
+**b) Textes et place à valider à l'œil** : réseaux « GeoNet — Nouvelle-Zélande, hauteurs mesurées » et « LINZ —
+  Nouvelle-Zélande, marée prédite » dans la fenêtre des marégraphes ; « NZVD2016 (altitudes de Nouvelle-Zélande) :
+  NZGeoid2016 » en dernier dans « Z du fichier » ; NZGeoid2016 dans *Données externes* ; avertissement « zéro du
+  marégraphe estimé d'après les prédictions LINZ sur ± 7 jours ».
+  Recommandation : ainsi.
+
+**c) Mode « le plus proche ».**
+  1. **Marégraphe mesuré s'il est à moins de 30 km, sinon port prédit le plus proche.**
+  2. Toujours la prédiction, le marégraphe seulement s'il est choisi.
+  Recommandation : 1.
+
+**d) Zéro estimé de GeoNet** (compromis visible) : les effets de la météo de plus de deux semaines environ sont perdus.
+  1. **Garder, avec l'avertissement affiché.**
+  2. Ne garder que les prédictions LINZ.
+  Recommandation : 1.
+
+**Réponse de l'auteur (2026-12-27) à Q78** : b à d, oui aux recommandations (b ainsi, c 1, d 1). Premier essai à l'œil :
+NZGeoid2016 téléchargé ; LINZ sans marée, « En attente de données affichées » (base vide) : la marée du centre de la carte
+est maintenant calculée sans données. Second essai à l'œil réussi (2026-12-27). Contrôle à Leigh contre 6 marées publiées par
+LINZ (1er et 2 janvier 2026) : 0 à 5 min, 6 à 12 cm trop bas.

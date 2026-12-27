@@ -3618,10 +3618,6 @@ msgstr "Невозможно прочитать: "
 msgid "GPX file without points (trkpt, rtept, wpt)"
 msgstr "GPX-файл без точек (trkpt, rtept, wpt)"
 
-#. fr: Journal sonar non reconnu (formats SL2 et SL3)
-msgid "Sonar log not recognised (SL2 and SL3 formats)"
-msgstr "Журнал эхолота не распознан (форматы SL2 и SL3)"
-
 #. fr: Journal sonar sans canal de profondeur (primaire, DownScan, secondaire)
 msgid "Sonar log without a depth channel (primary, DownScan, secondary)"
 msgstr "Журнал эхолота без канала глубины (основной, DownScan, вторичный)"
@@ -3710,13 +3706,13 @@ msgstr "Береговые линии (*.kml;*.kmz;*.shp;*.gpkg)|*.kml;*.KML;*.k
 msgid "%d own shoreline(s)"
 msgstr "своих линий: %d"
 
-#. fr: Tous les fichiers de bathymétrie du dossier et de ses sous-dossiers (.xyz .txt .csv .dat .asc .xml .tif .bag .gpx .sl2 .sl3)
-msgid "All bathymetry files in the folder and its subfolders (.xyz .txt .csv .dat .asc .xml .tif .bag .gpx .sl2 .sl3)"
-msgstr "Все файлы батиметрии в папке и её подпапках (.xyz .txt .csv .dat .asc .xml .tif .bag .gpx .sl2 .sl3)"
+#. fr: Tous les fichiers de bathymétrie du dossier et de ses sous-dossiers (.xyz .txt .csv .dat .asc .xml .tif .bag .gpx .sl2 .sl3 .rsd)
+msgid "All bathymetry files in the folder and its subfolders (.xyz .txt .csv .dat .asc .xml .tif .bag .gpx .sl2 .sl3 .rsd)"
+msgstr "Все файлы батиметрии в папке и её подпапках (.xyz .txt .csv .dat .asc .xml .tif .bag .gpx .sl2 .sl3 .rsd)"
 
-#. fr: Bathymétrie (*.xyz;*.txt;*.csv;*.dat;*.asc;*.xml;*.tif;*.tiff;*.bag;*.gpx;*.sl2;*.sl3)|*.xyz;*.XYZ;*.txt;*.csv;*.dat;*.asc;*.xml;*.landxml;*.tif;*.tiff;*.bag;*.gpx;*.GPX;*.sl2;*.SL2;*.sl3;*.SL3|Traces de sondeur (*.gpx;*.sl2;*.sl3)|*.gpx;*.GPX;*.sl2;*.SL2;*.sl3;*.SL3|Journal HydroBridge (*.hbj)|*.hbj;*.HBJ|Tous les fichiers|*
-msgid "Bathymetry (*.xyz;*.txt;*.csv;*.dat;*.asc;*.xml;*.tif;*.tiff;*.bag;*.gpx;*.sl2;*.sl3)|*.xyz;*.XYZ;*.txt;*.csv;*.dat;*.asc;*.xml;*.landxml;*.tif;*.tiff;*.bag;*.gpx;*.GPX;*.sl2;*.SL2;*.sl3;*.SL3|Echo sounder tracks (*.gpx;*.sl2;*.sl3)|*.gpx;*.GPX;*.sl2;*.SL2;*.sl3;*.SL3|HydroBridge log (*.hbj)|*.hbj;*.HBJ|All files|*"
-msgstr "Батиметрия (*.xyz;*.txt;*.csv;*.dat;*.asc;*.xml;*.tif;*.tiff;*.bag;*.gpx;*.sl2;*.sl3)|*.xyz;*.XYZ;*.txt;*.csv;*.dat;*.asc;*.xml;*.landxml;*.tif;*.tiff;*.bag;*.gpx;*.GPX;*.sl2;*.SL2;*.sl3;*.SL3|Треки эхолота (*.gpx;*.sl2;*.sl3)|*.gpx;*.GPX;*.sl2;*.SL2;*.sl3;*.SL3|Журнал HydroBridge (*.hbj)|*.hbj;*.HBJ|Все файлы|*"
+#. fr: Bathymétrie (*.xyz;*.txt;*.csv;*.dat;*.asc;*.xml;*.tif;*.tiff;*.bag;*.gpx;*.sl2;*.sl3;*.rsd)|*.xyz;*.XYZ;*.txt;*.csv;*.dat;*.DAT;*.asc;*.xml;*.landxml;*.tif;*.tiff;*.bag;*.gpx;*.GPX;*.sl2;*.SL2;*.sl3;*.SL3;*.rsd;*.RSD|Traces de sondeur (*.gpx;*.sl2;*.sl3;*.dat;*.rsd)|*.gpx;*.GPX;*.sl2;*.SL2;*.sl3;*.SL3;*.dat;*.DAT;*.rsd;*.RSD|Journal HydroBridge (*.hbj)|*.hbj;*.HBJ|Tous les fichiers|*
+msgid "Bathymetry (*.xyz;*.txt;*.csv;*.dat;*.asc;*.xml;*.tif;*.tiff;*.bag;*.gpx;*.sl2;*.sl3;*.rsd)|*.xyz;*.XYZ;*.txt;*.csv;*.dat;*.DAT;*.asc;*.xml;*.landxml;*.tif;*.tiff;*.bag;*.gpx;*.GPX;*.sl2;*.SL2;*.sl3;*.SL3;*.rsd;*.RSD|Echo sounder tracks (*.gpx;*.sl2;*.sl3;*.dat;*.rsd)|*.gpx;*.GPX;*.sl2;*.SL2;*.sl3;*.SL3;*.dat;*.DAT;*.rsd;*.RSD|HydroBridge log (*.hbj)|*.hbj;*.HBJ|All files|*"
+msgstr "Батиметрия (*.xyz;*.txt;*.csv;*.dat;*.asc;*.xml;*.tif;*.tiff;*.bag;*.gpx;*.sl2;*.sl3;*.rsd)|*.xyz;*.XYZ;*.txt;*.csv;*.dat;*.DAT;*.asc;*.xml;*.landxml;*.tif;*.tiff;*.bag;*.gpx;*.GPX;*.sl2;*.SL2;*.sl3;*.SL3;*.rsd;*.RSD|Треки эхолота (*.gpx;*.sl2;*.sl3;*.dat;*.rsd)|*.gpx;*.GPX;*.sl2;*.SL2;*.sl3;*.SL3;*.dat;*.DAT;*.rsd;*.RSD|Журнал HydroBridge (*.hbj)|*.hbj;*.HBJ|Все файлы|*"
 
 #. fr: zéro national
 msgid "national chart datum"
@@ -3978,17 +3974,17 @@ msgstr "изображение %d × %d, пиксель %.2f × %.2f м, ото�
 msgid "; background %g discarded"
 msgstr "; фон %g отброшен"
 
-#. fr: GeoTIFF de réflectivité ou de rétrodiffusion (dB, niveaux de gris 8/16 bits, palette) : mosaïques Ifremer, Infomar, EMODnet… Système de coordonnées lu dans le fichier.\nJournaux Lowrance / Simrad / B&G .sl2 / .sl3 : sonar latéral (StructureScan, SideImaging) assemblé en mosaïque.
-msgid "Reflectivity or backscatter GeoTIFF (dB, 8/16-bit greyscale, palette): Ifremer, Infomar, EMODnet mosaics… Coordinate system read from the file.\nLowrance / Simrad / B&G .sl2 / .sl3 logs: side-scan sonar (StructureScan, SideImaging) assembled into a mosaic."
-msgstr "GeoTIFF отражательной способности или обратного рассеяния (дБ, 8/16-битные оттенки серого, палитра): мозаики Ifremer, Infomar, EMODnet… Система координат читается из файла.\nЖурналы Lowrance / Simrad / B&G .sl2 / .sl3: боковой сонар (StructureScan, SideImaging) собирается в мозаику."
+#. fr: GeoTIFF de réflectivité ou de rétrodiffusion (dB, niveaux de gris 8/16 bits, palette) : mosaïques Ifremer, Infomar, EMODnet… Système de coordonnées lu dans le fichier.\nJournaux Lowrance / Simrad / B&G .sl2 / .sl3, Humminbird .DAT (dossier des .SON à côté), Garmin .RSD, journaux XTF et EdgeTech .JSF : sonar latéral (StructureScan, SideImaging, SideVü, sonars de levé) assemblé en mosaïque.
+msgid "Reflectivity or backscatter GeoTIFF (dB, 8/16-bit greyscale, palette): Ifremer, Infomar, EMODnet mosaics… Coordinate system read from the file.\nLowrance / Simrad / B&G .sl2 / .sl3, Humminbird .DAT (with the .SON folder next to it), Garmin .RSD, XTF and EdgeTech .JSF logs: side-scan sonar (StructureScan, SideImaging, SideVü, survey sonars) assembled into a mosaic."
+msgstr "GeoTIFF отражательной способности или обратного рассеяния (дБ, 8/16-битные оттенки серого, палитра): мозаики Ifremer, Infomar, EMODnet… Система координат читается из файла.\nЖурналы Lowrance / Simrad / B&G .sl2 / .sl3, Humminbird .DAT (с папкой .SON рядом), Garmin .RSD, XTF и EdgeTech .JSF: боковой сонар (StructureScan, SideImaging, SideVü, съёмочные гидролокаторы) собирается в мозаику."
 
 #. fr: Sonar latéral : pixel (m)
 msgid "Side-scan: pixel (m)"
 msgstr "Боковой сонар: пиксель (м)"
 
-#. fr: Pas de la mosaïque des journaux .sl2 / .sl3. 0 = automatique (portée / 400, de 0,1 à 1 m). Élargi tout seul si le levé est très étendu (mémoire).
-msgid "Mosaic step of .sl2 / .sl3 logs. 0 = automatic (range / 400, 0.1 to 1 m). Widened automatically for very large surveys (memory)."
-msgstr "Шаг мозаики журналов .sl2 / .sl3. 0 = автоматически (дальность / 400, от 0,1 до 1 м). Автоматически увеличивается для очень больших съёмок (память)."
+#. fr: Pas de la mosaïque des journaux de sondeur. 0 = automatique (portée / 400, de 0,1 à 1 m). Élargi tout seul si le levé est très étendu (mémoire).
+msgid "Mosaic step of sounder logs. 0 = automatic (range / 400, 0.1 to 1 m). Widened automatically for very large surveys (memory)."
+msgstr "Шаг мозаики журналов эхолота. 0 = автоматически (дальность / 400, от 0,1 до 1 м). Автоматически увеличивается для очень больших съёмок (память)."
 
 #. fr: Égaliser
 msgid "Equalise"
@@ -4002,9 +3998,9 @@ msgstr "Одинаковая средняя яркость от центра д�
 msgid "Seabed imagery (GeoTIFF, sounder logs)"
 msgstr "Изображение дна (GeoTIFF, журналы эхолота)"
 
-#. fr: Imagerie (*.tif;*.tiff;*.sl2;*.sl3)|*.tif;*.tiff;*.TIF;*.TIFF;*.sl2;*.sl3;*.SL2;*.SL3|GeoTIFF (*.tif;*.tiff)|*.tif;*.tiff;*.TIF;*.TIFF|Journaux de sondeur (*.sl2;*.sl3)|*.sl2;*.sl3;*.SL2;*.SL3|Tous les fichiers (*.*)|*.*
-msgid "Imagery (*.tif;*.tiff;*.sl2;*.sl3)|*.tif;*.tiff;*.TIF;*.TIFF;*.sl2;*.sl3;*.SL2;*.SL3|GeoTIFF (*.tif;*.tiff)|*.tif;*.tiff;*.TIF;*.TIFF|Sounder logs (*.sl2;*.sl3)|*.sl2;*.sl3;*.SL2;*.SL3|All files (*.*)|*.*"
-msgstr "Изображения (*.tif;*.tiff;*.sl2;*.sl3)|*.tif;*.tiff;*.TIF;*.TIFF;*.sl2;*.sl3;*.SL2;*.SL3|GeoTIFF (*.tif;*.tiff)|*.tif;*.tiff;*.TIF;*.TIFF|Журналы эхолота (*.sl2;*.sl3)|*.sl2;*.sl3;*.SL2;*.SL3|Все файлы (*.*)|*.*"
+#. fr: Imagerie (*.tif;*.tiff;*.sl2;*.sl3;*.dat;*.rsd;*.xtf;*.jsf)|*.tif;*.tiff;*.TIF;*.TIFF;*.sl2;*.sl3;*.SL2;*.SL3;*.dat;*.DAT;*.rsd;*.RSD;*.xtf;*.XTF;*.jsf;*.JSF|GeoTIFF (*.tif;*.tiff)|*.tif;*.tiff;*.TIF;*.TIFF|Journaux de sondeur (*.sl2;*.sl3;*.dat;*.rsd;*.xtf;*.jsf)|*.sl2;*.sl3;*.SL2;*.SL3;*.dat;*.DAT;*.rsd;*.RSD;*.xtf;*.XTF;*.jsf;*.JSF|Tous les fichiers (*.*)|*.*
+msgid "Imagery (*.tif;*.tiff;*.sl2;*.sl3;*.dat;*.rsd;*.xtf;*.jsf)|*.tif;*.tiff;*.TIF;*.TIFF;*.sl2;*.sl3;*.SL2;*.SL3;*.dat;*.DAT;*.rsd;*.RSD;*.xtf;*.XTF;*.jsf;*.JSF|GeoTIFF (*.tif;*.tiff)|*.tif;*.tiff;*.TIF;*.TIFF|Sounder logs (*.sl2;*.sl3;*.dat;*.rsd;*.xtf;*.jsf)|*.sl2;*.sl3;*.SL2;*.SL3;*.dat;*.DAT;*.rsd;*.RSD;*.xtf;*.XTF;*.jsf;*.JSF|All files (*.*)|*.*"
+msgstr "Изображения (*.tif;*.tiff;*.sl2;*.sl3;*.dat;*.rsd;*.xtf;*.jsf)|*.tif;*.tiff;*.TIF;*.TIFF;*.sl2;*.sl3;*.SL2;*.SL3;*.dat;*.DAT;*.rsd;*.RSD;*.xtf;*.XTF;*.jsf;*.JSF|GeoTIFF (*.tif;*.tiff)|*.tif;*.tiff;*.TIF;*.TIFF|Журналы эхолота (*.sl2;*.sl3;*.dat;*.rsd;*.xtf;*.jsf)|*.sl2;*.sl3;*.SL2;*.SL3;*.dat;*.DAT;*.rsd;*.RSD;*.xtf;*.XTF;*.jsf;*.JSF|Все файлы (*.*)|*.*"
 
 #. fr: lecture du sonar latéral
 msgid "reading the side-scan sonar"
@@ -4114,9 +4110,9 @@ msgstr "датчик %+.1f / %+.1f м"
 msgid "Tracks: estimate transducer / GPS offset"
 msgstr "Треки: оценивать смещение датчика / GPS"
 
-#. fr: Journaux .sl2 / .sl3 et GPX. Estimé sur les lignes parcourues en sens opposés : d'abord sur les profondeurs (pente qui varie le long des lignes : cuvette, haut-fond, tombant ; l'écart comprend le retard de la profondeur du sondeur), sinon sur le sonar latéral du journal s'il y en a un. Le fichier n'indique jamais si la position est déjà corrigée. Les champs avant / tribord montrent alors le décalage obtenu (dernier import) ; à défaut d'estimation, ce sont les valeurs saisies (case décochée) qui s'appliquent.
-msgid ".sl2 / .sl3 logs and GPX. Estimated on lines run in opposite directions: first on the depths (slope varying along the lines: basin, shoal, drop-off; the offset includes the lag of the sounder's depth), otherwise on the side-scan sonar of the log if there is one. The file never says whether the position is already corrected. The forward / starboard fields then show the offset obtained (last import); without an estimate, the values entered (box unchecked) apply."
-msgstr "Журналы .sl2 / .sl3 и GPX. Оценивается по галсам, пройденным во встречных направлениях: сначала по глубинам (уклон, меняющийся вдоль галсов: котловина, отмель, свал; смещение включает запаздывание глубины эхолота), иначе по боковому сонару журнала, если он есть. Файл никогда не указывает, исправлены ли уже координаты. Поля «вперёд / правый борт» тогда показывают полученное смещение (последний импорт); без оценки применяются введённые значения (флажок снят)."
+#. fr: Journaux de sondeur (.sl2, .sl3, Humminbird .DAT, Garmin .RSD) et GPX. Estimé sur les lignes parcourues en sens opposés : d'abord sur les profondeurs (pente qui varie le long des lignes : cuvette, haut-fond, tombant ; l'écart comprend le retard de la profondeur du sondeur), sinon sur le sonar latéral du journal s'il y en a un. Le fichier n'indique jamais si la position est déjà corrigée. Les champs avant / tribord montrent alors le décalage obtenu (dernier import) ; à défaut d'estimation, ce sont les valeurs saisies (case décochée) qui s'appliquent.
+msgid "Sounder logs (.sl2, .sl3, Humminbird .DAT, Garmin .RSD) and GPX. Estimated on lines run in opposite directions: first on the depths (slope varying along the lines: basin, shoal, drop-off; the offset includes the lag of the sounder's depth), otherwise on the side-scan sonar of the log if there is one. The file never says whether the position is already corrected. The forward / starboard fields then show the offset obtained (last import); without an estimate, the values entered (box unchecked) apply."
+msgstr "Журналы эхолота (.sl2, .sl3, Humminbird .DAT, Garmin .RSD) и GPX. Оценивается по галсам, пройденным во встречных направлениях: сначала по глубинам (уклон, меняющийся вдоль галсов: котловина, отмель, свал; смещение включает запаздывание глубины эхолота), иначе по боковому сонару журнала, если он есть. Файл никогда не указывает, исправлены ли уже координаты. Поля «вперёд / правый борт» тогда показывают полученное смещение (последний импорт); без оценки применяются введённые значения (флажок снят)."
 
 #. fr: estimé sur les profondeurs, vers l'avant seulement
 msgid "estimated on the depths, forward only"
@@ -4690,9 +4686,9 @@ msgstr "Выберите мареограф в списке."
 msgid "The end of the period must follow its start."
 msgstr "Конец периода должен быть позже начала."
 
-#. fr: Période longue : %d téléchargements d'un mois. Continuer ?
-msgid "Long period: %d one-month downloads. Continue?"
-msgstr "Длинный период: %d загрузок по месяцу. Продолжить?"
+#. fr: Période longue : %d téléchargements. Continuer ?
+msgid "Long period: %d downloads. Continue?"
+msgstr "Длинный период: %d загрузок. Продолжить?"
 
 #. fr: Aucune mesure de ce marégraphe sur la période choisie.
 msgid "No measurement from this tide gauge in the chosen period."
@@ -4942,9 +4938,9 @@ msgstr "США"
 msgid "public domain (NOAA, United States government)"
 msgstr "общественное достояние (NOAA, правительство США)"
 
-#. fr: Télécharger les hauteurs d'eau d'un marégraphe en ligne pour la période du levé (France : REFMAR du Shom ; États-Unis : NOAA CO-OPS).
-msgid "Download the water levels of an online tide gauge for the survey period (France: Shom REFMAR; United States: NOAA CO-OPS)."
-msgstr "Загрузить уровни воды онлайн-мареографа за период съёмки (Франция: REFMAR Shom; США: NOAA CO-OPS)."
+#. fr: Télécharger les hauteurs d'eau d'un marégraphe en ligne pour la période du levé (France : REFMAR du Shom ; États-Unis : NOAA CO-OPS ; Nouvelle-Zélande : GeoNet, LINZ).
+msgid "Download the water levels of an online tide gauge for the survey period (France: Shom REFMAR; United States: NOAA CO-OPS; New Zealand: GeoNet, LINZ)."
+msgstr "Загрузить уровни воды онлайн-мареографа за период съёмки (Франция: REFMAR Shom; США: NOAA CO-OPS; Новая Зеландия: GeoNet, LINZ)."
 
 #. fr: Convertir…
 msgid "Convert…"
@@ -5387,7 +5383,6 @@ msgid "Contact: HydroBridge not connected"
 msgstr "Контакт: нет связи с HydroBridge"
 
 #. fr: Contact : demande refusée (%s)
-#, c-format
 msgid "Contact: request refused (%s)"
 msgstr "Контакт: запрос отклонён (%s)"
 
@@ -5427,6 +5422,594 @@ msgstr "Эхограмма: нет связи с HydroBridge"
 msgid "Echogram: request refused (%s)"
 msgstr "Эхограмма: запрос отклонён (%s)"
 
+#. fr: Journal sonar non reconnu (formats SL2, SL3, Humminbird, Garmin RSD, XTF, EdgeTech JSF)
+msgid "Sonar log not recognised (SL2, SL3, Humminbird, Garmin RSD, XTF, EdgeTech JSF formats)"
+msgstr "Журнал эхолота не распознан (форматы SL2, SL3, Humminbird, Garmin RSD, XTF, EdgeTech JSF)"
+
+#. fr: Journal Garmin illisible : {0}
+msgid "Unreadable Garmin log: {0}"
+msgstr "Журнал Garmin не читается: {0}"
+
+#. fr: entête coupé
+msgid "header cut short"
+msgstr "заголовок обрезан"
+
+#. fr: entête illisible
+msgid "unreadable header"
+msgstr "заголовок не читается"
+
+#. fr: somme de contrôle (CRC) de l'entête fausse
+msgid "wrong header checksum (CRC)"
+msgstr "неверная контрольная сумма (CRC) заголовка"
+
+#. fr: entête Garmin : voies illisibles (fréquences inconnues)
+msgid "Garmin header: unreadable channels (frequencies unknown)"
+msgstr "заголовок Garmin: каналы не читаются (частоты неизвестны)"
+
+#. fr: enregistrement à l'octet {0} : {1}
+msgid "record at byte {0}: {1}"
+msgstr "запись на байте {0}: {1}"
+
+#. fr: lecture impossible
+msgid "read failed"
+msgstr "нечитаем"
+
+#. fr: enregistrement coupé par la fin du fichier
+msgid "record cut by the end of the file"
+msgstr "запись обрезана концом файла"
+
+#. fr: entête d'enregistrement illisible
+msgid "unreadable record header"
+msgstr "заголовок записи не читается"
+
+#. fr: marque d'enregistrement attendue
+msgid "record marker expected"
+msgstr "ожидался маркер записи"
+
+#. fr: taille des données invalide
+msgid "invalid data size"
+msgstr "неверный размер данных"
+
+#. fr: données illisibles
+msgid "unreadable data"
+msgstr "данные не читаются"
+
+#. fr: somme de contrôle (CRC) des données fausse
+msgid "wrong data checksum (CRC)"
+msgstr "неверная контрольная сумма (CRC) данных"
+
+#. fr: bloc de fin d'enregistrement faux
+msgid "wrong record trailer"
+msgstr "неверный завершающий блок записи"
+
+#. fr: somme de contrôle (CRC) du bloc de fin fausse
+msgid "wrong trailer checksum (CRC)"
+msgstr "неверная контрольная сумма (CRC) завершающего блока"
+
+#. fr: nombre d'échantillons invalide
+msgid "invalid number of samples"
+msgstr "неверное число отсчётов"
+
+#. fr: {0} : {1} (octet {2})
+msgid "{0}: {1} (byte {2})"
+msgstr "{0}: {1} (байт {2})"
+
+#. fr: ping coupé par la fin du fichier
+msgid "ping cut by the end of the file"
+msgstr "пинг обрезан концом файла"
+
+#. fr: début de ping attendu
+msgid "start of ping expected"
+msgstr "ожидалось начало пинга"
+
+#. fr: entête de ping trop long
+msgid "ping header too long"
+msgstr "слишком длинный заголовок пинга"
+
+#. fr: nombre d'échantillons inconnu
+msgid "unknown number of samples"
+msgstr "неизвестное число отсчётов"
+
+#. fr: nombre d'échantillons trop grand
+msgid "too many samples"
+msgstr "слишком много отсчётов"
+
+#. fr: Dossier des pings Humminbird introuvable : {0}
+msgid "Humminbird ping folder not found: {0}"
+msgstr "Папка пингов Humminbird не найдена: {0}"
+
+#. fr: Aucun fichier de pings (.SON) dans {0}
+msgid "No ping file (.SON) in {0}"
+msgstr "Нет файлов пингов (.SON) в {0}"
+
+#. fr: {0} : index (.IDX) absent ou illisible
+msgid "{0}: index (.IDX) missing or unreadable"
+msgstr "{0}: индекс (.IDX) отсутствует или не читается"
+
+#. fr: latéral : fichier bâbord (faisceau 2) absent, bord laissé vide
+msgid "side scan: port file (beam 2) missing, side left empty"
+msgstr "боковой обзор: файл левого борта (луч 2) отсутствует, борт оставлен пустым"
+
+#. fr: latéral : fichier tribord (faisceau 3) absent, bord laissé vide
+msgid "side scan: starboard file (beam 3) missing, side left empty"
+msgstr "боковой обзор: файл правого борта (луч 3) отсутствует, борт оставлен пустым"
+
+#. fr: {0} entrée(s) des index (.IDX) différente(s) des pings des .SON (index non utilisé)
+msgid "{0} index (.IDX) entry(ies) differ from the .SON pings (index not used)"
+msgstr "{0} записей индекса (.IDX) не совпадают с пингами .SON (индекс не используется)"
+
+#. fr: latéral : {0} ping(s) sans l'autre bord (bord complété par des 0)
+msgid "side scan: {0} ping(s) without the other side (side filled with 0)"
+msgstr "боковой обзор: {0} пингов без другого борта (борт заполнен нулями)"
+
+#. fr: le .DAT annonce {0} pings, {1} lus
+msgid "the .DAT announces {0} pings, {1} read"
+msgstr ".DAT объявляет {0} пингов, прочитано {1}"
+
+#. fr: Journal XTF illisible : {0}
+msgid "Unreadable XTF log: {0}"
+msgstr "Журнал XTF не читается: {0}"
+
+#. fr: Journal JSF illisible : {0}
+msgid "Unreadable JSF log: {0}"
+msgstr "Журнал JSF не читается: {0}"
+
+#. fr: premier paquet introuvable
+msgid "first packet not found"
+msgstr "первый пакет не найден"
+
+#. fr: positions en coordonnées projetées (X, Y) : non lues
+msgid "positions in projected coordinates (X, Y): not read"
+msgstr "позиции в проекционных координатах (X, Y): не читаются"
+
+#. fr: voie {0} : format d'échantillons inconnu, non lue
+msgid "channel {0}: unknown sample format, not read"
+msgstr "канал {0}: неизвестный формат отсчётов, не читается"
+
+#. fr: paquet à l'octet {0} : {1}
+msgid "packet at byte {0}: {1}"
+msgstr "пакет на байте {0}: {1}"
+
+#. fr: paquet coupé par la fin du fichier
+msgid "packet cut by the end of the file"
+msgstr "пакет обрезан концом файла"
+
+#. fr: marque de paquet attendue (0xFACE)
+msgid "packet marker expected (0xFACE)"
+msgstr "ожидался маркер пакета (0xFACE)"
+
+#. fr: taille du paquet invalide
+msgid "invalid packet size"
+msgstr "неверный размер пакета"
+
+#. fr: voie inconnue dans un paquet
+msgid "unknown channel in a packet"
+msgstr "неизвестный канал в пакете"
+
+#. fr: message à l'octet {0} : {1}
+msgid "message at byte {0}: {1}"
+msgstr "сообщение на байте {0}: {1}"
+
+#. fr: message coupé par la fin du fichier
+msgid "message cut by the end of the file"
+msgstr "сообщение обрезано концом файла"
+
+#. fr: marque de message attendue (0x1601)
+msgid "message marker expected (0x1601)"
+msgstr "ожидался маркер сообщения (0x1601)"
+
+#. fr: taille du message invalide
+msgid "invalid message size"
+msgstr "неверный размер сообщения"
+
+#. fr: {0} message(s) aux échantillons de format propriétaire ou inconnu (non lus)
+msgid "{0} message(s) with proprietary or unknown sample format (not read)"
+msgstr "{0} сообщений с отсчётами в закрытом или неизвестном формате (не читаются)"
+
+#. fr: seuil %.0f %% de la profondeur + %.1f m, fenêtre de %d sondes, case de %.0f m
+msgid "threshold %.0f %% of depth + %.1f m, window of %d soundings, cell of %.0f m"
+msgstr "порог %.0f %% глубины + %.1f м, окно %d отметок, ячейка %.0f м"
+
+#. fr:  ; filtre des sondes aberrantes : 
+msgid " ; outlier filter: "
+msgstr " ; фильтр выбросов: "
+
+#. fr:  : recherche des sondes aberrantes
+msgid ": looking for outlier soundings"
+msgstr ": поиск ошибочных отметок глубин"
+
+#. fr:  ; sondes rejetées : %lld (filtre : %lld le long des routes, %lld entre routes ; éditions : %lld rejetées, %lld rétablies)
+msgid " ; rejected soundings: %lld (filter: %lld along the tracks, %lld between tracks; edits: %lld rejected, %lld restored)"
+msgstr " ; отбракованные отметки: %lld (фильтр: %lld вдоль галсов, %lld между галсами; правки: %lld отбраковано, %lld восстановлено)"
+
+#. fr: Éditions des sondes : format inconnu
+msgid "Sounding edits: unknown format"
+msgstr "Правки отметок глубин: неизвестный формат"
+
+#. fr: Éditions des sondes : version non prise en charge 
+msgid "Sounding edits: unsupported version "
+msgstr "Правки отметок глубин: неподдерживаемая версия "
+
+#. fr: Éditions des sondes : lecture impossible de 
+msgid "Sounding edits: cannot read "
+msgstr "Правки отметок глубин: невозможно прочитать "
+
+#. fr: Édition des sondes : polygone invalide
+msgid "Sounding edit: invalid polygon"
+msgstr "Правка отметок глубин: неверный многоугольник"
+
+#. fr: Édition des sondes : base de profondeurs seulement
+msgid "Sounding edit: depth database only"
+msgstr "Правка отметок глубин: только для базы глубин"
+
+#. fr: Édition des sondes 
+msgid "Sounding edit "
+msgstr "Правка отметок глубин "
+
+#. fr: interpolation
+msgid "interpolation"
+msgstr "интерполяция"
+
+#. fr: Rejet des sondes d'une zone
+msgid "Rejecting the soundings of an area"
+msgstr "Отбраковка отметок глубин в области"
+
+#. fr: Rétablissement des sondes d'une zone
+msgid "Restoring the soundings of an area"
+msgstr "Восстановление отметок глубин в области"
+
+#. fr:  ; %lld sondes écartées hors de la couverture de la référence verticale
+msgid " ; %lld soundings left out: outside the coverage of the vertical reference"
+msgstr " ; %lld отметок исключено: вне покрытия вертикальной системы отсчёта"
+
+#. fr: Écarter les sondes aberrantes
+msgid "Discard outlier soundings"
+msgstr "Отбраковывать аномальные отметки глубин"
+
+#. fr: Comparer aussi aux routes voisines
+msgid "Also compare with neighbouring tracks"
+msgstr "Сравнивать и с соседними галсами"
+
+#. fr: Sondes isolées trop profondes ou trop hautes (sondeur aéré, double écho, écho de surface) : chaque sonde est comparée à ses voisines de la même route, pente locale retirée ; l'écart toléré est la part de la profondeur plus la valeur en mètres, élargi sur les pentes raides. Les sondes écartées restent dans la base, à part : elles s'affichent (couche « Sondes rejetées ») et se rétablissent par « Éditer les sondes… ». Jamais pour une grille.
+msgid "Isolated soundings too deep or too shallow (aerated sounder, double echo, surface echo): each sounding is compared with its neighbours on the same track, local slope removed; the tolerance is the share of the depth plus the value in metres, widened on steep slopes. Discarded soundings stay in the database, set apart: they can be shown (layer “Rejected soundings”) and restored with “Edit soundings…”. Never for a grid."
+msgstr "Одиночные отметки, слишком глубокие или слишком мелкие (аэрация эхолота, двойное эхо, поверхностное эхо): каждая отметка сравнивается с соседними на том же галсе за вычетом местного уклона; допуск — доля глубины плюс значение в метрах, расширяется на крутых склонах. Отбракованные отметки остаются в базе отдельно: их можно показать (слой «Отбракованные отметки») и восстановить через «Править отметки…». Никогда для сетки."
+
+#. fr: Compare aussi chaque sonde à la surface formée par les routes voisines : rattrape les rafales de plusieurs sondes fausses. Un gros fichier (plus de 200 Mo) est alors lu une fois de plus.
+msgid "Also compares each sounding with the surface formed by the neighbouring tracks: catches bursts of several wrong soundings. A large file (over 200 MB) is then read one more time."
+msgstr "Также сравнивает каждую отметку с поверхностью соседних галсов: находит серии из нескольких ложных отметок. Большой файл (более 200 МБ) при этом читается ещё один раз."
+
+#. fr: Rejetées
+msgid "Rejected"
+msgstr "Отбраковано"
+
+#. fr: Éditer les sondes…
+msgid "Edit soundings…"
+msgstr "Править отметки…"
+
+#. fr: Rejeter ou rétablir les sondes d'une zone tracée sur la carte, pour les sources sélectionnées ou toutes ; liste des éditions de la base
+msgid "Reject or restore the soundings of an area drawn on the chart, for the selected sources or all of them; list of the database edits"
+msgstr "Отбраковать или восстановить отметки в области, нарисованной на карте, для выбранных источников или всех; список правок базы"
+
+#. fr: Rejetées    : %lld sondes (filtre : %lld ; éditions : %lld)
+msgid "Rejected    : %lld soundings (filter: %lld; edits: %lld)"
+msgstr "Отбраковано: %lld отметок (фильтр: %lld; правки: %lld)"
+
+#. fr: Sondes rejetées
+msgid "Rejected soundings"
+msgstr "Отбракованные отметки"
+
+#. fr: Sondes écartées à l'import par le filtre des sondes aberrantes (croix rouges) ou par une édition (croix violettes), gardées à part dans la base ; profondeur au survol
+msgid "Soundings discarded at import by the outlier filter (red crosses) or by an edit (violet crosses), kept apart in the database; depth on hover"
+msgstr "Отметки, отбракованные при импорте фильтром аномальных отметок (красные крестики) или правкой (фиолетовые крестики), хранятся в базе отдельно; глубина при наведении"
+
+#. fr: Sondes rejetées : %d premières seulement, zoomer pour les voir toutes
+msgid "Rejected soundings: first %d only, zoom in to see them all"
+msgstr "Отбракованные отметки: только первые %d, увеличьте масштаб, чтобы увидеть все"
+
+#. fr: Sonde rejetée %.2f %s (réf. d'origine, %s)
+msgid "Rejected sounding %.2f %s (original datum, %s)"
+msgstr "Отбракованная отметка %.2f %s (исходная система отсчёта, %s)"
+
+#. fr: édition
+msgid "edit"
+msgstr "правка"
+
+#. fr: filtre
+msgid "filter"
+msgstr "фильтр"
+
+#. fr: Supprimer cette édition ? Aucune source de la base n'est concernée.
+msgid "Delete this edit? No source of the database is affected."
+msgstr "Удалить эту правку? Ни один источник базы не затронут."
+
+#. fr: \n\nL'édition ne peut être supprimée qu'en réimportant les sources concernées : remettre les fichiers à leur place.
+msgid "\n\nThe edit can only be deleted by reimporting the affected sources: put the files back in place."
+msgstr "\n\nПравку можно удалить только повторным импортом затронутых источников: верните файлы на место."
+
+#. fr: Supprimer cette édition ? Les %d source(s) concernée(s) vont être relues depuis leurs fichiers d'origine (durée comparable à l'import), avec leurs réglages d'import : la fenêtre d'import s'ouvre pour les vérifier.
+msgid "Delete this edit? The %d affected source(s) will be read again from their original files (about as long as the import), with their import settings: the import window opens so you can check them."
+msgstr "Удалить эту правку? Затронутые источники (%d) будут заново прочитаны из исходных файлов (примерно столько же, сколько импорт) с их настройками импорта: откроется окно импорта для проверки."
+
+#. fr: BathyView — éditer les sondes
+msgid "BathyView — edit soundings"
+msgstr "BathyView — правка отметок"
+
+#. fr: Tracer une zone sur la carte, puis en rejeter ou en rétablir les sondes. Les éditions sont gardées avec la base et réappliquées à chaque réimport ; elles l'emportent toujours sur le filtre des sondes aberrantes.
+msgid "Draw an area on the chart, then reject or restore its soundings. Edits are kept with the database and applied again at each reimport; they always take precedence over the outlier filter."
+msgstr "Нарисуйте область на карте, затем отбракуйте или восстановите её отметки. Правки хранятся вместе с базой и применяются заново при каждом повторном импорте; они всегда важнее фильтра аномальных отметок."
+
+#. fr: Tracer une zone
+msgid "Draw an area"
+msgstr "Нарисовать область"
+
+#. fr: Sources sélectionnées dans Gestion des données
+msgid "Sources selected in Data management"
+msgstr "Источники, выбранные в «Управлении данными»"
+
+#. fr: Toutes les sources
+msgid "All sources"
+msgstr "Все источники"
+
+#. fr: Aussi les sources importées plus tard sous un autre nom, quand elles couvrent la zone
+msgid "Also sources imported later under another name, when they cover the area"
+msgstr "Также источники, импортированные позже под другим именем, если они покрывают область"
+
+#. fr: Rejeter les sondes de la zone
+msgid "Reject the soundings of the area"
+msgstr "Отбраковать отметки области"
+
+#. fr: Rétablir les sondes de la zone
+msgid "Restore the soundings of the area"
+msgstr "Восстановить отметки области"
+
+#. fr: Remet les sondes rejetées de la zone (par le filtre ou par une édition)
+msgid "Brings back the rejected soundings of the area (by the filter or by an edit)"
+msgstr "Возвращает отбракованные отметки области (фильтром или правкой)"
+
+#. fr: Éditions de la base
+msgid "Database edits"
+msgstr "Правки базы"
+
+#. fr: Action
+msgid "Action"
+msgstr "Действие"
+
+#. fr: Sommets
+msgid "Vertices"
+msgstr "Вершины"
+
+#. fr: Supprimer l'édition…
+msgid "Delete edit…"
+msgstr "Удалить правку…"
+
+#. fr: Retire l'édition de la base et réimporte les sources concernées depuis leurs fichiers d'origine
+msgid "Removes the edit from the database and reimports the affected sources from their original files"
+msgstr "Удаляет правку из базы и заново импортирует затронутые источники из исходных файлов"
+
+#. fr: Tracé en cours : %d sommet(s). Clic sur la carte : sommet ; double-clic : fermer ; Échap : annuler.
+msgid "Drawing: %d vertex(es). Click on the chart: vertex; double-click: close; Esc: cancel."
+msgstr "Рисование: вершин %d. Щелчок по карте: вершина; двойной щелчок: замкнуть; Esc: отмена."
+
+#. fr: Zone tracée : %d sommets.
+msgid "Area drawn: %d vertices."
+msgstr "Область нарисована: вершин %d."
+
+#. fr: Aucune zone tracée.
+msgid "No area drawn."
+msgstr "Область не нарисована."
+
+#. fr: Annuler le tracé
+msgid "Cancel drawing"
+msgstr "Отменить рисование"
+
+#. fr: Tracer une autre zone
+msgid "Draw another area"
+msgstr "Нарисовать другую область"
+
+#. fr: rétablissement
+msgid "restore"
+msgstr "восстановление"
+
+#. fr: rejet
+msgid "reject"
+msgstr "отбраковка"
+
+#. fr: toutes
+msgid "all"
+msgstr "все"
+
+#. fr: Sélectionner des sources dans Gestion des données, ou choisir « Toutes les sources ».
+msgid "Select sources in Data management, or choose “All sources”."
+msgstr "Выберите источники в «Управлении данными» или выберите «Все источники»."
+
+#. fr: % de la profondeur +
+msgid "% of depth +"
+msgstr "% глубины +"
+
+#. fr: BathyView — contacts
+msgid "BathyView — contacts"
+msgstr "BathyView — контакты"
+
+#. fr: Nom
+msgid "Name"
+msgstr "Имя"
+
+#. fr: Type
+msgid "Type"
+msgstr "Тип"
+
+#. fr: Hauteur
+msgid "Height"
+msgstr "Высота"
+
+#. fr: Session
+msgid "Session"
+msgstr "Сеанс"
+
+#. fr: pas de vignette (mosaïque absente)
+msgid "no thumbnail (no mosaic)"
+msgstr "нет миниатюры (мозаика отсутствует)"
+
+#. fr: Valider
+msgid "Accept"
+msgstr "Подтвердить"
+
+#. fr: Rejeter
+msgid "Reject"
+msgstr "Отклонить"
+
+#. fr: Remettre à proposé
+msgid "Set back to proposed"
+msgstr "Вернуть в предложенные"
+
+#. fr: Enlève de la base un contact déjà supprimé dans HydroBridge
+msgid "Removes from the database a contact already deleted in HydroBridge"
+msgstr "Удаляет из базы контакт, уже удалённый в HydroBridge"
+
+#. fr: Choisir un dossier de base (onglet Données) pour ranger et valider les contacts.
+msgid "Choose a database folder (Data tab) to store and accept contacts."
+msgstr "Выберите папку базы (вкладка «Данные»), чтобы хранить и подтверждать контакты."
+
+#. fr: Aucun contact : les repérer dans l'échogramme de HydroBridge (clic droit sur une bande latérale).
+msgid "No contact: mark them in the HydroBridge echogram (right-click on a side-scan strip)."
+msgstr "Контактов нет: отметьте их на эхограмме HydroBridge (правый щелчок на полосе бокового обзора)."
+
+#. fr: Contacts repérés dans l'échogramme de HydroBridge ; nom, type et note s'y modifient.
+msgid "Contacts marked in the HydroBridge echogram; name, type and note are edited there."
+msgstr "Контакты, отмеченные на эхограмме HydroBridge; имя, тип и примечание меняются там."
+
+#. fr: modifié depuis votre choix
+msgid "changed since your choice"
+msgstr "изменён после вашего выбора"
+
+#. fr: supprimé dans HydroBridge
+msgid "deleted in HydroBridge"
+msgstr "удалён в HydroBridge"
+
+#. fr: Longueur %.1f %s
+msgid "Length %.1f %s"
+msgstr "Длина %.1f %s"
+
+#. fr: Largeur %.1f %s
+msgid "Width %.1f %s"
+msgstr "Ширина %.1f %s"
+
+#. fr: Contour de %d sommets (carte à partir de 1:5 000)
+msgid "Outline of %d vertices (chart from 1:5,000)"
+msgstr "Контур из %d вершин (на карте от 1:5 000)"
+
+#. fr: Choix des contacts : format inconnu
+msgid "Contact choices: unknown format"
+msgstr "Выбор контактов: неизвестный формат"
+
+#. fr: Choix des contacts : version non prise en charge 
+msgid "Contact choices: unsupported version "
+msgstr "Выбор контактов: неподдерживаемая версия "
+
+#. fr: Choix des contacts : lecture impossible de 
+msgid "Contact choices: cannot read "
+msgstr "Выбор контактов: невозможно прочитать "
+
+#. fr: Épave
+msgid "Wreck"
+msgstr "Затонувшее судно"
+
+#. fr: Roche
+msgid "Rock"
+msgstr "Скала"
+
+#. fr: Structure
+msgid "Structure"
+msgstr "Сооружение"
+
+#. fr: Autre
+msgid "Other"
+msgstr "Другое"
+
+#. fr: validé
+msgid "accepted"
+msgstr "подтверждён"
+
+#. fr: rejeté
+msgid "rejected"
+msgstr "отклонён"
+
+#. fr: proposé
+msgid "proposed"
+msgstr "предложен"
+
+#. fr: Contacts
+msgid "Contacts"
+msgstr "Контакты"
+
+#. fr: Contacts…
+msgid "Contacts…"
+msgstr "Контакты…"
+
+#. fr: Épaves, roches et objets repérés dans l'échogramme de HydroBridge, rangés avec la base
+msgid "Wrecks, rocks and objects marked in the HydroBridge echogram, stored with the database"
+msgstr "Затонувшие суда, скалы и предметы, отмеченные на эхограмме HydroBridge; хранятся вместе с базой"
+
+#. fr: Contacts rejetés
+msgid "Rejected contacts"
+msgstr "Отклонённые контакты"
+
+#. fr: Exporter les contacts validés…
+msgid "Export accepted contacts…"
+msgstr "Экспортировать принятые контакты…"
+
+#. fr: GPX (*.gpx)|*.gpx|GeoJSON (*.geojson)|*.geojson
+msgid "GPX (*.gpx)|*.gpx|GeoJSON (*.geojson)|*.geojson"
+msgstr "GPX (*.gpx)|*.gpx|GeoJSON (*.geojson)|*.geojson"
+
+#. fr: Aucun contact validé.
+msgid "No accepted contact."
+msgstr "Нет принятых контактов."
+
+#. fr: Le fichier existe déjà : %s\nLe remplacer ?
+msgid "The file already exists: %s\nReplace it?"
+msgstr "Файл уже существует: %s\nЗаменить?"
+
+#. fr: Écriture impossible : %s
+msgid "Cannot write: %s"
+msgstr "Не удалось записать: %s"
+
+#. fr: %d contact(s) validé(s) écrit(s) dans %s
+msgid "%d accepted contact(s) written to %s"
+msgstr "Принятых контактов записано: %d, файл %s"
+
+#. fr: hauteur ≈ {0} m
+msgid "height ≈ {0} m"
+msgstr "высота ≈ {0} м"
+
+#. fr: longueur {0} m
+msgid "length {0} m"
+msgstr "длина {0} м"
+
+#. fr: largeur {0} m
+msgid "width {0} m"
+msgstr "ширина {0} м"
+
+#. fr: contour : {0}
+msgid "outline: {0}"
+msgstr "контур: {0}"
+
+#. fr: épave
+msgid "wreck"
+msgstr "затонувшее судно"
+
+#. fr: roche
+msgid "rock"
+msgstr "скала"
+
+#. fr: structure
+msgid "structure"
+msgstr "сооружение"
+
+#. fr: autre
+msgid "other"
+msgstr "другое"
+
 #. fr: Nature du fond
 msgid "Seabed type"
 msgstr "Тип дна"
@@ -5439,10 +6022,6 @@ msgstr "Не определено"
 msgid "Undetermined (%s%% of cells)"
 msgstr "Не определено (%s %% ячеек)"
 
-#. fr: Classes non comparables : appareil ou portée différents
-msgid "Classes not comparable: different device or range"
-msgstr "Классы несопоставимы: другой прибор или диапазон"
-
 #. fr: Classes d'écho, non vérifiées
 msgid "Echo classes, not verified"
 msgstr "Классы эхосигнала, не проверены"
@@ -5451,6 +6030,10 @@ msgstr "Классы эхосигнала, не проверены"
 msgid "Classes not comparable: different sessions"
 msgstr "Классы несопоставимы: разные сессии"
 
+#. fr: Classes non comparables : appareil ou portée différents
+msgid "Classes not comparable: different device or range"
+msgstr "Классы несопоставимы: другой прибор или диапазон"
+
 #. fr: Classes d'écho, non vérifiées : ce n'est pas une nature de fond. À confirmer par un prélèvement ou une image.
 msgid "Echo classes, not verified: this is not a seabed type. Confirm with a sample or an image."
 msgstr "Классы эхосигнала, не проверены: это не тип дна. Подтвердите пробой грунта или снимком."
@@ -5458,3 +6041,88 @@ msgstr "Классы эхосигнала, не проверены: это не 
 #. fr: Classes de fond de HydroBridge, session
 msgid "HydroBridge seabed classes, session"
 msgstr "Классы дна HydroBridge, сеанс"
+
+#. fr: Nouvelle-Zélande, marée prédite
+msgid "New Zealand, predicted tide"
+msgstr "Новая Зеландия, предсказанный прилив"
+
+#. fr: Nouvelle-Zélande, hauteurs mesurées
+msgid "New Zealand, measured levels"
+msgstr "Новая Зеландия, измеренные уровни"
+
+#. fr: Aucune marée dans le fichier LINZ
+msgid "No tide in the LINZ file"
+msgstr "В файле LINZ нет приливов"
+
+#. fr: Creative Commons BY (politique de données de GeoNet)
+msgid "Creative Commons BY (GeoNet data policy)"
+msgstr "Creative Commons BY (политика данных GeoNet)"
+
+#. fr: zéro du marégraphe estimé d'après les prédictions LINZ sur ± 7 jours
+msgid "gauge zero estimated from LINZ predictions over ± 7 days"
+msgstr "нуль мареографа оценён по прогнозам LINZ за ± 7 дней"
+
+#. fr: Aucune mesure dans le fichier GeoNet
+msgid "No measurement in the GeoNet file"
+msgstr "В файле GeoNet нет измерений"
+
+#. fr: Marégraphe GeoNet : prédictions LINZ du port introuvables (télécharger de nouveau le marégraphe)
+msgid "GeoNet gauge: LINZ predictions of the port not found (download the gauge again)"
+msgstr "Мареограф GeoNet: прогнозы LINZ для порта не найдены (загрузите мареограф снова)"
+
+#. fr: Marégraphe GeoNet : mesures impossibles à caler (moins de 3 jours, ou capteurs en désaccord)
+msgid "GeoNet gauge: levels cannot be referenced (less than 3 days, or sensors disagree)"
+msgstr "Мареограф GeoNet: измерения нельзя привязать (менее 3 дней или датчики расходятся)"
+
+#. fr: Données %s, %s : citer « %s » si vous diffusez un résultat. Marée prédite, sans l'effet de la météo.
+msgid "%s data, %s: cite \"%s\" if you publish a result. Predicted tide, without weather effects."
+msgstr "Данные %s, %s: при публикации результата укажите «%s». Предсказанный прилив, без влияния погоды."
+
+#. fr: Attention : 
+msgid "Caution: "
+msgstr "Внимание: "
+
+#. fr: Port %s (%.1f km, %s) : hauteur d'eau prédite %+.2f %s le %s
+msgid "Port %s (%.1f km, %s): predicted water level %+.2f %s on %s"
+msgstr "Порт %s (%.1f км, %s): предсказанный уровень %+.2f %s, %s"
+
+#. fr:  — port éloigné, à vérifier
+msgid " — distant port, check"
+msgstr " — порт далеко, проверьте"
+
+#. fr: marée prédite
+msgid "predicted tide"
+msgstr "предсказанный прилив"
+
+#. fr: NZVD2016 (Nouvelle-Zélande)
+msgid "NZVD2016 (New Zealand)"
+msgstr "NZVD2016 (Новая Зеландия)"
+
+#. fr: NZVD2016 (altitudes de Nouvelle-Zélande) : NZGeoid2016
+msgid "NZVD2016 (New Zealand heights): NZGeoid2016"
+msgstr "NZVD2016 (высоты Новой Зеландии): NZGeoid2016"
+
+#. fr: Altitudes NZVD2016 (levés de LINZ, RTK corrigé du géoïde) : ramenées à l'ellipsoïde par NZGeoid2016 (fenêtre Données externes), puis au niveau moyen par la surface moyenne océanique (MSS, .pdgrid).
+msgid "NZVD2016 heights (LINZ surveys, geoid-corrected RTK): brought to the ellipsoid with NZGeoid2016 (External data window), then to mean sea level with the mean sea surface (MSS, .pdgrid)."
+msgstr "Высоты NZVD2016 (съёмки LINZ, RTK с поправкой за геоид): приводятся к эллипсоиду по NZGeoid2016 (окно «Внешние данные»), затем к среднему уровню по средней поверхности океана (MSS, .pdgrid)."
+
+#. fr: NZGeoid2016 absent : le télécharger dans la fenêtre « Données externes… ».
+msgid "NZGeoid2016 missing: download it in the \"External data…\" window."
+msgstr "NZGeoid2016 отсутствует: загрузите его в окне «Внешние данные…»."
+
+#. fr:  — port secondaire, d'après %s
+msgid " — secondary port, from %s"
+msgstr " — второстепенный порт, по %s"
+
+#. fr: approximatif
+msgid "approximate"
+msgstr "приблизительно"
+
+#. fr: Port (marée prédite)
+msgid "Port (predicted tide)"
+msgstr "Порт (предсказанный прилив)"
+
+#. fr:  (prédiction)
+msgid " (prediction)"
+msgstr " (прогноз)"
+

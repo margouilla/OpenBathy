@@ -88,6 +88,7 @@ bool WaterLevelSeries::load(const std::string& path, const TextFormat& fmt, doub
   }
   key_ = fmt.serialize() + "|" + std::to_string(toMeters) + "|";
   std::map<long long, std::pair<double, int>> acc;  // doublons : moyenne
+  std::map<const GaugeProvider*, std::vector<std::string>> online;  // fichiers des marégraphes en ligne
   for (const auto& f : files_) {
     FILE* in = bathycore::util::OpenUtf8(f, "rb");
     if (!in) { err = pd::tr("Impossible d'ouvrir ") + f; return false; }
@@ -126,13 +127,7 @@ bool WaterLevelSeries::load(const std::string& path, const TextFormat& fmt, doub
     if (gp) {
       // fichier d'un marégraphe en ligne (REFMAR… téléchargé par le plugin ou
       // à la main) : lu par son fournisseur, mètres au zéro des cartes, UTC
-      std::vector<long long> T;
-      std::vector<double> H;
-      int sk = 0;
-      std::string e2;
-      gp->parse(text, T, H, sk, e2);
-      skipped_ += sk;
-      for (size_t i = 0; i < T.size(); ++i) { auto& a = acc[T[i]]; a.first += H[i]; ++a.second; }  // toujours en m
+      online[gp].push_back(f);
     } else {
       for (char ch : text) {
         if (ch == '\n') flush();
@@ -141,6 +136,18 @@ bool WaterLevelSeries::load(const std::string& path, const TextFormat& fmt, doub
       flush();
     }
     key_ += f + "@" + std::to_string((long long)bathycore::util::FileMTime(f)) + ";";
+  }
+  for (const auto& kv : online) {
+    std::vector<long long> T;
+    std::vector<double> H;
+    int sk = 0;
+    std::string e2;
+    if (!kv.first->series(kv.second, T, H, sk, e2) && kv.first->margin() > 0) {  // calage impossible : à dire
+      err = e2;
+      return false;
+    }
+    skipped_ += sk;
+    for (size_t i = 0; i < T.size(); ++i) { auto& a = acc[T[i]]; a.first += H[i]; ++a.second; }  // toujours en m
   }
   for (const auto& kv : acc) {
     t_.push_back(kv.first);

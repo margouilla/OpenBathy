@@ -12,6 +12,7 @@
 
 #include "bathycore/util/FileOpen.h"
 #include "PointCloud.h"
+#include "NewZealand.h"
 #include "NoaaCoops.h"
 #include "Refmar.h"
 #include "WaterLevel.h"
@@ -67,7 +68,8 @@ std::vector<GaugeChunk> GaugeProvider::chunks(const std::string& stationId, long
 }
 
 const std::vector<const GaugeProvider*>& GaugeProviders() {
-  static const std::vector<const GaugeProvider*> v = {&refmar::Provider(), &noaa::Provider()};
+  static const std::vector<const GaugeProvider*> v = {&refmar::Provider(), &noaa::Provider(), &nz::GeoNet(),
+                                                     &nz::Linz()};
   return v;
 }
 
@@ -130,17 +132,13 @@ void GaugeSeries::set(std::vector<long long> t, std::vector<double> h) {
   }
 }
 
-bool GaugeSeries::load(const GaugeProvider& p, const std::string& folder, long long t0, long long t1) {
-  std::vector<long long> T;
-  std::vector<double> H;
-  std::error_code ec;
-  for (const auto& e : fs::directory_iterator(bathycore::util::U8Path(folder), ec)) {
-    if (!e.is_regular_file(ec)) continue;
-    long long c0;
-    int days;
-    if (!gauge::ParseChunkFile(e.path().filename().u8string(), c0, days)) continue;
-    if (c0 >= t1 || c0 + (long long)days * 86400 <= t0) continue;
-    FILE* f = bathycore::util::OpenUtf8(e.path().u8string(), "rb");
+bool GaugeProvider::series(const std::vector<std::string>& files, std::vector<long long>& T, std::vector<double>& H,
+                           int& skipped, std::string& err) const {
+  T.clear();
+  H.clear();
+  skipped = 0;
+  for (const auto& path : files) {
+    FILE* f = bathycore::util::OpenUtf8(path, "rb");
     if (!f) continue;
     std::string s;
     char b[16384];
@@ -150,11 +148,34 @@ bool GaugeSeries::load(const GaugeProvider& p, const std::string& folder, long l
     std::vector<long long> t;
     std::vector<double> h;
     int sk = 0;
-    std::string err;
-    if (!p.parse(s, t, h, sk, err)) continue;
-    for (size_t i = 0; i < t.size(); ++i)
-      if (t[i] >= t0 && t[i] < t1) { T.push_back(t[i]); H.push_back(h[i]); }
+    const bool ok = parse(s, t, h, sk, err);
+    skipped += sk;
+    if (!ok) continue;
+    T.insert(T.end(), t.begin(), t.end());
+    H.insert(H.end(), h.begin(), h.end());
   }
+  return !T.empty();
+}
+
+bool GaugeSeries::load(const GaugeProvider& p, const std::string& folder, long long t0, long long t1) {
+  std::vector<std::string> files;
+  std::error_code ec;
+  for (const auto& e : fs::directory_iterator(bathycore::util::U8Path(folder), ec)) {
+    if (!e.is_regular_file(ec)) continue;
+    long long c0;
+    int days;
+    if (!gauge::ParseChunkFile(e.path().filename().u8string(), c0, days)) continue;
+    if (c0 >= t1 + p.margin() || c0 + (long long)days * 86400 <= t0 - p.margin()) continue;
+    files.push_back(e.path().u8string());
+  }
+  std::sort(files.begin(), files.end());
+  std::vector<long long> t, T;
+  std::vector<double> h, H;
+  int sk = 0;
+  std::string err;
+  if (!files.empty()) p.series(files, t, h, sk, err);
+  for (size_t i = 0; i < t.size(); ++i)
+    if (t[i] >= t0 && t[i] < t1) { T.push_back(t[i]); H.push_back(h[i]); }
   set(std::move(T), std::move(H));
   return !t_.empty();
 }

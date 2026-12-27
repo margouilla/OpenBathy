@@ -62,10 +62,11 @@ class BathyRenderer;
 
 // Réglages d'affichage : tout ceci est appliqué à chaud, sans recalcul des grilles
 // Référence verticale choisie à l'import (DisplaySettings::vrefMode)
-constexpr int kVrefModes = 8;
+constexpr int kVrefModes = 9;
 inline pd::Datum VrefModeDatum(int m) {
   static const pd::Datum d[kVrefModes] = {pd::Datum::Cd,  pd::Datum::Msl, pd::Datum::Lat, pd::Datum::Ell,
-                                          pd::Datum::Cd,  pd::Datum::Cd,  pd::Datum::Cd,  pd::Datum::Free};
+                                          pd::Datum::Cd,  pd::Datum::Cd,  pd::Datum::Cd,  pd::Datum::Free,
+                                          pd::Datum::Ell};
   return m >= 0 && m < kVrefModes ? d[m] : pd::Datum::Cd;
 }
 // ancienne numérotation (0 ZH, 1 IGN69, 2 ellipsoïde, 3 surfaces, 4 grille d'écart)
@@ -138,7 +139,8 @@ struct DisplaySettings {
   bool readPrj = true;
   // Référence verticale proposée à l'import
   // 0 zéro des cartes, 1 niveau moyen, 2 LAT, 3 ellipsoïde, 4 IGN69/IGN78C France,
-  // 5 surfaces, 6 grille d'écart, 7 non rattachée (voir VrefModeDatum)
+  // 5 surfaces, 6 grille d'écart, 7 non rattachée,
+  // 8 NZVD2016 de Nouvelle-Zélande (voir VrefModeDatum)
   int vrefMode = 0;
   // Lecture des fichiers à l'import
   int importOrder = 0;              // LoadOptions::Order
@@ -468,6 +470,7 @@ class BathyView_pi : public opencpn_plugin_118 {
   void TideChanged();              // réglage de marée modifié dans le panneau
   void UpdateTide(bool findStation);
   bool TideZone(double box[4], std::string* sig) const;  // zone de la marée (sources à l'écran)
+  void CheckTideZone();
   std::string m_tideZoneSig;
   static wxString DefaultReferenceDir();
   // Données externes (catalogue, REFMAR) : dossier des références (créé au

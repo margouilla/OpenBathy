@@ -29,6 +29,7 @@
 #include <functional>
 #include <sstream>
 
+#include "Datum.h"
 #include "GeoTiff.h"
 #include "Projection.h"
 #include "Tracks.h"
@@ -143,8 +144,9 @@ bool BathyLayer::streamXYZ(size_t blockN, const std::function<bool(PointCloud&)>
     vrefInfo_.clear();
     if (ok && params.vref.active()) {
       char b[200];
-      std::snprintf(b, sizeof b, "%s → ZH (%+.2f…%+.2f m)",
-                    params.vref.label.empty() ? pd::tr("Réf. terrestre") : params.vref.label.c_str(), cmin, cmax);
+      std::snprintf(b, sizeof b, "%s → %s (%+.2f…%+.2f m)",
+                    params.vref.label.empty() ? pd::tr("Réf. terrestre") : params.vref.label.c_str(),
+                    params.datum == (int)Datum::Ell ? "WGS84" : "ZH", cmin, cmax);
       vrefInfo_ = b;
       if (miss) {
         std::snprintf(b, sizeof b, pd::tr(" — %zu sondes hors couverture NON converties"), miss);
@@ -289,7 +291,8 @@ void BathyLayer::run() {
       const size_t miss = vc.apply(cloud, cmin, cmax);
       if (miss == cloud.size()) throw std::runtime_error(pd::tr("Aucune sonde dans la couverture de la référence verticale"));
       char b[200];
-      std::snprintf(b, sizeof b, "%s → ZH (%+.2f…%+.2f m)", params.vref.label.empty() ? pd::tr("Réf. terrestre") : params.vref.label.c_str(), cmin, cmax);
+      std::snprintf(b, sizeof b, "%s → %s (%+.2f…%+.2f m)", params.vref.label.empty() ? pd::tr("Réf. terrestre") : params.vref.label.c_str(),
+                    params.datum == (int)Datum::Ell ? "WGS84" : "ZH", cmin, cmax);
       vrefInfo_ = vrefInfo_.empty() ? std::string(b) : vrefInfo_ + " — " + b;
       if (miss) {
         std::snprintf(b, sizeof b, pd::tr(" — %zu sondes hors couverture NON converties"), miss);

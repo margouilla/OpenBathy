@@ -1,7 +1,7 @@
 {
   "format": 1,
-  "version": 3,
-  "date": "2026-11-25",
+  "version": 4,
+  "date": "2026-12-27",
   "items": [
     {
       "id": "bathyelli-zh",
@@ -106,6 +106,30 @@
         "sha256": "83a06465193e49aba850e0e4d5dce19f8e0c5d44bb63c12b129f5351248715b3"
       },
       "check": "RAC23.mnt"
+    },
+    {
+      "id": "nzgeoid2016",
+      "group": "nz",
+      "use": "nz",
+      "name": {"fr": "NZGeoid2016 (Nouvelle-Zélande)", "en": "NZGeoid2016 (New Zealand)", "ru": "NZGeoid2016 (Новая Зеландия)"},
+      "producer": "LINZ",
+      "desc": {
+        "fr": "Géoïde de Nouvelle-Zélande : relie les altitudes NZVD2016 à l'ellipsoïde. Nécessaire pour les levés en NZVD2016 ; inutile pour des hauteurs ellipsoïdales.",
+        "en": "New Zealand quasigeoid: links NZVD2016 heights to the ellipsoid. Needed for surveys in NZVD2016; not needed for ellipsoidal heights.",
+        "ru": "Квазигеоид Новой Зеландии: связывает высоты NZVD2016 с эллипсоидом. Нужен для съёмок в NZVD2016; для эллипсоидальных высот не нужен."
+      },
+      "licence": "CC BY 4.0",
+      "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+      "citation": "Toitū Te Whenua Land Information New Zealand, NZGeoid2016, CC BY 4.0",
+      "page": "https://github.com/linz/New-Zealand-Quasigeoid-2016-various-formats",
+      "download": {
+        "url": "https://raw.githubusercontent.com/linz/New-Zealand-Quasigeoid-2016-various-formats/main/NZGeoid2016.gtx",
+        "file": "NZGeoid2016.gtx",
+        "size": 15135644,
+        "sha256": "3d4185dfa942da02d1b05c990c3a10c72d5e6e9a39fcf211d92b852b536ed9b7",
+        "subdir": "NewZealand"
+      },
+      "check": "NZGeoid2016.gtx"
     },
     {
       "id": "fes2022b",

@@ -73,6 +73,7 @@
 #include "bathycore/util/Archive.h"
 #include "../src/core/Refmar.h"
 #include "../src/core/TideGauge.h"
+#include "../src/core/NewZealand.h"
 #include "../src/core/NoaaCoops.h"
 #include "../src/core/Catalog.h"
 #include "test_archives.inc"
@@ -3282,7 +3283,7 @@ int main(int argc, char** argv) {
     }
     {  // NOAA CO-OPS : liste (stations à marée seulement), adresse, réponse CSV, entête enregistré
       const GaugeProvider* np = FindGaugeProvider("noaa");
-      CHECK(np && GaugeProviders().size() == 2 && np->datum() == "MLLW");
+      CHECK(np && GaugeProviders().size() == 4 && np->datum() == "MLLW");
       std::vector<GaugeStation> st;
       CHECK(np->parseStations("{\"count\":3,\"stations\":[{\"id\":\"8454000\",\"name\":\"Providence\",\"lat\":41.8071,"
                               "\"lng\":-71.4012,\"state\":\"RI\",\"tidal\":true,\"greatlakes\":false},"
@@ -3320,6 +3321,153 @@ int main(int argc, char** argv) {
       GaugeSeries gs;
       CHECK(gs.load(*np, dir, a, b) && gs.size() == 2);
       std::filesystem::remove_all(dir);
+    }
+    {  // Nouvelle-Zélande : prédictions LINZ (heure légale, courbe) et marégraphe GeoNet calé sur elles
+      long long a, b;
+      auto at = [](const char* d, const char* h) { long long t = 0; ParseDateTime(d, h, 1, t); return t; };
+      CHECK(nz::LocalToUtc(at("2026-01-01", "05:47")) == at("2025-12-31", "16:47"));   // été : UTC+13
+      CHECK(nz::LocalToUtc(at("2026-07-01", "05:47")) == at("2026-06-30", "17:47"));   // hiver : UTC+12
+      CHECK(nz::LocalToUtc(at("2026-04-05", "01:59")) == at("2026-04-04", "12:59"));   // dernière heure d'été sûre
+      CHECK(nz::LocalToUtc(at("2026-04-05", "03:00")) == at("2026-04-04", "15:00"));
+      CHECK(nz::LocalToUtc(at("2026-04-05", "02:30"), at("2026-04-04", "07:18")) == at("2026-04-04", "13:30"));
+      CHECK(nz::LocalToUtc(at("2026-04-05", "02:30"), at("2026-04-04", "08:18")) == at("2026-04-04", "14:30"));
+      CHECK(nz::LocalToUtc(at("2026-09-27", "01:59")) == at("2026-09-26", "13:59"));
+      CHECK(nz::LocalToUtc(at("2026-09-27", "03:00")) == at("2026-09-26", "14:00"));
+      CHECK(nz::LocalToUtc(at("2027-04-04", "03:00")) == at("2027-04-03", "15:00"));   // autres dimanches
+      CHECK(nz::LocalToUtc(at("2027-09-26", "03:00")) == at("2027-09-25", "14:00"));
+      const GaugeProvider* lp = FindGaugeProvider("linz");
+      const GaugeProvider* gp = FindGaugeProvider("geonet");
+      CHECK(lp && gp && lp->predicted() && !gp->predicted() && lp->stationsUrl().empty());
+      std::vector<GaugeStation> st;
+      CHECK(lp->builtinStations(st) && st.size() == 16 + 273 && !FindGaugeProvider("noaa")->builtinStations(st));
+      CHECK(lp->builtinStations(st));
+      CHECK(st[(size_t)gauge::Nearest(st, 174.78, -41.28)].name == "Wellington");
+      // port secondaire : Devonport (Auckland, 0 min, niveau moyen 1,8 m, rapport 1,04), Riverton (Bluff, -52 / -48 min)
+      CHECK(nz::StandardPortOf("6399c") == "Auckland" && nz::StandardPortOf("070").empty());
+      CHECK(lp->chunks("6505d", at("2026-06-10", ""), at("2026-06-11", ""), 1)[0].url.find("/Bluff%202026.csv") != std::string::npos);
+      std::vector<nz::Extreme> se = {{0, 2.8}, {22000, 0.6}, {44000, 2.4}};
+      nz::ToSecondary("6505d", se);
+      CHECK(se[0].t == -52 * 60 && se[1].t == 22000 - 48 * 60 && se[2].t == 44000 - 52 * 60);
+      CHECK(std::fabs(se[0].h - (1.9 + 0.95 * (2.8 - 1.77))) < 1e-9 && std::fabs(se[1].h - (1.9 + 0.95 * (0.6 - 1.77))) < 1e-9);
+      // tranches : une par année, l'année voisine facultative près du 1er janvier
+      auto c = lp->chunks("076", at("2026-06-10", ""), at("2026-06-11", ""), 1);
+      CHECK(c.size() == 1 && c[0].file == "076_2025-12-31_366d.txt" && !c[0].optional &&
+            c[0].url == "https://static.charts.linz.govt.nz/tide-tables/maj-ports/csv/Port%20Taranaki%202026.csv");
+      c = lp->chunks("076", at("2026-12-30", ""), at("2026-12-31", ""), 1);
+      CHECK(c.size() == 1 || (c.size() == 2 && !c[0].optional && c[1].optional));
+      c = lp->chunks("076", at("2026-12-31", ""), at("2027-01-01", ""), 1);
+      CHECK(c.size() == 2 && !c[0].optional && !c[1].optional);  // le soir du 31 (UTC) est déjà 2027 là-bas
+      const std::string head = "\xEF\xBB\xBF" "070,Auckland,36\xC2\xB0" "51'S,174\xC2\xB0" "46'E   \r\n"
+                               "Based on constituent set with reference date:,31-Dec-2014\r\n"
+                               "Local Std or Daylight Time,Tidal heights in metres.\r\n";
+      const std::string csv = head + "1,Th,1,2026,05:47,3.1,11:51,0.9,18:06,3.1,,\r\n2,Fr,1,2026,00:19,0.6,06:49,3.2,12:51,0.8,19:09,3.2\r\n";
+      CHECK(lp->recognises(csv) && lp->hasData(csv) && !lp->hasData("<html>403</html>") && !lp->hasData(head));
+      CHECK(!gp->recognises(csv) && !refmar::Provider().recognises(csv) && !FindGaugeProvider("noaa")->recognises(csv));
+      std::vector<nz::Extreme> ex;
+      int sk = 0;
+      CHECK(nz::ParseExtremes(csv, ex, sk, err) && ex.size() == 7 && sk == 0 && ex[0].t == at("2025-12-31", "16:47"));
+      double h = 0;
+      CHECK(nz::HeightAt(ex, ex[0].t, h) && std::fabs(h - 3.1) < 1e-9);
+      CHECK(nz::HeightAt(ex, (ex[0].t + ex[1].t) / 2, h) && std::fabs(h - 2.0) < 1e-6);
+      CHECK(!nz::HeightAt(ex, ex[0].t - 1, h) && !nz::HeightAt(ex, ex.back().t + 1, h));
+      {  // le nom du fichier dit le port : même CSV, hauteurs de Devonport
+        const std::string sd = Tmp("pd_test_nz2");
+        std::filesystem::remove_all(sd);
+        std::filesystem::create_directories(sd);
+        { std::ofstream o(sd + "/6399c_2025-12-31_366d.txt", std::ios::binary); o << csv; }
+        GaugeSeries s2;
+        double v = 0;
+        CHECK(s2.load(*lp, sd, ex[0].t, ex[3].t) && s2.at(ex[0].t, 1800, 0, v) && std::fabs(v - (1.8 + 1.04 * (3.1 - 1.94))) < 1e-9);
+        std::filesystem::remove_all(sd);
+      }
+      // marégraphe simulé : marée des prédictions, zéro à 4,2 m qui dérive de 1 cm par jour, surcote de 0,30 m pendant
+      // 12 h, second capteur à un autre zéro, en désaccord
+      // deux heures puis en panne deux heures
+      const std::string root = Tmp("pd_test_nz");
+      std::filesystem::remove_all(root);
+      std::filesystem::create_directories(root + "/LINZ/070_Auckland");
+      std::filesystem::create_directories(root + "/GeoNet/AUCT_Auckland");
+      a = at("2026-05-01", "");
+      b = a + 40 * 86400;
+      std::vector<nz::Extreme> tide;
+      std::string pred = head;
+      {
+        std::map<std::string, std::string> rows;
+        int n = 0;
+        for (long long t = a; t < b; t += 22380, ++n) {  // 6 h 13 min
+          const double hh = n % 2 ? 0.6 : 3.2;
+          tide.push_back({t, hh});
+          const std::string l = FormatTime(t + 12 * 3600);  // hiver
+          char f[64];
+          std::snprintf(f, sizeof f, ",%s,%.1f", l.substr(11, 5).c_str(), hh);
+          rows[l.substr(0, 10)] += f;
+        }
+        for (const auto& r : rows)
+          pred += std::to_string(std::atoi(r.first.substr(8, 2).c_str())) + ",Mo," +
+                  std::to_string(std::atoi(r.first.substr(5, 2).c_str())) + "," + r.first.substr(0, 4) + r.second + ",,\r\n";
+      }
+      { std::ofstream o(root + "/LINZ/070_Auckland/070_2025-12-31_366d.txt", std::ios::binary); o << pred; }
+      const long long s0 = a + 20 * 86400, s1 = s0 + 12 * 3600;  // surcote
+      auto truth = [&](long long t) { double v = 0; nz::HeightAt(tide, t, v); return v + (t >= s0 && t < s1 ? 0.30 : 0.0); };
+      for (const auto& ch : gp->chunks("AUCT", s0, s0 + 86400, 1)) {
+        std::string js = "[";
+        for (int k = 0; k < 2; ++k) {
+          js += std::string(k ? "," : "") + "{\"series\":{\"station\":\"AUCT\",\"sensorCode\":\"" + (k ? "41" : "40") + "\"},\"data\":[";
+          bool first = true;
+          for (long long t = ch.t0; t < ch.t1; t += 600) {
+            const long long m = t + 300;
+            double v = truth(m) + (k ? 1.7 : 4.2) + 0.01 * (double)(m - a) / 86400.0;
+            if (k && m >= s0 + 6 * 3600 && m < s0 + 8 * 3600) v += 0.4;    // désaccord : heures écartées
+            if (k && m >= s0 + 14 * 3600 && m < s0 + 16 * 3600) v += 5.0;  // panne franche : l'autre capteur suffit
+            char f[160];
+            std::snprintf(f, sizeof f, "%s{\"val\":%.6f,\"err\":0,\"qc\":\"\",\"ts\":\"%s\"}", first ? "" : ",", v,
+                          (FormatTime(t, true).replace(10, 1, "T") + "Z").c_str());
+            js += f;
+            first = false;
+          }
+          js += "]}";
+        }
+        js += "]";
+        CHECK(gp->hasData(js) && !gp->recognises(js) && !gp->hasData("[]"));
+        const std::string sto = gp->store(js);
+        CHECK(gp->recognises(sto) && gp->store(sto) == sto && gp->hasData(sto));
+        std::ofstream o(root + "/GeoNet/AUCT_Auckland/" + ch.file, std::ios::binary);
+        o << sto;
+      }
+      const auto gc = gp->chunks("AUCT", s0, s0 + 86400, 1);
+      CHECK(gc.size() >= 3 && gc.front().optional && gc.front().t0 <= s0 - 7 * 86400 && gc.back().t1 >= s0 + 8 * 86400);
+      CHECK(gc[0].t1 == gc[1].t0 && gc[0].url.find("/AUCT/water-height/-/15s/nil/") != std::string::npos);
+      const long long today = (long long)std::time(nullptr) / 86400 * 86400;  // jamais de fin dans l'avenir
+      CHECK(gp->dataUrl("AUCT", today - 86400, today + 7 * 86400).find("/" + FormatTime(today).substr(0, 10) + "?") != std::string::npos);
+      GaugeSeries gs;
+      CHECK(gs.load(*gp, root + "/GeoNet/AUCT_Auckland", s0, s0 + 86400));
+      double worst = 0;
+      size_t hidden = 0;
+      for (size_t i = 0; i < gs.size(); ++i) {
+        worst = std::max(worst, std::fabs(gs.heights()[i] - truth(gs.times()[i])));
+        hidden += gs.times()[i] >= s0 + 6 * 3600 && gs.times()[i] < s0 + 8 * 3600;
+      }
+      std::printf("GeoNet simulé : %zu mesures, écart max %.3f m\n", gs.size(), worst);
+      CHECK(gs.size() == 144 - 12 && hidden == 0 && worst < 0.05);
+      // même dossier par l'import des sondes ; sans prédictions : refus expliqué, jamais une hauteur au zéro du capteur
+      WaterLevelSeries ws;
+      TextFormat tf;
+      float hh = 0;
+      CHECK(ws.load(root + "/GeoNet/AUCT_Auckland", tf, 1.0, err) && ws.at(s0 + 3 * 3600 + 300, hh) &&
+            std::fabs(hh - truth(s0 + 3 * 3600 + 300)) < 0.05);
+      CHECK(ws.load(root + "/LINZ/070_Auckland", tf, 1.0, err) && ws.at((tide[3].t + tide[4].t) / 2, hh) && std::fabs(hh - 1.9f) < 0.01f);
+      std::filesystem::remove_all(root + "/LINZ");
+      CHECK(!ws.load(root + "/GeoNet/AUCT_Auckland", tf, 1.0, err) && !err.empty());
+      CHECK(!gs.load(*gp, root + "/GeoNet/AUCT_Auckland", s0, s0 + 86400));
+      std::filesystem::remove_all(root);
+      // grille à cheval sur 180° (NZGeoid2016 : 160 à 190°) : les îles Chatham (-176,5°) sont dedans
+      Grid2D g;
+      g.nx = 31; g.ny = 2; g.lonW = 160; g.latN = -40; g.dlon = 1; g.dlat = 10;
+      for (int k = 0; k < 62; ++k) g.v.push_back((float)(k % 31));
+      CHECK(std::fabs(g.sample(-176.5, -44) - 23.5) < 1e-6 && std::fabs(g.sample(175, -44) - 15) < 1e-6);
+      CHECK(std::isnan(g.sample(-160, -44)) && std::isnan(g.sample(10, -44)));
+      Catalog cat;
+      CHECK(catalog::Parse(catalog::BuiltinJson(), cat, err) && cat.find("nzgeoid2016") && cat.find("nzgeoid2016")->downloadable());
     }
     {  // catalogue : empreintes des fichiers installés
       Catalog c;

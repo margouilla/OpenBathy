@@ -72,7 +72,7 @@ GaugeDialog::GaugeDialog(wxWindow* parent, BathyView_pi* pi, Mode mode, const st
                "proche de la zone affichée."));
   intro->Wrap(FromDIP(560));
   v->Add(intro, 0, wxALL, 8);
-  // réseau (un seul pour l'instant : REFMAR, France)
+  // réseau
   auto* pr = new wxBoxSizer(wxHORIZONTAL);
   pr->Add(new wxStaticText(this, wxID_ANY, U8("Réseau")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
   m_provChoice = new wxChoice(this, wxID_ANY);
@@ -121,10 +121,16 @@ GaugeDialog::GaugeDialog(wxWindow* parent, BathyView_pi* pi, Mode mode, const st
   v->Add(br, 0, wxEXPAND | wxALL, 8);
 
   auto showLicence = [this]() {
-    wxString l = wxString::Format(U8("Données %s, %s : citer « %s » si vous diffusez un résultat. Mesures brutes "
-                                     "récentes non validées."),
-                                  W8(m_prov->title().c_str()), W8(m_prov->licence().c_str()),
-                                  W8(m_prov->citation().c_str()));
+    wxString l = m_prov->predicted()
+                     ? wxString::Format(U8("Données %s, %s : citer « %s » si vous diffusez un résultat. Marée prédite, "
+                                           "sans l'effet de la météo."),
+                                        W8(m_prov->title().c_str()), W8(m_prov->licence().c_str()),
+                                        W8(m_prov->citation().c_str()))
+                     : wxString::Format(U8("Données %s, %s : citer « %s » si vous diffusez un résultat. Mesures brutes "
+                                           "récentes non validées."),
+                                        W8(m_prov->title().c_str()), W8(m_prov->licence().c_str()),
+                                        W8(m_prov->citation().c_str()));
+    if (!m_prov->note().empty()) l += "\n" + U8("Attention : ") + W8(m_prov->note().c_str()) + ".";
     m_lic->SetLabel(l);
     m_lic->Wrap(FromDIP(560));
   };
@@ -212,31 +218,45 @@ void GaugeDialog::OnOk() {
     wxMessageBox(U8("La fin de la période doit suivre son début."), "BathyView", wxOK | wxICON_WARNING, this);
     return;
   }
-  const auto chunks = m_prov->chunks(st.id, t0, t1, m_prov->maxChunkDays());
-  if (chunks.size() > 60 &&
-      wxMessageBox(wxString::Format(U8("Période longue : %d téléchargements d'un mois. Continuer ?"), (int)chunks.size()),
+  // fichiers du réseau de référence d'abord (prédictions qui calent le zéro du marégraphe), puis du marégraphe
+  struct Item { const GaugeProvider* prov; GaugeStation st; GaugeChunk c; };
+  std::vector<Item> items;
+  const long long now = (long long)std::time(nullptr);
+  auto add = [&](const GaugeProvider& p, const GaugeStation& s, long long a, long long b) {
+    for (const auto& c : p.chunks(s.id, a, b, p.maxChunkDays()))
+      if (p.predicted() || c.t0 <= now) items.push_back({&p, s, c});
+  };
+  const GaugeProvider* rp = nullptr;
+  GaugeStation rs;
+  if (m_prov->reference(st.id, rp, rs)) add(*rp, rs, t0 - m_prov->margin(), t1 + m_prov->margin());
+  add(*m_prov, st, t0, t1);
+  if (items.size() > 60 &&
+      wxMessageBox(wxString::Format(U8("Période longue : %d téléchargements. Continuer ?"), (int)items.size()),
                    "BathyView", wxYES_NO | wxICON_QUESTION, this) != wxYES)
     return;
-  const wxString folder = m_pi->Gauges().StationDir(*m_prov, st), sep = wxFileName::GetPathSeparator();
-  const long long now = (long long)std::time(nullptr);
+  const wxString sep = wxFileName::GetPathSeparator();
+  const wxString folder = m_pi->Gauges().StationDir(*m_prov, st);
   int got = 0, kept = 0;
-  for (size_t k = 0; k < chunks.size(); ++k) {
-    const auto& c = chunks[k];
-    const wxString f = folder + sep + W8(c.file.c_str());
+  for (size_t k = 0; k < items.size(); ++k) {
+    const auto& c = items[k].c;
+    const GaugeProvider& p = *items[k].prov;
+    const bool own = &p == m_prov && !c.optional;
+    const wxString f = m_pi->Gauges().StationDir(p, items[k].st) + sep + W8(c.file.c_str());
     // tranche déjà là et terminée depuis plus de 2 jours : gardée (les
-    // données récentes, brutes, sont reprises)
-    if (wxFileExists(f) && c.t1 + 2 * 86400 < now && m_prov->hasData(ReadText(f))) { ++kept; continue; }
+    // données récentes, brutes, sont reprises ; une prédiction ne change pas)
+    if (wxFileExists(f) && (p.predicted() || (c.t1 + 2 * 86400 < now && (long long)wxFileModificationTime(f) >= c.t1)) && p.hasData(ReadText(f))) { kept += own; continue; }
     wxString err;
     bool aborted = false;
-    const wxString msg = W8(st.label().c_str()) + wxString::Format(" : %d / %d", (int)k + 1, (int)chunks.size());
-    if (!m_pi->Download(W8(c.url.c_str()), f, W8(m_prov->title().c_str()), msg, this, err, &aborted)) {
+    const wxString msg = W8(items[k].st.label().c_str()) + wxString::Format(" : %d / %d", (int)k + 1, (int)items.size());
+    if (!m_pi->Download(W8(c.url.c_str()), f, W8(p.title().c_str()), msg, this, err, &aborted)) {
+      if (!aborted && c.optional) continue;  // année non publiée, bord du calage
       if (!aborted) wxMessageBox(err, "BathyView", wxOK | wxICON_WARNING, this);
       return;
     }
     const std::string text = ReadText(f);
-    if (m_prov->hasData(text)) {
-      ++got;
-      const std::string stored = m_prov->store(text);  // entête du fournisseur au besoin
+    if (p.hasData(text)) {
+      got += own;
+      const std::string stored = p.store(text);  // entête du fournisseur au besoin
       if (stored != text) WriteText(f, stored);
     } else {
       bathycore::util::RemoveFile(f.ToStdString(wxConvUTF8));  // pas de mesure sur la tranche

@@ -356,6 +356,34 @@ gauge window; in *nearest* mode, the nearest gauge of all networks is used.
 Files are saved in `NOAA\<id>_<NAME>\`. NOAA files downloaded by hand are
 not read as they are (their datum and units are not written in the file).
 
+**New Zealand — LINZ and GeoNet.** Two networks in the tide gauge window:
+- *LINZ*: **predicted** tide of 16 standard ports (official tables, CC BY 4.0),
+  above the chart datum of the port, one file per year. Times in the files
+  are New Zealand local time; the plugin converts them to UTC, daylight
+  saving included. Works for future dates. The effect of the weather is not
+  in a prediction. 273 *secondary ports* are derived from these ports with
+  the time differences and range ratios of the LINZ 2026-27 almanac (the
+  standard port is given in brackets; "approximate" is LINZ's own remark).
+  32 ports whose data LINZ gives only in part are left out. Do not rename
+  these files: the number at the start tells the port.
+- *GeoNet*: **measured** water level of the tsunami gauges in 7 of these
+  ports (Auckland, Gisborne, Napier, Port Chalmers, Port Taranaki, Tauranga,
+  Wellington), 10-minute means. These gauges have no fixed zero and drift
+  (0.5 m between summer and winter at Auckland): the plugin **estimates** the
+  zero from the LINZ predictions over ± 7 days. The result shows the weather
+  effects shorter than about two weeks, not the slower ones. A level is
+  dropped when the two sensors of the gauge disagree by more than 0.15 m.
+
+In *nearest* mode the plugin uses the gauge if there is one within 30 km,
+otherwise the nearest port. Files are saved in `LINZ\` and `GeoNet\`: keep
+both folders side by side. A LINZ file downloaded by hand is read as it is.
+
+**NZVD2016 heights** (LINZ surveys, geoid-corrected RTK): download
+*NZGeoid2016* in the *External data* window, then choose *NZVD2016* as the
+vertical reference of the import. The mean sea surface (MSS, section 4) is
+also needed. For RTK heights above the ellipsoid, choose *Ellipsoidal
+heights*: NZGeoid2016 is then not needed.
+
 Files downloaded by hand from [data.shom.fr](https://data.shom.fr) (text
 format `DD/MM/YYYY hh:mm:ss;value;source`) are also recognised as they are.
 Cite "REFMAR" (DOI 10.17183/REFMAR) if you share a result.
@@ -647,6 +675,38 @@ le réseau *NOAA CO-OPS* dans la fenêtre des marégraphes ; en mode *le plus
 proche*, c'est le marégraphe le plus proche, tous réseaux confondus. Fichiers
 rangés dans `NOAA\<id>_<NOM>\`. Les fichiers NOAA téléchargés à la main ne
 sont pas lus tels quels (ni leur référence ni leur unité n'y sont écrites).
+
+**Nouvelle-Zélande — LINZ et GeoNet.** Deux réseaux dans la fenêtre des
+marégraphes :
+- *LINZ* : marée **prédite** de 16 ports principaux (tables officielles,
+  CC BY 4.0), au zéro des cartes du port, un fichier par année. Les heures
+  des fichiers sont en heure légale ; le plugin les ramène en UTC, heure
+  d'été comprise. Les dates à venir sont possibles. L'effet de la météo
+  n'est pas dans une prédiction. 273 *ports secondaires* sont déduits de ces
+  ports avec les différences d'heure et les rapports de marnage de
+  l'almanach 2026-27 de LINZ (port principal entre parenthèses ;
+  « approximatif » est une remarque de LINZ). 32 ports dont LINZ ne donne
+  qu'une partie des données sont laissés de côté. Ne pas renommer ces
+  fichiers : le numéro au début dit de quel port il s'agit.
+- *GeoNet* : hauteur d'eau **mesurée** par les marégraphes d'alerte aux
+  tsunamis dans 7 de ces ports (Auckland, Gisborne, Napier, Port Chalmers,
+  Port Taranaki, Tauranga, Wellington), en moyennes de 10 minutes. Leur zéro
+  n'est pas fixe et dérive (0,5 m entre l'été et l'hiver à Auckland) : le
+  plugin l'**estime** d'après les prédictions LINZ sur ± 7 jours. Le résultat
+  montre les effets de la météo de moins de deux semaines environ, pas les
+  plus lents. Une hauteur est écartée si les deux capteurs du marégraphe
+  diffèrent de plus de 0,15 m.
+
+En mode *le plus proche*, le plugin prend le marégraphe s'il y en a un à moins
+de 30 km, sinon le port le plus proche. Fichiers rangés dans `LINZ\` et
+`GeoNet\` : garder ces deux dossiers côte à côte. Un fichier LINZ téléchargé à
+la main est lu tel quel.
+
+**Altitudes NZVD2016** (levés de LINZ, RTK corrigé du géoïde) : télécharger
+*NZGeoid2016* dans la fenêtre *Données externes*, puis choisir *NZVD2016*
+comme référence verticale de l'import. La surface moyenne océanique (MSS,
+section 4) est aussi nécessaire. Pour des hauteurs RTK au-dessus de
+l'ellipsoïde, choisir *Hauteurs ellipsoïdales* : NZGeoid2016 ne sert alors pas.
 
 Les fichiers téléchargés à la main sur [data.shom.fr](https://data.shom.fr)
 (format texte `JJ/MM/AAAA hh:mm:ss;valeur;source`) sont aussi reconnus tels

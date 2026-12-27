@@ -35,6 +35,7 @@ struct GaugeChunk {
   long long t0 = 0, t1 = 0;  // [t0, t1) secondes UTC, minuit
   std::string url;
   std::string file;  // <id>_<AAAA-MM-JJ>_<N>d.txt
+  bool optional = false;  // hors de la période demandée (calage, bord d'année) : son absence n'est pas une erreur
 };
 
 class GaugeProvider {
@@ -65,7 +66,21 @@ class GaugeProvider {
 
   // Tranches de maxDays jours au plus (au plus maxChunkDays()) couvrant
   // [t0, t1), alignées sur minuit UTC
-  std::vector<GaugeChunk> chunks(const std::string& stationId, long long t0, long long t1, int maxDays) const;
+  virtual std::vector<GaugeChunk> chunks(const std::string& stationId, long long t0, long long t1, int maxDays) const;
+
+  // Hauteurs prédites et non mesurées : l'avenir est permis, un fichier n'est jamais repris
+  virtual bool predicted() const { return false; }
+  // Liste des stations connue du plugin (stationsUrl() vide) : rien à télécharger
+  virtual bool builtinStations(std::vector<GaugeStation>&) const { return false; }
+  // Station d'un autre réseau dont les fichiers servent à lire celle-ci (zéro du marégraphe)
+  virtual bool reference(const std::string&, const GaugeProvider*&, GaugeStation&) const { return false; }
+  // Précision affichée avec la hauteur (traduite) ; vide : aucune
+  virtual std::string note() const { return std::string(); }
+  // Durée (s) lue avant et après la période demandée, nécessaire à series()
+  virtual long long margin() const { return 0; }
+  // Mesures d'une station : fichiers de son dossier réunis (par défaut parse() de chacun)
+  virtual bool series(const std::vector<std::string>& files, std::vector<long long>& t, std::vector<double>& h,
+                      int& skipped, std::string& err) const;
 };
 
 const std::vector<const GaugeProvider*>& GaugeProviders();

@@ -68,6 +68,11 @@ bool GaugeManager::Fresh(const wxString& file, int maxAgeSec) const {
 const std::vector<GaugeStation>* GaugeManager::Stations(const GaugeProvider& p, bool background) {
   const wxString cache = ProviderDir(p) + wxFileName::GetPathSeparator() + "stations.json";
   auto it = m_stations.find(p.id());
+  if (it == m_stations.end()) {  // liste connue du plugin
+    std::vector<GaugeStation> v;
+    if (p.builtinStations(v)) it = m_stations.emplace(p.id(), std::move(v)).first;
+  }
+  if (p.stationsUrl().empty()) return it == m_stations.end() ? nullptr : &it->second;
   if (it == m_stations.end() && wxFileExists(cache)) {
     std::vector<GaugeStation> v;
     std::string err;
@@ -93,6 +98,10 @@ bool GaugeManager::LoadStationsNow(const GaugeProvider& p, bool refresh, wxWindo
   const wxString cache = ProviderDir(p) + wxFileName::GetPathSeparator() + "stations.json";
   std::string e;
   std::vector<GaugeStation> v;
+  if (p.builtinStations(v)) {
+    m_stations[p.id()] = std::move(v);
+    return true;
+  }
   if (!refresh && Fresh(cache, kStationsMaxAge) && p.parseStations(ReadText(cache), v, e)) {
     m_stations[p.id()] = std::move(v);
     return true;
@@ -120,19 +129,26 @@ bool GaugeManager::LoadStationsNow(const GaugeProvider& p, bool refresh, wxWindo
 
 bool GaugeManager::Ensure(const GaugeProvider& p, const GaugeStation& s, long long t0, long long t1, int refreshSec) {
   const long long now = (long long)std::time(nullptr);
-  t1 = std::min(t1, now + 60);
+  if (!p.predicted()) t1 = std::min(t1, now + 60);
   if (t1 <= t0) return true;
+  bool refOk = true;
+  const GaugeProvider* rp = nullptr;
+  GaugeStation rs;
+  if (p.reference(s.id, rp, rs)) refOk = Ensure(*rp, rs, t0 - p.margin(), t1 + p.margin(), refreshSec);
   const wxString dir = StationDir(p, s), sep = wxFileName::GetPathSeparator();
-  bool complete = true;
+  bool complete = refOk;
   for (const auto& c : p.chunks(s.id, t0, t1, 1)) {
+    if (!p.predicted() && c.t0 > now) continue;  // tranche à venir (calage)
     const wxString f = dir + sep + W8(c.file.c_str());
     const bool recent = c.t1 + 2 * 86400 > now;  // données brutes encore complétées par le fournisseur
     // tranche du moment : reprise après refreshSec ; jours récents : 30 min
     const int age = (c.t0 <= now && now < c.t1) ? refreshSec : std::max(refreshSec, 1800);
-    if (wxFileExists(f) && (!recent || Fresh(f, age))) continue;
+    // tranche enregistrée avant sa fin : à compléter, même longtemps après
+    const bool cut = wxFileExists(f) && (long long)wxFileModificationTime(f) < c.t1;
+    if (wxFileExists(f) && ((!recent && !cut) || p.predicted() || Fresh(f, age))) continue;
     auto e = m_emptyUntil.find(c.url);
     if (e != m_emptyUntil.end() && e->second > now) continue;  // vide au dernier essai
-    if (!wxFileExists(f)) complete = false;
+    if (!wxFileExists(f) && !c.optional) complete = false;
     Job j;
     j.url = W8(c.url.c_str());
     j.dest = f;

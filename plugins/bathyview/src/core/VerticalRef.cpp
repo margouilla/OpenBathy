@@ -44,6 +44,7 @@ bool isGridExt(const std::string& e) {
 
 double Grid2D::sample(double lon, double lat) const {
   if (v.empty()) return NAN;
+  if (lon < lonW - 1e-9 && lon + 360 <= lonW + (nx - 1) * dlon + 1e-9) lon += 360;  // grille à cheval sur 180°
   const double fx = (lon - lonW) / dlon, fy = (latN - lat) / dlat;
   if (fx < -1e-9 || fy < -1e-9 || fx > nx - 1 + 1e-9 || fy > ny - 1 + 1e-9) return NAN;
   int i = std::min((int)std::floor(fx), nx - 2), j = std::min((int)std::floor(fy), ny - 2);

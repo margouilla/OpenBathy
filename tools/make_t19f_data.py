@@ -80,7 +80,10 @@ def gen_meta(k: int) -> dict:
 def write_gen(hydrosim: str, out_dir: str) -> list:
     """Petits journaux de contrôle (pings synthétiques) ; rend les chemins écrits (.DAT, .RSD)."""
     sys.path.insert(0, hydrosim)
-    from hydrosim.encoders.sl2 import SonarSynth, auto_range_m, side_bytes, sidescan_bytes  # noqa: PLC0415
+    try:
+        from hydrosim.acoustics import SonarSynth, auto_range_m, side_bytes, sidescan_bytes  # noqa: PLC0415
+    except ImportError:  # HydroSim antérieur
+        from hydrosim.encoders.sl2 import SonarSynth, auto_range_m, side_bytes, sidescan_bytes  # noqa: PLC0415
     from hydrosim.encoders.sonarlogs import HumminbirdLog, RsdLog  # noqa: PLC0415
     paths = []
 

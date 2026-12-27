@@ -714,6 +714,9 @@ CO-OPS) — la hauteur d'eau
 - les mesures récentes sont brutes, pas encore validées par le Shom ; une
   connexion Internet est nécessaire, les mesures téléchargées restent dans le
   dossier des références (`REFMAR`) et servent aussi à l'import.
+- Nouvelle-Zélande : réseau *GeoNet* (mesures, zéro du marégraphe estimé) et
+  réseau *LINZ* (marée prédite des ports principaux, dates à venir
+  possibles) ; voir [external-data.md](external-data.md).
 
 ![Choix d'un marégraphe en ligne](images/fr/18-tide-gauge-choice.png)
 

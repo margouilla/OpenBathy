@@ -94,7 +94,7 @@ add_library(pd_core STATIC
   src/core/TileCodec.cpp src/core/BathyDb.cpp src/core/Lang.cpp
   src/core/WaterLevel.cpp src/core/SurveyShape.cpp src/core/Tracks.cpp src/core/Shoreline.cpp
   src/core/GeoTiff.cpp src/core/Imagery.cpp src/core/SideScan.cpp
-  src/core/Refmar.cpp src/core/TideGauge.cpp src/core/NoaaCoops.cpp src/core/Catalog.cpp
+  src/core/Refmar.cpp src/core/TideGauge.cpp src/core/NoaaCoops.cpp src/core/NewZealand.cpp src/core/Catalog.cpp
   src/core/NetCdf.cpp src/core/NcConvert.cpp src/core/TideUnits.cpp src/core/LiveGrid.cpp
   src/core/HbjCloud.cpp src/core/BottomLayers.cpp src/core/LiveCursor.cpp src/core/FileImport.cpp
   src/core/SpikeFilter.cpp src/core/SoundingEdits.cpp src/core/Contacts.cpp

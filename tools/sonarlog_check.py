@@ -571,7 +571,10 @@ def write_xtf_jsf(hydrosim: str, out_dir: str) -> list:
 def generate(hydrosim: str, out_dir: str):
     """Journaux SIMULÉS écrits par les encodeurs de HydroSim (pings synthétiques), et leurs copies tronquées."""
     sys.path.insert(0, hydrosim)
-    from hydrosim.encoders.sl2 import SonarSynth, auto_range_m, sidescan_bytes  # noqa: PLC0415
+    try:
+        from hydrosim.acoustics import SonarSynth, auto_range_m, sidescan_bytes  # noqa: PLC0415
+    except ImportError:  # HydroSim antérieur : dans l'encodeur .sl2
+        from hydrosim.encoders.sl2 import SonarSynth, auto_range_m, sidescan_bytes  # noqa: PLC0415
     from hydrosim.encoders.sonarlogs import Sl2Log, Sl3Log  # noqa: PLC0415
     rng = random.Random(2026)
     synth = SonarSynth(rng)
