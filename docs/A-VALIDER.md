@@ -4049,6 +4049,17 @@ reproduite et que ce paquet ne prétend pas la corriger).
 
 - **Recommandation d'ensemble** : a 1, b 1, c 1, d ainsi, e 1, f 1.
 
+**Mise à jour (2026-12-27)** : `dev.201` remplace `dev.200` (ajouts pour la Nouvelle-Zélande, Q78). Source : commit `920494b`,
+CI verte (run 52113009989, n° 201). Fichiers dans `dist/dev.201/`, mêmes origines que ci-dessus (HydroBridge Windows et Linux
+compilés ici, 87 essais réussis sur chacun). Pas de release GitHub (décision de l'auteur). Les points a à f valent pour `dev.201` ;
+le message pour Mike a en plus une partie sur les marées et trois questions (port le plus proche, GPS RTK, marée du fichier
+« WCoast »).
+
+**g) Libellé de la source de marée** (interface) : il dit encore « Marégraphe en ligne : hauteur observée (France, États-Unis) ».
+  1. **« Marégraphe ou port en ligne (France, États-Unis, Nouvelle-Zélande) »**, dans le prochain paquet.
+  2. Le laisser.
+  Recommandation : 1. En attendant, le message pour Mike le signale.
+
 **En attente de votre réponse.**
 
 ## Q78 — 2026-12-27 — T18 : Nouvelle-Zélande (LINZ, GeoNet, NZGeoid2016), avant l'envoi à Mike (§ 6.2, points 1 et 4)
