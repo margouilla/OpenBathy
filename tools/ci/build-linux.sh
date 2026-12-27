@@ -1,7 +1,7 @@
 #!/bin/bash
 # OpenBathy - compilation et essais Linux dans un conteneur Debian (GitHub Actions)
 # Usage : tools/ci/build-linux.sh <hydrobridge 0/1> <bathyview 0/1> <essais 1/light> <gros 0/1> \
-#                                 [cible tversion tarch pré-version]   (paquet BathyView)
+#                                 [cible tversion tarch pré-version]   (paquets)
 #   essais light : essais allégés (émulation qemu, armhf)
 #   gros = 1     : essais « fichier > 4 Gio » en plus (plateformes 32 bits)
 set -euo pipefail
@@ -20,6 +20,7 @@ if [ "$bv" = 1 ]; then
   opts+=(-DPD_WITH_GDAL=OFF -DPD_TARGET="$target" -DPD_TARGET_VERSION="$tversion" -DPD_TARGET_ARCH="$tarch"
          -DPD_PRE="$pre")
 fi
+if [ "$hb" = 1 ]; then opts+=(-DHB_PRE="$pre"); fi
 cmake -S . -B build-ci "${opts[@]}"
 cmake --build build-ci -j"$(nproc)" 2>&1 | tee build-ci.log
 # 0 avertissement dans notre code (architecture § 4), BathyView compris ; le code tiers (deps/) est compilé
@@ -38,4 +39,10 @@ fi
 if [ "$bv" = 1 ]; then
   cmake --build build-ci --target pd-package
   ls -l dist
+fi
+if [ "$hb" = 1 ]; then
+  # dépôt monté dans le conteneur, d'un autre propriétaire : sans cela, git refuse de donner le commit de SOURCE.txt
+  if command -v git > /dev/null; then git config --global --add safe.directory "$PWD"; fi
+  cmake --build build-ci --target hb-package
+  tar xzOf dist/HydroBridge-*.tar.gz --wildcards '*/SOURCE.txt' | grep -E 'commit [0-9a-f]{40}'
 fi

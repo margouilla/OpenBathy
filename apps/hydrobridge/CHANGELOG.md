@@ -2,6 +2,11 @@
 
 ## Non publié
 
+### 2026-12-27 — paquets d'essai (A-VALIDER Q77 b)
+
+- Archives pour Windows x64, Linux x86_64 et Raspberry Pi 64 bits (Debian 12 ou plus récent) gardées par la CI, en plus de
+  macOS. Pas de release.
+
 ### 2026-12-25 — texture dans les classes de fond (A-VALIDER Q75)
 
 - Sonar latéral : les fonds sont classés d'après la force de l'écho **et la texture** (rides, blocs). Deux classes peuvent

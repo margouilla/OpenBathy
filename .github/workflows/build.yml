@@ -7,8 +7,8 @@
 #   plateformes 32 bits ;
 # - BathyView (plateformes d'OpenCPN) : Windows x86 avec la msvcp140.dll d'OpenCPN 5.14, Debian 12 / 13
 #   x86_64 et arm64, armhf, macOS universel ; paquets téléchargeables dans « Artifacts » ;
-# - HydroBridge (64 bits) : Windows x64, Debian 12 x86_64 et arm64, macOS universel ; brut MCAP contrôlé par
-#   l'outil `mcap` officiel (doctor, info ; tools/ci/get-mcap.sh, version et empreintes figées).
+# - HydroBridge (64 bits) : Windows x64, Debian 12 x86_64 et arm64, macOS universel ; paquets dans « Artifacts » ; brut
+#   MCAP contrôlé par l'outil `mcap` officiel (doctor, info ; tools/ci/get-mcap.sh, version et empreintes figées).
 # Aucune publication : pas de release ni de paquet publié (§ 6.2, point 3).
 name: build
 
@@ -137,7 +137,14 @@ jobs:
         if: matrix.bv == 1
         with:
           name: bathyview-${{ matrix.target }}-${{ strategy.job-index }}
-          path: dist/*.tar.gz
+          path: dist/BathyView-*.tar.gz
+          if-no-files-found: error
+      # HydroBridge pour les testeurs (A-VALIDER Q77 b) : pas de publication
+      - uses: actions/upload-artifact@v6
+        if: matrix.hb == 1
+        with:
+          name: hydrobridge-linux-${{ matrix.arch }}
+          path: dist/HydroBridge-*.tar.gz
           if-no-files-found: error
 
   macos:
@@ -302,7 +309,8 @@ jobs:
         shell: pwsh
         run: |
           cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -Wno-dev -DOPENBATHY_REQUIRE_PYTHON=ON `
-            -DOPENBATHY_HYDROBRIDGE=ON -DOPENBATHY_BATHYVIEW=OFF
+            -DOPENBATHY_HYDROBRIDGE=ON -DOPENBATHY_BATHYVIEW=OFF `
+            "-DHB_PRE=dev.${{ github.run_number }}"
           if ($LASTEXITCODE) { exit 1 }
           cmake --build build --config Release *> build.log
           $code = $LASTEXITCODE
@@ -311,3 +319,11 @@ jobs:
           if (Select-String -Path build.log -Pattern ": warning [A-Z]+\d+" -Quiet) { Write-Error "avertissements de compilation"; exit 1 }
           ctest --test-dir build -C Release --output-on-failure
           if ($LASTEXITCODE) { exit 1 }
+          cmake --build build --config Release --target hb-package
+          if ($LASTEXITCODE) { exit 1 }
+          Get-ChildItem dist
+      - uses: actions/upload-artifact@v6
+        with:
+          name: hydrobridge-windows-x64
+          path: dist/HydroBridge-*.zip
+          if-no-files-found: error

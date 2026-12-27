@@ -345,7 +345,7 @@ levels*, **Tide gauge…**:
    already downloaded are kept; the last days are downloaded again (recent
    raw data are completed and validated later by the Shom).
 
-*Tide* tab, source **Online tide gauge: observed height**: the measured
+*Tide* tab, source **Online tide gauge or port**: the measured
 water height of the nearest gauge (or a chosen one) is added to the depths,
 now (fetched every 5 minutes) or at a chosen past date.
 
@@ -663,7 +663,7 @@ la hauteur d'eau réelle (marée et surcote), mieux qu'une prédiction.
    repris (les données brutes récentes sont complétées et validées plus tard
    par le Shom).
 
-Onglet *Marée*, source **Marégraphe en ligne : hauteur observée** : la
+Onglet *Marée*, source **Marégraphe ou port en ligne** : la
 hauteur d'eau mesurée au marégraphe le plus proche (ou à celui choisi)
 s'ajoute aux profondeurs, maintenant (reprise toutes les 5 minutes) ou à une
 date passée choisie.

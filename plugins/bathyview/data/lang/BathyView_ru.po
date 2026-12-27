@@ -4866,9 +4866,9 @@ msgstr "файлы приливов"
 msgid "TICON, TICON LAT datum"
 msgstr "TICON, нуль LAT TICON"
 
-#. fr: Marégraphe en ligne : hauteur observée (France, États-Unis)
-msgid "Online tide gauge: observed height (France, United States)"
-msgstr "Мареограф онлайн: измеренный уровень (Франция, США)"
+#. fr: Marégraphe ou port en ligne
+msgid "Online tide gauge or port"
+msgstr "Мареограф или порт онлайн"
 
 #. fr: Vérifier les fichiers
 msgid "Check the files"

@@ -662,8 +662,8 @@ moment above chart datum, pixel by pixel:
 - **Source**: *OpenCPN tide stations* (single height from the nearest
   station; OpenCPN tide data must be enabled) or *Gridded FES2022* (height
   varies over the area; needs the converted atlas, see **External data…**
-  and [external-data.md](external-data.md)), or *Online tide gauge: observed
-  height* (see below).
+  and [external-data.md](external-data.md)), or *Online tide gauge or
+  port* (see below).
 - **Moment**: *None — depths at chart datum*, *Current water height
   (computer clock)*, or *Chosen date and time* with the ±12 h slider in
   15-minute steps.

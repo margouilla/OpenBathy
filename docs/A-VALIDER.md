@@ -4060,7 +4060,10 @@ le message pour Mike a en plus une partie sur les marées et trois questions (po
   2. Le laisser.
   Recommandation : 1. En attendant, le message pour Mike le signale.
 
-**En attente de votre réponse.**
+**Réponses de l'auteur (2026-12-27) à Q77** : messages envoyés à Mike (avec `dev.201`) et à Baikal (sans fichier : on lui
+demande d'abord son système et ses instruments ; les fichiers et une notice suivront) ; b : oui, la CI garde les paquets
+HydroBridge Windows x64, Linux x86_64 et arm64 ; g : « Marégraphe ou port en ligne », sans pays (d'autres seront ajoutés).
+Reste : les autres testeurs (c).
 
 ## Q78 — 2026-12-27 — T18 : Nouvelle-Zélande (LINZ, GeoNet, NZGeoid2016), avant l'envoi à Mike (§ 6.2, points 1 et 4)
 

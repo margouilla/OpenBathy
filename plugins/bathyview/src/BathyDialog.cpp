@@ -142,7 +142,7 @@ wxSizer* BathyDialog::BuildTideBox(wxWindow* p) {
   wxWindow* sb = box->GetStaticBox();
   wxString srcs[] = {U8("Stations de marée OpenCPN (hauteur unique)"),
                      U8("FES2022 maillé (hauteur variable sur la zone)"),
-                     U8("Marégraphe en ligne : hauteur observée (France, États-Unis)")};
+                     U8("Marégraphe ou port en ligne")};
   m_tideSrc = new wxChoice(sb, wxID_ANY, wxDefaultPosition, wxDefaultSize, 3, srcs);
   m_tideSrc->SetToolTip(U8("FES2022 : hauteur calculée en chaque nœud de l'atlas (1/30°), "
                            "ajoutée cellule par cellule ; nécessite le fichier .pdtide."));

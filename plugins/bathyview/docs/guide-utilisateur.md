@@ -690,7 +690,7 @@ hauteur d'eau d'un moment donné au zéro des cartes, pixel par pixel :
   plus proche ; les données de marée d'OpenCPN doivent être activées) ou
   *FES2022 maillé* (hauteur variable sur la zone ; nécessite l'atlas converti,
   voir **Données externes…** et [external-data.md](external-data.md#français)), ou
-  *Marégraphe en ligne : hauteur observée* (voir plus bas).
+  *Marégraphe ou port en ligne* (voir plus bas).
 - **Moment** : *Aucune — profondeurs au zéro hydrographique*, *Hauteur d'eau
   actuelle (heure du PC)*, ou *Date et heure choisies* avec le curseur ±12 h
   par pas de 15 min.

@@ -1217,7 +1217,7 @@
 {"Prédiction OpenCPN (%s) : %s", "OpenCPN prediction (%s): %s"},
 {"fichiers de marée", "tide files"},
 {"TICON, zéro LAT de TICON", "TICON, TICON LAT datum"},
-{"Marégraphe en ligne : hauteur observée (France, États-Unis)", "Online tide gauge: observed height (France, United States)"},
+{"Marégraphe ou port en ligne", "Online tide gauge or port"},
 {"Vérifier les fichiers", "Check the files"},
 {"Recontrôle les empreintes SHA-256 des fichiers installés : un fichier abîmé ou remplacé par une autre version est signalé.", "Checks again the SHA-256 fingerprints of the installed files: a damaged file or one replaced by another version is reported."},
 {"fichier converti, pas d'empreinte de référence", "converted file, no reference fingerprint"},

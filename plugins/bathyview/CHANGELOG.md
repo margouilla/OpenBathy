@@ -12,6 +12,7 @@
   secondary ports, derived from their standard port (2026-27 almanac table).
 - *Tide* tab without any sounding loaded: the tide of the map centre is now shown (OpenCPN stations, tide gauges and
   ports) instead of "Waiting for displayed data".
+- *Tide* tab: the source is now called "Online tide gauge or port", without a list of countries.
 - Online tide gauges: a file downloaded before the end of its period is now completed later instead of being kept
   with a gap.
 - Started from PersonalDepth_pi 0.1.0-beta.16 (unreleased) inside OpenBathy, with its history. Behaviour
@@ -760,6 +761,7 @@ crash of OpenCPN when opening the plugin panel.
   externes*). 273 ports secondaires de LINZ, déduits de leur port principal (table de l'almanach 2026-27).
 - Onglet *Marée* sans aucune sonde chargée : la marée du centre de la carte est affichée (stations d'OpenCPN,
   marégraphes et ports) au lieu de « En attente de données affichées ».
+- Onglet *Marée* : la source s'appelle maintenant « Marégraphe ou port en ligne », sans liste de pays.
 - Marégraphes en ligne : un fichier téléchargé avant la fin de sa période est complété plus tard, au lieu d'être gardé
   avec un trou.
 - Parti de PersonalDepth_pi 0.1.0-beta.16 (non publié) dans OpenBathy, avec son historique. Comportement
