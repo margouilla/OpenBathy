@@ -4095,3 +4095,38 @@ prédictions LINZ (1), les marégraphes GeoNet (2), NZGeoid2016 (3) et les ports
 NZGeoid2016 téléchargé ; LINZ sans marée, « En attente de données affichées » (base vide) : la marée du centre de la carte
 est maintenant calculée sans données. Second essai à l'œil réussi (2026-12-27). Contrôle à Leigh contre 6 marées publiées par
 LINZ (1er et 2 janvier 2026) : 0 à 5 min, 6 à 12 cm trop bas.
+
+## Q79 — 2026-12-27 — Notice d'essai pour Baikal, et marée du direct sur un lac (§ 6.2, points 1, 3, 4 et 5)
+
+Brouillon : `dist/notice-baikal/HydroBridge-BathyView-test-guide_dev.202_DRAFT.pdf` (hors dépôt, anglais, 4 pages ; source dans
+`source/`). Rien n'est envoyé. Étapes suivies dans HydroBridge `dev.201` (même code que le commit `2f99b88`), BathyView
+compilé ici avec le nouveau libellé de marée, et OpenCPN 5.14.2 en anglais ; données de HydroSim, position inventée. Non
+essayé : port série, passerelle réelle, macOS, Linux, installation des paquets.
+
+**a) Version envoyée.** `dev.201` affiche encore l'ancien libellé de la marée ; « Online tide gauge or port » vient après.
+  1. **Envoyer `dev.202`** (commit `2f99b88`, CI n° 202 verte, HydroBridge pour Raspberry Pi compris) : la notice est écrite pour lui.
+  2. Envoyer `dev.201` et remettre l'ancien libellé dans la notice.
+  Recommandation : 1.
+
+**b) Marée du direct sur un lac** (défaut trouvé en préparant la notice). Avec « Stations de marée OpenCPN », choix de départ,
+le direct prend la station la plus proche **sans limite de distance** : la session simulée en plein Atlantique a été corrigée
+avec la marée de Flores (Açores). Sur un lac, les profondeurs rangées seraient fausses ; le brut reste juste. La notice donne un
+contournement vérifié : source « FES2022 maillé » sans atlas, d'où « sans marée ».
+  1. **Corriger avant l'envoi** : choix « Sans marée (lac, rivière) » dans l'onglet Marée, et pas de station à plus de 30 km en
+     direct (seuil de l'avertissement actuel) ; la notice est alors simplifiée.
+  2. Envoyer avec le contournement, corriger ensuite.
+  3. Laisser ainsi.
+  Recommandation : 1, Baikal ayant déjà fourni un levé de lac.
+
+**c) Parties à compléter** (cadres orange en tirets) : système et installation en tête, instruments à la fin.
+  1. **Ainsi.** 2. Tout regrouper en tête. 3. Tout regrouper à la fin.
+  Recommandation : 1 (l'installation se fait en premier).
+
+**d) Captures de la page de HydroBridge** : fond sombre, comme à l'écran.
+  1. **Telles quelles.** 2. Plus petites, pour économiser l'encre si la notice est imprimée.
+  Recommandation : 1.
+
+**e) Présentation** : pas de nom d'auteur, de contact ni de logo ; les noms des programmes ne sont pas dits provisoires (le
+premier message le dit déjà).
+  1. **Ainsi.** 2. Ajouter votre nom ou un contact (à me donner).
+  Recommandation : 1.
