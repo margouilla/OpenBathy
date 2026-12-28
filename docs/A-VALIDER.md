@@ -4136,3 +4136,5 @@ d 1, e 1. b codé : « Sans marée (lac, rivière) » dans l'onglet *Marée* ; e
 OpenCPN à plus de 30 km jamais utilisée, distance donnée dans la ligne *Source*. Essai à l'œil de l'auteur attendu.
 Premier essai à l'œil (2026-12-27) : « Sans marée » et les autres sources réussis ; FES2022 restait sur « En attente de données
 affichées » avec une base vide (exclu depuis Q78) : calculé maintenant autour du centre de la carte. Second essai réussi (2026-12-27).
+Paquet d'essai `dev.203` (commit `d6d260d`, CI n° 203 verte) rangé dans `dist/dev.203/`, notice et brouillon du deuxième message
+à jour. Rien n'est envoyé ; restent les deux cadres de la notice, à remplir avec les réponses du testeur.
