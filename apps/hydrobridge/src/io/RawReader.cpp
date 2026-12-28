@@ -238,8 +238,11 @@ bool RawReader::forEach(const std::function<bool(const RawMessage&)>& f, RawOrde
   std::map<uint16_t, const RawChannelInfo*> byId;
   for (const auto& c : channels_) byId[c.id] = &c;
   mcap::ReadMessageOptions opt;
-  opt.readOrder = order == RawOrder::LogTime ? mcap::ReadMessageOptions::ReadOrder::LogTimeOrder
-                                             : mcap::ReadMessageOptions::ReadOrder::FileOrder;
+  // Fichier sans résumé (arrêt brutal) : la bibliothèque refuse l'ordre du temps, car son balayage ne retrouve pas les
+  // index de messages. Lu dans l'ordre du fichier, qui est le même : l'enregistreur date et écrit sous un seul verrou,
+  // avec une horloge monotone.
+  opt.readOrder = order == RawOrder::LogTime && complete_ ? mcap::ReadMessageOptions::ReadOrder::LogTimeOrder
+                                                          : mcap::ReadMessageOptions::ReadOrder::FileOrder;
   if (!topic.empty()) opt.topicFilter = [topic](std::string_view t) { return t == topic; };
   uint64_t found = 0;
   std::string first;

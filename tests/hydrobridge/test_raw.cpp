@@ -416,6 +416,18 @@ int TestCrash(const fs::path& base) {
     std::printf("arrêt brutal%s : %u messages écrits, %zu relus, %u perdus\n", pass ? " + 37 octets" : "", written,
                 v.size(), lost);
     CHECK(v.size() > 0 && lost <= (pass ? 260u : 130u));
+    // ordre par défaut (heure), celui d'info, du rejeu et des exports : mêmes messages, dans l'ordre du temps
+    uint32_t n = 0, udp = 0;
+    uint64_t last = 0;
+    bool sorted = true;
+    CHECK(s.forEach([&](const RawMessage& m) {
+      ++n;
+      if (m.channel->topic == "/raw/udp10110") ++udp;
+      sorted = sorted && m.logTime >= last;
+      last = m.logTime;
+      return true;
+    }));
+    CHECK(n == rb.count && udp == v.size() && sorted);
   }
   return 0;
 }

@@ -2,6 +2,13 @@
 
 ## Non publié
 
+### 2026-12-28 — session coupée par un arrêt brutal
+
+- **Correction** : après un arrêt brutal (coupure de courant, programme tué), `info`, `rejeu` et les exports
+  lisaient 0 message dans le brut, sans erreur. Les données étaient bien enregistrées : les anciennes sessions coupées se
+  relisent maintenant, sauf la dernière seconde environ.
+- Outil d'essai `tools/nmea-replay/` : rejoue un journal NMEA 0183 en UDP vers HydroBridge (Windows, rien à installer).
+
 ### 2026-12-27 — paquets d'essai (A-VALIDER Q77 b)
 
 - Archives pour Windows x64, Linux x86_64 et Raspberry Pi 64 bits (Debian 12 ou plus récent) gardées par la CI, en plus de

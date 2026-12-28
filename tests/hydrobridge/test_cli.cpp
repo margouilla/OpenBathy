@@ -515,6 +515,10 @@ int TestSession(const fs::path& base, const std::vector<Line>& capture, const fs
     CHECK(bathycore::util::WriteFileReplace((bad / fs::path(raws[0]).filename()).u8string(), flipped, e2));
   }
   CHECK(c.run({"info", cut.u8string()}) == 0 && c.said("coupé (arrêt brutal)"));
+  // les messages d'avant la coupure sont lus (ils étaient tous perdus à la lecture), et se rejouent
+  CHECK(c.run({"info", (cut / fs::path(raws[0]).filename()).u8string(), "--json"}) == 0);
+  CHECK(Json::Parse(c.out[0], j, e) && j[size_t(0)]["connections"][size_t(0)]["messages"].integer() > 50);
+  CHECK(c.run({"rejeu", cut.u8string()}) == 0);
   CHECK(c.run({"info", bad.u8string()}) == 1 && c.complained("brut illisible"));
   CHECK(c.run({"rejeu", bad.u8string()}) == 1);
   std::printf("info (brut complet, coupé, abîmé ; journaux) : OK\n");
