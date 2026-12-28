@@ -388,18 +388,61 @@ static void ApplyAntennaOffset(const std::string& path, std::vector<TrackSample>
   }
 }
 
+// Sondes 3D du journal (T21) : décalage sonde / antenne estimé sur le sonar latéral (les profondeurs d'une fauchée ne
+// suivent pas la route), sinon valeurs saisies
+static bool ReadSwath(const std::string& path, const LoadOptions& opt, std::vector<TrackSample>& s, TrackInfo& info,
+                      std::string& desc, AntennaEstimate& est, std::string& err, const ProgressFn& progress,
+                      const std::atomic<bool>* cancel) {
+  bathycore::sonar::Swath3DOptions o;
+  o.maxAngleDeg = opt.swathAngle;
+  o.mountDeg = opt.swathMount;
+  o.swapSides = opt.swathSwap;
+  o.offsetFwd = opt.antFwd;
+  o.offsetStbd = opt.antStbd;
+  double f = 0, st = 0, q = 0;
+  if (opt.antAuto && EstimateSideScanOffset(path, f, st, q, cancel)) {
+    est.ok = true;
+    est.fwd = o.offsetFwd = f;
+    est.stbd = o.offsetStbd = st;
+  }
+  if (cancel && *cancel) { err = "Annulé"; return false; }
+  bathycore::sonar::Swath3DInfo i;
+  const bool ok = bathycore::sonar::ReadSwath3D(path, o, s, i, err, progress, cancel);
+  info.kind = "SL3";
+  info.records = i.frames;
+  info.channel = bathycore::sonar::kSwath3DChannel;
+  if (!ok) return false;
+  char b[300];
+  std::snprintf(b, sizeof b, pd::tr(" ; sondes 3D approchées, ± %.0f°, montage %+.1f°"), opt.swathAngle, opt.swathMount);
+  desc = b;
+  if (opt.swathSwap) desc += pd::tr(", bords inversés");
+  if (i.centred) std::snprintf(b, sizeof b, pd::tr(", calées de %+.2f m sur le sondeur"), i.centreM);
+  else std::snprintf(b, sizeof b, "%s", pd::tr(", non calées sur le sondeur"));
+  desc += b;
+  if (o.offsetFwd != 0 || o.offsetStbd != 0) {
+    std::snprintf(b, sizeof b, pd::tr(" ; sonde à %+.1f m vers l'avant, %+.1f m vers tribord de l'antenne (%s)"),
+                  o.offsetFwd, o.offsetStbd, est.ok ? pd::tr("estimé sur le sonar latéral") : pd::tr("saisi"));
+    desc += b;
+  }
+  return true;
+}
+
 bool LoadTrack(const std::string& path, const LoadOptions& opt, PointCloud& pc, std::string& err,
                const ProgressFn& progress, const std::atomic<bool>* cancel, TrackInfo* infoOut) {
   std::vector<TrackSample> s;
   TrackInfo info;
   const bool gpx = LowerExt(path) == ".gpx";
-  const bool ok = gpx ? ReadGpxSamples(path, s, info, err)
-                      : ReadSonarLogSamples(path, s, info, err, progress, cancel);
+  const bool swath = !gpx && opt.swath && HasSwath3D(path);
+  AntennaEstimate est;
+  pc.posInfo.clear();
+  const bool ok = gpx     ? ReadGpxSamples(path, s, info, err)
+                  : swath ? ReadSwath(path, opt, s, info, pc.posInfo, est, err, progress, cancel)
+                          : ReadSonarLogSamples(path, s, info, err, progress, cancel);
   if (infoOut) *infoOut = info;
   if (!ok) return false;
-  pc.posInfo.clear();
-  AntennaEstimate est;
-  if (opt.antAuto || opt.antFwd != 0 || opt.antStbd != 0) ApplyAntennaOffset(path, s, opt, pc.posInfo, est, cancel);
+  if (swath) {
+    // décalage déjà appliqué par ReadSwath
+  } else if (opt.antAuto || opt.antFwd != 0 || opt.antStbd != 0) ApplyAntennaOffset(path, s, opt, pc.posInfo, est, cancel);
   pc.antEstOk = est.ok;
   pc.antEstFwd = est.fwd;
   pc.antEstStbd = est.stbd;

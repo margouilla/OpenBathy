@@ -1,6 +1,6 @@
 # T21 — sondes 3D des journaux `.sl3` (StructureScan 3D)
 
-Date : 2026-12-28. État : **écrite** ; `A-VALIDER.md` **Q80** : a 1, b 1, c 1, d 1 (2026-12-28).
+Date : 2026-12-28. État : **T21a à T21c codées**, T21d en partie ; `A-VALIDER.md` **Q80** : a 1, b 1, c 1, d 1 (2026-12-28).
 Origine : décision de l'auteur du 2026-12-27 (« oui, OpenBathy doit lire les sondes 3D des `.sl3` »). Étude, disposition
 des octets et contrôles : [`../../references/halmai-2020-sonar-interferometrique-drave.md`](../../references/halmai-2020-sonar-interferometrique-drave.md), piste 1.
 
@@ -56,3 +56,14 @@ T21a et T21b d'abord, sans interface : elles donnent les chiffres qui confirment
   montage, célérité et traitement de l'appareil.
 - Un export de référence du même journal (ReefMaster, SonarWiz…), et un exemple en version 2 ou 3.
 - HydroSim n'est pas nécessaire pour T21a à T21c.
+
+## Résultats (2026-12-28)
+
+- **T21a, T21b** : `libs/sonar` `Swath3D` ; route et cap par `LogNavigation`. Journaux réels : 2 498 et 111 trames, toutes
+  cohérentes, une à l'heure fausse retirée ; calage au centre de + 0,41 m et + 0,59 m.
+- **Critère tenu** face au lidar (prototype de même calcul, un seul journal ; marée prise comme l'écart médian entre l'entête
+  et le lidar) : après calage, écart médian de 0 à − 1,4 % de la profondeur de 0 à 50°, puis − 14 % et − 17 % au-delà. Les deux
+  bords s'écartent en sens opposés, jusqu'à − 1,5 m et + 0,8 m : pente que l'angle de montage doit corriger.
+- **T21c** : import dans BathyView, case et réglages de Q80.
+- **T21d** : le filtre des sondes aberrantes saute l'essai « le long de la route » sur une fauchée. Reste à faire :
+  incertitude selon l'angle (la base de BathyView n'a pas d'incertitude par sonde).

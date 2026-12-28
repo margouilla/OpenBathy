@@ -1504,6 +1504,9 @@ void BathyView_pi::SaveConfig() {
   c->Write("ImportAntFwd", (double)m_set.importAntFwd);
   c->Write("ImportAntStbd", (double)m_set.importAntStbd);
   c->Write("ImportAntEstOk", m_set.importAntEstOk);
+  c->Write("ImportSwathAngle", (double)m_set.importSwathAngle);
+  c->Write("ImportSwathMount", (double)m_set.importSwathMount);
+  c->Write("ImportSwathSwap", m_set.importSwathSwap);
   c->Write("ImportAntEstFwd", (double)m_set.importAntEstFwd);
   c->Write("ImportAntEstStbd", (double)m_set.importAntEstStbd);
   c->Write("ImportZFeet", m_set.importZFeet);
@@ -1686,6 +1689,9 @@ void BathyView_pi::LoadConfig() {
     if (c->Read("ImportAntFwd", &v) && std::fabs(v) <= 50) m_set.importAntFwd = (float)v;
     if (c->Read("ImportAntStbd", &v) && std::fabs(v) <= 50) m_set.importAntStbd = (float)v;
     c->Read("ImportAntEstOk", &m_set.importAntEstOk, m_set.importAntEstOk);
+    if (c->Read("ImportSwathAngle", &v) && v >= 5 && v <= 70) m_set.importSwathAngle = (float)v;
+    if (c->Read("ImportSwathMount", &v) && std::fabs(v) <= 45) m_set.importSwathMount = (float)v;
+    c->Read("ImportSwathSwap", &m_set.importSwathSwap, m_set.importSwathSwap);
     if (c->Read("ImportAntEstFwd", &v) && std::fabs(v) <= 50) m_set.importAntEstFwd = (float)v;
     if (c->Read("ImportAntEstStbd", &v) && std::fabs(v) <= 50) m_set.importAntEstStbd = (float)v;
   }
@@ -3584,6 +3590,10 @@ std::string SerializeImportPrefs(const DisplaySettings& s) {
   num("antEstOk", s.importAntEstOk);
   num("antEstFwd", s.importAntEstFwd);
   num("antEstStbd", s.importAntEstStbd);
+  num("swath", s.importSwath);
+  num("swathAngle", s.importSwathAngle);
+  num("swathMount", s.importSwathMount);
+  num("swathSwap", s.importSwathSwap);
   num("zFeet", s.importZFeet);
   num("res", s.importRes);
   num("instr", s.importInstrument);
@@ -3625,6 +3635,9 @@ bool ApplyImportPrefs(const std::string& text, DisplaySettings& s) {
   s.importAntFwd = s.importAntStbd = 0.f;
   s.importAntEstOk = false;
   s.importAntEstFwd = s.importAntEstStbd = 0.f;
+  s.importSwath = s.importSwathSwap = false;  // réglages antérieurs à T21 : une ligne sous le bateau
+  s.importSwathAngle = 45.f;
+  s.importSwathMount = 0.f;
   s.importSpikeOn = false;  // réglages antérieurs à T20 : sans filtre des sondes aberrantes
   std::istringstream in(text);
   std::string line;
@@ -3659,6 +3672,10 @@ bool ApplyImportPrefs(const std::string& text, DisplaySettings& s) {
     else if (k == "antEstOk") s.importAntEstOk = d != 0;
     else if (k == "antEstFwd") s.importAntEstFwd = (float)d;
     else if (k == "antEstStbd") s.importAntEstStbd = (float)d;
+    else if (k == "swath") s.importSwath = d != 0;
+    else if (k == "swathAngle") s.importSwathAngle = (float)std::max(5.0, std::min(70.0, d));
+    else if (k == "swathMount") s.importSwathMount = (float)std::max(-45.0, std::min(45.0, d));
+    else if (k == "swathSwap") s.importSwathSwap = d != 0;
     else if (k == "zFeet") s.importZFeet = d != 0;
     else if (k == "res") s.importRes = (float)d;
     else if (k == "instr") s.importInstrument = std::max(0, std::min(5, (int)d));

@@ -67,6 +67,7 @@
 #include "bathycore/geo/RasterTiles.h"
 #include "bathycore/sonar/SideScan.h"
 #include "sonar_synth.h"
+#include "sonar_swath_synth.h"
 #include "../src/core/Shoreline.h"
 #include "bathycore/util/Json.h"
 #include "bathycore/util/Sha256.h"
@@ -250,6 +251,33 @@ static bool write(const std::string& path, const Img& m) {
 #include "test_contacts.inc"
 
 
+// --3d <journal.sl3> [angle] : import d'un journal réel (hors du dépôt), comme la fenêtre d'import ; rien n'est contrôlé
+static int Import3d(const std::string& path, double angle) {
+  const std::string folder = Tmp("pd_import_3d");
+  for (const bool swath : {false, true}) {
+    std::filesystem::remove_all(folder);
+    std::string err;
+    BathyDb db;
+    LayerParams p;
+    p.path = path;
+    p.load.swath = swath;
+    p.load.swathAngle = angle;
+    p.load.antAuto = true;
+    FileImportResult r;
+    const auto t0 = std::chrono::steady_clock::now();
+    if (!db.open(folder, err) ||
+        !ImportFileToDb(db, p, "", DbPriority::ResolutionDate, ImportReadLimits(), nullptr, nullptr, nullptr, r, err)) {
+      std::printf("%s\n", err.c_str());
+      return 1;
+    }
+    const auto* d = db.source(r.newId);
+    std::printf("%s : pas %.2f m, D %.2f m, %s (%.1f s)\n", swath ? "3D" : "ligne", d->res, d->interpD, d->info.c_str(),
+                std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+  }
+  std::filesystem::remove_all(folder);
+  return 0;
+}
+
 int main(int argc, char** argv) {
   // essai manuel (build.ps1 -Gros) : test_core --gros [dossier] [Gio du fichier standard]
   if (argc > 1 && std::string(argv[1]) == "--gros")
@@ -261,6 +289,7 @@ int main(int argc, char** argv) {
   if (argc > 1 && std::string(argv[1]) == "--t20") return TestSpikes();
   if (argc > 1 && std::string(argv[1]) == "--t19e") return TestContacts();
   if (argc > 1 && std::string(argv[1]) == "--bande") return TestBandRepro();
+  if (argc > 2 && std::string(argv[1]) == "--3d") return Import3d(argv[2], argc > 3 ? std::atof(argv[3]) : 45);
   if (TestFileImport()) return 1;
   if (TestSpikes()) return 1;
   if (TestContacts()) return 1;
@@ -767,6 +796,37 @@ int main(int argc, char** argv) {
     CHECK(std::fabs((lat0 - 48.3) * 111194.92664 + 2) < 0.05 && pc.posInfo.find("-2.0") != std::string::npos);
     CHECK(!pc.antEstOk);  // saisi : pas d'estimation affichée
     std::printf("Traces : décalage sonde / antenne (patch test, valeurs saisies) : OK\n");
+  }
+  {  // T21 : sondes 3D d'un .sl3, à la demande seulement
+    const std::string f = Tmp("pd_simule_3d.sl3");
+    CHECK(sonar_swath_synth::Write(f, sonar_swath_synth::Synth()) && HasSwath3D(f));
+    LoadOptions lo;
+    PointCloud pc;
+    std::string err;
+    TrackInfo ti;
+    lo.swath = true;
+    CHECK(LoadTrack(f, lo, pc, err, nullptr, nullptr, &ti) && pc.size() > 15000 && ti.channel == 9);
+    CHECK(std::fabs(pc.zMin - 10) < 0.02 && std::fabs(pc.zMax - 10) < 0.02);  // 9,5 m calés sur 10 m
+    CHECK(pc.posInfo.find("+0.50") != std::string::npos && pc.posInfo.find("45") != std::string::npos);
+    const double wide = (pc.lonMax - pc.lonMin) * 111194.92664 * std::cos(48.3 * 3.14159265358979 / 180);
+    CHECK(std::fabs(wide - 19) < 0.8);
+    lo.antFwd = -2;
+    CHECK(LoadTrack(f, lo, pc, err) && pc.posInfo.find("-2.0") != std::string::npos);
+    // filtre des sondes aberrantes : pas d'essai « le long de la route » sur une fauchée ; import complet
+    const std::string folder = Tmp("pd_test_3d");
+    std::filesystem::remove_all(folder);
+    BathyDb db;
+    CHECK(db.open(folder, err));
+    LayerParams p;
+    p.path = f;
+    p.load.swath = true;
+    p.spike.on = true;
+    FileImportResult r;
+    CHECK(ImportFileToDb(db, p, "", DbPriority::ResolutionDate, ImportReadLimits(), nullptr, nullptr, nullptr, r, err));
+    CHECK(r.newId && db.source(r.newId)->info.find("+0.50") != std::string::npos);
+    lo = LoadOptions();
+    CHECK(LoadTrack(f, lo, pc, err, nullptr, nullptr, &ti) == false || ti.channel != 9);  // case décochée : pas de 3D
+    std::printf("Sondes 3D .sl3 (T21) : OK\n");
   }
   {  // grille en degrés à 51,6° N : maille 4,0 × 6,4 m, pixels de 2,96 m -> aucun trou entre les nœuds
     const std::string folder = Tmp("pd_test_gridstep");

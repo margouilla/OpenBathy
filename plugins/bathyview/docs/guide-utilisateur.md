@@ -182,6 +182,19 @@ journaux sonar Lowrance / Simrad / B&G (`.sl2 .sl3`), grilles GeoTIFF
 (`.tif .tiff`, lecteur intégré : le système de coordonnées est lu dans le
 fichier) ; BAG si le plugin est compilé avec GDAL.
 
+**Sondes 3D (StructureScan 3D)** — si un `.sl3` de la liste contient les
+sondes 3D de l'appareil, la case *Sondes 3D de la fauchée (approchées)*
+apparaît sous les fichiers. Décochée : une ligne de sondes sous le bateau,
+comme pour les autres journaux. Cochée : toutes les sondes de part et d'autre
+du bateau. **Ces valeurs sont approchées** : sur les journaux essayés, le fond
+paraît trop haut vers les bords. *Angle gardé* limite la fauchée (45° par
+défaut, soit deux fois la profondeur de large). *Angle de montage* redresse un
+fond plat qui paraît en pente d'un bord à l'autre. *Inverser bâbord et
+tribord* sert si le transducteur est monté à l'envers. Les sondes sont calées
+au centre sur la profondeur du sondeur ; ce calage est écrit dans les
+informations de la source, dans *Gestion des données*. Seuls les `.sl3` de
+version 1 sont lus.
+
 **Traces de sondeur** — GPX : points de trace, de route et waypoints portant
 une profondeur (extension `gpxx:Depth` des Garmin, `gpxtpx:depth`…, en
 mètres) et leur heure. SL2 / SL3 : seule la profondeur sous le transducteur

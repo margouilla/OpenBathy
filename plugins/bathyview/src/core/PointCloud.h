@@ -119,6 +119,12 @@ struct LoadOptions {
   // latéral du journal), les valeurs données à défaut
   double antFwd = 0, antStbd = 0;
   bool antAuto = false;
+  // Sondes 3D des .sl3 de StructureScan 3D (T21, A-VALIDER Q80) au lieu de la ligne sous le bateau ; sans effet sur un
+  // journal qui n'en contient pas
+  bool swath = false;
+  double swathAngle = 45;    // angle gardé de part et d'autre de la verticale (degrés)
+  double swathMount = 0;     // angle de montage (degrés ; positif : tribord plus profond)
+  bool swathSwap = false;    // bâbord et tribord inversés
   // Journaux de HydroBridge (.hbj, HbjCloud.h) : hauteurs de marée par minute (nul : sans marée), sondes douteuses
   // retenues
   std::shared_ptr<const LiveTideSteps> hbjTide;

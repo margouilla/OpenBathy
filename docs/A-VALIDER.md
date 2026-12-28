@@ -4169,3 +4169,5 @@ sans interface) peuvent commencer sans ces réponses.
   Recommandation : 1.
 
 **Réponse de l'auteur (2026-12-28) à Q80** : a 1, b 1, c 1, d 1.
+Essai à l'œil réussi (2026-12-28). Codé : case décochée à chaque import, ± 45°, calage affiché dans les informations de la source,
+inversion et angle de montage. Paquet suivant `dev.205` (commit `2e32d91`, CI n° 205 verte) : sans T21, pour Mike.

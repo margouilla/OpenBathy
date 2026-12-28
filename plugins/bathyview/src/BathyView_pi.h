@@ -154,6 +154,10 @@ struct DisplaySettings {
   float importAntFwd = 0.f, importAntStbd = 0.f;  // saisi : sans estimation, ou à défaut (m)
   bool importAntEstOk = false;      // dernier décalage estimé (affiché)
   float importAntEstFwd = 0.f, importAntEstStbd = 0.f;
+  // sondes 3D des .sl3 (T21, A-VALIDER Q80) : décochées à chaque nouvel import ; montage gardé
+  bool importSwath = false;
+  float importSwathAngle = 45.f, importSwathMount = 0.f;  // degrés
+  bool importSwathSwap = false;
   bool importZFeet = false;         // unité verticale des fichiers importés : pieds (sinon m)
   std::string importFormat;         // format personnalisé des fichiers texte (TextFormat), "" = X Y Z
   float importRes = 0.f;            // résolution de stockage imposée (m), 0 = automatique

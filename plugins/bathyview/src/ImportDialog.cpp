@@ -96,6 +96,7 @@ void ImportDialog::Build(const std::vector<DbSource>* edit) {
     // on part alors des réglages du dernier import)
     m_prefsKnown = ApplyImportPrefs(m_srcs[0].params, m_init);
   }
+  if (!m_edit) m_init.importSwath = false;  // décochée à chaque import (Q80 a)
   m_initPrefs = SerializeImportPrefs(m_init);
   // Disposition : fichiers et réglages courants toujours visibles ; systèmes
   // de coordonnées, référence verticale, hauteurs d'eau et options avancées
@@ -319,6 +320,7 @@ wxSizer* ImportDialog::BuildFiles(wxWindow* p) {
     m_count->SetLabel(t);
     m_count->Wrap(FromDIP(520));
     box->Add(m_count, 0, wxALL, 4);
+    BuildSwath(sb, box);
     return box;
   }
   auto* r = new wxBoxSizer(wxHORIZONTAL);
@@ -333,6 +335,7 @@ wxSizer* ImportDialog::BuildFiles(wxWindow* p) {
   r->Add(rem, 0, wxRIGHT, 10);
   r->Add(m_count, 0, wxALIGN_CENTER_VERTICAL);
   box->Add(r, 0, wxALL, 4);
+  BuildSwath(sb, box);
   addF->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
     wxFileDialog fd(this, U8("Fichiers de bathymétrie"), "", "", U8(kBathyFilter),
                     wxFD_OPEN | wxFD_FILE_MUST_EXIST | wxFD_MULTIPLE);
@@ -387,8 +390,69 @@ void ImportDialog::AddPaths(const wxArrayString& paths) {
   if (!firstText.empty()) CallAfter([this, firstText]() { OnFormat(firstText); });
 }
 
+// Case « Sondes 3D » et ses réglages (T21, A-VALIDER Q80)
+void ImportDialog::BuildSwath(wxWindow* p, wxSizer* box) {
+  const DisplaySettings& st = m_init;
+  auto* col = new wxBoxSizer(wxVERTICAL);
+  m_swath = new wxCheckBox(p, wxID_ANY, U8("Sondes 3D de la fauchée (approchées)"));
+  m_swath->SetValue(st.importSwath);
+  m_swath->SetToolTip(
+      U8("Journaux .sl3 de StructureScan 3D : toutes les sondes calculées par l'appareil de part et d'autre du bateau, au "
+         "lieu d'une ligne sous le bateau. Valeurs approchées : sur les journaux essayés, le fond paraît trop haut vers "
+         "les bords. Les sondes sont calées au centre sur la profondeur du sondeur ; le calage est indiqué dans les "
+         "informations de la source après l'import. Ne pas utiliser pour la navigation."));
+  auto* o = new wxBoxSizer(wxHORIZONTAL);
+  auto label = [&](const char* t) {
+    o->Add(new wxStaticText(p, wxID_ANY, U8(t)), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);
+  };
+  label("Angle gardé (°)");
+  m_swathAngle = new wxSpinCtrlDouble(p, wxID_ANY, "", wxDefaultPosition, wxSize(FromDIP(80), -1), wxSP_ARROW_KEYS, 5, 70,
+                                      st.importSwathAngle, 5);
+  m_swathAngle->SetDigits(0);
+  m_swathAngle->SetToolTip(U8("De part et d'autre de la verticale. 45° : fauchée large de deux fois la profondeur. "
+                              "Au-delà, les sondes sont de plus en plus fausses."));
+  o->Add(m_swathAngle, 0, wxRIGHT, 10);
+  label("Angle de montage (°)");
+  m_swathMount = new wxSpinCtrlDouble(p, wxID_ANY, "", wxDefaultPosition, wxSize(FromDIP(80), -1), wxSP_ARROW_KEYS, -45,
+                                      45, st.importSwathMount, 0.5);
+  m_swathMount->SetDigits(1);
+  m_swathMount->SetToolTip(U8("Transducteur penché : un fond plat paraît en pente d'un bord à l'autre. Positif : les sondes "
+                              "de tribord deviennent plus profondes, celles de bâbord moins profondes."));
+  o->Add(m_swathMount, 0, wxRIGHT, 10);
+  m_swathSwap = new wxCheckBox(p, wxID_ANY, U8("Inverser bâbord et tribord"));
+  m_swathSwap->SetValue(st.importSwathSwap);
+  m_swathSwap->SetToolTip(U8("Transducteur monté à l'envers : le relief paraît du mauvais côté du bateau."));
+  o->Add(m_swathSwap, 0, wxALIGN_CENTER_VERTICAL);
+  col->Add(m_swath, 0);
+  col->Add(o, 0, wxTOP | wxLEFT, FromDIP(6));
+  box->Add(col, 0, wxALL, 4);
+  m_swathRow = col;
+  m_swathOpts = o;
+  col->ShowItems(false);
+  m_swath->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) { UpdateSwath(); });
+}
+
+void ImportDialog::UpdateSwath() {
+  if (!m_swathRow) return;
+  bool any = false;
+  for (unsigned k = 0; k < m_files->GetCount(); ++k) {
+    const std::string f = m_files->GetString(k).ToUTF8().data();
+    auto it = m_swathFiles.find(f);
+    if (it == m_swathFiles.end())
+      it = m_swathFiles.emplace(f, m_files->GetString(k).AfterLast('.').Lower() == "sl3" && HasSwath3D(f)).first;
+    any = any || it->second;
+  }
+  const int shown = !any ? 0 : m_swath->GetValue() ? 2 : 1;
+  if (shown == m_swathShown) return;
+  m_swathShown = shown;
+  m_swathRow->ShowItems(any);
+  if (any) m_swathOpts->ShowItems(shown == 2);
+  FitToContent();
+}
+
 void ImportDialog::UpdateSummary() {
   UpdateHbjMode();
+  UpdateSwath();
   if (m_edit || m_convert) return;
   const unsigned n = m_files->GetCount();
   m_count->SetLabel(n == 0 ? U8("aucun fichier") : wxString::Format(U8("%u fichier%s"), n, n > 1 ? "s" : ""));
@@ -1224,6 +1288,12 @@ void ImportDialog::OnOk(wxCommandEvent&) {
   s.importAntAuto = m_antAuto->GetValue();
   s.importAntFwd = (float)m_antManF;  // valeurs saisies (les champs montrent l'estimation si cochée)
   s.importAntStbd = (float)m_antManS;
+  if (m_swath) {
+    s.importSwath = m_swath->GetValue();
+    s.importSwathAngle = (float)m_swathAngle->GetValue();
+    s.importSwathMount = (float)m_swathMount->GetValue();
+    s.importSwathSwap = m_swathSwap->GetValue();
+  }
   s.importRes = m_resOn->GetValue() ? (float)m_res->GetValue() : 0.f;
   DataTypeToPrefs(m_dtype->GetSelection(), s.importInstrument, s.importNature);
   s.importInterp = m_interp->GetValue();
@@ -1346,6 +1416,10 @@ void ImportDialog::OnOk(wxCommandEvent&) {
     p.load.antAuto = s.importAntAuto;
     p.load.antFwd = s.importAntFwd;
     p.load.antStbd = s.importAntStbd;
+    p.load.swath = s.importSwath;
+    p.load.swathAngle = s.importSwathAngle;
+    p.load.swathMount = s.importSwathMount;
+    p.load.swathSwap = s.importSwathSwap;
     p.load.zToMeters = s.importZFeet && !hbj ? 0.3048 : 1.0;
     p.load.nodata = nodata;
     p.load.water = water;

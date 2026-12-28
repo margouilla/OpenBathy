@@ -172,6 +172,18 @@ separator, headers skipped), ESRI ASCII grids (`.asc`), LandXML TIN
 logs (`.sl2 .sl3`), GeoTIFF grids (`.tif .tiff`, built-in reader: the
 coordinate system is read from the file); BAG on builds with GDAL.
 
+**3D soundings (StructureScan 3D)** — if a `.sl3` file in the list contains the
+unit's 3D soundings, the box *3D swath soundings (approximate)* appears under
+the files. Unticked: one line of soundings under the boat, as for the other
+logs. Ticked: all the soundings on both sides of the boat. **These values are
+approximate**: in the logs tested, the seabed appears too shallow towards the
+edges. *Angle kept* limits the swath (45° by default, twice as wide as the
+depth). *Mounting angle* levels a flat seabed that appears to slope from one
+side to the other. *Swap port and starboard* is for a transducer mounted
+backwards. The soundings are matched at the centre to the sounder depth; this
+shift is written in the source information, in *Data management*. Only version
+1 `.sl3` files are read.
+
 **Echo sounder tracks** — GPX: track, route and waypoints carrying a depth
 (Garmin `gpxx:Depth` extension, `gpxtpx:depth`…, in metres) and their time.
 SL2 / SL3: only the depth under the transducer of each ping is read (the

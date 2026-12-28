@@ -6,6 +6,8 @@
 
 ### BathyView 0.1.0 (unreleased) — from PersonalDepth_pi
 
+- **3D soundings of StructureScan 3D `.sl3` logs** (task T21, A-VALIDER Q80): new box in the import window, unticked and shown
+  only when a log contains them. Approximate values, kept to ± 45° by default and matched at the centre to the sounder.
 - **Display language**: the names of the built-in palettes and of HydroBridge sounders were shown in French in every
   language. User guide: the macOS log is `~/Library/Logs/opencpn.log`.
 - **New Zealand** (task T18, A-VALIDER Q78): predicted tide of 16 LINZ standard ports and measured levels of 7 GeoNet
@@ -759,6 +761,9 @@ crash of OpenCPN when opening the plugin panel.
 
 ### BathyView 0.1.0 (non publié) — à partir de PersonalDepth_pi
 
+- **Sondes 3D des `.sl3` de StructureScan 3D** (tâche T21, A-VALIDER Q80) : nouvelle case de la fenêtre d'import, décochée et
+  montrée seulement si un journal en contient. Valeurs approchées, limitées à ± 45° par défaut et calées au centre sur le
+  sondeur.
 - **Langue de l'affichage** : les noms des palettes livrées et des sondeurs de HydroBridge restaient en français dans toutes
   les langues. Mode d'emploi : sous macOS, le journal est `~/Library/Logs/opencpn.log`.
 - **Nouvelle-Zélande** (tâche T18, A-VALIDER Q78) : marée prédite de 16 ports principaux de LINZ et hauteurs mesurées de

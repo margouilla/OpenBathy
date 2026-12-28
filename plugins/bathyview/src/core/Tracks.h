@@ -34,6 +34,7 @@
 
 #include "PointCloud.h"
 #include "bathycore/sonar/LogDepths.h"
+#include "bathycore/sonar/Swath3D.h"
 
 namespace pd {
 
@@ -48,6 +49,7 @@ using TrackInfo = bathycore::sonar::TrackInfo;
 bool ReadGpxSamples(const std::string& path, std::vector<TrackSample>& out, TrackInfo& info,
                     std::string& err);
 using bathycore::sonar::ReadSonarLogSamples;  // libs/sonar (T14a)
+using bathycore::sonar::HasSwath3D;           // T21
 
 // Décalage sonde / antenne le long de la route estimé sur les profondeurs
 // (« patch test » : sur une pente, les lignes de sens opposés ne donnent la

@@ -18,6 +18,7 @@
 // transformation vers le zéro hydrographique, classe. Les réglages sont
 // mémorisés pour l'import suivant.
 #pragma once
+#include <map>
 #include <wx/wx.h>
 #include <wx/combobox.h>
 #include <wx/spinctrl.h>
@@ -92,6 +93,14 @@ class ImportDialog : public wxDialog {
   // Fichiers
   wxListBox* m_files = nullptr;
   wxStaticText* m_count = nullptr;
+  // Sondes 3D des .sl3 (T21) : ligne montrée si un fichier de la liste en contient, réglages si la case est cochée
+  void BuildSwath(wxWindow* p, wxSizer* box);
+  void UpdateSwath();
+  wxCheckBox *m_swath = nullptr, *m_swathSwap = nullptr;
+  wxSpinCtrlDouble *m_swathAngle = nullptr, *m_swathMount = nullptr;
+  wxSizer *m_swathRow = nullptr, *m_swathOpts = nullptr;
+  int m_swathShown = -1;                     // 0 cachée, 1 case seule, 2 case et réglages
+  std::map<std::string, bool> m_swathFiles;  // fichiers déjà regardés
   // Lecture
   wxChoice *m_order = nullptr, *m_sign = nullptr;
   wxButton* m_fmtBtn = nullptr;            // « Format… » : colonnes choisies

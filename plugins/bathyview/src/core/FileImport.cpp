@@ -142,6 +142,8 @@ bool ImportFileToDb(BathyDb& db, LayerParams p, const std::string& group, DbPrio
   r = FileImportResult();
   p.cloudOnly = true;
   p.stop = cancel;
+  // fauchée 3D : les sondes voisines du fichier sont en travers, l'essai le long de la route n'a pas de sens
+  if (p.load.swath && IsTrackFile(p.path) && HasSwath3D(p.path)) p.spike.along = false;
   const std::string name = bathycore::util::U8Path(p.path).filename().u8string();
   try {
     if (step) step(tr(" : lecture"));

@@ -154,6 +154,7 @@ add_library(bathycore::c2 ALIAS bathycore_c2)
 add_library(bathycore_sonar STATIC
   sonar/include/bathycore/sonar/SonarLog.h
   sonar/include/bathycore/sonar/LogDepths.h
+  sonar/include/bathycore/sonar/Swath3D.h
   sonar/include/bathycore/sonar/SideScan.h
   sonar/include/bathycore/sonar/TimeAlign.h
   sonar/include/bathycore/sonar/Navigation.h
@@ -171,6 +172,7 @@ add_library(bathycore_sonar STATIC
   sonar/src/SonarLogXtf.cpp
   sonar/src/SonarLogJsf.cpp
   sonar/src/LogDepths.cpp
+  sonar/src/Swath3D.cpp
   sonar/src/SideScan.cpp
   sonar/src/TimeAlign.cpp
   sonar/src/Navigation.cpp
@@ -252,6 +254,10 @@ if(OPENBATHY_LIBS_TESTS)
   add_executable(test_sonar_xtf ${_t}/test_sonar_xtf.cpp ${_t}/sonar_synth.h ${_t}/sonar_xtf_synth.h)
   target_link_libraries(test_sonar_xtf PRIVATE bathycore::sonar)
   add_test(NAME sonar_xtf COMMAND test_sonar_xtf --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_sonar_xtf)
+  # T21 : sondes 3D des .sl3 (trames SIMULÉES par l'essai : coupées, incohérentes, bords, calage, montage)
+  add_executable(test_sonar_swath ${_t}/test_sonar_swath.cpp ${_t}/sonar_synth.h ${_t}/sonar_swath_synth.h)
+  target_link_libraries(test_sonar_swath PRIVATE bathycore::sonar)
+  add_test(NAME sonar_swath COMMAND test_sonar_swath --dir ${CMAKE_CURRENT_BINARY_DIR}/tmp_sonar_swath)
   # T19c : protocole Ping (trames synthétiques abîmées, messages, pings ; copies HydroSim SIMULÉES comparées champ par
   # champ à l'encodeur et à la vérité de HydroSim, tools/make_t19c_data.py ; débit)
   add_executable(test_sonar_ping ${_t}/test_sonar_ping.cpp)
