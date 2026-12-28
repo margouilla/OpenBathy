@@ -6,6 +6,9 @@
 
 ### BathyView 0.1.0 (unreleased) — from PersonalDepth_pi
 
+- **New packages**: Ubuntu 24.04 and 26.04 (64-bit PC and ARM), Debian 13 armhf, and OpenCPN Flatpak from Flathub (64-bit PC
+  and ARM), based on the work of serjkrog (sea4friends) for PersonalDepth_pi. Built and tested automatically, not yet tried
+  in OpenCPN. Debian 13 packages now announce version "13", as OpenCPN 5.14 of trixie-backports expects, instead of "n/a".
 - **Sounder tracks taken for a grid**: with the automatic data type, some logs whose positions are rounded to 1 m (Lowrance)
   were imported as a grid, so without interpolation between soundings. A track (GPX, `.sl2`, `.sl3`, Humminbird, Garmin) is
   now always a cloud of soundings unless "grid" is chosen. Import the sources concerned again.
@@ -764,6 +767,10 @@ crash of OpenCPN when opening the plugin panel.
 
 ### BathyView 0.1.0 (non publié) — à partir de PersonalDepth_pi
 
+- **Nouveaux paquets** : Ubuntu 24.04 et 26.04 (PC 64 bits et ARM), Debian 13 armhf, et OpenCPN en Flatpak de Flathub (PC
+  64 bits et ARM), d'après le travail de serjkrog (sea4friends) pour PersonalDepth_pi. Compilés et essayés automatiquement,
+  pas encore essayés dans OpenCPN. Les paquets Debian 13 annoncent la version « 13 », attendue par OpenCPN 5.14 de
+  trixie-backports, au lieu de « n/a ».
 - **Traces de sondeur prises pour une grille** : avec le type de données automatique, certains journaux aux positions
   arrondies au mètre (Lowrance) étaient importés comme une grille, donc sans interpolation entre les sondes. Une trace (GPX,
   `.sl2`, `.sl3`, Humminbird, Garmin) est maintenant toujours un nuage de sondes, sauf si « grille » est choisi. Réimporter

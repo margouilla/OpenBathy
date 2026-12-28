@@ -68,15 +68,25 @@ your system in [Releases](https://github.com/margouilla/PersonalDepth_pi/release
 |---|---|
 | Windows (OpenCPN 32-bit) | `msvc-wx32-10.tar.gz` |
 | macOS 11 or newer, Intel and Apple Silicon | `darwin-wx32-10-universal.tar.gz` |
-| Debian 12, Ubuntu 24.04 (OpenCPN PPA) — 64-bit PC | `debian-x86_64-12-x86_64.tar.gz` |
-| Debian 13 — 64-bit PC | `debian-x86_64-13-x86_64.tar.gz` |
+| Ubuntu 24.04 (OpenCPN PPA) — 64-bit PC ¹ | `ubuntu-x86_64-24.04-x86_64.tar.gz` |
+| Ubuntu 24.04 (OpenCPN PPA) — ARM 64-bit ¹ | `ubuntu-arm64-24.04-arm64.tar.gz` |
+| Ubuntu 26.04 (OpenCPN PPA) — 64-bit PC ¹ | `ubuntu-x86_64-26.04-x86_64.tar.gz` |
+| Ubuntu 26.04 (OpenCPN PPA) — ARM 64-bit ¹ | `ubuntu-arm64-26.04-arm64.tar.gz` |
+| OpenCPN Flatpak (Flathub) — 64-bit PC ¹ | `flatpak-x86_64-25.08-x86_64.tar.gz` |
+| OpenCPN Flatpak (Flathub) — ARM 64-bit ¹ | `flatpak-aarch64-25.08-aarch64.tar.gz` |
+| Debian 12 — 64-bit PC (PersonalDepth: Ubuntu 24.04 too) | `debian-x86_64-12-x86_64.tar.gz` |
+| Debian 13 (OpenCPN from trixie-backports) — 64-bit PC | `debian-x86_64-13-x86_64.tar.gz` |
 | Raspberry Pi OS 64-bit bookworm, Debian 12 ARM 64-bit | `debian-arm64-12-arm64.tar.gz` |
 | Raspberry Pi OS 64-bit trixie, Debian 13 ARM 64-bit | `debian-arm64-13-arm64.tar.gz` |
 | Raspberry Pi OS 32-bit bookworm, Debian 12 armhf | `debian-armhf-12-armhf.tar.gz` |
+| Debian 13 armhf (OpenCPN from trixie-backports) ¹ | `debian-armhf-13-armhf.tar.gz` |
+
+¹ BathyView only (`BathyView-<version>_…`), built by OpenBathy's automatic builds and not released yet; no such
+PersonalDepth package. Never tried in OpenCPN. Debian testing and sid: no package (their OpenCPN should refuse the
+Debian 13 one).
 
 The Linux and macOS packages are new (beta.4) and **not tested on real
-systems yet**: feedback welcome. Flatpak OpenCPN (Flathub) is not supported
-yet.
+systems yet**: feedback welcome.
 
 1. Download the file for your system.
 2. OpenCPN: *Options › Plugins › Import plugin…*, select the file.
@@ -185,7 +195,7 @@ missing line simply leaves the French text.
 
 ### Roadmap
 
-Other user interface languages, Flatpak build and OpenCPN plugin catalog
+Other user interface languages and OpenCPN plugin catalog
 (Cloudsmith), live echo-sounder input, export of the merged
 surface.
 
@@ -251,15 +261,25 @@ Choisir le fichier de son système dans
 |---|---|
 | Windows (OpenCPN 32 bits) | `msvc-wx32-10.tar.gz` |
 | macOS 11 ou plus récent, Intel et Apple Silicon | `darwin-wx32-10-universal.tar.gz` |
-| Debian 12, Ubuntu 24.04 (PPA OpenCPN) — PC 64 bits | `debian-x86_64-12-x86_64.tar.gz` |
-| Debian 13 — PC 64 bits | `debian-x86_64-13-x86_64.tar.gz` |
+| Ubuntu 24.04 (PPA OpenCPN) — PC 64 bits ¹ | `ubuntu-x86_64-24.04-x86_64.tar.gz` |
+| Ubuntu 24.04 (PPA OpenCPN) — ARM 64 bits ¹ | `ubuntu-arm64-24.04-arm64.tar.gz` |
+| Ubuntu 26.04 (PPA OpenCPN) — PC 64 bits ¹ | `ubuntu-x86_64-26.04-x86_64.tar.gz` |
+| Ubuntu 26.04 (PPA OpenCPN) — ARM 64 bits ¹ | `ubuntu-arm64-26.04-arm64.tar.gz` |
+| OpenCPN en Flatpak (Flathub) — PC 64 bits ¹ | `flatpak-x86_64-25.08-x86_64.tar.gz` |
+| OpenCPN en Flatpak (Flathub) — ARM 64 bits ¹ | `flatpak-aarch64-25.08-aarch64.tar.gz` |
+| Debian 12 — PC 64 bits (PersonalDepth : aussi Ubuntu 24.04) | `debian-x86_64-12-x86_64.tar.gz` |
+| Debian 13 (OpenCPN de trixie-backports) — PC 64 bits | `debian-x86_64-13-x86_64.tar.gz` |
 | Raspberry Pi OS 64 bits bookworm, Debian 12 ARM 64 bits | `debian-arm64-12-arm64.tar.gz` |
 | Raspberry Pi OS 64 bits trixie, Debian 13 ARM 64 bits | `debian-arm64-13-arm64.tar.gz` |
 | Raspberry Pi OS 32 bits bookworm, Debian 12 armhf | `debian-armhf-12-armhf.tar.gz` |
+| Debian 13 armhf (OpenCPN de trixie-backports) ¹ | `debian-armhf-13-armhf.tar.gz` |
+
+¹ BathyView seulement (`BathyView-<version>_…`), compilé par la CI d'OpenBathy et pas encore publié ; ce paquet
+n'existe pas pour PersonalDepth. Jamais essayé dans OpenCPN. Debian testing et sid : pas de paquet (leur OpenCPN
+devrait refuser celui de Debian 13).
 
 Les paquets Linux et macOS sont nouveaux (beta.4) et **pas encore testés sur
-de vrais systèmes** : retours bienvenus. OpenCPN en Flatpak (Flathub) n'est
-pas encore pris en charge.
+de vrais systèmes** : retours bienvenus.
 
 1. Télécharger le fichier de son système.
 2. OpenCPN : *Options › Plugins › Importer un plugin…*, choisir le fichier.
@@ -452,7 +472,7 @@ tests/data/netcdf/       fichiers netCDF / HDF5 d'essai (make_fixtures.c : bibli
 
 ### Pistes suivantes
 
-Autres langues d'interface, paquet Flatpak et catalogue de plugins OpenCPN
+Autres langues d'interface et catalogue de plugins OpenCPN
 (Cloudsmith), intégration d'un sondeur en direct, export de
 la surface fusionnée.
 

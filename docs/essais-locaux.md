@@ -73,7 +73,8 @@ wsl -d Debian12 -- flatpak run org.opencpn.OpenCPN
 La fenêtre s'ouvre par WSLg (même version qu'OpenCPN Windows, 5.14.2). OpenCPN Flatpak s'exécute dans le runtime
 freedesktop 25.08, avec son propre wxWidgets. Un plugin compilé ici contre le wxWidgets de la distribution n'est donc
 pas assuré de s'y charger. Le paquet fait pour lui est celui de la cible `PD_TARGET=flatpak…`
-(`plugins/bathyview/CMakeLists.txt`), qu'aucune tâche de la CI ne construit encore. Le chargement de BathyView dans
+(`plugins/bathyview/CMakeLists.txt`), construit par la tâche « Flatpak » de la CI (`tools/ci/build-flatpak.sh` ; en
+local, il faudrait le SDK `org.freedesktop.Sdk` 25.08, non installé). Le chargement de BathyView dans
 cet OpenCPN n'a pas été essayé.
 
 ## Place disque

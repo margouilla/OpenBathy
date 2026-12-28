@@ -5,8 +5,11 @@
 # - 0 avertissement exigé dans notre code, partout (libs, HydroBridge, BathyView et leurs essais) ;
 # - libs/ : compilées et essayées dans chaque tâche, fichier > 4 Gio sur les
 #   plateformes 32 bits ;
-# - BathyView (plateformes d'OpenCPN) : Windows x86 avec la msvcp140.dll d'OpenCPN 5.14, Debian 12 / 13
-#   x86_64 et arm64, armhf, macOS universel ; paquets téléchargeables dans « Artifacts » ;
+# - BathyView (plateformes d'OpenCPN) : Windows x86 avec la msvcp140.dll d'OpenCPN 5.14, Debian 12 et 13
+#   (x86_64, arm64, armhf), Ubuntu 24.04 et 26.04 (x86_64, arm64), Flatpak de Flathub (x86_64, aarch64), macOS
+#   universel ; paquets téléchargeables dans « Artifacts », contrôlés ensemble à la fin (tools/ci/check_packages.py :
+#   cible, version, architecture, noms tous différents). Ubuntu, Debian 13 armhf et Flatpak : d'après le travail de
+#   serjkrog (sea4friends) pour PersonalDepth_pi ;
 # - HydroBridge (64 bits) : Windows x64, Debian 12 x86_64 et arm64, macOS universel ; paquets dans « Artifacts » ; brut
 #   MCAP contrôlé par l'outil `mcap` officiel (doctor, info ; tools/ci/get-mcap.sh, version et empreintes figées).
 # Aucune publication : pas de release ni de paquet publié (§ 6.2, point 3).
@@ -61,7 +64,7 @@ jobs:
             tests: 1
             gros: 0
             target: debian-x86_64
-            tversion: 'n/a'
+            tversion: '13'   # OpenCPN 5.14 de trixie-backports ; « n/a » : 5.10.2, testing et sid (DECISIONS)
             arch: x86_64
           - name: Debian 12 i686 (libs, 32 bits)
             runner: ubuntu-24.04
@@ -91,7 +94,7 @@ jobs:
             tests: 1
             gros: 0
             target: debian-arm64
-            tversion: 'n/a'
+            tversion: '13'   # OpenCPN 5.14 de trixie-backports ; « n/a » : 5.10.2, testing et sid (DECISIONS)
             arch: arm64
           - name: Debian 12 / Raspberry Pi OS bookworm armhf (libs, BathyView, 32 bits)
             runner: ubuntu-24.04
@@ -104,6 +107,61 @@ jobs:
             target: debian-armhf
             tversion: '12'
             arch: armhf
+          - name: Debian 13 armhf (libs, BathyView, 32 bits)
+            runner: ubuntu-24.04
+            image: debian:trixie
+            platform: linux/arm/v7
+            hb: 0
+            bv: 1
+            tests: light   # émulation qemu, comme Debian 12 armhf
+            gros: 0
+            target: debian-armhf
+            tversion: '13'
+            arch: armhf
+          - name: Ubuntu 24.04 x86_64 (libs, BathyView)
+            runner: ubuntu-24.04
+            image: ubuntu:24.04
+            platform: linux/amd64
+            hb: 0
+            bv: 1
+            tests: 1
+            gros: 0
+            target: ubuntu-x86_64
+            tversion: '24.04'
+            arch: x86_64
+          - name: Ubuntu 24.04 arm64 (libs, BathyView)
+            runner: ubuntu-24.04-arm
+            image: ubuntu:24.04
+            platform: linux/arm64
+            hb: 0
+            bv: 1
+            tests: 1
+            gros: 0
+            target: ubuntu-arm64
+            tversion: '24.04'
+            arch: arm64
+          - name: Ubuntu 26.04 x86_64 (libs, BathyView)
+            runner: ubuntu-24.04
+            image: ubuntu:26.04
+            platform: linux/amd64
+            hb: 0
+            bv: 1
+            tests: 1
+            gros: 0
+            target: ubuntu-x86_64
+            tversion: '26.04'
+            arch: x86_64
+          - name: Ubuntu 26.04 arm64 (libs, BathyView)
+            runner: ubuntu-24.04-arm
+            image: ubuntu:26.04
+            platform: linux/arm64
+            hb: 0
+            bv: 1
+            tests: 1
+            gros: 0
+            target: ubuntu-arm64
+            tversion: '26.04'
+            arch: arm64
     steps:
       - uses: actions/checkout@v5
       - name: Émulation ARM 32 bits
@@ -208,6 +266,31 @@ jobs:
         with:
           name: hydrobridge-macos-universal
           path: dist/HydroBridge-*.tar.gz
+          if-no-files-found: error
+
+  # BathyView pour l'OpenCPN Flatpak : compilé dans le bac à sable de l'application de Flathub. « runtime » : version
+  # d'exécution attendue ; si Flathub en change, la tâche échoue au lieu de changer de cible sans le dire.
+  flatpak:
+    name: Flatpak ${{ matrix.arch }} (libs, BathyView ; OpenCPN de Flathub)
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+            runtime: '25.08'
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            runtime: '25.08'
+    steps:
+      - uses: actions/checkout@v5
+      - name: Compilation, essais, paquet
+        run: bash tools/ci/build-flatpak.sh "${{ matrix.runtime }}" "dev.${{ github.run_number }}"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: bathyview-flatpak-${{ matrix.arch }}
+          path: dist/BathyView-*.tar.gz
           if-no-files-found: error
 
   # BathyView : VS 2022 x86, wxWidgets 32 bits et msvcp140.dll d'OpenCPN 5.14 (empreinte contrôlée, D10)
@@ -327,3 +410,16 @@ jobs:
           name: hydrobridge-windows-x64
           path: dist/HydroBridge-*.zip
           if-no-files-found: error
+
+  # Tous les paquets de BathyView ensemble : cible, version, architecture, noms tous différents, aucun manquant
+  packages:
+    name: Contrôle des paquets de BathyView
+    needs: [linux, flatpak, macos, windows-x86]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: bathyview-*
+          path: paquets   # un sous-dossier par tâche : deux paquets du même nom restent visibles
+      - run: python3 -I -B tools/ci/check_packages.py paquets

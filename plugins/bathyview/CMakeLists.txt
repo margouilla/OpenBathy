@@ -275,8 +275,9 @@ if(PD_BUILD_PLUGIN)
     else()
       set(_layout linux)
     endif()
-    # Debian 13 : OpenCPN annonce la version « n/a » ; le nom du fichier
-    # prend alors la version majeure du système de compilation
+    # Debian 13 : OpenCPN 5.14 (trixie-backports) annonce « 13 », la cible par défaut. « n/a » n'est annoncé que par
+    # OpenCPN 5.10.2 (trixie), trop ancien pour BathyView, et par celui de Debian testing et sid. Pour un paquet
+    # « n/a » demandé à la main, le nom du fichier prend la version majeure du système de compilation.
     set(_tvf "${PD_TARGET_VERSION}")
     if(_tvf STREQUAL "n/a" AND EXISTS /etc/os-release)
       file(STRINGS /etc/os-release _ver REGEX "^VERSION_ID=")

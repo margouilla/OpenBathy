@@ -1,5 +1,5 @@
 #!/bin/bash
-# OpenBathy - compilation et essais Linux dans un conteneur Debian (GitHub Actions)
+# OpenBathy - compilation et essais Linux dans un conteneur Debian ou Ubuntu (GitHub Actions)
 # Usage : tools/ci/build-linux.sh <hydrobridge 0/1> <bathyview 0/1> <essais 1/light> <gros 0/1> \
 #                                 [cible tversion tarch pré-version]   (paquets)
 #   essais light : essais allégés (émulation qemu, armhf)
