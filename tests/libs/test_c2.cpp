@@ -1400,7 +1400,8 @@ int TestContactExport() {
   CHECK(area > 0 && ring[0].items()[0].num() == ring[3].items()[0].num() && ring[0].items()[1].num() == ring[3].items()[1].num());
   // contour qui se croise (nœud papillon) : mêmes sommets, polygone simple (le carré)
   c.outline = {{{48.0, -4.0}}, {{48.1, -3.9}}, {{48.1, -4.0}}, {{48.0, -3.9}}};
-  CHECK(Json::Parse(ContactsGeoJson({{c, "s"}}, "Essai"), j, err) && j["features"].size() == 2);
+  const std::string bowtie = ContactsGeoJson({{c, "s"}}, "Essai");
+  CHECK(Json::Parse(bowtie, j, err) && j["features"].size() == 2);
   const auto& sq = j["features"].items()[1]["geometry"]["coordinates"].items()[0].items();
   CHECK(sq.size() == 5);
   for (size_t k = 0; k + 1 < sq.size(); ++k)  // côtés du carré seulement, aucune diagonale
