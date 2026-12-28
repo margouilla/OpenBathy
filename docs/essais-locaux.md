@@ -74,8 +74,16 @@ La fenêtre s'ouvre par WSLg (même version qu'OpenCPN Windows, 5.14.2). OpenCPN
 freedesktop 25.08, avec son propre wxWidgets. Un plugin compilé ici contre le wxWidgets de la distribution n'est donc
 pas assuré de s'y charger. Le paquet fait pour lui est celui de la cible `PD_TARGET=flatpak…`
 (`plugins/bathyview/CMakeLists.txt`), construit par la tâche « Flatpak » de la CI (`tools/ci/build-flatpak.sh` ; en
-local, il faudrait le SDK `org.freedesktop.Sdk` 25.08, non installé). Le chargement de BathyView dans
-cet OpenCPN n'a pas été essayé.
+local, il faudrait le SDK `org.freedesktop.Sdk` 25.08, non installé). Essayé le 2026-12-28 avec
+le paquet x86_64 de la CI (`dev.210`) : importé, chargé, arrêté proprement ; dessin non vérifié (`--no_opengl`).
+
+Pour refaire cet essai sous `Debian` sans toucher aux réglages : `HOME` sur un dossier vide et `--filesystem=<ce dossier>`.
+Pièges rencontrés :
+- `/tmp/.X11-unix` vide : donner `--filesystem=/mnt/wslg` et `DISPLAY=unix:/mnt/wslg/.X11-unix/X0` dans le bac à sable ;
+- essai OpenGL d'OpenCPN sans fin dans ces conditions : `--no_opengl` ;
+- `opencpn-cmd import-plugin` laisse un témoin d'échec (`undefined symbol: toUsrDepth_Plugin`, fonction du programme
+  graphique seulement) : effacer `config/opencpn/load_stamps/libBathyView_pi`, sinon le plugin est refusé ;
+- OpenCPN tué : effacer `config/opencpn/startcheck.dat`, sinon il attend une réponse sur le mode sans échec.
 
 ## Place disque
 
