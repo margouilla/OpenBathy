@@ -1635,6 +1635,7 @@ struct App::Impl {
     }
     {
       std::lock_guard<std::mutex> lk(skM);
+      if (skWait(0)) return;  // arrêt en cours : stop() a déjà pris les fils à attendre, plus aucun n'est lancé
       SkAccess& a = skAccess[name];
       if (!a.running) {
         a = SkAccess();

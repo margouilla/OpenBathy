@@ -1081,9 +1081,9 @@ int TestSignalKSession(const fs::path& base, const std::vector<Line>& capture) {
     else msgs.push_back(&l);
   }
   CHECK(hello.find("\"self\"") != std::string::npos && msgs.size() > 3000);
-  bathycore::net::WsServer srv;
   std::mutex m;
   std::vector<bathycore::net::WsServer::ClientId> clients;
+  bathycore::net::WsServer srv;  // après ce dont se servent ses fils (détruit avant)
   bathycore::net::WsServer::Options wo;
   wo.address = "127.0.0.1";
   wo.port = 0;
@@ -1200,9 +1200,9 @@ int TestDualSession(const fs::path& base, const std::vector<Line>& capture) {
   }
   std::stable_sort(lines.begin(), lines.end(), [](const Line* a, const Line* b) { return a->t < b->t; });
   CHECK(hello.find("\"self\"") != std::string::npos && skCount > 3000);
-  bathycore::net::WsServer srv;
   std::mutex m;
   std::vector<bathycore::net::WsServer::ClientId> clients;
+  bathycore::net::WsServer srv;  // après ce dont se servent ses fils (détruit avant)
   bathycore::net::WsServer::Options wo;
   wo.address = "127.0.0.1";
   wo.port = 0;

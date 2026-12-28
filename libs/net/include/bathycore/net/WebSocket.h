@@ -102,7 +102,8 @@ class WsServer {
   // Met plusieurs messages dans la file du client d'un seul coup (aucun autre message entre eux : message texte et
   // ses binaires joints, contrat C2 § 4.4) ; même règle de débordement que send()
   bool sendAll(ClientId c, std::vector<WsMessage> msgs);
-  // Octets en attente d'envoi pour ce client (0 s'il n'existe plus)
+  // Octets en attente d'envoi pour ce client, message en cours d'écriture compris (0 s'il n'existe plus) : à 0, stop()
+  // ne coupe plus aucun message
   size_t queued(ClientId c) const;
   // Ferme la connexion (trame de fermeture) ; `afterQueued` : après l'envoi des messages déjà en file (ex. un
   // message d'erreur), sinon tout de suite (file abandonnée)

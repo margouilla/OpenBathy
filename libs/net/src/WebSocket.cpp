@@ -172,6 +172,7 @@ struct WsServer::Impl {
     std::condition_variable qcv;
     std::deque<WsMessage> q;
     size_t qbytes = 0;
+    size_t writing = 0;    // octets du message retiré de la file, en cours d'écriture
     bool closing = false;  // fermeture demandée (file abandonnée)
     bool closeAfter = false;  // fermeture quand la file sera vide
     bool gone = false;     // connexion terminée : plus d'écriture
@@ -209,6 +210,7 @@ struct WsServer::Impl {
           msg = std::move(c->q.front());
           c->q.pop_front();
           c->qbytes -= msg.data.size();
+          c->writing = msg.data.size();
         }
       }
       if (closeNow) {
@@ -221,8 +223,9 @@ struct WsServer::Impl {
       }
       const int r = mg_websocket_write(c->conn, msg.binary ? MG_WEBSOCKET_OPCODE_BINARY : MG_WEBSOCKET_OPCODE_TEXT,
                                        msg.data.data(), msg.data.size());
+      std::lock_guard<std::mutex> lk(c->qm);
+      c->writing = 0;
       if (r <= 0) {
-        std::unique_lock<std::mutex> lk(c->qm);
         c->closing = true;
         c->q.clear();
         c->qbytes = 0;
@@ -463,7 +466,7 @@ size_t WsServer::queued(ClientId id) const {
   auto c = d_->find(id);
   if (!c) return 0;
   std::lock_guard<std::mutex> lk(c->qm);
-  return c->qbytes;
+  return c->qbytes + c->writing;
 }
 
 void WsServer::close(ClientId id, bool afterQueued) {

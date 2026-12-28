@@ -101,6 +101,17 @@ int64_t MonoNs() {
       .count();
 }
 void SleepMs(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
+// Étapes, affichées aussitôt (sortie sans tampon, voir Run) : la dernière ligne situe un plantage. Stage, déclaré en
+// tête d'un essai, est détruit en dernier : « fin » n'apparaît qu'une fois le service et les clients détruits.
+void Step(const char* text) {
+  static const int64_t t0 = MonoNs();
+  std::printf("[%6.2f s] %s\n", static_cast<double>(MonoNs() - t0) / 1e9, text);
+}
+struct Stage {
+  std::string name;
+  explicit Stage(const char* n) : name(n) { Step((name + " : début").c_str()); }
+  ~Stage() { Step((name + " : fin").c_str()); }
+};
 bool WaitFor(const std::function<bool()>& f, int ms = 15000) {
   const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
   while (std::chrono::steady_clock::now() < end) {
@@ -180,10 +191,10 @@ int HttpGet(int port, const std::string& method, const std::string& path, std::s
 
 // Client WebSocket brut : note les messages texte reçus
 struct RawClient {
-  net::WsClient ws;
   std::mutex m;
   std::vector<std::string> rx;
   std::atomic<bool> closed{false};
+  net::WsClient ws;  // en dernier, donc détruit en premier : son fil de lecture se sert des membres ci-dessus
   bool connect(int port) {
     net::WsClient::Handlers h;
     h.onMessage = [this](net::WsMessage&& msg) {
@@ -355,6 +366,7 @@ app::AppConfig TestConfig(const fs::path& data, int wsPort, int gPort = 0, int s
 
 // ================================================================ 1. briques
 int TestBricks(const fs::path& dir) {
+  const Stage stage("briques");
   // Format
   CHECK(util::Format("a {0} b {1} {0} {{x} {2}", {"1", "2"}) == "a 1 b 2 1 {x} {2}");
   // fichier remplacé d'un coup
@@ -518,6 +530,7 @@ int TestBricks(const fs::path& dir) {
 
 // ================================================================ 2. premier lancement
 int TestFirstLaunch(const fs::path& dir) {
+  const Stage stage("premier lancement");
   const fs::path conf = dir / "premier" / "conf";
   const fs::path data = dir / "premier" / util::U8Path("données");
   app::AppOptions o;
@@ -567,6 +580,7 @@ int TestFirstLaunch(const fs::path& dir) {
 // change d'adresse (Address Claim du DST810 rejoué à l'adresse 36), connexion jamais renvoyée. T10b : horloge de la
 // recette (heure GNSS, repères), latences appliquées, écarts entre chemins (liste, vide : un seul sondeur).
 int TestN2kState(const fs::path& dir, const std::vector<Line>& cap) {
+  const Stage stage("état NMEA 2000");
   const fs::path conf = dir / "n2k" / "conf";
   const fs::path data = dir / "n2k" / util::U8Path("données");
   fs::create_directories(conf);
@@ -677,7 +691,9 @@ int TestN2kState(const fs::path& dir, const std::vector<Line>& cap) {
   CHECK(moved["moved_from"].integer() == 35 && moved["model"].str() == devs[size_t(1)]["model"].str());
   CHECK(st["forward"]["enabled"].boolean() && st["forward"]["sent"].integer() == 0);
   CloseSock(udp);
+  Step("arrêt du service");
   a.stop();
+  Step("service arrêté");
   std::printf("NMEA 2000 dans l'état : %lld messages, 2 appareils, cap PGN 127250, adresse changée : OK\n",
               static_cast<long long>(src["n2k"]["messages"].integer()));
   return 0;
@@ -688,6 +704,7 @@ int TestN2kState(const fs::path& dir, const std::vector<Line>& cap) {
 // accepte une connexion sans jeton mais n'envoie rien (comme signalk-server 2.38.0) : « accès refusé ». Jeton accordé : écrit dans hydrobridge.json, jamais dans l'état, la
 // configuration lue par les pages ni le brut ; donné à la connexion sans changer de session. Puis refus.
 int TestMessages() {
+  const Stage stage("messages");
   using app::Language;
   using app::ScopedLanguage;
   const std::string d = io::Msg("rien reçu depuis {0} s", {"8.0"}) + " — " +
@@ -736,6 +753,7 @@ int TestMessages() {
 }
 
 int TestSignalKAccess(const fs::path& dir) {
+  const Stage stage("accès Signal K");
   const std::string kToken = "eyJhbGciOiJIUzI1NiJ9.essai-jeton.signature";
   std::mutex m;
   std::string posted, wsQuery;
@@ -849,6 +867,7 @@ int TestSignalKAccess(const fs::path& dir) {
   CHECK(cf["config"]["connections"][size_t(0)]["token_set"].boolean());
   CHECK(P.call("get_state")["signalk_access"][size_t(0)]["state"].str() == "granted");
   for (size_t i = 0; i < P.count(); ++i) CHECK(P.at(static_cast<int>(i)).find(kToken) == std::string::npos);
+  Step("refus, puis jeton révoqué");
   // refus de l'administrateur
   {
     std::lock_guard<std::mutex> lk(m);
@@ -890,8 +909,11 @@ int TestSignalKAccess(const fs::path& dir) {
     }
   }
   const std::string sdir = a.sessionDir();
+  Step("arrêt du service");
   a.stop();
+  Step("arrêt du faux serveur Signal K");
   srv.stop();
+  Step("serveurs arrêtés");
   // jamais dans le brut ni le journal
   for (const auto& f : fs::recursive_directory_iterator(util::U8Path(sdir)))
     if (f.is_regular_file()) CHECK(ReadFile(f.path()).find(kToken) == std::string::npos);
@@ -901,6 +923,7 @@ int TestSignalKAccess(const fs::path& dir) {
 
 // ================================================================ 3. service en marche
 int TestService(const fs::path& dir, const std::vector<Line>& cap, const std::string& webDir) {
+  const Stage stage("service");
   const fs::path conf = dir / "service" / "conf";
   const fs::path data = dir / "service" / util::U8Path("données");
   fs::create_directories(conf);
@@ -964,6 +987,7 @@ int TestService(const fs::path& dir, const std::vector<Line>& cap, const std::st
   CHECK(cf["type"].str() == "config" && cf["config"]["connections"].size() == 2);
   CHECK(!cf["config"].has("data_dir"));
 
+  Step("appairage");
   // commandes sans appairage : refusées
   Json r = P.call("record_stop");
   CHECK(r["type"].str() == "error" && r["code"].str() == "refused");
@@ -989,6 +1013,7 @@ int TestService(const fs::path& dir, const std::vector<Line>& cap, const std::st
   cf = P.call("get_config");
   CHECK(cf["config"]["data_dir"].str() == data.u8string());
 
+  Step("fin d'enregistrement");
   // fin d'enregistrement : session_end, idle, brut complet ; sondes de la session finie encore servies
   const size_t before = P.count();
   r = P.call("record_stop");
@@ -1016,6 +1041,7 @@ int TestService(const fs::path& dir, const std::vector<Line>& cap, const std::st
     CHECK(P.find("soundings", b2, "\"replay\":true") >= 0);
   }
 
+  Step("nouvel enregistrement, réglages");
   // nouvel enregistrement : nouvelle session, nouveau dossier
   r = P.call("record_start");
   CHECK(r["type"].str() == "record_ok" && r["recording"].boolean());
@@ -1048,6 +1074,7 @@ int TestService(const fs::path& dir, const std::vector<Line>& cap, const std::st
   CHECK(r["network_next_launch"].boolean());
   r = P.call("set_config", R"("config":{"network":{"address":"127.0.0.1","port":0}})");
 
+  Step("langue par appareil");
   // langue par appareil (A-VALIDER Q45 b) : R en russe, P reste dans la langue du service (français)
   {
     RawClient R;
@@ -1072,6 +1099,7 @@ int TestService(const fs::path& dir, const std::vector<Line>& cap, const std::st
     CHECK(app::CurrentLanguage() == app::Language::Fr);  // langue du service inchangée
   }
 
+  Step("second appareil, révocation");
   // appareil Q : jeton gardé par le « navigateur » ; liste, nouveau code, révocation
   RawClient Q;
   CHECK(Q.connect(port));
@@ -1091,6 +1119,7 @@ int TestService(const fs::path& dir, const std::vector<Line>& cap, const std::st
   CHECK(r["type"].str() == "paired" && r["name"].str() == "Appareil 1");
   const std::string token2 = r["token"].str();
 
+  Step("pages HTTP");
   // pages HTTP sur le port du WebSocket
   std::string body;
   std::string head;
@@ -1130,7 +1159,9 @@ int TestService(const fs::path& dir, const std::vector<Line>& cap, const std::st
   CHECK(HttpGet(port, "POST", "/", body) == 405);
   CHECK(HttpGet(port, "GET", "/v2", body) == 404);
 
+  Step("arrêt du service");
   a.stop();
+  Step("redémarrage du service");
 
   // redémarrage : identifiant et jeton gardés ; machine locale sans code (Q24)
   o.localTrusted = true;
@@ -1145,7 +1176,9 @@ int TestService(const fs::path& dir, const std::vector<Line>& cap, const std::st
   RawClient T;
   CHECK(T.connect(b.port()));
   CHECK(T.call("auth", "\"token\":\"" + token2 + "\"")["type"].str() == "auth_ok");
+  Step("arrêt du second service");
   b.stop();
+  Step("second service arrêté");
   std::printf("service : OK (%s)\n", dir2.filename().u8string().c_str());
   return 0;
 }
@@ -1161,6 +1194,7 @@ std::wstring Widen(const std::string& s) {
 #endif
 
 int TestExe(const fs::path& dir, const std::string& exe, const std::vector<Line>& cap) {
+  const Stage stage("exécutable");
   const fs::path conf = dir / "exe" / "conf";
   const fs::path data = dir / "exe" / util::U8Path("données");
   fs::create_directories(conf);
@@ -1198,6 +1232,7 @@ int TestExe(const fs::path& dir, const std::string& exe, const std::vector<Line>
       ok = WaitFor([&] { return C.find("soundings") >= 0; });
     }
   }
+  Step("arrêt de l'exécutable");
   // arrêt propre demandé comme le ferait l'utilisateur
   int exitCode = -1;
 #if defined(_WIN32)
@@ -1242,6 +1277,7 @@ int TestExe(const fs::path& dir, const std::string& exe, const std::vector<Line>
 }
 
 int Run(const std::vector<std::string>& args) {
+  std::setvbuf(stdout, nullptr, _IONBF, 0);  // rien de perdu si l'essai plante
   fs::path dir = fs::current_path() / "tmp_app";
   std::string capture, exe, webDir, n2kCapture;
   for (size_t i = 1; i < args.size(); ++i) {

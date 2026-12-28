@@ -647,10 +647,10 @@ sockaddr_in Loopback(int port) {
 
 // Client WebSocket brut : note les messages texte reçus
 struct RawClient {
-  net::WsClient ws;
   std::mutex m;
   std::vector<std::string> rx;
   std::atomic<bool> closed{false};
+  net::WsClient ws;  // en dernier, donc détruit en premier : son fil de lecture se sert des membres ci-dessus
   bool connect(int port, std::string& err) {
     net::WsClient::Handlers h;
     h.onMessage = [this](net::WsMessage&& msg) {

@@ -408,10 +408,10 @@ bool WaitFor(F f, int ms) {
 
 int TestConnection(const fs::path& dir) {
   // serveur Signal K joué par le serveur WebSocket de bathycore::net : hello à chaque ouverture
-  bathycore::net::WsServer srv;
   std::mutex m;
   std::vector<bathycore::net::WsServer::ClientId> clients;
   std::vector<std::string> subs;
+  bathycore::net::WsServer srv;  // après ce dont se servent ses fils (détruit avant)
   bathycore::net::WsServer::Options so;
   so.address = "127.0.0.1";
   so.port = 0;

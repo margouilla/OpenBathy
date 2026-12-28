@@ -243,10 +243,10 @@ CliRun Cli(const std::vector<std::string>& args, cli::CliContext c = cli::CliCon
 
 // Client WebSocket brut (messages tels que reçus, binaires compris)
 struct RawClient {
-  net::WsClient ws;
   std::mutex m;
   std::vector<net::WsMessage> rx;
   bool closed = false;
+  net::WsClient ws;  // en dernier, donc détruit en premier : son fil de lecture se sert des membres ci-dessus
   bool open(int port, std::string& err) {
     net::WsClient::Handlers h;
     h.onMessage = [this](net::WsMessage&& msg) {

@@ -271,13 +271,13 @@ std::string HttpRaw(int port, const std::string& request) {
 }
 
 int TestWebSocket() {
-  net::WsServer srv;
   std::mutex m;
   std::deque<net::WsMessage> got;
-  std::atomic<int> opened{0}, closed{0};
+  std::atomic<int> opened{0}, closed{0}, pages{0};
   net::WsServer::ClientId last = 0;
-  net::WsServer::Handlers h;
   net::WsPeer peer;
+  net::WsServer srv;  // après ce dont se servent ses fils (détruit avant)
+  net::WsServer::Handlers h;
   h.onOpen = [&](net::WsServer::ClientId c, const net::WsPeer& p) {
     std::lock_guard<std::mutex> lk(m);
     last = c;
@@ -293,7 +293,6 @@ int TestWebSocket() {
   net::WsServer::Options o;
   o.address = "127.0.0.1";
   o.port = 0;
-  std::atomic<int> pages{0};
   o.http = [&](const net::HttpRequest& rq, net::HttpResponse& rs) {  // pages sur le même port
     ++pages;
     if (rq.path == u8"/é" && rq.query == "a=1" && rq.ip == "127.0.0.1") {
@@ -322,9 +321,9 @@ int TestWebSocket() {
     CHECK(pages == 4);
   }
 
-  net::WsClient cl;
   std::deque<net::WsMessage> echo;
   std::atomic<bool> peerClosed{false};
+  net::WsClient cl;  // après ce dont se sert son fil de lecture (détruit avant)
   net::WsClient::Handlers ch;
   ch.onMessage = [&](net::WsMessage&& msg) {
     std::lock_guard<std::mutex> lk(m);
@@ -367,14 +366,50 @@ int TestWebSocket() {
   return 0;
 }
 
+// Arrêt juste après la file vidée, comme Service::stop : le dernier message (session_end) arrive entier. Message plus
+// gros que les tampons du système et lecteur occupé par un premier message : son écriture dure, la file est déjà vide.
+int TestLastMessage() {
+  std::mutex m;
+  size_t received = 0;
+  std::atomic<net::WsServer::ClientId> id{0};
+  net::WsServer srv;
+  net::WsServer::Handlers h;
+  h.onOpen = [&](net::WsServer::ClientId c, const net::WsPeer&) { id = c; };
+  net::WsServer::Options o;
+  o.address = "127.0.0.1";
+  o.port = 0;
+  std::string err;
+  CHECK(srv.start(o, h, err));
+  net::WsClient cl;
+  net::WsClient::Handlers ch;
+  ch.onMessage = [&](net::WsMessage&& msg) {
+    if (!msg.binary) std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    std::lock_guard<std::mutex> lk(m);
+    received = msg.data.size();
+  };
+  CHECK(cl.connect("127.0.0.1", srv.port(), "/v2", 1500, ch, err));
+  CHECK(WaitFor([&] { return id != 0; }));
+  const size_t size = 24u << 20;
+  CHECK(srv.sendText(id, "lecteur occupé"));
+  CHECK(srv.send(id, net::WsMessage{true, std::string(size, 'z')}));
+  CHECK(WaitFor([&] { return srv.queued(id) == 0; }));
+  srv.stop();
+  CHECK(WaitFor([&] {
+    std::lock_guard<std::mutex> lk(m);
+    return received == size;
+  }));
+  std::printf("dernier message avant l'arrêt : OK\n");
+  return 0;
+}
+
 // ---------------------------------------------------------------- 3. client du direct face à un faux service
 struct FakeHb {
-  net::WsServer srv;
   std::mutex m;
   std::condition_variable cv;
   std::vector<std::string> rx;  // messages reçus (texte)
   net::WsServer::ClientId client = 0;
   bool open = false;
+  net::WsServer srv;  // après ce dont se servent ses fils (détruit avant)
 
   bool start(std::string& err) {
     net::WsServer::Handlers h;
@@ -1382,6 +1417,7 @@ int main() {
 #endif
   if (TestMessages()) return 1;
   if (TestWebSocket()) return 1;
+  if (TestLastMessage()) return 1;
   if (TestClient()) return 1;
   if (TestTilesMessages()) return 1;
   if (TestTilesClient()) return 1;

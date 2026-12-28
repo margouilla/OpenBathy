@@ -2,6 +2,15 @@
 
 ## Non publié
 
+### 2026-12-28 — arrêt du service
+
+- **Correction** : à l'arrêt, le dernier message envoyé à BathyView (la fin de session) pouvait être perdu si son envoi
+  n'était pas terminé.
+- Une demande d'accès Signal K reçue pendant l'arrêt de HydroBridge n'est plus lancée (elle pouvait finir en arrêt brutal ;
+  vu à la relecture, jamais constaté).
+- Essais : clients et serveurs WebSocket détruits avant les données dont leurs fils se servent ; `hydrobridge_app` affiche
+  ses étapes sans tampon.
+
 ### 2026-12-28 — noms des sondeurs dans la langue de l'utilisateur
 
 - « Sondeur SD (DPT, …) » est traduit dans l'état de la page web et dans `info` et `rejeu` ; les journaux et les sorties JSON

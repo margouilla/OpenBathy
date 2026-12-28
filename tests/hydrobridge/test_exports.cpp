@@ -179,10 +179,10 @@ int MakeSession(const fs::path& dir, bool simulated) {
 }
 
 struct Page {
-  net::WsClient ws;
   std::mutex m;
   std::vector<std::string> rx;
   int port = 0, next = 1;
+  net::WsClient ws;  // en dernier, donc détruit en premier : son fil de lecture se sert des membres ci-dessus
   bool open(int p) {
     port = p;
     net::WsClient::Handlers h;

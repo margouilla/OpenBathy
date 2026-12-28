@@ -308,10 +308,10 @@ int HttpGet(int port, const std::string& method, const std::string& path, std::s
 
 // Client WebSocket brut : note les messages texte reçus
 struct RawClient {
-  net::WsClient ws;
   std::mutex m;
   std::vector<std::string> rx;
   std::atomic<bool> closed{false};
+  net::WsClient ws;  // en dernier, donc détruit en premier : son fil de lecture se sert des membres ci-dessus
   bool connect(int port) {
     net::WsClient::Handlers h;
     h.onMessage = [this](net::WsMessage&& msg) {

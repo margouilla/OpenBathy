@@ -102,10 +102,10 @@ bool MakeJump(const std::string& from, const fs::path& to) {
 }
 
 struct Page {
-  net::WsClient ws;
   std::mutex m;
   std::vector<std::string> rx;
   int next = 1;
+  net::WsClient ws;  // en dernier, donc détruit en premier : son fil de lecture se sert des membres ci-dessus
   bool open(int port) {
     net::WsClient::Handlers h;
     h.onMessage = [this](net::WsMessage&& x) {
