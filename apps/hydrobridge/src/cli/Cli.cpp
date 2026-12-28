@@ -63,6 +63,11 @@ using service::TextUtcNs;
 
 namespace {
 
+// Nom de capteur affiché : « Sondeur SD (DPT, …) », écrit en français dans les journaux, dans la langue de l'utilisateur
+std::string SensorText(const std::string& s) {
+  return s.rfind("Sondeur ", 0) == 0 ? Format(Tr("Sondeur {0}"), {s.substr(8)}) : s;
+}
+
 constexpr int kOk = 0, kFail = 1, kUsage = 2;
 
 // Options : nom canonique → noms acceptés (français, anglais)
@@ -534,7 +539,7 @@ void PrintJournal(const CliContext& c, const JournalStats& st) {
   for (const auto& kv : st.streams) {
     auto s = st.sensors.find(kv.first);
     c.out(Format(Tr("  flux {0} « {1} » : {2} sondes, {3} → {4}"),
-                 {std::to_string(kv.first), s == st.sensors.end() ? std::string("?") : s->second,
+                 {std::to_string(kv.first), s == st.sensors.end() ? std::string("?") : SensorText(s->second),
                   std::to_string(kv.second.n), TextUtcNs(kv.second.t0 * 1000), TextUtcNs(kv.second.t1 * 1000)}));
   }
   if (st.total) {
@@ -1016,7 +1021,7 @@ int CmdReplayOffline(const Parsed& p, const CliContext& c, const RawSessionInfo&
   c.out(Format(Tr("{0} phrases relues, {1} sondes écrites"), {std::to_string(r.sentences), std::to_string(r.records)}));
   for (const auto& st : r.streams)
     c.out(Format(Tr("  flux {0} « {1} » : {2} sondes{3}"),
-                 {std::to_string(st.id), st.sensor, std::to_string(st.soundings),
+                 {std::to_string(st.id), SensorText(st.sensor), std::to_string(st.soundings),
                   st.active ? std::string() : Tr(" (chemin remplacé)")}));
   if (r.counters.n2kMessages || r.counters.n2kUnreadable)
     c.out(Format(Tr("  NMEA 2000 : {0} messages, {1} fast-packets incomplets, {2} illisibles"),

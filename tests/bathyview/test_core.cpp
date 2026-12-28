@@ -651,6 +651,9 @@ int main(int argc, char** argv) {
     CHECK(b0.sensor == "hds.sl2/0" && b0.chan == 0 && b0.fkhz == 200 && b2.chan == 2 && b2.fkhz == 455);
     const std::string nm = BottomLayerName("Direct", b0);
     CHECK(nm.find("hds.sl2/0 200 kHz SIMULATION") != std::string::npos);
+    BottomLayer named = b0;  // nom écrit en français par HydroBridge : traduit à l'affichage
+    named.sensor = "Sondeur SD (DPT)";
+    CHECK(BottomLayerName("Direct", named).find(std::string(tr("Sondeur")) + " SD (DPT) 200 kHz") != std::string::npos);
     // mailles : moyenne, étirement 2 – 98 %
     BottomGrid g;
     CHECK(GridBottomLayer(b0.samples, kBottomCellM, g, err));

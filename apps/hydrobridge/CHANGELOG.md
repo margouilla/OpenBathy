@@ -2,6 +2,12 @@
 
 ## Non publié
 
+### 2026-12-28 — noms des sondeurs dans la langue de l'utilisateur
+
+- « Sondeur SD (DPT, …) » est traduit dans l'état de la page web et dans `info` et `rejeu` ; les journaux et les sorties JSON
+  ne changent pas.
+- README : `hydrobridge.json` peut contenir un nom d'utilisateur (dossier de données), à relire avant de l'envoyer.
+
 ### 2026-12-28 — session coupée par un arrêt brutal
 
 - **Correction** : après un arrêt brutal (coupure de courant, programme tué), `info`, `rejeu` et les exports

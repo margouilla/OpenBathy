@@ -4141,3 +4141,31 @@ Paquet d'essai `dev.203` (commit `d6d260d`, CI n° 203 verte) rangé dans `dist/
 n'est essayé qu'avec OpenCPN 5.14.2, pas avec la branche 5.15.
 **Paquet à envoyer : `dev.204`** (commit `a017f84`, CI n° 204 verte), dans `dist/dev.204/`, avec l'outil de rejeu `nmea-replay.zip`.
 Il remplace `dev.203`, dont HydroBridge ne relisait pas un brut coupé par un arrêt brutal (données intactes, relues par `dev.204`).
+
+## Q80 — 2026-12-28 — T21 : sondes 3D des `.sl3` (StructureScan 3D), à l'import (§ 6.2, points 1 et 4)
+
+Lecture acceptée le 2026-12-27 ; tâche écrite : `docs/hydrobridge/taches/T21-sondes-3d-sl3.md`. Sur les deux journaux étudiés, les
+sondes sont trop hautes, surtout sur les bords (environ 3 m pour 15 m d'eau). Rien n'est codé. T21a et T21b (lecture et calcul,
+sans interface) peuvent commencer sans ces réponses.
+
+**a) Import**
+  1. **Case « Sondes 3D de la fauchée (approchées) », décochée**, montrée seulement si le journal en contient.
+  2. Cochée d'office.
+  Recommandation : 1. Décochée, l'import reste celui d'aujourd'hui.
+
+**b) Largeur gardée**, de part et d'autre de la verticale
+  1. **Réglable, 45° par défaut**, 70° au plus. À 45°, la fauchée fait deux fois la profondeur.
+  2. 70°, comme l'article : plus large, bords faux.
+  Recommandation : 1.
+
+**c) Calage au centre** sur la profondeur du sondeur
+  1. **Automatique, valeur affichée après l'import.**
+  2. Jamais : sondes de l'appareil telles quelles.
+  Recommandation : 1. Il corrige le centre, pas la courbure des bords.
+
+**d) Montage** : inversion des bords et angle de montage
+  1. **Dans la fenêtre d'import**, visibles quand la case de a est cochée.
+  2. Pas de réglage au début.
+  Recommandation : 1.
+
+**Réponse de l'auteur (2026-12-28) à Q80** : a 1, b 1, c 1, d 1.

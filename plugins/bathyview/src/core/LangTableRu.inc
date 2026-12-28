@@ -379,6 +379,7 @@
 {"Palette CPT vide", "Пустая палитра CPT"},
 {"Carte marine (paliers)", "Морская карта (ступени)"},
 {"Arc-en-ciel", "Радуга"},
+{"Sondeur", "Эхолот"},
 {"Sécurité tirant d'eau", "Безопасность по осадке"},
 {"Niveaux de gris", "Оттенки серого"},
 {"Coordonnées hors plage lon/lat (ex. %.2f %.2f) : ", "Координаты вне диапазона долг./шир. (напр. %.2f %.2f): "},

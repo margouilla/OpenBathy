@@ -6,6 +6,8 @@
 
 ### BathyView 0.1.0 (unreleased) — from PersonalDepth_pi
 
+- **Display language**: the names of the built-in palettes and of HydroBridge sounders were shown in French in every
+  language. User guide: the macOS log is `~/Library/Logs/opencpn.log`.
 - **New Zealand** (task T18, A-VALIDER Q78): predicted tide of 16 LINZ standard ports and measured levels of 7 GeoNet
   gauges (zero estimated from the predictions over ± 7 days, both sensors compared), in the *Tide* tab, live and at
   import; *NZVD2016* vertical reference at import with NZGeoid2016 (*External data* window). 273 LINZ
@@ -757,6 +759,8 @@ crash of OpenCPN when opening the plugin panel.
 
 ### BathyView 0.1.0 (non publié) — à partir de PersonalDepth_pi
 
+- **Langue de l'affichage** : les noms des palettes livrées et des sondeurs de HydroBridge restaient en français dans toutes
+  les langues. Mode d'emploi : sous macOS, le journal est `~/Library/Logs/opencpn.log`.
 - **Nouvelle-Zélande** (tâche T18, A-VALIDER Q78) : marée prédite de 16 ports principaux de LINZ et hauteurs mesurées de
   7 marégraphes GeoNet (zéro estimé d'après les prédictions sur ± 7 jours, deux capteurs comparés), dans l'onglet
   *Marée*, en direct et à l'import ; référence verticale *NZVD2016* à l'import avec NZGeoid2016 (fenêtre *Données

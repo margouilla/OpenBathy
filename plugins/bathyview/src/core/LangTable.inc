@@ -379,6 +379,7 @@
 {"Palette CPT vide", "Empty CPT palette"},
 {"Carte marine (paliers)", "Nautical chart (steps)"},
 {"Arc-en-ciel", "Rainbow"},
+{"Sondeur", "Sounder"},
 {"Sécurité tirant d'eau", "Draught safety"},
 {"Niveaux de gris", "Greyscale"},
 {"Coordonnées hors plage lon/lat (ex. %.2f %.2f) : ", "Coordinates out of lon/lat range (e.g. %.2f %.2f): "},

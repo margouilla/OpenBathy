@@ -344,7 +344,7 @@
     l.replaceChildren(el('h2', null, T('Direct (BathyView)')));
     const rows = [[T('Appareils connectés'), numFmt(st.live.clients)], [T('Sondes produites'), numFmt(st.live.soundings)]];
     for (const x of st.live.streams)
-      rows.push([T('Flux'), x.sensor + ' ' + numFmt(x.rate_hz, 1) + ' ' + T('Hz') +
+      rows.push([T('Flux'), x.sensor.replace(/^Sondeur (.+)$/, (m, n) => F(T('Sondeur {0}'), n)) + ' ' + numFmt(x.rate_hz, 1) + ' ' + T('Hz') +
                  (x.simulated ? ' [' + T('simulé') + ']' : '') + ' · ' + T('refusées (ordre)') + ' ' +
                  numFmt(x.order_refused)]);
     l.append(kv(rows));

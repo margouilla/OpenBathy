@@ -712,8 +712,12 @@ std::vector<BathyView_pi::PaletteEntry> BathyView_pi::PaletteList() const {
     wxArrayString files;
     wxDir::GetAllFiles(dir, &files, "*.cpt", wxDIR_FILES);
     files.Sort();
-    for (const auto& f : files)
-      v.push_back({wxFileName(f).GetName(), std::string("file:") + f.ToUTF8().data()});
+    for (const auto& f : files) {
+      wxString label = wxFileName(f).GetName();  // fichier en français dans toutes les langues : seul l'affichage est traduit
+      for (const auto& n : ColorRamp::PresetNames())
+        if (label == wxString::FromUTF8(n.c_str())) label = U8(n.c_str());
+      v.push_back({label, std::string("file:") + f.ToUTF8().data()});
+    }
   }
   return v;
 }

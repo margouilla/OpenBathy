@@ -44,8 +44,9 @@ dossier des données.
 Dans le dossier de configuration (ou celui du fichier donné par `--config`) :
 - `hydrobridge.json` : réglages, créés au premier lancement (une connexion UDP `nmea` sur le port 10110, renvoi
   vers `127.0.0.1:10111`, page sur le port 10120, enregistrement dès le lancement), modifiables à la main ou par la
-  page web ; un fichier mal écrit empêche le démarrage, avec un message par erreur ; il ne contient rien de
-  personnel ni de secret (il peut être envoyé pour une aide) ;
+  page web ; un fichier mal écrit empêche le démarrage, avec un message par erreur ; il ne contient aucun secret,
+  mais le dossier de données et les noms des connexions peuvent révéler un nom d'utilisateur ou de bateau : le relire
+  avant de l'envoyer pour une aide, jamais sur un forum public ;
 - `installation.json` : identifiant anonyme de l'installation (tiré une fois ; jamais le nom de la machine) ;
 - `appairage-code.txt` : code d'appairage (6 chiffres ; on peut y écrire le sien) ; `appairage.json` : appareils
   appairés (empreinte de leur jeton seulement).

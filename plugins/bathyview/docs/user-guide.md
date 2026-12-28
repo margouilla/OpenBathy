@@ -991,14 +991,14 @@ Please include:
    the file** you installed;
 2. what you did, what you expected, what happened;
 3. a **screenshot** if it is a display problem;
-4. the end of the **OpenCPN log** (lines with `PersonalDepth` and the last
+4. the end of the **OpenCPN log** (lines with `BathyView` and the last
    lines before a crash):
 
    | System | Log file |
    |---|---|
    | Windows | `C:\ProgramData\opencpn\opencpn.log` |
    | Linux, Raspberry Pi | `~/.opencpn/opencpn.log` |
-   | macOS | `~/Library/Preferences/opencpn/opencpn.log` |
+   | macOS | `~/Library/Logs/opencpn.log` |
 
 ## 12. FAQ and known limitations
 

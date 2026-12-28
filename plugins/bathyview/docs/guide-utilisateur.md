@@ -1028,14 +1028,14 @@ Indiquer :
    de la barre d'outils), et le **nom du fichier** installé ;
 2. ce que vous avez fait, ce que vous attendiez, ce qui s'est passé ;
 3. une **capture d'écran** pour un problème d'affichage ;
-4. la fin du **journal d'OpenCPN** (lignes contenant `PersonalDepth` et
+4. la fin du **journal d'OpenCPN** (lignes contenant `BathyView` et
    dernières lignes avant un plantage) :
 
    | Système | Journal |
    |---|---|
    | Windows | `C:\ProgramData\opencpn\opencpn.log` |
    | Linux, Raspberry Pi | `~/.opencpn/opencpn.log` |
-   | macOS | `~/Library/Preferences/opencpn/opencpn.log` |
+   | macOS | `~/Library/Logs/opencpn.log` |
 
 ## 12. Questions fréquentes et limites connues
 

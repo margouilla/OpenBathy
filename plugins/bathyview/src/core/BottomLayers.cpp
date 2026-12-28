@@ -110,7 +110,8 @@ std::string BottomLayerName(const std::string& prefix, const BottomLayer& L) {
   std::string t = tr(BottomAttrTitle(L.attr));
   if (!t.empty()) t[0] = (char)std::tolower((unsigned char)t[0]);  // titres ASCII en tête (« I », « D »)
   n += " " + t;
-  if (!L.sensor.empty()) n += " " + L.sensor;
+  if (L.sensor.rfind("Sondeur ", 0) == 0) n += std::string(" ") + tr("Sondeur") + L.sensor.substr(7);  // nom écrit en français
+  else if (!L.sensor.empty()) n += " " + L.sensor;
   if (L.fkhz > 0) n += " " + std::to_string(L.fkhz) + " kHz";
   if (L.simulated) n += " SIMULATION";
   return n;
