@@ -6,7 +6,8 @@
 
 Un symbole indéfini que l'hôte ne fournit pas empêche le chargement du plugin (« Symbol not found » dans
 opencpn.log). Chaque symbole indéfini est rangé :
-  - lié à une bibliothèque : versionné sous Linux (glibc, libstdc++, wxWidgets des distributions : WXU_3.2),
+  - lié à une bibliothèque : versionné sous Linux (glibc, libstdc++, wxWidgets des distributions : WXU_3.2) ou, si
+    wxWidgets n'est pas versionné (OpenCPN de Flathub), défini par une des libwx_* que charge le module (ldd),
     « from <bibliothèque> » sous macOS ; OpenGL (non versionné sous Linux) ; ou faible (n'empêche rien) ;
   - demandé à l'hôte (OpenCPN) : non versionné sous Linux, « dynamically looked up » sous macOS.
 Échecs (catégories) :
@@ -40,9 +41,24 @@ def run(cmd, data=None):
     return r.stdout
 
 
+def wx_symbols(path):
+    """Symboles définis par les bibliothèques libwx_* que charge le module."""
+    libs = re.findall(r"^\s*libwx_\S+ => (/\S+)", run(["ldd", path]), re.M)
+    if not libs:
+        raise SystemExit("wxWidgets non versionné, et aucune libwx_* trouvée par ldd : " + path)
+    out = set()
+    for lib in libs:
+        for line in run(["readelf", "-W", "--dyn-syms", lib]).splitlines():
+            f = line.split()
+            if len(f) >= 8 and f[0].endswith(":") and f[6] != "UND":
+                out.add(f[7].split("@")[0])
+    return out
+
+
 def undefined_elf(path):
     """[(nom décoré, lié à une bibliothèque)] ; symboles faibles écartés."""
     out = []
+    wx_versioned = False
     for line in run(["readelf", "-W", "--dyn-syms", path]).splitlines():
         f = line.split()
         if len(f) < 8 or f[6] != "UND" or not f[0].endswith(":"):
@@ -52,8 +68,12 @@ def undefined_elf(path):
         name = f[7]
         if "@" in name:
             out.append((name.split("@")[0], True))
+            wx_versioned = wx_versioned or name.split("@")[-1].startswith("WX")
         else:
             out.append((name, bool(GL.match(name))))
+    if not wx_versioned:
+        wx = wx_symbols(path)
+        out = [(n, lib or n in wx) for n, lib in out]
     return out
 
 
