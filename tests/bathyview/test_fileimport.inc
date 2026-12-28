@@ -307,6 +307,32 @@ static int TestFileImport() {
     BathyLayer L2(ps);
     CHECK(!L2.streamXYZ(5000, [](PointCloud&) -> bool { throw std::bad_alloc(); }, se) && se == MemImportMessage());
   }
+  // 6) journal de sondeur (SIMULÉ), positions au mètre : l'analyse seule y voit une grille ; l'import en fait un nuage
+  //    en lignes, interpolé, sauf si l'utilisateur choisit « grille »
+  {
+    const std::string log = Tmp("pd_lignes_simule.sl2"), dir = Tmp("pd_t17_db_trace");
+    CHECK(sonar_synth::WriteSl2Lines(log));
+    PointCloud c;
+    CHECK(LoadTrack(log, LoadOptions(), c, e) && AnalyzeSurvey(c).isGrid());  // sinon l'essai ne prouve rien
+    for (int nature : {0, 2, 1}) {
+      std::filesystem::remove_all(dir);
+      BathyDb db;  // gardée ouverte : le pas et D ne sont relus que des réglages techniques
+      CHECK(db.open(dir, e));
+      CHECK(ImportFileToDb(db, Params(log, nature, 0), "", DbPriority::ResolutionDate, whole, nullptr, nullptr, nullptr, r, e));
+      CHECK(db.source(r.newId));
+      const DbSource s = *db.source(r.newId);
+      std::printf("Journal simulé, nature %d : pas %.2f m, D %.2f m, %s\n", nature, s.res, s.interpD, s.info.c_str());
+      if (nature == 1) {
+        CHECK(s.interpD == 0 && s.gridStepX > 0 && s.info.find("grille") == 0);
+      } else {
+        CHECK(s.gridStepX == 0 && s.info.find("nuage en lignes") == 0 && s.info.find("(imposé)") == std::string::npos);
+        CHECK(s.interpD > 15 && s.interpD < 40);  // écart entre lignes : 15 m
+      }
+    }
+    std::error_code ec;
+    std::filesystem::remove(log, ec);
+    std::filesystem::remove_all(dir, ec);
+  }
   std::error_code ec;
   for (const char* d : {"pd_t17_db_w", "pd_t17_db_b", "pd_t17_db_c", "pd_t17_db_nw", "pd_t17_db_nb", "pd_t17_db_aw",
                         "pd_t17_db_ab"})

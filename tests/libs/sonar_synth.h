@@ -196,6 +196,35 @@ inline bool WriteSl2Depths(const std::string& path) {
   return WriteAll(path, F);
 }
 
+// Levé en lignes SL2 SIMULÉ : `lines` routes est-ouest de `lengthM` m, espacées de `gapM` m, une sonde primaire tous les
+// `stepM` m, fond en pente douce, routes un peu sinueuses (± 4 m) ; positions au mètre de Mercator, comme Lowrance
+inline bool WriteSl2Lines(const std::string& path, int lines = 12, double lengthM = 300, double gapM = 15,
+                          double stepM = 0.5) {
+  std::vector<uint8_t> F(8, 0);
+  const uint16_t hdr[4] = {2, 0, 3200, 0};
+  std::memcpy(F.data(), hdr, 8);
+  const double lat0 = 48.38, lon0 = -4.49, mLon = kDegM * std::cos(lat0 * M_PI / 180);
+  const int perLine = (int)(lengthM / stepM);
+  int32_t ms = 0;
+  uint32_t idx = 0;
+  for (int l = 0; l < lines; ++l)
+    for (int i = 0; i < perLine; ++i, ++idx, ms += 250) {
+      const double x = (l % 2 ? perLine - 1 - i : i) * stepM, y = l * gapM + 4 * std::sin(x / 25 + l);
+      const double lon = lon0 + x / mLon, lat = lat0 + y / kDegM;
+      std::vector<uint8_t> h(144 + 16, 0);
+      const uint32_t pos = (uint32_t)F.size(), date = 1795687200u;
+      const uint16_t size = (uint16_t)h.size(), c = 0;
+      const float ft = (float)((10 + 0.01 * x + 0.02 * y) / 0.3048);
+      const int32_t e = (int32_t)std::lround(lon * M_PI / 180 * kLowranceR);
+      const int32_t n = (int32_t)std::lround(kLowranceR * std::log(std::tan(M_PI / 4 + lat * M_PI / 360)));
+      std::memcpy(&h[0], &pos, 4); std::memcpy(&h[28], &size, 2); std::memcpy(&h[32], &c, 2);
+      std::memcpy(&h[36], &idx, 4); std::memcpy(&h[60], &date, 4); std::memcpy(&h[64], &ft, 4);
+      std::memcpy(&h[108], &e, 4); std::memcpy(&h[112], &n, 4); std::memcpy(&h[140], &ms, 4);
+      Append(F, h);
+    }
+  return WriteAll(path, F);
+}
+
 // ---- attributs de fond (T14f) : écho de fond synthétique (modèle propre aux essais, pas celui de HydroSim)
 // a(r) = bruit + niveau × exp(−(r − d) / τ) après le fond d, + 0,22 × niveau × exp(−(r − 2d) / 1,5 τ) après 2d, le tout
 // × gain(d) = (d / 10)^(pente / 20) (pente en dB par décade de profondeur, comme un écran sans correction exacte de la

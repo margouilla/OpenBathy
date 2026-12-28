@@ -6,6 +6,9 @@
 
 ### BathyView 0.1.0 (unreleased) — from PersonalDepth_pi
 
+- **Sounder tracks taken for a grid**: with the automatic data type, some logs whose positions are rounded to 1 m (Lowrance)
+  were imported as a grid, so without interpolation between soundings. A track (GPX, `.sl2`, `.sl3`, Humminbird, Garmin) is
+  now always a cloud of soundings unless "grid" is chosen. Import the sources concerned again.
 - **3D soundings of StructureScan 3D `.sl3` logs** (task T21, A-VALIDER Q80): new box in the import window, unticked and shown
   only when a log contains them. Approximate values, kept to ± 45° by default and matched at the centre to the sounder.
 - **Display language**: the names of the built-in palettes and of HydroBridge sounders were shown in French in every
@@ -761,6 +764,10 @@ crash of OpenCPN when opening the plugin panel.
 
 ### BathyView 0.1.0 (non publié) — à partir de PersonalDepth_pi
 
+- **Traces de sondeur prises pour une grille** : avec le type de données automatique, certains journaux aux positions
+  arrondies au mètre (Lowrance) étaient importés comme une grille, donc sans interpolation entre les sondes. Une trace (GPX,
+  `.sl2`, `.sl3`, Humminbird, Garmin) est maintenant toujours un nuage de sondes, sauf si « grille » est choisi. Réimporter
+  les sources concernées.
 - **Sondes 3D des `.sl3` de StructureScan 3D** (tâche T21, A-VALIDER Q80) : nouvelle case de la fenêtre d'import, décochée et
   montrée seulement si un journal en contient. Valeurs approchées, limitées à ± 45° par défaut et calées au centre sur le
   sondeur.

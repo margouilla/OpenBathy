@@ -175,7 +175,10 @@ bool ImportFileToDb(BathyDb& db, LayerParams p, const std::string& group, DbPrio
     const PointCloud& cloud = streamed ? sample : L.cloud;
     // nature du levé (grille / nuage), résolution et distance D
     if (step) step(tr(" : analyse du levé"));
-    const SurveyShape shape = AnalyzeSurvey(cloud, (Instrument)p.instrument, p.nature);
+    // trace : toujours un nuage de sondes, sauf « grille » choisie ; ses positions arrondies (au mètre chez Lowrance)
+    // ressemblent à un réseau régulier
+    const int nature = p.nature == 0 && IsTrackFile(p.path) ? 2 : p.nature;
+    const SurveyShape shape = AnalyzeSurvey(cloud, (Instrument)p.instrument, nature);
     const bool gridded = shape.isGrid();
     DbSource m;
     m.name = name;
