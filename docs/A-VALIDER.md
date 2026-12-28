@@ -4130,3 +4130,9 @@ contournement vérifié : source « FES2022 maillé » sans atlas, d'où « sans
 premier message le dit déjà).
   1. **Ainsi.** 2. Ajouter votre nom ou un contact (à me donner).
   Recommandation : 1.
+
+**Réponse de l'auteur (2026-12-27) à Q79** : d'accord avec a (version corrigée, donc le paquet qui suivra `dev.202`), b 1, c 1,
+d 1, e 1. b codé : « Sans marée (lac, rivière) » dans l'onglet *Marée* ; en direct et pour les journaux de HydroBridge, station
+OpenCPN à plus de 30 km jamais utilisée, distance donnée dans la ligne *Source*. Essai à l'œil de l'auteur attendu.
+Premier essai à l'œil (2026-12-27) : « Sans marée » et les autres sources réussis ; FES2022 restait sur « En attente de données
+affichées » avec une base vide (exclu depuis Q78) : calculé maintenant autour du centre de la carte. Second essai réussi (2026-12-27).

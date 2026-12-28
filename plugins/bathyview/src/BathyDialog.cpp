@@ -142,8 +142,9 @@ wxSizer* BathyDialog::BuildTideBox(wxWindow* p) {
   wxWindow* sb = box->GetStaticBox();
   wxString srcs[] = {U8("Stations de marée OpenCPN (hauteur unique)"),
                      U8("FES2022 maillé (hauteur variable sur la zone)"),
-                     U8("Marégraphe ou port en ligne")};
-  m_tideSrc = new wxChoice(sb, wxID_ANY, wxDefaultPosition, wxDefaultSize, 3, srcs);
+                     U8("Marégraphe ou port en ligne"),
+                     U8("Sans marée (lac, rivière)")};
+  m_tideSrc = new wxChoice(sb, wxID_ANY, wxDefaultPosition, wxDefaultSize, 4, srcs);
   m_tideSrc->SetToolTip(U8("FES2022 : hauteur calculée en chaque nœud de l'atlas (1/30°), "
                            "ajoutée cellule par cellule ; nécessite le fichier .pdtide."));
   auto fileRow = [&](wxTextCtrl*& t, wxButton*& b) {
@@ -218,7 +219,7 @@ wxSizer* BathyDialog::BuildTideBox(wxWindow* p) {
 
   const DisplaySettings& s = m_pi->Settings();
   m_tideMode->SetSelection(std::max(0, std::min(2, s.tideMode)));
-  m_tideSrc->SetSelection(std::max(0, std::min(2, s.tideSource)));
+  m_tideSrc->SetSelection(std::max(0, std::min(3, s.tideSource)));
   m_gaugeAuto->SetValue(s.tideGaugeAuto || s.tideGaugeId.empty());
   m_tideAtlas->SetValue(W8(s.tideAtlas.c_str()));
   m_tideZ0->SetValue(W8(s.tideZ0Files.c_str()));
@@ -279,7 +280,9 @@ wxSizer* BathyDialog::BuildTideBox(wxWindow* p) {
 }
 
 void BathyDialog::UpdateTideControls() {
-  const bool date = m_tideMode->GetSelection() == 2;
+  const bool none = m_tideSrc->GetSelection() == kTideNone;  // lac, rivière (A-VALIDER Q79 b)
+  const bool date = !none && m_tideMode->GetSelection() == 2;
+  m_tideMode->Enable(!none);
   const bool fes = m_tideSrc->GetSelection() == 1, gauge = m_tideSrc->GetSelection() == 2;
   for (wxWindow* w : std::initializer_list<wxWindow*>{m_tideAtlas, m_tideAtlasBtn, m_tideZ0, m_tideZ0Btn, m_tideBE})
     w->Enable(fes);

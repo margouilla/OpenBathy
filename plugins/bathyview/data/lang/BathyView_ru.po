@@ -4870,6 +4870,14 @@ msgstr "TICON, нуль LAT TICON"
 msgid "Online tide gauge or port"
 msgstr "Мареограф или порт онлайн"
 
+#. fr: Sans marée (lac, rivière)
+msgid "No tide (lake, river)"
+msgstr "Без прилива (озеро, река)"
+
+#. fr: station la plus proche à %.0f km
+msgid "nearest station %.0f km away"
+msgstr "ближайшая станция в %.0f км"
+
 #. fr: Vérifier les fichiers
 msgid "Check the files"
 msgstr "Проверить файлы"

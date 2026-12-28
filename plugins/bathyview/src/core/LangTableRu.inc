@@ -1218,6 +1218,8 @@
 {"fichiers de marée", "файлы приливов"},
 {"TICON, zéro LAT de TICON", "TICON, нуль LAT TICON"},
 {"Marégraphe ou port en ligne", "Мареограф или порт онлайн"},
+{"Sans marée (lac, rivière)", "Без прилива (озеро, река)"},
+{"station la plus proche à %.0f km", "ближайшая станция в %.0f км"},
 {"Vérifier les fichiers", "Проверить файлы"},
 {"Recontrôle les empreintes SHA-256 des fichiers installés : un fichier abîmé ou remplacé par une autre version est signalé.", "Повторно проверяет отпечатки SHA-256 установленных файлов: повреждённый или заменённый другой версией файл отмечается."},
 {"fichier converti, pas d'empreinte de référence", "преобразованный файл, нет эталонного отпечатка"},

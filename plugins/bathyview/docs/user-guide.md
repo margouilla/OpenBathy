@@ -663,7 +663,8 @@ moment above chart datum, pixel by pixel:
   station; OpenCPN tide data must be enabled) or *Gridded FES2022* (height
   varies over the area; needs the converted atlas, see **External data…**
   and [external-data.md](external-data.md)), or *Online tide gauge or
-  port* (see below).
+  port* (see below), or *No tide (lake, river)*: no tide at all, neither
+  on screen nor for live data from HydroBridge.
 - **Moment**: *None — depths at chart datum*, *Current water height
   (computer clock)*, or *Chosen date and time* with the ±12 h slider in
   15-minute steps.
@@ -882,7 +883,8 @@ the *Source* line says so and the soundings are only drawn.
 **Tide.** HydroBridge sends depths below the surface. Each sounding is reduced to chart datum by the tide of the
 *Tide* tab (§ 8: OpenCPN stations, FES2022 or tide gauge), **at the time of the sounding** (height computed
 every minute and interpolated), even when the tide is not applied to the display. When no tide is available at
-the start of the session (OpenCPN tide data off, no FES2022 atlas, no tide gauge), the source is stored **not
+the start of the session (*No tide (lake, river)* chosen, nearest OpenCPN station more than 30 km away, OpenCPN tide data off,
+no FES2022 atlas, no tide gauge), the source is stored **not
 tied, no tide** (like a lake): its name ends with "(no tide)". With a tide gauge, soundings newer than the last
 published measurement wait for the next one ("soundings waiting for the tide").
 

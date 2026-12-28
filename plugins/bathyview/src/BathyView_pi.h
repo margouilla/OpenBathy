@@ -80,6 +80,9 @@ inline pd::Datum DisplayDatumOf(int d) {
   return d >= 0 && d < 4 ? k[d] : pd::Datum::Cd;
 }
 
+constexpr int kTideNone = 3;                // DisplaySettings::tideSource : sans marée (lac, rivière ; A-VALIDER Q79 b)
+constexpr double kTideStationFarKm = 30.0;  // station OpenCPN éloignée : signalée, et jamais utilisée pour le direct
+
 struct DisplaySettings {
   pd::ColorRamp ramp = pd::ColorRamp::Preset("TimeZero PBG (bleus)");
   int opacity = 85;           // %
@@ -185,7 +188,7 @@ struct DisplaySettings {
   int tideMode = 0;                 // 0 aucune, 1 maintenant, 2 date choisie
   long long tideTime = 0;           // date choisie (secondes UTC)
   int tideShiftMin = 0;             // décalage du curseur horaire (minutes)
-  int tideSource = 0;               // 0 stations OpenCPN, 1 FES2022 maillé, 2 marégraphe (observé)
+  int tideSource = 0;               // 0 stations OpenCPN, 1 FES2022 maillé, 2 marégraphe (observé), 3 sans marée
   std::string tideGaugeProvider = "refmar";  // réseau du marégraphe (core/TideGauge.h)
   std::string tideGaugeId;          // marégraphe choisi (vide : le plus proche)
   bool tideGaugeAuto = true;        // le plus proche de la zone
@@ -571,6 +574,8 @@ class BathyView_pi : public opencpn_plugin_118 {
     std::vector<bathycore::c2::LiveSounding> pending; // à réduire par la marée puis mettre en grille
     int tide = -1;                                    // -1 pas encore décidé, 0 sans marée, 1 zéro des cartes
     std::string tideLabel;                            // « FES2022 », « station Brest »…
+    std::string tideWhy;                              // sans marée : raison (station trop éloignée), sinon vide
+    int tideSource = 0;                               // source de marée de la session (Q79 b)
     pd::LiveTideSteps tideSteps;                      // hauteurs par minute
     int station = -1;                                 // station OpenCPN de la session
     double stationK = 1;
@@ -683,8 +688,9 @@ class BathyView_pi : public opencpn_plugin_118 {
   bool SessionConverted(const std::string& session) const;  // session déjà convertie (source « HydroBridge »)
   void DbImportFiles(const std::vector<pd::LayerParams>& files, const std::string& group,
                      const std::vector<std::vector<int64_t>>& replace);
-  // hauteurs de marée des minutes demandées (minute -> position) : 1 prête, 0 en préparation, -1 indisponible
-  int TideForMinutes(const std::map<int64_t, std::pair<double, double>>& need, pd::LiveTideSteps& steps,
+  // hauteurs de marée des minutes demandées (minute -> position) par la source `source` : 1 prête, 0 en préparation,
+  // -1 indisponible, -2 station OpenCPN la plus proche trop éloignée (`label` : raison ; A-VALIDER Q79 b)
+  int TideForMinutes(int source, const std::map<int64_t, std::pair<double, double>>& need, pd::LiveTideSteps& steps,
                      int& station, double& stationK, std::string& label);
   void LiveIntake(const bathycore::c2::ClientView& v);
   LiveSessionState* LiveSessionOf(const std::string& session);

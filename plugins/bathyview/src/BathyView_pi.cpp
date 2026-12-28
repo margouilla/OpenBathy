@@ -882,12 +882,17 @@ bool BathyView_pi::TideZone(double box[4], std::string* sig) const {
       s += t;
     }
   }
-  // aucune donnée : la carte aussi, si l'utilisateur affiche la marée (station, marégraphe, port) ; la préparation
-  // de FES2022, plus longue, attend des données
-  if (la0 > la1 && m_vpValid &&
-      (!m_dbSources.empty() || !m_layers.empty() || (m_set.tideMode && m_set.tideSource != 1))) {
-    lo0 = std::floor(v[0] * 20) / 20; lo1 = std::ceil(v[1] * 20) / 20;
-    la0 = std::floor(v[2] * 20) / 20; la1 = std::ceil(v[3] * 20) / 20;
+  // aucune donnée : la carte aussi, si l'utilisateur affiche la marée ; FES2022, plus long à préparer : seulement
+  // autour du centre de la carte, par pas de 0,1° (pas de recalcul à chaque petit déplacement)
+  const bool empty = m_dbSources.empty() && m_layers.empty();
+  if (la0 > la1 && m_vpValid && (!empty || m_set.tideMode)) {
+    if (empty && m_set.tideSource == 1) {
+      const double cx = std::round(5 * (v[0] + v[1])) / 10, cy = std::round(5 * (v[2] + v[3])) / 10;
+      lo0 = cx - 0.3; lo1 = cx + 0.3; la0 = cy - 0.3; la1 = cy + 0.3;
+    } else {
+      lo0 = std::floor(v[0] * 20) / 20; lo1 = std::ceil(v[1] * 20) / 20;
+      la0 = std::floor(v[2] * 20) / 20; la1 = std::ceil(v[3] * 20) / 20;
+    }
     char b[96];
     std::snprintf(b, sizeof b, "V%.2f %.2f %.2f %.2f", lo0, lo1, la0, la1);
     s = b;
@@ -917,7 +922,7 @@ void BathyView_pi::UpdateTide(bool findStation) {
   };
   auto compute = [&]() -> wxString {
     // sans marée affichée, la zone et la source de marée sont quand même préparées pour le direct (T07a)
-    if (s.tideMode == 0 && !LiveWantsTide())
+    if (s.tideSource == kTideNone || (s.tideMode == 0 && !LiveWantsTide()))
       return U8("Profondeurs : ") + W8(DatumName(DisplayDatumOf(s.dispDatum)).c_str()) + U8(" (sans marée)");
     double zb[4];
     if (!TideZone(zb, nullptr)) { m_tideBoxOk = false; return U8("En attente d'une couche chargée"); }
@@ -1137,7 +1142,7 @@ void BathyView_pi::UpdateTide(bool findStation) {
     wxString info = wxString::Format(U8("Station %s (%.1f km) : hauteur d'eau %+.2f %s le %s"),
                                      m_tideStationName, m_tideStationDistKm, h * s.heightK,
                                      s.heightUnit, when);
-    if (m_tideStationDistKm > 30) info += U8(" — station éloignée, à vérifier");
+    if (m_tideStationDistKm > kTideStationFarKm) info += U8(" — station éloignée, à vérifier");
     return info;
   };
   s.tideInfo = compute();
@@ -3689,6 +3694,7 @@ std::vector<TideChartPoint> BathyView_pi::TideChartPoints(wxString& source, wxSt
   source.clear();
   why.clear();
   if (m_set.tideMode == 0) { why = U8("Marée désactivée (profondeurs au zéro hydrographique)"); return pts; }
+  if (m_set.tideSource == kTideNone) { why = U8("Sans marée (lac, rivière)"); return pts; }
   if (!m_tideBoxOk) { why = U8("En attente de données affichées"); return pts; }
   if (m_set.tideSource == 1) {  // FES2022 : 9 points répartis sur l'emprise des données
     if (!m_fes) { why = U8("Marée FES2022 en préparation"); return pts; }
@@ -4262,16 +4268,19 @@ int BathyView_pi::LiveTide(LiveSessionState& L) {
       if (!L.tideSteps.has(k)) need.emplace(k, std::make_pair(p.lon, p.lat));
   }
   if (need.empty()) return 1;
-  return TideForMinutes(need, L.tideSteps, L.station, L.stationK, L.tideLabel);
+  // « Sans marée » choisie pendant une session déjà réduite : elle garde sa source, sinon ses sondes attendraient
+  if (L.tide != 1 || m_set.tideSource != kTideNone) L.tideSource = m_set.tideSource;
+  return TideForMinutes(L.tideSource, need, L.tideSteps, L.station, L.stationK, L.tideLabel);
 }
 
 // Hauteurs d'eau (m au-dessus du zéro des cartes) des minutes demandées par la source de l'onglet Marée (stations
 // OpenCPN, FES2022, marégraphe) : direct (T07a) et journaux de HydroBridge (T07b) ; fil principal (API d'OpenCPN)
-int BathyView_pi::TideForMinutes(const std::map<int64_t, std::pair<double, double>>& need, LiveTideSteps& steps,
-                                 int& station, double& stationK, std::string& label) {
+int BathyView_pi::TideForMinutes(int source, const std::map<int64_t, std::pair<double, double>>& need,
+                                 LiveTideSteps& steps, int& station, double& stationK, std::string& label) {
   if (need.empty()) return 1;
+  if (source == kTideNone) return -1;
   int got = 0;
-  if (m_set.tideSource == 1) {  // FES2022 maillé : zone préparée sur l'emprise des données et du direct
+  if (source == 1) {  // FES2022 maillé : zone préparée sur l'emprise des données et du direct
     if (m_set.tideAtlas.empty() || !wxFileExists(W8(m_set.tideAtlas.c_str()))) return -1;
     label = "FES2022";
     if (!m_fes) {
@@ -4290,7 +4299,7 @@ int BathyView_pi::TideForMinutes(const std::map<int64_t, std::pair<double, doubl
     if (!got) UpdateTide(false);  // sondes hors de la zone préparée : zone étendue
     return got ? 1 : 0;
   }
-  if (m_set.tideSource == 2) {  // marégraphe (mesures) : choisi sur la zone des données et du direct
+  if (source == 2) {  // marégraphe (mesures) : choisi sur la zone des données et du direct
     if (m_gauge.id.empty()) UpdateTide(false);
     if (m_gauge.id.empty()) return Gauges().Busy() ? 0 : -1;
     const GaugeProvider* prov = FindGaugeProvider(m_gauge.provider);
@@ -4319,6 +4328,11 @@ int BathyView_pi::TideForMinutes(const std::map<int64_t, std::pair<double, doubl
     PlugIn_TideStation st;
     const auto& p0 = need.begin()->second;
     if (!a->GetNearestTideStation(p0.second, p0.first, &st)) return -1;
+    const double km = gauge::DistanceKm(p0.first, p0.second, st.lon, st.lat);
+    if (km > kTideStationFarKm) {  // lac, large : marée d'ailleurs jamais appliquée (A-VALIDER Q79 b)
+      label = wxString::Format(U8("station la plus proche à %.0f km"), km).ToStdString(wxConvUTF8);
+      return -2;
+    }
     wxString n = wxString(st.name, wxConvUTF8);
     if (n.empty()) n = wxString(st.name, wxConvISO8859_1);
     n = n.Trim().Trim(false);
@@ -4380,7 +4394,10 @@ void BathyView_pi::LiveStoreTick() {
           L.tide = 0;
         else
           continue;  // marée en préparation
-        if (L.tide == 0) L.tideLabel.clear();
+        if (L.tide == 0) {
+          L.tideWhy = t == -2 ? L.tideLabel : std::string();
+          L.tideLabel.clear();
+        }
       }
     }
     std::vector<double> batch;  // lon, lat, profondeur réduite
@@ -4915,8 +4932,9 @@ wxString BathyView_pi::LiveSourceText(bool& warn) const {
                                    (int)(SinceMs(wxGetLocalTimeMillis(), L.lastPassMs) / 1000))
                 : U8("grille en attente");
   const wxString tide = L.tide < 0 ? U8("en attente") : L.tide == 0 ? U8("sans marée") : W8(L.tideLabel.c_str());
+  const wxString why = L.tide == 0 && !L.tideWhy.empty() ? " (" + W8(L.tideWhy.c_str()) + ")" : wxString();
   wxString t = wxString::Format(U8("Source : %s — %s sondes, %s, marée : %s"), name, Thousands(L.gridded), grid,
-                                tide);
+                                tide + why);
   if (L.waitingTide) t += wxString::Format(U8(" — %s sondes en attente de marée"), Thousands(L.waitingTide));
   if (!L.error.empty()) {
     t += "\n" + U8("Mise en grille : ") + W8(L.error.c_str());
@@ -5226,13 +5244,15 @@ void BathyView_pi::HbjTick() {
     std::map<int64_t, std::pair<double, double>> need;
     for (const auto& kv : T->rd->info.minutes)
       if (!T->steps->has(kv.first)) need.insert(kv);
-    const int r = need.empty() ? 1 : TideForMinutes(need, *T->steps, T->station, T->stationK, T->tideLabel);
+    const int r = need.empty() ? 1 : TideForMinutes(m_set.tideSource, need, *T->steps, T->station, T->stationK,
+                                                    T->tideLabel);
     const bool gaugeBusy = m_set.tideSource == 2 && Gauges().Busy();  // mesures encore en téléchargement
     if (r > 0 && !gaugeBusy) {
       T->tide = 1;
       T->stage = 3;
     } else if (r < 0 || SinceMs(wxGetLocalTimeMillis(), T->tideSince) > kLiveTideWaitMs) {
-      if (wxMessageBox(U8("Pas de marée pour cette session : importer sans marée (source non rattachée) ?"),
+      if (m_set.tideSource != kTideNone &&  // choisie : rien à demander
+          wxMessageBox(U8("Pas de marée pour cette session : importer sans marée (source non rattachée) ?"),
                        "BathyView", wxYES_NO | wxICON_QUESTION, HbjParent()) != wxYES) {
         status(std::string());
         drop();

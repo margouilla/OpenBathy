@@ -10,9 +10,11 @@
   gauges (zero estimated from the predictions over ± 7 days, both sensors compared), in the *Tide* tab, live and at
   import; *NZVD2016* vertical reference at import with NZGeoid2016 (*External data* window). 273 LINZ
   secondary ports, derived from their standard port (2026-27 almanac table).
-- *Tide* tab without any sounding loaded: the tide of the map centre is now shown (OpenCPN stations, tide gauges and
-  ports) instead of "Waiting for displayed data".
+- *Tide* tab without any sounding loaded: the tide of the map centre is now shown (OpenCPN stations, FES2022, tide
+  gauges and ports) instead of "Waiting for displayed data".
 - *Tide* tab: the source is now called "Online tide gauge or port", without a list of countries.
+- *Tide* tab: new choice "No tide (lake, river)". Live data and HydroBridge logs no longer use an OpenCPN tide station
+  more than 30 km away: the source is stored without tide and the *Live* tab gives the distance (A-VALIDER Q79 b).
 - Online tide gauges: a file downloaded before the end of its period is now completed later instead of being kept
   with a gap.
 - Started from PersonalDepth_pi 0.1.0-beta.16 (unreleased) inside OpenBathy, with its history. Behaviour
@@ -759,9 +761,12 @@ crash of OpenCPN when opening the plugin panel.
   7 marégraphes GeoNet (zéro estimé d'après les prédictions sur ± 7 jours, deux capteurs comparés), dans l'onglet
   *Marée*, en direct et à l'import ; référence verticale *NZVD2016* à l'import avec NZGeoid2016 (fenêtre *Données
   externes*). 273 ports secondaires de LINZ, déduits de leur port principal (table de l'almanach 2026-27).
-- Onglet *Marée* sans aucune sonde chargée : la marée du centre de la carte est affichée (stations d'OpenCPN,
+- Onglet *Marée* sans aucune sonde chargée : la marée du centre de la carte est affichée (stations d'OpenCPN, FES2022,
   marégraphes et ports) au lieu de « En attente de données affichées ».
 - Onglet *Marée* : la source s'appelle maintenant « Marégraphe ou port en ligne », sans liste de pays.
+- Onglet *Marée* : nouveau choix « Sans marée (lac, rivière) ». Le direct et les journaux de HydroBridge n'utilisent plus une
+  station de marée d'OpenCPN à plus de 30 km : la source est rangée sans marée et l'onglet *Direct* donne la distance
+  (A-VALIDER Q79 b).
 - Marégraphes en ligne : un fichier téléchargé avant la fin de sa période est complété plus tard, au lieu d'être gardé
   avec un trou.
 - Parti de PersonalDepth_pi 0.1.0-beta.16 (non publié) dans OpenBathy, avec son historique. Comportement

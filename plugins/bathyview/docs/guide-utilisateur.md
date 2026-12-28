@@ -690,7 +690,8 @@ hauteur d'eau d'un moment donné au zéro des cartes, pixel par pixel :
   plus proche ; les données de marée d'OpenCPN doivent être activées) ou
   *FES2022 maillé* (hauteur variable sur la zone ; nécessite l'atlas converti,
   voir **Données externes…** et [external-data.md](external-data.md#français)), ou
-  *Marégraphe ou port en ligne* (voir plus bas).
+  *Marégraphe ou port en ligne* (voir plus bas), ou *Sans marée (lac, rivière)* : aucune marée, ni à
+  l'affichage ni pour le direct de HydroBridge.
 - **Moment** : *Aucune — profondeurs au zéro hydrographique*, *Hauteur d'eau
   actuelle (heure du PC)*, ou *Date et heure choisies* avec le curseur ±12 h
   par pas de 15 min.
@@ -917,7 +918,8 @@ doit être ouverte (onglet *Données*) ; sinon la ligne *Source* le signale et l
 **Marée.** HydroBridge envoie des profondeurs sous la surface. Chaque sonde est ramenée au zéro des cartes par la
 marée de l'onglet *Marée* (§ 8 : stations OpenCPN, FES2022 ou marégraphe), **à l'heure de la sonde** (hauteur
 calculée à chaque minute et interpolée), même si la marée n'est pas appliquée à l'affichage. Si aucune marée
-n'est disponible au début de la session (stations d'OpenCPN éteintes, pas d'atlas FES2022, pas de marégraphe),
+n'est disponible au début de la session (*Sans marée (lac, rivière)* choisi, station d'OpenCPN la plus proche à plus de 30 km,
+stations d'OpenCPN éteintes, pas d'atlas FES2022, pas de marégraphe),
 la source est rangée **non rattachée, sans marée** (comme un lac) : son nom finit par « (sans marée) ». Avec un
 marégraphe, les sondes plus récentes que la dernière mesure diffusée attendent la suivante (« sondes en attente
 de marée »).
