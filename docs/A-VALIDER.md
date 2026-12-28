@@ -4139,3 +4139,5 @@ affichées » avec une base vide (exclu depuis Q78) : calculé maintenant autour
 Paquet d'essai `dev.203` (commit `d6d260d`, CI n° 203 verte) rangé dans `dist/dev.203/`, notice et brouillon du deuxième message
 à jour. Réponses du testeur reçues : les deux cadres de la notice sont remplis (2026-12-28), envoi par l'auteur. À suivre : BathyView
 n'est essayé qu'avec OpenCPN 5.14.2, pas avec la branche 5.15.
+**Paquet à envoyer : `dev.204`** (commit `a017f84`, CI n° 204 verte), dans `dist/dev.204/`, avec l'outil de rejeu `nmea-replay.zip`.
+Il remplace `dev.203`, dont HydroBridge ne relisait pas un brut coupé par un arrêt brutal (données intactes, relues par `dev.204`).
