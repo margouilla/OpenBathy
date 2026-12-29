@@ -55,7 +55,9 @@ Affichage › Avancé › Utiliser l'accélération graphique (OpenGL)*).
 
    Ne pas prendre les archives *Source code* : ce n'est pas le plugin.
 
-   Le paquet Windows 64 bits n'a pas encore été essayé dans OpenCPN.
+   Le paquet Windows 64 bits a été essayé dans OpenCPN 5.15 (développement) sur une
+   machine d'essai automatique seulement : chargement, dessin OpenGL (rendu logiciel), fermeture ; import d'un fichier et
+   vraies cartes graphiques non essayés.
    OpenCPN 5.14 (32 bits) et 5.15 (64 bits) pour Windows n'acceptent chacun que leur propre paquet. Installés ensemble pour le
    même utilisateur de Windows, ils partagent leurs réglages (`C:\ProgramData\opencpn`) et les plugins importés
    (`%LOCALAPPDATA%\opencpn\plugins`) : un seul des deux paquets de BathyView peut s'y trouver à la fois, et lancer l'autre

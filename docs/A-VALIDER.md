@@ -4192,10 +4192,12 @@ GCC 15 est maintenant disponible en local (Ubuntu 26.04 et SDK Flatpak, `docs/es
 
 ## Q82 — 2026-12-29 — Essai du paquet Windows 64 bits dans OpenCPN x64 (§ 6.2, installation sur le poste)
 
-Le paquet `msvc-64` est compilé et essayé hors d'OpenCPN. Il reste à voir l'affichage OpenGL, l'import d'un XYZ et la fermeture
-dans OpenCPN 5.15 x64. Rien n'a été installé sur le poste.
+Le paquet `msvc-64` (`dev.212`) a été essayé dans OpenCPN 5.15 x64 sur une machine jetable de GitHub (workflow
+`essai-opencpn-x64`, run 52520314407) : import par `opencpn-cmd`, chargement, dessin OpenGL en rendu logiciel (surface, isobathes,
+sondes, bandeau), fermeture. Il reste à essayer l'import par la fenêtre d'OpenCPN, l'import d'un XYZ, les fenêtres de BathyView
+et une vraie carte graphique. Rien n'a été installé sur le poste.
 
-**Pourquoi ne pas lancer OpenCPN x64 à côté du 5.14** (lu dans le code d'OpenCPN `ac7918b` et 5.14.2, non essayé) : les deux
+**Pourquoi ne pas lancer OpenCPN x64 à côté du 5.14** (lu dans le code d'OpenCPN `ac7918b` et 5.14.2 ; cas des deux ensemble non essayé) : les deux
 partagent `C:\ProgramData\opencpn` (réglages, journal, routes) et `%LOCALAPPDATA%\opencpn\plugins`.
 - La DLL de BathyView porte le même nom en 32 et 64 bits : importer un paquet remplace l'autre.
 - L'OpenCPN x64 refuse les plugins 32 bits du 5.14 et laisse un témoin d'échec dans `C:\ProgramData\opencpn\load_stamps`. Le 5.14
@@ -4207,5 +4209,5 @@ partagent `C:\ProgramData\opencpn` (réglages, journal, routes) et `%LOCALAPPDAT
      réglages ne sont touchés. OpenCPN et le composant Visual C++ x64 de Microsoft y seraient installés. Claude prépare le dossier et
      le fichier `.wsb` ; vous regardez l'affichage. Carte graphique partagée avec Windows : OpenGL à confirmer.
   2. Installation sur le poste, en parallèle du 5.14, après copie des deux dossiers partagés, remis en place ensuite.
-  3. Pas d'essai sur le poste : rgleason essaie le premier (OpenCPN 5.15 x64), averti que le paquet n'a pas été vu à l'écran.
+  3. Pas d'essai sur le poste : rgleason essaie le premier (OpenCPN 5.15 x64), averti de ce qui n'a pas été essayé.
   Recommandation : 1.

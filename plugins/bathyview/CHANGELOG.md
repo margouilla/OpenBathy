@@ -8,7 +8,8 @@
 
 - **New Windows 64-bit package** (`msvc-64`, wxWidgets 3.4.0) for OpenCPN 5.15 (development) and 5.16; the 32-bit package
   (`msvc-wx32`) remains the one for OpenCPN 5.14. Each OpenCPN accepts only its own package. Built and tested automatically,
-  **not tried in OpenCPN yet**. The guide says what the two OpenCPN share when both are installed.
+  and tried in OpenCPN 5.15 x64 on a test machine (loading, OpenGL drawing with software rendering, closing), not yet the
+  import of a file nor a real graphics card. The guide says what the two OpenCPN share when both are installed.
 - **New packages**: Ubuntu 24.04 and 26.04 (64-bit PC and ARM), Debian 13 armhf, and OpenCPN Flatpak from Flathub (64-bit PC
   and ARM), based on the work of serjkrog (sea4friends) for PersonalDepth_pi. Built and tested automatically; only the
   Flatpak and Ubuntu 26.04 PC packages were tried in OpenCPN (loading and OpenGL drawing, software rendering). Debian 13 packages now announce version "13", as OpenCPN 5.14 of trixie-backports expects, instead of "n/a".
@@ -771,8 +772,9 @@ crash of OpenCPN when opening the plugin panel.
 ### BathyView 0.1.0 (non publié) — à partir de PersonalDepth_pi
 
 - **Nouveau paquet Windows 64 bits** (`msvc-64`, wxWidgets 3.4.0) pour OpenCPN 5.15 (développement) et 5.16 ; le paquet 32 bits
-  (`msvc-wx32`) reste celui d'OpenCPN 5.14. Chaque OpenCPN n'accepte que le sien. Compilé et essayé automatiquement, **pas
-  encore essayé dans OpenCPN**. Le guide dit ce que les deux OpenCPN partagent quand ils sont installés ensemble.
+  (`msvc-wx32`) reste celui d'OpenCPN 5.14. Chaque OpenCPN n'accepte que le sien. Compilé et essayé automatiquement, et
+  essayé dans OpenCPN 5.15 x64 sur une machine d'essai (chargement, dessin OpenGL en rendu logiciel, fermeture), pas encore
+  l'import d'un fichier ni une vraie carte graphique. Le guide dit ce que les deux OpenCPN partagent quand ils sont installés ensemble.
 - **Nouveaux paquets** : Ubuntu 24.04 et 26.04 (PC 64 bits et ARM), Debian 13 armhf, et OpenCPN en Flatpak de Flathub (PC
   64 bits et ARM), d'après le travail de serjkrog (sea4friends) pour PersonalDepth_pi. Compilés et essayés automatiquement ;
   seuls les paquets PC du Flatpak et d'Ubuntu 26.04 ont été essayés dans OpenCPN (chargement et dessin OpenGL, rendu logiciel). Les paquets Debian 13 annoncent la version « 13 », attendue par OpenCPN 5.14 de
