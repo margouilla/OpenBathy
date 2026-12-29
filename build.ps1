@@ -1,17 +1,22 @@
 ﻿# OpenBathy - compilation + essais sous Windows
-# Usage : powershell -ExecutionPolicy Bypass -File build.ps1 [-Cible bathyview|hydrobridge] [-Clean] [-Gros]
-#                                                            [-Paquet] [-Installer]
-#   -Cible bathyview   (défaut) : libs + BathyView, 32 bits comme OpenCPN, dossier build-x86\
+# Usage : powershell -ExecutionPolicy Bypass -File build.ps1 [-Cible bathyview|hydrobridge] [-Arch x86|x64]
+#                                                            [-Clean] [-Gros] [-Paquet] [-Installer]
+#   -Cible bathyview   (défaut) : libs + BathyView, 32 bits comme OpenCPN 5.14, dossier build-x86\
+#   -Cible bathyview -Arch x64  : libs + BathyView, 64 bits pour OpenCPN 5.15 et suivants (wxWidgets 3.4.0),
+#                                 dossier build-bathyview-x64\
 #   -Cible hydrobridge          : libs + HydroBridge, 64 bits, dossier build-x64\
 #   -Clean     : repart d'un dossier de compilation vide
 #   -Gros      : lance en plus les essais « fichier > 4 Gio » (~4,3 Go temporaires par essai ; BathyView :
 #                import de XYZ de plus de 2 et 4 Go, ~7 Go temporaires)
 #   -Paquet    : BathyView : paquet du gestionnaire de plugins d'OpenCPN dans dist\
-#   -Installer : BathyView : copie le plugin dans %LOCALAPPDATA%\opencpn\plugins (OpenCPN fermé)
+#   -Installer : BathyView x86 : copie le plugin dans %LOCALAPPDATA%\opencpn\plugins (OpenCPN fermé) ; refusé en
+#                x64 : ce dossier est commun aux OpenCPN 32 et 64 bits, la DLL du 5.14 serait remplacée
+#   -Wx        : dossier de wxWidgets (défaut : 3.2.6 en x86 ; build-deps\wxWidgets-3.4.0 en x64)
 # Fichier enregistré en UTF-8 avec BOM (accents lus correctement par Windows PowerShell 5).
 param([ValidateSet("bathyview", "hydrobridge")][string]$Cible = "bathyview",
+      [ValidateSet("", "x86", "x64")][string]$Arch = "",
       [switch]$Clean, [switch]$Gros, [switch]$Paquet, [switch]$Installer,
-      [string]$Wx = "D:\Bathymetry\Projets\OpenCPN_PersonnalDepth\deps\wxWidgets-3.2.6")
+      [string]$Wx = "")
 
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -20,27 +25,45 @@ $root = $PSScriptRoot
 $vs   = "C:\Program Files\Microsoft Visual Studio\18\Community\Common7\Tools\Launch-VsDevShell.ps1"
 $ocpn = "C:\Program Files (x86)\OpenCPN"
 $bv   = $Cible -eq "bathyview"
-$arch = if ($bv) { "x86" } else { "x64" }
-$build = Join-Path $root "build-$arch"
+if (-not $Arch) { $Arch = if ($bv) { "x86" } else { "x64" } }
+if (-not $bv -and $Arch -ne "x64") { Write-Host "HydroBridge : 64 bits seulement" -ForegroundColor Red; exit 1 }
+$bv64 = $bv -and $Arch -eq "x64"
+if ($bv64 -and $Installer) {
+  Write-Host ("-Installer refusé en x64 : %LOCALAPPDATA%\opencpn\plugins est commun aux OpenCPN 32 et 64 bits. " +
+              "Utilisez -Paquet, puis Options > Plugins > Importer dans OpenCPN x64.") -ForegroundColor Red
+  exit 1
+}
+if (-not $Wx) {
+  $Wx = if ($bv64) { Join-Path $root "build-deps\wxWidgets-3.4.0" }
+        else { "D:\Bathymetry\Projets\OpenCPN_PersonnalDepth\deps\wxWidgets-3.2.6" }
+}
+$wxLib = Join-Path $Wx $(if ($bv64) { "lib\vc14x_x64_dll" } else { "lib\vc14x_dll" })
+if ($bv64 -and -not (Test-Path $wxLib)) {
+  Write-Host ("wxWidgets x64 introuvable : $wxLib`nExtraire dans $Wx les archives officielles " +
+              "wxWidgets-3.4.0-headers.7z et wxMSW-3.4.0_vc14x_x64_Dev.7z " +
+              "(https://github.com/wxWidgets/wxWidgets/releases/tag/v3.4.0)") -ForegroundColor Red
+  exit 1
+}
+$build = Join-Path $root $(if ($bv64) { "build-bathyview-x64" } else { "build-$Arch" })
 Set-Location $root
 
-# 1. Environnement Visual Studio (x86 pour BathyView comme OpenCPN, x64 pour HydroBridge)
+# 1. Environnement Visual Studio
 if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
   # vswhere.exe (appelé par les scripts de Visual Studio) n'est pas toujours dans le PATH
   $inst = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer"
   if ((Test-Path "$inst\vswhere.exe") -and ($env:PATH -notlike "*$inst*")) { $env:PATH = "$inst;$env:PATH" }
-  & $vs -Arch $(if ($bv) { "x86" } else { "amd64" }) -HostArch amd64 -SkipAutomaticLocation | Out-Null
+  & $vs -Arch $(if ($Arch -eq "x86") { "x86" } else { "amd64" }) -HostArch amd64 -SkipAutomaticLocation | Out-Null
 }
 Set-Location $root
 
 # 2. Configuration (seulement la première fois, ou avec -Clean)
 if ($Clean -and (Test-Path $build)) { Remove-Item $build -Recurse -Force }
 if (-not (Test-Path "$build\CMakeCache.txt")) {
-  Write-Host "== Configuration ($Cible, $arch) ==" -ForegroundColor Cyan
+  Write-Host "== Configuration ($Cible, $Arch) ==" -ForegroundColor Cyan
   if ($bv) {
-    cmake -S . -B $build -G "Visual Studio 18 2026" -A Win32 -Wno-dev `
+    cmake -S . -B $build -G "Visual Studio 18 2026" -A $(if ($bv64) { "x64" } else { "Win32" }) -Wno-dev `
       -DOPENBATHY_HYDROBRIDGE=OFF -DOPENBATHY_BATHYVIEW=ON -DPD_WITH_GDAL=OFF `
-      "-DwxWidgets_ROOT_DIR=$Wx" "-DwxWidgets_LIB_DIR=$Wx\lib\vc14x_dll"
+      "-DwxWidgets_ROOT_DIR=$Wx" "-DwxWidgets_LIB_DIR=$wxLib"
   } else {
     cmake -S . -B $build -G "Visual Studio 18 2026" -A x64 -Wno-dev `
       -DOPENBATHY_HYDROBRIDGE=ON -DOPENBATHY_BATHYVIEW=OFF
@@ -65,9 +88,10 @@ if ($errs -or $code) {
 }
 Write-Host "Compilation OK" -ForegroundColor Green
 
-# 4. msvcp140.dll d'OpenCPN à côté des essais (conditions d'un plugin chargé par OpenCPN, D10) : x86 seulement
+# 4. msvcp140.dll d'OpenCPN à côté des essais (conditions d'un plugin chargé par OpenCPN, D10) : x86 seulement.
+#    OpenCPN x64 n'en livre pas : lui et ses plugins prennent celle du système, comme les essais x64
 $bin = Join-Path $build "bin\Release"
-if ($bv) {
+if ($bv -and -not $bv64) {
   if (Test-Path "$ocpn\msvcp140.dll") {
     Copy-Item "$ocpn\msvcp140.dll" $bin -Force
     if (Test-Path "$ocpn\vcruntime140.dll") { Copy-Item "$ocpn\vcruntime140.dll" $bin -Force }

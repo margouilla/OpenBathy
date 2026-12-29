@@ -6,6 +6,8 @@ if(MSVC)
   # OpenCPN 5.14 (Windows) livre une msvcp140.dll de 2017 (14.12), chargée en
   # priorité : sans cette macro, un std::mutex compilé avec Visual Studio
   # 2022 17.10+ plante au premier verrouillage (rupture d'ABI de Microsoft).
+  # OpenCPN 5.15 (64 bits) n'en livre pas : celle du système, de version
+  # inconnue, donc macro gardée dans les deux cas.
   add_compile_definitions(_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR)
 endif()
 
@@ -13,7 +15,12 @@ endif()
 # avec -DPD_TARGET=… -DPD_TARGET_VERSION=… -DPD_TARGET_ARCH=…)
 function(pd_default_target out_t out_v out_a)
   if(WIN32)
-    set(t msvc-wx32)
+    # OpenCPN 5.14 : 32 bits, wxWidgets 3.2 ; OpenCPN 5.15 et suivants : 64 bits, wxWidgets 3.4
+    if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+      set(t msvc-64)
+    else()
+      set(t msvc-wx32)
+    endif()
     set(v 10)
     set(a x86_64)
   elseif(APPLE)
@@ -296,8 +303,9 @@ if(PD_BUILD_PLUGIN)
       set(_arch "${PD_TARGET_ARCH}")
     endif()
     if(_layout STREQUAL "msvc")
-      # Windows (OpenCPN 32 bits) : nom sans architecture, comme jusqu'à la
-      # beta.9 (metadata.xml garde <target-arch>x86_64</target-arch>)
+      # Windows : nom sans architecture, comme jusqu'à la beta.9 ; la cible
+      # suffit (msvc-wx32 : 32 bits, msvc-64 : 64 bits), <target-arch> vaut
+      # x86_64 dans les deux cas
       set(PD_PACKAGE_NAME "BathyView-${PD_VERSION}_${PD_TARGET}-${_tvf}")
     else()
       set(PD_PACKAGE_NAME "BathyView-${PD_VERSION}_${PD_TARGET}-${_tvf}-${_arch}")

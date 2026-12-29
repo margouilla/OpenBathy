@@ -1766,8 +1766,8 @@ void BathyRenderer::DrawClassLegend(BannerPainter& P, PlugIn_ViewPort* vp, const
     cy += 4;
   }
   cy += 6;
-  for (const auto& t : lines) {
-    P.text(x + pad, cy + lineH / 2.f, t, 0);
+  for (size_t i = 0; i < lines.size(); ++i) {  // par indice : voir BathyView_pi::TideDataFiles
+    P.text(x + pad, cy + lineH / 2.f, lines[i], 0);
     cy += lineH + 2;
   }
 }

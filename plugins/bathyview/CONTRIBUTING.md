@@ -51,7 +51,7 @@ lines and rename it with your language code (`de`, `es`, `it`…).
    (e.g. `fix-import-dates`).
 2. **Build and test** locally:
    - Windows (OpenCPN 32 bits): `powershell -ExecutionPolicy Bypass -File build.ps1`
-     (Visual Studio, wxWidgets 3.2.6; see the README);
+     (Visual Studio, wxWidgets 3.2.6; see the README); OpenCPN 64-bit: add `-Arch x64` (wxWidgets 3.4.0);
    - Linux / macOS: `cmake -S . -B build && cmake --build build && (cd build && ctest --output-on-failure)`.
 3. **Open a pull request** to `main`. GitHub Actions then build the plugin and
    run the tests on Windows, Linux x86_64, Raspberry Pi (arm64, armhf) and
@@ -136,7 +136,7 @@ Nouvelle langue : le demander dans une issue pour obtenir un modèle
    (ex. `correction-dates-import`).
 2. **Compiler et tester** localement :
    - Windows (OpenCPN 32 bits) : `powershell -ExecutionPolicy Bypass -File build.ps1`
-     (Visual Studio, wxWidgets 3.2.6 ; voir le README) ;
+     (Visual Studio, wxWidgets 3.2.6 ; voir le README) ; OpenCPN 64 bits : ajouter `-Arch x64` (wxWidgets 3.4.0) ;
    - Linux / macOS : `cmake -S . -B build && cmake --build build && (cd build && ctest --output-on-failure)`.
 3. **Ouvrir une pull request** vers `main`. Les Actions GitHub compilent
    alors le plugin et lancent les tests sous Windows, Linux x86_64,

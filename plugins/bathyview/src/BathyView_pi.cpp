@@ -3856,6 +3856,9 @@ static bool TcdHasName(const wxString& file, const wxString& station) {
 // (texte) qui contient le nom de la station l'emporte, sinon le seul .tcd
 // actif, sinon le .tcd qui contient ce nom. Zéro connu seulement pour TICON
 // (LAT de TICON).
+// Listes de wxString : parcourues par indice. En 3.4, wxArrayString hérite de std::vector<wxString>, que MSVC
+// importe alors en entier de la DLL de wxWidgets ; elle n'exporte pas _Unchecked_begin, dont se sert
+// « for (x : liste) » (erreur d'édition de liens, selon l'optimiseur).
 std::vector<wxString> BathyView_pi::TideDataFiles() {
   std::vector<wxString> files;
   if (wxFileConfig* c = GetOCPNConfigObject()) {
@@ -3886,7 +3889,9 @@ double BathyView_pi::TideStationToMetres(const wxString& station, double lat, do
   const std::string name(nb.data() ? nb.data() : "");
   const wxScopedCharBuffer nu = station.ToUTF8();
   const std::string name8(nu.data() ? nu.data() : "");
-  for (const wxString& f : TideDataFiles()) {
+  const std::vector<wxString> files = TideDataFiles();
+  for (size_t i = 0; i < files.size(); ++i) {
+    const wxString& f = files[i];
     const wxFileName fn(f);
     const std::string p = f.ToStdString(wxConvUTF8);
     if (fn.GetExt().Lower() == "tcd") {
@@ -3913,7 +3918,8 @@ wxString BathyView_pi::TideDatasetLabel(const wxString& station) {
   wxString label, tcd;
   int nTcd = 0;
   const wxString lname = station.Lower().Left(40);
-  for (const wxString& f : files) {
+  for (size_t i = 0; i < files.size(); ++i) {
+    const wxString& f = files[i];
     const wxFileName fn(f);
     if (fn.GetExt().Lower() == "tcd") {
       ++nTcd;

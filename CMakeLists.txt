@@ -4,9 +4,9 @@
 # Un seul dépôt, une seule version, une seule CI (docs/architecture.md § 4) :
 #   libs/              bibliothèques C++17 sans wxWidgets (toujours construites, essais compris)
 #   apps/hydrobridge/  application HydroBridge : 64 bits seulement
-#   plugins/bathyview/ plugin OpenCPN : plateformes d'OpenCPN (Windows x86, Linux, macOS, Raspberry Pi)
-# Sous Windows, BathyView (x86, comme OpenCPN) et HydroBridge (x64) se construisent dans deux dossiers distincts
-# (build.ps1 -Cible bathyview | hydrobridge).
+#   plugins/bathyview/ plugin OpenCPN : plateformes d'OpenCPN (Windows x86 et x64, Linux, macOS, Raspberry Pi)
+# Sous Windows, trois dossiers distincts (build.ps1) : BathyView x86 (OpenCPN 5.14), BathyView x64 (OpenCPN 5.15 et
+# suivants) et HydroBridge (x64).
 cmake_minimum_required(VERSION 3.16)
 project(OpenBathy VERSION 0.1.0 LANGUAGES C CXX)
 

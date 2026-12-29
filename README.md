@@ -25,7 +25,8 @@ is still [PersonalDepth_pi](https://github.com/margouilla/PersonalDepth_pi). Des
 
 ## Compilation / Build
 
-- Windows : `powershell -ExecutionPolicy Bypass -File build.ps1 -Cible bathyview` (32 bits, comme OpenCPN) ou
+- Windows : `powershell -ExecutionPolicy Bypass -File build.ps1 -Cible bathyview` (32 bits, comme OpenCPN 5.14 ;
+  `-Arch x64` pour OpenCPN 5.15 et suivants) ou
   `-Cible hydrobridge` (64 bits)
 - Linux / macOS : `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release ; cmake --build build ; ctest --test-dir build`
 

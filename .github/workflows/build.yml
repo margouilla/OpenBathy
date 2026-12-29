@@ -5,7 +5,8 @@
 # - 0 avertissement exigé dans notre code, partout (libs, HydroBridge, BathyView et leurs essais) ;
 # - libs/ : compilées et essayées dans chaque tâche, fichier > 4 Gio sur les
 #   plateformes 32 bits ;
-# - BathyView (plateformes d'OpenCPN) : Windows x86 avec la msvcp140.dll d'OpenCPN 5.14, Debian 12 et 13
+# - BathyView (plateformes d'OpenCPN) : Windows x86 avec la msvcp140.dll d'OpenCPN 5.14, Windows x64 avec
+#   wxWidgets 3.4 (OpenCPN 5.15 et suivants), Debian 12 et 13
 #   (x86_64, arm64, armhf), Ubuntu 24.04 et 26.04 (x86_64, arm64), Flatpak de Flathub (x86_64, aarch64), macOS
 #   universel ; paquets téléchargeables dans « Artifacts », contrôlés ensemble à la fin (tools/ci/check_packages.py :
 #   cible, version, architecture, noms tous différents). Ubuntu, Debian 13 armhf et Flatpak : d'après le travail de
@@ -374,6 +375,66 @@ jobs:
           path: dist/*.tar.gz
           if-no-files-found: error
 
+  # BathyView pour OpenCPN 5.15 et suivants : x64, wxWidgets 3.4.0 (empreintes contrôlées). OpenCPN x64 ne livre pas de
+  # msvcp140.dll : essais avec celle du système, comme lui
+  windows-x64-bathyview:
+    name: Windows 64 bits (libs, BathyView ; OpenCPN 5.15 et suivants)
+    runs-on: windows-2022
+    env:
+      WX_VERSION: 3.4.0
+      WX_HEADERS_SHA256: E257354F1C813F06E8BC3C31D26654D45BA577D699E3ECD0A3DD06347601D597
+      WX_DEV_SHA256: 7B662FCE462B4E38F0DE123224B1540BDE744AD6F531C089CA363BDE6AC2CEC9
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Cache wxWidgets
+        id: wxcache
+        uses: actions/cache@v5
+        with:
+          path: C:\wx
+          key: wx-${{ env.WX_VERSION }}-msvc-x64-v1
+      - name: wxWidgets (binaires officiels MSVC 64 bits)
+        if: steps.wxcache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $base = "https://github.com/wxWidgets/wxWidgets/releases/download/v$env:WX_VERSION"
+          Invoke-WebRequest "$base/wxWidgets-$env:WX_VERSION-headers.7z" -OutFile headers.7z
+          Invoke-WebRequest "$base/wxMSW-$($env:WX_VERSION)_vc14x_x64_Dev.7z" -OutFile dev.7z
+          if ((Get-FileHash headers.7z).Hash -ne $env:WX_HEADERS_SHA256) { Write-Error "headers.7z inattendu"; exit 1 }
+          if ((Get-FileHash dev.7z).Hash -ne $env:WX_DEV_SHA256) { Write-Error "dev.7z inattendu"; exit 1 }
+          7z x headers.7z -oC:\wx -y | Out-Null
+          if ($LASTEXITCODE) { exit 1 }
+          7z x dev.7z -oC:\wx -y | Out-Null
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Compilation, essais, paquet
+        shell: pwsh
+        run: |
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -Wno-dev -DOPENBATHY_REQUIRE_PYTHON=ON `
+            -DOPENBATHY_HYDROBRIDGE=OFF -DPD_WITH_GDAL=OFF `
+            -DwxWidgets_ROOT_DIR=C:\wx -DwxWidgets_LIB_DIR=C:\wx\lib\vc14x_x64_dll `
+            "-DPD_PRE=dev.${{ github.run_number }}"
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build build --config Release *> build.log
+          $code = $LASTEXITCODE
+          Get-Content build.log
+          if ($code) { exit 1 }
+          # 0 avertissement dans notre code ; \_deps\ : API d'OpenCPN téléchargée
+          $w = Select-String -Path build.log -Pattern ": warning [A-Z]+\d+" |
+               Where-Object { $_.Line -notmatch '\\_deps\\' }
+          if ($w) { $w; Write-Error "avertissements de compilation"; exit 1 }
+          ctest --test-dir build -C Release --output-on-failure
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build build --config Release --target pd-package
+          if ($LASTEXITCODE) { exit 1 }
+          Get-ChildItem dist
+      - uses: actions/upload-artifact@v6
+        with:
+          name: bathyview-msvc-64
+          path: dist/BathyView-*.tar.gz
+          if-no-files-found: error
+
   # HydroBridge : 64 bits (architecture § 4)
   windows-x64:
     name: Windows 64 bits (libs, HydroBridge)
@@ -414,7 +475,7 @@ jobs:
   # Tous les paquets de BathyView ensemble : cible, version, architecture, noms tous différents, aucun manquant
   packages:
     name: Contrôle des paquets de BathyView
-    needs: [linux, flatpak, macos, windows-x86]
+    needs: [linux, flatpak, macos, windows-x86, windows-x64-bathyview]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5

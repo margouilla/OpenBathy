@@ -66,7 +66,8 @@ your system in [Releases](https://github.com/margouilla/PersonalDepth_pi/release
 
 | System | File `PersonalDepth-<version>_…` |
 |---|---|
-| Windows (OpenCPN 32-bit) | `msvc-wx32-10.tar.gz` |
+| Windows, OpenCPN 5.14 (32-bit) | `msvc-wx32-10.tar.gz` |
+| Windows, OpenCPN 5.15 and later (64-bit) ² | `msvc-64-10.tar.gz` |
 | macOS 11 or newer, Intel and Apple Silicon | `darwin-wx32-10-universal.tar.gz` |
 | Ubuntu 24.04 (OpenCPN PPA) — 64-bit PC ¹ | `ubuntu-x86_64-24.04-x86_64.tar.gz` |
 | Ubuntu 24.04 (OpenCPN PPA) — ARM 64-bit ¹ | `ubuntu-arm64-24.04-arm64.tar.gz` |
@@ -85,6 +86,13 @@ your system in [Releases](https://github.com/margouilla/PersonalDepth_pi/release
 PersonalDepth package. Only the 64-bit PC ones for Flatpak and Ubuntu 26.04 were tried in
 OpenCPN (loading and OpenGL drawing, software rendering); the others were never tried in it. Debian testing and sid: no package (their OpenCPN should refuse the
 Debian 13 one).
+
+² BathyView only, built by OpenBathy's automatic builds and not released yet; **not tried in OpenCPN yet**.
+OpenCPN 5.14 (32-bit) and 5.15 (64-bit) for Windows each accept only their own package. Installed side by side for the same
+Windows user, they share their settings (`C:\ProgramData\opencpn`) and their imported plugins
+(`%LOCALAPPDATA%\opencpn\plugins`): only one of the two BathyView packages can be there at a time, and starting the other
+OpenCPN may block the plugins of the first one until they are imported again. This was read in OpenCPN's source code, not
+tried. Safest: only one of the two OpenCPN per computer.
 
 The Linux and macOS packages are new (beta.4) and **not tested on real
 systems yet**: feedback welcome.
@@ -153,13 +161,17 @@ cmake --build build && ctest --test-dir build
 ```
 
 Plugin: CMake ≥ 3.16, C++17 compiler, **the same wxWidgets version as
-OpenCPN** (3.2), OpenGL, GDAL optional. The OpenCPN API header is fetched
+OpenCPN** (3.2; 3.4 for the 64-bit OpenCPN 5.15 for Windows), OpenGL, GDAL optional. The OpenCPN API header is fetched
 from `opencpn-libs/api-21`.
 
 Windows (validated: OpenCPN 5.14 32-bit, Visual Studio 2026, wxWidgets
 3.2.6 prebuilt): `powershell -ExecutionPolicy Bypass -File build.ps1`
 (`-Clean`, `-NoInstall`, `-Package` builds the importable `.tar.gz` in
 `dist\`).
+
+Windows 64-bit (OpenCPN 5.15 and later, wxWidgets 3.4.0): `build.ps1 -Cible bathyview -Arch x64`, `-Paquet` for the
+package (`msvc-64`). wxWidgets: `wxWidgets-3.4.0-headers.7z` and `wxMSW-3.4.0_vc14x_x64_Dev.7z` extracted into
+`build-deps\wxWidgets-3.4.0`. OpenCPN x64 ships no `msvcp140.dll`: the system one is used.
 
 Linux / macOS:
 ```
@@ -182,7 +194,8 @@ missing line simply leaves the French text.
 
 ### Known limitations
 
-- Validated on Windows, OpenCPN 5.14 32-bit, OpenGL mode; Linux, Raspberry Pi
+- Validated on Windows, OpenCPN 5.14 32-bit, OpenGL mode; the 64-bit package
+  is not tried in OpenCPN yet; Linux, Raspberry Pi
   and macOS builds still to be tested; the non-GL renderer is written but
   little tested.
 - Raspberry Pi: large imports are slow and limited by memory (32-bit systems
@@ -260,7 +273,8 @@ Choisir le fichier de son système dans
 
 | Système | Fichier `PersonalDepth-<version>_…` |
 |---|---|
-| Windows (OpenCPN 32 bits) | `msvc-wx32-10.tar.gz` |
+| Windows, OpenCPN 5.14 (32 bits) | `msvc-wx32-10.tar.gz` |
+| Windows, OpenCPN 5.15 et suivants (64 bits) ² | `msvc-64-10.tar.gz` |
 | macOS 11 ou plus récent, Intel et Apple Silicon | `darwin-wx32-10-universal.tar.gz` |
 | Ubuntu 24.04 (PPA OpenCPN) — PC 64 bits ¹ | `ubuntu-x86_64-24.04-x86_64.tar.gz` |
 | Ubuntu 24.04 (PPA OpenCPN) — ARM 64 bits ¹ | `ubuntu-arm64-24.04-arm64.tar.gz` |
@@ -279,6 +293,13 @@ Choisir le fichier de son système dans
 n'existe pas pour PersonalDepth. Seuls ceux du Flatpak et d'Ubuntu 26.04 pour PC 64 bits ont été essayés dans OpenCPN (chargement et
 dessin OpenGL, rendu logiciel) ; les autres n'y ont jamais été essayés. Debian testing et sid : pas de paquet (leur OpenCPN
 devrait refuser celui de Debian 13).
+
+² BathyView seulement, compilé par la CI d'OpenBathy et pas encore publié ; **pas encore essayé dans OpenCPN**.
+OpenCPN 5.14 (32 bits) et 5.15 (64 bits) pour Windows n'acceptent chacun que leur propre paquet. Installés ensemble pour le
+même utilisateur de Windows, ils partagent leurs réglages (`C:\ProgramData\opencpn`) et les plugins importés
+(`%LOCALAPPDATA%\opencpn\plugins`) : un seul des deux paquets de BathyView peut s'y trouver à la fois, et lancer l'autre
+OpenCPN peut bloquer les plugins du premier jusqu'à ce qu'ils soient importés de nouveau. Lu dans le code d'OpenCPN, non
+essayé. Le plus sûr : un seul des deux OpenCPN par ordinateur.
 
 Les paquets Linux et macOS sont nouveaux (beta.4) et **pas encore testés sur
 de vrais systèmes** : retours bienvenus.
@@ -364,7 +385,7 @@ cmake --build build && ctest --test-dir build
 ```
 
 Plugin : CMake ≥ 3.16, compilateur C++17, **la même version de wxWidgets
-qu'OpenCPN** (3.2), OpenGL, GDAL facultatif. L'en-tête d'API est récupéré
+qu'OpenCPN** (3.2 ; 3.4 pour l'OpenCPN 5.15 64 bits de Windows), OpenGL, GDAL facultatif. L'en-tête d'API est récupéré
 depuis `opencpn-libs/api-21` (ou `-DOCPN_API_DIR=…`).
 
 Windows — procédure validée (OpenCPN 5.14 32 bits, Visual Studio 2026,
@@ -378,10 +399,15 @@ powershell -ExecutionPolicy Bypass -File build.ps1 -Package   # + dist\*.tar.gz 
 Options : `-Clean` (après une modification de `CMakeLists.txt`), `-NoInstall`
 (OpenCPN ouvert), `-Pre beta.N` (suffixe de version du paquet).
 
+Windows 64 bits (OpenCPN 5.15 et suivants, wxWidgets 3.4.0) : `build.ps1 -Cible bathyview -Arch x64`, avec `-Paquet` pour
+le paquet (`msvc-64`). wxWidgets : `wxWidgets-3.4.0-headers.7z` et `wxMSW-3.4.0_vc14x_x64_Dev.7z` extraits dans
+`build-deps\wxWidgets-3.4.0`.
+
 Remarques Windows :
 - OpenCPN 5.14 livre une `msvcp140.dll` de 2017 : la compilation définit
   `_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR`, sans quoi un `std::mutex` compilé
-  avec Visual Studio 2022 17.10+ plante au premier verrouillage.
+  avec Visual Studio 2022 17.10+ plante au premier verrouillage. OpenCPN
+  5.15 (64 bits) n'en livre pas : celle du système sert, macro gardée.
 - Installation manuelle dans `%LOCALAPPDATA%\opencpn\plugins\` (pas dans
   `Program Files (x86)\OpenCPN\plugins`) ; journal :
   `C:\ProgramData\opencpn\opencpn.log`.
@@ -456,7 +482,8 @@ tests/data/netcdf/       fichiers netCDF / HDF5 d'essai (make_fixtures.c : bibli
 
 ### Limites connues
 
-- Validé sous Windows avec OpenCPN 5.14 (32 bits), en mode OpenGL ; versions
+- Validé sous Windows avec OpenCPN 5.14 (32 bits), en mode OpenGL ; paquet
+  64 bits pas encore essayé dans OpenCPN ; versions
   Linux, Raspberry Pi et macOS à tester ; le rendu non-OpenGL (wxDC) est
   écrit mais peu testé.
 - Raspberry Pi : gros imports lents et limités par la mémoire (surtout en

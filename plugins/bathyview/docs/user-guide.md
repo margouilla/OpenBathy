@@ -42,7 +42,8 @@ Advanced › Use accelerated graphics (OpenGL)*).
 
    | System | File `PersonalDepth-<version>_…` |
    |---|---|
-   | Windows (OpenCPN 32-bit) | `msvc-wx32-10.tar.gz` |
+   | Windows, OpenCPN 5.14 (32-bit) | `msvc-wx32-10.tar.gz` |
+   | Windows, OpenCPN 5.15 and later (64-bit), BathyView only | `msvc-64-10.tar.gz` |
    | macOS 11 or newer, Intel and Apple Silicon | `darwin-wx32-10-universal.tar.gz` |
    | Debian 12, Ubuntu 24.04 (OpenCPN PPA) — 64-bit PC | `debian-x86_64-12-x86_64.tar.gz` |
    | Debian 13 — 64-bit PC | `debian-x86_64-13-x86_64.tar.gz` |
@@ -51,6 +52,13 @@ Advanced › Use accelerated graphics (OpenGL)*).
    | Raspberry Pi OS 32-bit bookworm | `debian-armhf-12-armhf.tar.gz` |
 
    Do not download the *Source code* archives: they are not the plugin.
+
+   The 64-bit Windows package was not tried in OpenCPN yet.
+   OpenCPN 5.14 (32-bit) and 5.15 (64-bit) for Windows each accept only their own package. Installed side by side for the same
+   Windows user, they share their settings (`C:\ProgramData\opencpn`) and their imported plugins
+   (`%LOCALAPPDATA%\opencpn\plugins`): only one of the two BathyView packages can be there at a time, and starting the other
+   OpenCPN may block the plugins of the first one until they are imported again. This was read in OpenCPN's source code, not
+   tried. Safest: only one of the two OpenCPN per computer.
 2. In OpenCPN: *Options › Plugins › Import plugin…*, select the file.
 3. Tick **Enable** next to PersonalDepth, then *OK*.
 4. Click the PersonalDepth icon in the toolbar: the main panel opens. The

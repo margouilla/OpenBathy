@@ -28,9 +28,11 @@ EXPECTED = {
     ("flatpak-x86_64", "25.08", "x86_64"): ("flatpak-x86_64-25.08-x86_64", "x86_64"),
     ("flatpak-aarch64", "25.08", "aarch64"): ("flatpak-aarch64-25.08-aarch64", "aarch64"),
     ("darwin-wx32", "10", "arm64;x86_64"): ("darwin-wx32-10-universal", "macho"),
-    # OpenCPN pour Windows est en 32 bits, mais son metadata.xml annonce x86_64
+    # OpenCPN 5.14 pour Windows est en 32 bits, mais annonce x86_64 ; 5.15 et suivants : 64 bits, cible msvc-64
     ("msvc-wx32", "10", "x86_64"): ("msvc-wx32-10", "pe32"),
+    ("msvc-64", "10", "x86_64"): ("msvc-64-10", "pe32+"),
 }
+PE_KINDS = {(0x14C, 0x10B): "pe32", (0x8664, 0x20B): "pe32+"}  # (machine, en-tête facultatif) : x86, x64
 ELF_MACHINES = {62: "x86_64", 183: "aarch64", 40: "arm"}
 DT_RPATH, DT_RUNPATH, PT_DYNAMIC = 15, 29, 2
 
@@ -74,7 +76,8 @@ def inspect(data):
         return "macho", False
     if data[:2] == b"MZ":
         pe = struct.unpack_from("<I", data, 0x3C)[0]
-        return ("pe32" if struct.unpack_from("<H", data, pe + 4)[0] == 0x14C else "PE autre que x86"), False
+        kind = struct.unpack_from("<H", data, pe + 4)[0], struct.unpack_from("<H", data, pe + 24)[0]
+        return PE_KINDS.get(kind, "PE inconnu (machine %#x, en-tête %#x)" % kind), False
     return "format inconnu", False
 
 

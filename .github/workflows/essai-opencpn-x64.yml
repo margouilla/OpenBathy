@@ -1,0 +1,106 @@
+# OpenBathy - essai du paquet BathyView Windows x64 dans un OpenCPN x64 officiel
+#
+# À la main seulement (onglet Actions › Run workflow). Sur une machine jetable de GitHub : OpenCPN extrait de son
+# installeur, paquet importé et bibliothèque chargée par opencpn-cmd, puis OpenCPN lancé et fermé ; journal, captures
+# d'écran et DLL chargées dans « Artifacts ». Pas de carte graphique : le dessin OpenGL n'est pas essayé ici.
+# Aucune publication.
+name: essai-opencpn-x64
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Numéro (id) du run de « build » dont prendre le paquet bathyview-msvc-64"
+        required: true
+      setup_url:
+        description: "Installeur x64 d'OpenCPN"
+        default: "https://dl.cloudsmith.io/public/david-register/opencpn-unstable/raw/files/opencpn_5.15.0-0+319.ac7918b_setup_x64.exe"
+      setup_sha256:
+        description: "SHA-256 de l'installeur"
+        default: "e7248fcedc7745fd347f4a65d26e852ce9fadb27ebf91eb92ba42e1acfa5e382"
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  essai:
+    name: BathyView x64 dans OpenCPN x64
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: bathyview-msvc-64
+          path: paquet
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: OpenCPN x64 (extrait, empreinte contrôlée)
+        shell: pwsh
+        env:
+          URL: ${{ inputs.setup_url }}
+          SHA: ${{ inputs.setup_sha256 }}
+        run: |
+          Invoke-WebRequest $env:URL -OutFile setup.exe
+          if ((Get-FileHash setup.exe).Hash -ne $env:SHA) { Write-Error "installeur inattendu"; exit 1 }
+          7z x setup.exe -oC:\OpenCPN -y | Out-Null
+          if ($LASTEXITCODE) { exit 1 }
+          New-Item -ItemType Directory -Force essai | Out-Null
+          "msvcp140.dll livrée avec OpenCPN : $(Test-Path C:\OpenCPN\msvcp140.dll)"
+          "msvcp140.dll du système : $((Get-Item C:\Windows\System32\msvcp140.dll).VersionInfo.FileVersion)"
+      - name: Import et chargement (opencpn-cmd)
+        shell: pwsh
+        run: |
+          $cmd = "C:\OpenCPN\opencpn-cmd.exe"
+          & $cmd print-abi | Out-Host
+          $p = (Get-ChildItem paquet\BathyView-*_msvc-64-10.tar.gz).FullName
+          & $cmd import-plugin $p | Out-Host
+          if ($LASTEXITCODE) { Write-Error "import refusé"; exit 1 }
+          $dll = "$env:LOCALAPPDATA\opencpn\plugins\BathyView_pi.dll"
+          if (-not (Test-Path $dll)) { Write-Error "DLL absente après l'import"; exit 1 }
+          & $cmd list-plugins | Out-Host
+          & $cmd load-plugin $dll | Out-Host
+          "load-plugin : code $LASTEXITCODE"
+      # Deux lancements : le premier passe l'avertissement et l'assistant de départ (touche Entrée), le second est normal
+      - name: Lancement et fermeture d'OpenCPN
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $sh = New-Object -ComObject WScript.Shell
+          function Save-Screen($name) {
+            $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+            $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.X, $b.Y, 0, 0, $i.Size)
+            $i.Save("$PWD\essai\$name.png")
+          }
+          $log = "C:\ProgramData\opencpn\opencpn.log"
+          $bad = $false
+          foreach ($n in 1, 2) {
+            $p = Start-Process C:\OpenCPN\opencpn.exe -PassThru
+            foreach ($k in 1..4) {
+              Start-Sleep 8
+              Save-Screen "lancement$n-$k"
+              if ($n -eq 1 -and -not $p.HasExited) { if ($sh.AppActivate($p.Id)) { $sh.SendKeys("{ENTER}") } }
+            }
+            if ($p.HasExited) { "lancement $n : arrêté seul, code $($p.ExitCode)"; $bad = $true }
+            else {
+              $p.Refresh()
+              $p.Modules | Where-Object { $_.ModuleName -match "msvcp|vcruntime|BathyView|wx.*core|opengl" } |
+                ForEach-Object { "{0}  {1}" -f $_.FileName, $_.FileVersionInfo.FileVersion } |
+                Tee-Object "essai\modules$n.txt" | Out-Host
+              $p.CloseMainWindow() | Out-Null
+              if ($p.WaitForExit(30000)) { "lancement $n : fermé, code $($p.ExitCode)" }
+              else { "lancement $n : toujours ouvert 30 s après la demande de fermeture"; $p.Kill(); if ($n -eq 2) { $bad = $true } }
+            }
+            if (Test-Path $log) { Copy-Item $log "essai\opencpn$n.log" }
+          }
+          Select-String -Path essai\opencpn*.log -Pattern "BathyView|wxWidgets core|OpenGL" | ForEach-Object { $_.Line } | Out-Host
+          if (-not (Select-String -Path essai\modules2.txt -Pattern "BathyView_pi.dll" -Quiet)) {
+            Write-Error "BathyView_pi.dll n'est pas chargée dans OpenCPN"; exit 1
+          }
+          if ($bad) { Write-Error "OpenCPN s'est arrêté seul ou ne s'est pas fermé"; exit 1 }
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: essai-opencpn-x64
+          path: essai/

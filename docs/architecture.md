@@ -135,13 +135,15 @@ OpenBathy/
 ```
 - Ce qui existait est repris **avec son historique** (fait le 2026-11-28) : `bathycore` (→ `libs/`, `deps/`),
   `HydroBridge_pi` (→ `apps/hydrobridge/`), PersonalDepth (→ `plugins/bathyview/` et `libs/`). Plus de sous-module
-  ni d'étiquettes entre bibliothèques : une seule version du dépôt, une seule CI (16 plateformes).
+  ni d'étiquettes entre bibliothèques : une seule version du dépôt, une seule CI (17 plateformes).
 - Règles techniques gardées (détail dans `OpenBathy-archive-ancienne-architecture.md`) : symboles cachés partout ;
   fichiers ouverts par `libs/util` (chemins UTF-8, positions 64 bits) ; sommes de contrôle vérifiées par défaut ;
   code tiers copié sans modification ; 0 avertissement dans notre code ; une seule implémentation de chaque
   fonction ; messages en français, traduction par table propre à chaque produit.
-- Compilation : **BathyView** suit les contraintes d'OpenCPN **5.14** (minimum ; 5.12 non pris en charge) : Windows
-  x86 VS 2022 avec la `msvcp140.dll` d'OpenCPN 5.14, `_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR`, Linux (Debian 12 et 13, Ubuntu 24.04 et 26.04,
+- Compilation : **BathyView** suit les contraintes d'OpenCPN **5.14** (minimum ; 5.12 non pris en charge) et 5.15 : Windows
+  x86 VS 2022, wxWidgets 3.2.6, avec la `msvcp140.dll` d'OpenCPN 5.14 (cible `msvc-wx32`) ; Windows x64, wxWidgets 3.4.0,
+  pour OpenCPN 5.15 et suivants, qui n'ont plus de version 32 bits et prennent la `msvcp140.dll` du système (cible
+  `msvc-64`) ; `_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR` dans les deux cas ; même code et API 1.21 partout ; Linux (Debian 12 et 13, Ubuntu 24.04 et 26.04,
   Flatpak de Flathub), macOS (wxWidgets d'OpenCPN sans débogage), Raspberry Pi ; **HydroBridge** est en 64 bits (Windows x64, Linux x86_64 / arm64,
   macOS ; Raspberry Pi 32 bits seulement si un besoin réel apparaît).
 - Licence **GPL v2+**, auteur Marcaurelio Franzetti (margouilla) ; aucun code ni dépendance non libre.

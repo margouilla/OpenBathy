@@ -4189,3 +4189,23 @@ GCC 15 est maintenant disponible en local (Ubuntu 26.04 et SDK Flatpak, `docs/es
   Recommandation : 1.
 
 **Réponse de l'auteur (2026-12-29) à Q81** : a 1, b 1. Règle ajoutée à CLAUDE.md ; PPA ajouté, paquet Ubuntu essayé dans OpenCPN 5.14.2.
+
+## Q82 — 2026-12-29 — Essai du paquet Windows 64 bits dans OpenCPN x64 (§ 6.2, installation sur le poste)
+
+Le paquet `msvc-64` est compilé et essayé hors d'OpenCPN. Il reste à voir l'affichage OpenGL, l'import d'un XYZ et la fermeture
+dans OpenCPN 5.15 x64. Rien n'a été installé sur le poste.
+
+**Pourquoi ne pas lancer OpenCPN x64 à côté du 5.14** (lu dans le code d'OpenCPN `ac7918b` et 5.14.2, non essayé) : les deux
+partagent `C:\ProgramData\opencpn` (réglages, journal, routes) et `%LOCALAPPDATA%\opencpn\plugins`.
+- La DLL de BathyView porte le même nom en 32 et 64 bits : importer un paquet remplace l'autre.
+- L'OpenCPN x64 refuse les plugins 32 bits du 5.14 et laisse un témoin d'échec dans `C:\ProgramData\opencpn\load_stamps`. Le 5.14
+  lit ce témoin et refuse à son tour ces plugins, jusqu'à leur réinstallation ou l'effacement du témoin.
+- L'installeur x64 propose de mettre à jour l'installation trouvée, donc de désinstaller le 5.14 ; « en parallèle » l'évite.
+
+**a) Où faire l'essai**
+  1. **Bac à sable Windows** (déjà activé sur le poste) : Windows jetable, tout disparaît à la fermeture ; ni le 5.14 ni ses
+     réglages ne sont touchés. OpenCPN et le composant Visual C++ x64 de Microsoft y seraient installés. Claude prépare le dossier et
+     le fichier `.wsb` ; vous regardez l'affichage. Carte graphique partagée avec Windows : OpenGL à confirmer.
+  2. Installation sur le poste, en parallèle du 5.14, après copie des deux dossiers partagés, remis en place ensuite.
+  3. Pas d'essai sur le poste : rgleason essaie le premier (OpenCPN 5.15 x64), averti que le paquet n'a pas été vu à l'écran.
+  Recommandation : 1.

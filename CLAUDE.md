@@ -42,7 +42,8 @@ tiers figé) · `tests/<libs|hydrobridge|bathyview>/` · `tools/` · `docs/`. Un
 
 ## Compiler
 
-- Windows : `powershell -ExecutionPolicy Bypass -File build.ps1 -Cible bathyview` (x86, comme OpenCPN 5.14) ou
+- Windows : `powershell -ExecutionPolicy Bypass -File build.ps1 -Cible bathyview` (x86, comme OpenCPN 5.14 ;
+  `-Arch x64` : OpenCPN 5.15 et suivants, wxWidgets 3.4.0) ou
   `-Cible hydrobridge` (x64) ; `-Gros` : essais > 4 Gio.
 - Linux / macOS : `cmake -S . -B build ; cmake --build build ; ctest --test-dir build`.
 - Avant chaque envoi à la CI d'un changement de BathyView ou de HydroBridge : compiler et essayer aussi sous WSL
