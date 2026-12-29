@@ -1,7 +1,8 @@
 # Essais locaux sous WSL (Windows)
 
 Avant chaque envoi d'un changement de BathyView ou de HydroBridge (CLAUDE.md), compiler et essayer sous les deux
-Debian de WSL. Ensemble, elles couvrent les compilateurs de la CI Linux : **GCC 12** (Debian 12, comme les tâches
+Debian de WSL et sous Ubuntu 26.04 ; Flatpak si le changement touche au paquet, à CMake ou à l'interface de BathyView (Q81).
+Les deux Debian couvrent les compilateurs de la CI Linux : **GCC 12** (Debian 12, comme les tâches
 bookworm de la CI et Raspberry Pi OS bookworm), **GCC 14** et **Clang 19** (Debian 13, comme trixie). Kali a été
 supprimée le 2026-12-17 (plus rien n'en dépendait).
 
@@ -22,8 +23,10 @@ Sur les deux Debian : `build-essential`, `cmake`, `git`, `clang`, `clang-tidy`, 
 `hydrobridge_page_echo` : 86 essais sous WSL au lieu de 84), et **OpenCPN 5.14.2** par Flatpak (Flathub, `org.opencpn.OpenCPN`,
 installé pour tout le système). Utilisateur par défaut : celui de Debian 13 (groupe `sudo`, `/etc/wsl.conf`).
 
-Sur `Ubuntu2604` : les paquets de `tools/ci/build-linux.sh` et `nodejs` (22.22), rien d'autre. Pas d'OpenCPN : celui d'Ubuntu
-26.04 est en 5.12.4, trop ancien pour BathyView ; le 5.14.2 est dans le PPA d'OpenCPN (Q81).
+Sur `Ubuntu2604` : les paquets de `tools/ci/build-linux.sh` et `nodejs` (22.22), et **OpenCPN 5.14.2** du PPA
+d'OpenCPN (accord Q81 ; `/etc/apt/sources.list.d/opencpn.sources`, clé `5F35EA06…FF7CB0D5` vérifiée ; celui d'Ubuntu, 5.12.4, est
+trop ancien pour BathyView). `wsl -d Ubuntu2604 -- opencpn` suffit : ni bus privé, ni `DISPLAY` à donner. Paquet Ubuntu x86_64
+compilé en local essayé le 2026-12-29 comme le Flatpak (plus bas) : importé, chargé, dessin OpenGL vérifié, arrêt propre.
 
 **systemd arrêté dans `Ubuntu2604`** : avec le WSL installé ici (2.3.26), l'image d'origine ne démarre pas
 (`Wsl/Service/E_UNEXPECTED`, « Init has exited » dans `dmesg`). Cause probable : ce WSL monte les cgroups en v1 (mode hybride), que le systemd de
@@ -130,7 +133,7 @@ Mesurée le 2026-12-29 (taille des disques virtuels `ext4.vhdx`) :
 |---|---|---|
 | `Debian12` | 5,8 Go | OpenCPN Flatpak et runtime 2,2 Go, une compilation Release ~0,2 Go |
 | `Debian` | 23,0 Go | SDK Flatpak 1,6 Go, compilations Release ~0,2 Go chacune, ASan ~1,3 Go ; le reste surtout hors OpenBathy |
-| `Ubuntu2604` | 3,0 Go | système, compilateur et une compilation Release |
+| `Ubuntu2604` | 3,4 Go | système, compilateur, OpenCPN et une compilation Release |
 
 Un disque virtuel WSL grossit mais ne rend jamais la place libérée à l'intérieur. Pour la rendre (PowerShell
 administrateur, WSL arrêté) :

@@ -4187,3 +4187,5 @@ GCC 15 est maintenant disponible en local (Ubuntu 26.04 et SDK Flatpak, `docs/es
   1. **L'ajouter**, dans cette distribution seulement.
   2. Ne pas l'ajouter : le paquet Ubuntu reste jamais essayé dans OpenCPN.
   Recommandation : 1.
+
+**Réponse de l'auteur (2026-12-29) à Q81** : a 1, b 1. Règle ajoutée à CLAUDE.md ; PPA ajouté, paquet Ubuntu essayé dans OpenCPN 5.14.2.

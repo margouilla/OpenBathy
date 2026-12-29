@@ -46,9 +46,10 @@ tiers figé) · `tests/<libs|hydrobridge|bathyview>/` · `tools/` · `docs/`. Un
   `-Cible hydrobridge` (x64) ; `-Gros` : essais > 4 Gio.
 - Linux / macOS : `cmake -S . -B build ; cmake --build build ; ctest --test-dir build`.
 - Avant chaque envoi à la CI d'un changement de BathyView ou de HydroBridge : compiler et essayer aussi sous WSL
-  avec `tools/essais-wsl.sh` (`docs/essais-locaux.md`) : `Debian12` (GCC 12), puis `Debian` (GCC 14, Clang 19),
-  0 avertissement ; ASan + UBSan (`… clang san`) pour un changement de code mémoire. Node.js est installé dans les
-  deux Debian (`/usr/bin/node`, essais de la page ; outils des deux distributions : `docs/essais-locaux.md`). Si une distribution manque,
+  avec `tools/essais-wsl.sh` (`docs/essais-locaux.md`) : `Debian12` (GCC 12), `Debian` (GCC 14, Clang 19), puis
+  `Ubuntu2604` (GCC 15), 0 avertissement ; `essais-wsl.sh flatpak` (dans `Debian`) si le changement touche au paquet, à
+  CMake ou à l'interface de BathyView ; ASan + UBSan (`… clang san`) pour un changement de code mémoire. Node.js est
+  installé dans les trois (`/usr/bin/node`, essais de la page ; outils : `docs/essais-locaux.md`). Si une distribution manque,
   le dire à l'auteur et ne pas installer de paquets sans son accord.
 
 ## Git

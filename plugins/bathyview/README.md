@@ -82,7 +82,7 @@ your system in [Releases](https://github.com/margouilla/PersonalDepth_pi/release
 | Debian 13 armhf (OpenCPN from trixie-backports) ¹ | `debian-armhf-13-armhf.tar.gz` |
 
 ¹ BathyView only (`BathyView-<version>_…`), built by OpenBathy's automatic builds and not released yet; no such
-PersonalDepth package. Only the Flatpak 64-bit PC one was tried in
+PersonalDepth package. Only the 64-bit PC ones for Flatpak and Ubuntu 26.04 were tried in
 OpenCPN (loading and OpenGL drawing, software rendering); the others were never tried in it. Debian testing and sid: no package (their OpenCPN should refuse the
 Debian 13 one).
 
@@ -276,7 +276,7 @@ Choisir le fichier de son système dans
 | Debian 13 armhf (OpenCPN de trixie-backports) ¹ | `debian-armhf-13-armhf.tar.gz` |
 
 ¹ BathyView seulement (`BathyView-<version>_…`), compilé par la CI d'OpenBathy et pas encore publié ; ce paquet
-n'existe pas pour PersonalDepth. Seul celui du Flatpak PC 64 bits a été essayé dans OpenCPN (chargement et
+n'existe pas pour PersonalDepth. Seuls ceux du Flatpak et d'Ubuntu 26.04 pour PC 64 bits ont été essayés dans OpenCPN (chargement et
 dessin OpenGL, rendu logiciel) ; les autres n'y ont jamais été essayés. Debian testing et sid : pas de paquet (leur OpenCPN
 devrait refuser celui de Debian 13).
 
