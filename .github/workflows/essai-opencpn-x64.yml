@@ -2,7 +2,8 @@
 #
 # À la main seulement (onglet Actions › Run workflow). Sur une machine jetable de GitHub : OpenCPN extrait de son
 # installeur, paquet importé et bibliothèque chargée par opencpn-cmd, puis OpenCPN lancé et fermé ; journal, captures
-# d'écran et DLL chargées dans « Artifacts ». Pas de carte graphique : le dessin OpenGL n'est pas essayé ici.
+# d'écran et DLL chargées dans « Artifacts ». Dessin OpenGL par Mesa (rendu logiciel llvmpipe) sur une petite base
+# inventée, tirée de l'essai bathyview_core : ne dit rien des cartes graphiques.
 # Aucune publication.
 name: essai-opencpn-x64
 
@@ -28,7 +29,12 @@ jobs:
     name: BathyView x64 dans OpenCPN x64
     runs-on: windows-2022
     timeout-minutes: 20
+    env:
+      MESA_URL: https://github.com/pal1000/mesa-dist-win/releases/download/26.3.3/mesa3d-26.3.3-release-msvc.7z
+      MESA_SHA256: 13E1EAC06EAE95235D9FC539479E76249AAE620073DB2A9F3724C25A4D92F48C
+      GALLIUM_DRIVER: llvmpipe
     steps:
+      - uses: actions/checkout@v5
       - uses: actions/download-artifact@v7
         with:
           name: bathyview-msvc-64
@@ -67,8 +73,31 @@ jobs:
           if ($r -notmatch "File loaded OK") { Write-Error "load-plugin a échoué"; exit 1 }
           # témoins d'échec laissés par opencpn-cmd : sans rapport avec l'essai suivant
           Get-ChildItem C:\ProgramData\opencpn\load_stamps -ErrorAction SilentlyContinue | ForEach-Object { "témoin effacé : $($_.Name)"; Remove-Item $_.FullName }
-      # Deux lancements : le premier accepte l'avertissement (Entrée) et ferme l'assistant de départ (Échap), le
-      # second est normal
+      # Un plugin importé reste désactivé tant que l'utilisateur ne l'active pas : fait ici dans opencpn.ini, qui évite
+      # aussi l'assistant de départ
+      - name: Mesa, base inventée et réglages
+        shell: pwsh
+        run: |
+          Invoke-WebRequest $env:MESA_URL -OutFile mesa.7z
+          if ((Get-FileHash mesa.7z).Hash -ne $env:MESA_SHA256) { Write-Error "Mesa inattendu"; exit 1 }
+          7z x mesa.7z -omesa -y | Out-Null
+          if ($LASTEXITCODE) { exit 1 }
+          Copy-Item mesa\x64\*.dll C:\OpenCPN -Force
+          Expand-Archive tests\bathyview\data\opencpn\base-fictive.zip C:\base
+          New-Item -ItemType Directory -Force C:\ProgramData\opencpn | Out-Null
+          @"
+          [Settings]
+          NavMessageShown=1
+          OpenGL=1
+          [Canvas/CanvasConfig1]
+          canvasVPLatLon=48.3032,-4.4940
+          canvasVPScale=0.6
+          [PlugIns/BathyView_pi.dll]
+          bEnabled=1
+          [PlugIns/BathyView]
+          DbFolder=C:\\base
+          "@ | Set-Content C:\ProgramData\opencpn\opencpn.ini
+      # Deux lancements : le premier accepte l'avertissement (Entrée), le second est normal
       - name: Lancement et fermeture d'OpenCPN
         shell: pwsh
         run: |
@@ -87,12 +116,12 @@ jobs:
             foreach ($k in 1..4) {
               Start-Sleep 8
               Save-Screen "lancement$n-$k"
-              if ($n -eq 1 -and -not $p.HasExited) { if ($sh.AppActivate($p.Id)) { $sh.SendKeys($(if ($k -eq 1) { "{ENTER}" } else { "{ESC}" })) } }
+              if ($n -eq 1 -and $k -le 2 -and -not $p.HasExited) { if ($sh.AppActivate($p.Id)) { $sh.SendKeys("{ENTER}") } }
             }
             if ($p.HasExited) { "lancement $n : arrêté seul, code $($p.ExitCode)"; $bad = $true }
             else {
               $p.Refresh()
-              $p.Modules | Where-Object { $_.ModuleName -match "msvcp|vcruntime|BathyView|wx.*core|opengl" } |
+              $p.Modules | Where-Object { $_.ModuleName -match "msvcp|vcruntime|BathyView|wx.*core|opengl|gallium" } |
                 ForEach-Object { "{0}  {1}" -f $_.FileName, $_.FileVersionInfo.FileVersion } |
                 Tee-Object "essai\modules$n.txt" | Out-Host
               $p.CloseMainWindow() | Out-Null
