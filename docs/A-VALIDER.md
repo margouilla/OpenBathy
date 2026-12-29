@@ -4171,3 +4171,19 @@ sans interface) peuvent commencer sans ces réponses.
 **Réponse de l'auteur (2026-12-28) à Q80** : a 1, b 1, c 1, d 1.
 Essai à l'œil réussi (2026-12-28). Codé : case décochée à chaque import, ± 45°, calage affiché dans les informations de la source,
 inversion et angle de montage. Paquet suivant `dev.205` (commit `2e32d91`, CI n° 205 verte) : sans T21, pour Mike.
+
+## Q81 — 2026-12-29 — GCC 15 en local, et OpenCPN 5.14.2 sur Ubuntu 26.04 (CLAUDE.md, installations)
+
+GCC 15 est maintenant disponible en local (Ubuntu 26.04 et SDK Flatpak, `docs/essais-locaux.md`).
+
+**a) GCC 15 dans la règle « avant chaque envoi » de CLAUDE.md**
+  1. **Ubuntu 26.04 ajouté à la règle** (`Ubuntu2604`, après les deux Debian) ; Flatpak seulement si l'on touche au paquet, à CMake
+     ou à l'interface de BathyView.
+  2. Les deux à chaque envoi.
+  3. Rien de plus : GCC 15 reste contrôlé par la CI.
+  Recommandation : 1. Un seul avertissement propre à GCC 15 a été vu jusqu'ici, mais la CI ne compile pas HydroBridge avec lui.
+
+**b) PPA d'OpenCPN dans `Ubuntu2604`**, pour y essayer le paquet Ubuntu de BathyView dans OpenCPN 5.14.2
+  1. **L'ajouter**, dans cette distribution seulement.
+  2. Ne pas l'ajouter : le paquet Ubuntu reste jamais essayé dans OpenCPN.
+  Recommandation : 1.

@@ -254,13 +254,14 @@ if(PD_BUILD_PLUGIN)
     endif()
 
     # ------------------------------------- paquet pour OpenCPN (.tar.gz)
-    # cmake --build build --target pd-package  ->  dist/BathyView-<version>_<cible>.tar.gz
+    # cmake --build build --target pd-package  ->  dist/BathyView-<version>_<cible>.tar.gz (ou PD_DIST_DIR)
     # La cible doit être celle de l'OpenCPN qui importera le paquet.
     pd_default_target(_t _tv _ta)
     set(PD_TARGET "${_t}" CACHE STRING "metadata.xml <target> (ex. debian-x86_64, darwin-wx32)")
     set(PD_TARGET_VERSION "${_tv}" CACHE STRING "metadata.xml <target-version> (ex. 12, 24.04, 10)")
     set(PD_TARGET_ARCH "${_ta}" CACHE STRING "metadata.xml <target-arch> (x86_64, arm64, armhf…)")
     set(PD_PRE "" CACHE STRING "suffixe de pré-version du paquet (ex. beta.4)")
+    set(PD_DIST_DIR "${OPENBATHY_ROOT}/dist" CACHE PATH "dossier du paquet (essais locaux : hors du dépôt)")
     set(PD_VERSION "${PROJECT_VERSION}")
     if(PD_PRE)
       set(PD_VERSION "${PROJECT_VERSION}-${PD_PRE}")
@@ -305,7 +306,7 @@ if(PD_BUILD_PLUGIN)
       COMMAND ${CMAKE_COMMAND} -DLIB=$<TARGET_FILE:BathyView_pi> -DSRC=${CMAKE_CURRENT_SOURCE_DIR} -DLICENSE=${OPENBATHY_ROOT}/LICENSE
               -DNOTICES=${PD_NOTICES}
               -DBIN=${CMAKE_CURRENT_BINARY_DIR} -DNAME=${PD_PACKAGE_NAME} -DLAYOUT=${_layout}
-              -DOUT=${OPENBATHY_ROOT}/dist -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/PdPackage.cmake
+              -DOUT=${PD_DIST_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/PdPackage.cmake
       DEPENDS BathyView_pi VERBATIM)
     message(STATUS "BathyView : paquet ${PD_PACKAGE_NAME} (cible ${PD_TARGET} ${PD_TARGET_VERSION} ${PD_TARGET_ARCH})")
   endif()
