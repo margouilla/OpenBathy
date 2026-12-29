@@ -4211,3 +4211,7 @@ partagent `C:\ProgramData\opencpn` (réglages, journal, routes) et `%LOCALAPPDAT
   2. Installation sur le poste, en parallèle du 5.14, après copie des deux dossiers partagés, remis en place ensuite.
   3. Pas d'essai sur le poste : rgleason essaie le premier (OpenCPN 5.15 x64), averti de ce qui n'a pas été essayé.
   Recommandation : 1.
+
+**Réponse (2026-12-29)** : 1, bac à sable. Dossier préparé hors du dépôt (`dist/essai-q82-sandbox/`, étapes dans `ESSAI.md`) et lancé
+une fois : OpenCPN 5.15 x64 installé et ouvert, OpenGL 4.6 sur la carte graphique (Intel Iris Xe). Import du paquet, import d'un
+XYZ et affichage : à regarder par l'auteur.
