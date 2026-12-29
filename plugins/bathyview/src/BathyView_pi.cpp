@@ -3974,6 +3974,7 @@ void BathyView_pi::ApplyLiveSettings() {
   if (!m_set.liveOn) {
     if (m_live) m_live->stop();
     m_liveView = bathycore::c2::ClientView();
+    m_liveLogged = bathycore::c2::LinkState::Stopped;
     m_liveLost = false;
     m_liveChanges = ~0ull;
     if (m_dlg) m_dlg->RefreshLive();
@@ -3984,6 +3985,7 @@ void BathyView_pi::ApplyLiveSettings() {
   bathycore::c2::ClientOptions o = LiveClientOptions();
   o.resumeSession = m_set.liveSession;  // OpenCPN relancé pendant la session : toute la session est renvoyée
   m_live->start(o);  // les sondes déjà reçues sont gardées (même session : resume)
+  m_liveLogged = bathycore::c2::LinkState::Stopped;
   m_liveLost = false;
   m_liveChanges = ~0ull;
 }
@@ -4028,7 +4030,8 @@ void BathyView_pi::UpdateLive() {
     if (m_liveFirstUs == 0 || s.t_us < m_liveFirstUs) m_liveFirstUs = s.t_us;
   LiveIntake(v);  // sondes à ranger dans la source « Direct » de la session
   LiveImageryIntake(v);  // tuiles d'imagerie à ranger dans la base d'imagerie (T14e)
-  if (v.state != m_liveView.state) {  // journal d'OpenCPN (opencpn.log) : diagnostic du direct
+  // journal d'OpenCPN (opencpn.log), diagnostic du direct : une ligne par changement, pas à chaque nouvel essai
+  if (bathycore::c2::LinkStateToLog(v.state, m_liveLogged)) {
     static const char* const kState[] = {"arrêté", "connexion", "connecté", "déconnecté", "version incompatible"};
     wxLogMessage("BathyView : HydroBridge %s:%d %s%s", wxString::FromUTF8(m_set.liveHost.c_str()), m_set.livePort,
                  wxString::FromUTF8(kState[static_cast<int>(v.state)]),

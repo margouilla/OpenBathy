@@ -566,6 +566,7 @@ class BathyView_pi : public opencpn_plugin_118 {
   uint64_t m_liveGen = 0, m_liveChanges = ~0ull;
   int64_t m_liveFirstUs = 0;
   bathycore::c2::ClientView m_liveView;
+  bathycore::c2::LinkState m_liveLogged = bathycore::c2::LinkState::Stopped;  // dernier état écrit dans opencpn.log
   bool m_liveLost = false;  // connexion perdue après avoir été établie (bandeau « déconnecté »)
   // Source « Direct » de chaque session (T07a) : la dernière est la session en cours ; les précédentes restent
   // jusqu'à leur dernière mise en grille

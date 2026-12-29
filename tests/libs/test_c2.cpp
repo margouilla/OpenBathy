@@ -1364,6 +1364,22 @@ int TestContactsClient() {
 }
 
 // Contacts exportés en GPX et en GeoJSON (T19h) : point, contour antihoraire et fermé, textes échappés
+// Journal d'OpenCPN : une ligne par changement d'état, pas à chaque nouvel essai
+int TestLinkStateLog() {
+  using S = LinkState;
+  S logged = S::Stopped;
+  std::vector<S> out;
+  for (S s : {S::Connecting, S::Disconnected, S::Connecting, S::Disconnected, S::Connecting, S::Disconnected,  // absent
+              S::Connecting, S::Connected, S::Disconnected, S::Connecting, S::Disconnected,                    // perdu
+              S::Connecting, S::Connected, S::Incompatible, S::Incompatible})
+    if (LinkStateToLog(s, logged)) out.push_back(s);
+  CHECK((out == std::vector<S>{S::Disconnected, S::Connected, S::Disconnected, S::Connected, S::Incompatible}));
+  logged = S::Stopped;  // réglages changés (autre adresse) : l'absence est écrite de nouveau
+  CHECK(LinkStateToLog(S::Disconnected, logged) && !LinkStateToLog(S::Disconnected, logged));
+  std::printf("états de la liaison dans le journal : OK\n");
+  return 0;
+}
+
 int TestContactExport() {
   Contact c;
   c.id = "a-1";
@@ -1427,6 +1443,7 @@ int main() {
   if (TestContactsMessages()) return 1;
   if (TestContactsClient()) return 1;
   if (TestContactExport()) return 1;
+  if (TestLinkStateLog()) return 1;
   std::printf("c2 : tous les essais réussis\n");
   return 0;
 }

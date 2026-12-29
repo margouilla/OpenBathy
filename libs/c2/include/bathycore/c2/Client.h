@@ -52,6 +52,14 @@ enum class LinkState {
   Incompatible,  // version de protocole refusée (nouvel essai quand même : HydroBridge peut être mis à jour)
 };
 
+// Journal de l'application : vrai si le nouvel état est à écrire. Les essais répétés d'un service absent (Connecting,
+// Disconnected, Connecting…) ne donnent qu'une ligne ; logged : dernier état écrit, Stopped à chaque start() ou stop().
+inline bool LinkStateToLog(LinkState now, LinkState& logged) {
+  if (now == LinkState::Connecting || now == logged) return false;
+  logged = now;
+  return true;
+}
+
 struct ClientOptions {
   std::string host = "localhost";
   int port = kDefaultPort;
