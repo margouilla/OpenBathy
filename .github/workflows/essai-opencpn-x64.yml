@@ -53,15 +53,22 @@ jobs:
         run: |
           $cmd = "C:\OpenCPN\opencpn-cmd.exe"
           & $cmd print-abi | Out-Host
+          # témoin : list-plugins sans BathyView, avec les seuls plugins d'OpenCPN
+          "list-plugins avant l'import :"
+          & $cmd list-plugins 2>&1 | Out-Host
+          "code $LASTEXITCODE"
           $p = (Get-ChildItem paquet\BathyView-*_msvc-64-10.tar.gz).FullName
           & $cmd import-plugin $p | Out-Host
           if ($LASTEXITCODE) { Write-Error "import refusé"; exit 1 }
           $dll = "$env:LOCALAPPDATA\opencpn\plugins\BathyView_pi.dll"
           if (-not (Test-Path $dll)) { Write-Error "DLL absente après l'import"; exit 1 }
-          & $cmd list-plugins | Out-Host
-          & $cmd load-plugin $dll | Out-Host
-          "load-plugin : code $LASTEXITCODE"
-      # Deux lancements : le premier passe l'avertissement et l'assistant de départ (touche Entrée), le second est normal
+          $r = & $cmd load-plugin $dll 2>&1 | Out-String
+          $r
+          if ($r -notmatch "File loaded OK") { Write-Error "load-plugin a échoué"; exit 1 }
+          # témoins d'échec laissés par opencpn-cmd : sans rapport avec l'essai suivant
+          Get-ChildItem C:\ProgramData\opencpn\load_stamps -ErrorAction SilentlyContinue | ForEach-Object { "témoin effacé : $($_.Name)"; Remove-Item $_.FullName }
+      # Deux lancements : le premier accepte l'avertissement (Entrée) et ferme l'assistant de départ (Échap), le
+      # second est normal
       - name: Lancement et fermeture d'OpenCPN
         shell: pwsh
         run: |
@@ -80,7 +87,7 @@ jobs:
             foreach ($k in 1..4) {
               Start-Sleep 8
               Save-Screen "lancement$n-$k"
-              if ($n -eq 1 -and -not $p.HasExited) { if ($sh.AppActivate($p.Id)) { $sh.SendKeys("{ENTER}") } }
+              if ($n -eq 1 -and -not $p.HasExited) { if ($sh.AppActivate($p.Id)) { $sh.SendKeys($(if ($k -eq 1) { "{ENTER}" } else { "{ESC}" })) } }
             }
             if ($p.HasExited) { "lancement $n : arrêté seul, code $($p.ExitCode)"; $bad = $true }
             else {
