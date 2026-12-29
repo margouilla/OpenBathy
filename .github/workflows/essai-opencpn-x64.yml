@@ -89,6 +89,8 @@ jobs:
           [Settings]
           NavMessageShown=1
           OpenGL=1
+          [Canvas]
+          CanvasConfig=0
           [Canvas/CanvasConfig1]
           canvasVPLatLon=48.3032,-4.4940
           canvasVPScale=0.6
