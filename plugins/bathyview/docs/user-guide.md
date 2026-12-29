@@ -53,8 +53,8 @@ Advanced › Use accelerated graphics (OpenGL)*).
 
    Do not download the *Source code* archives: they are not the plugin.
 
-   The 64-bit Windows package was tried in OpenCPN 5.15 (development) on an automatic test
-   machine only: loading, OpenGL drawing (software rendering) and closing; importing a file and real graphics cards not tried.
+   The 64-bit Windows package was tried in OpenCPN 5.15 (development) on one PC
+   (Windows Sandbox, Intel graphics): import of the package and of an XYZ file, display, closing and restarting.
    OpenCPN 5.14 (32-bit) and 5.15 (64-bit) for Windows each accept only their own package. Installed side by side for the same
    Windows user, they share their settings (`C:\ProgramData\opencpn`) and their imported plugins
    (`%LOCALAPPDATA%\opencpn\plugins`): only one of the two BathyView packages can be there at a time, and starting the other

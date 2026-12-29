@@ -87,8 +87,8 @@ PersonalDepth package. Only the 64-bit PC ones for Flatpak and Ubuntu 26.04 were
 OpenCPN (loading and OpenGL drawing, software rendering); the others were never tried in it. Debian testing and sid: no package (their OpenCPN should refuse the
 Debian 13 one).
 
-² BathyView only, built by OpenBathy's automatic builds and not released yet; tried in OpenCPN 5.15 (development) on an automatic test
-machine only: loading, OpenGL drawing (software rendering) and closing; importing a file and real graphics cards not tried.
+² BathyView only, built by OpenBathy's automatic builds and not released yet; tried in OpenCPN 5.15 (development) on one PC
+(Windows Sandbox, Intel graphics): import of the package and of an XYZ file, display, closing and restarting.
 OpenCPN 5.14 (32-bit) and 5.15 (64-bit) for Windows each accept only their own package. Installed side by side for the same
 Windows user, they share their settings (`C:\ProgramData\opencpn`) and their imported plugins
 (`%LOCALAPPDATA%\opencpn\plugins`): only one of the two BathyView packages can be there at a time, and starting the other
@@ -196,7 +196,7 @@ missing line simply leaves the French text.
 ### Known limitations
 
 - Validated on Windows, OpenCPN 5.14 32-bit, OpenGL mode; the 64-bit package
-  was tried in OpenCPN 5.15 with software rendering only; Linux, Raspberry Pi
+  was tried in OpenCPN 5.15 on one PC only; Linux, Raspberry Pi
   and macOS builds still to be tested; the non-GL renderer is written but
   little tested.
 - Raspberry Pi: large imports are slow and limited by memory (32-bit systems
@@ -295,9 +295,9 @@ n'existe pas pour PersonalDepth. Seuls ceux du Flatpak et d'Ubuntu 26.04 pour PC
 dessin OpenGL, rendu logiciel) ; les autres n'y ont jamais été essayés. Debian testing et sid : pas de paquet (leur OpenCPN
 devrait refuser celui de Debian 13).
 
-² BathyView seulement, compilé par la CI d'OpenBathy et pas encore publié ; essayé dans OpenCPN 5.15 (développement) sur une
-machine d'essai automatique seulement : chargement, dessin OpenGL (rendu logiciel), fermeture ; import d'un fichier et
-vraies cartes graphiques non essayés.
+² BathyView seulement, compilé par la CI d'OpenBathy et pas encore publié ; essayé dans OpenCPN 5.15 (développement) sur un
+seul PC (bac à sable Windows, carte graphique Intel) : import du paquet et d'un fichier XYZ, affichage, fermeture et
+redémarrage.
 OpenCPN 5.14 (32 bits) et 5.15 (64 bits) pour Windows n'acceptent chacun que leur propre paquet. Installés ensemble pour le
 même utilisateur de Windows, ils partagent leurs réglages (`C:\ProgramData\opencpn`) et les plugins importés
 (`%LOCALAPPDATA%\opencpn\plugins`) : un seul des deux paquets de BathyView peut s'y trouver à la fois, et lancer l'autre
@@ -486,7 +486,7 @@ tests/data/netcdf/       fichiers netCDF / HDF5 d'essai (make_fixtures.c : bibli
 ### Limites connues
 
 - Validé sous Windows avec OpenCPN 5.14 (32 bits), en mode OpenGL ; paquet
-  64 bits essayé dans OpenCPN 5.15 en rendu logiciel seulement ; versions
+  64 bits essayé dans OpenCPN 5.15 sur un seul PC ; versions
   Linux, Raspberry Pi et macOS à tester ; le rendu non-OpenGL (wxDC) est
   écrit mais peu testé.
 - Raspberry Pi : gros imports lents et limités par la mémoire (surtout en

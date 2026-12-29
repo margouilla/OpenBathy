@@ -4214,4 +4214,4 @@ partagent `C:\ProgramData\opencpn` (réglages, journal, routes) et `%LOCALAPPDAT
 
 **Réponse (2026-12-29)** : 1, bac à sable. Dossier préparé hors du dépôt (`dist/essai-q82-sandbox/`, étapes dans `ESSAI.md`) et lancé
 une fois : OpenCPN 5.15 x64 installé et ouvert, OpenGL 4.6 sur la carte graphique (Intel Iris Xe). Import du paquet, import d'un
-XYZ et affichage : à regarder par l'auteur.
+XYZ, affichage, fermeture et redémarrage : essayés par l'auteur le même jour, tout fonctionne (journal et copie d'écran relus).
