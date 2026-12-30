@@ -11,7 +11,8 @@ de l'instrument jusqu'à la carte dans [OpenCPN](https://opencpn.org).
 | BathyView *(nom provisoire)* | [`plugins/bathyview/`](plugins/bathyview/) | plugin OpenCPN : base bathymétrique (imports, grilles, fusion des sources) et affichage | en cours, à partir de PersonalDepth |
 | bibliothèques | [`libs/`](libs/) | code commun C++17 sans wxWidgets | en cours |
 
-Le plugin distribué aujourd'hui aux testeurs reste [PersonalDepth_pi](https://github.com/margouilla/PersonalDepth_pi).
+BathyView est en cours d'essai par quelques testeurs ; il n'y a pas encore de version publique
+([mode d'emploi](plugins/bathyview/docs/guide-utilisateur.md)).
 Architecture et organisation : [`docs/architecture.md`](docs/architecture.md) (en français).
 
 ## English
@@ -19,8 +20,8 @@ Architecture et organisation : [`docs/architecture.md`](docs/architecture.md) (e
 A free bathymetry toolchain for non-professional instruments (leisure boating, fishing, low-cost research), from
 the instrument to the chart in [OpenCPN](https://opencpn.org): **HydroBridge** (standalone acquisition and
 processing application, 64-bit), **BathyView** (provisional name; the OpenCPN plugin that builds the bathymetric
-database and displays it) and shared C++17 libraries. Early development: the plugin currently offered to testers
-is still [PersonalDepth_pi](https://github.com/margouilla/PersonalDepth_pi). Design documents are in French
+database and displays it) and shared C++17 libraries. Early development: BathyView is being tried by a few
+testers; there is no public release yet ([user guide](plugins/bathyview/docs/user-guide.md)). Design documents are in French
 ([`docs/`](docs/)).
 
 ## Compilation / Build
