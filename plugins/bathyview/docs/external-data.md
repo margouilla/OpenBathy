@@ -2,7 +2,7 @@
 
 [🇬🇧 English](#english) · [🇫🇷 Français](#français)
 
-PersonalDepth works without any of these files (OpenCPN tide stations, data
+BathyView works without any of these files (OpenCPN tide stations, data
 at chart datum shown as imported). They are needed for the gridded FES2022
 tide and to link the vertical datums: the database stores depths below mean
 sea level and shows them at chart datum, LAT, mean sea level or the ellipsoid.
@@ -33,7 +33,7 @@ its producer, licence and whether it is installed.
 - Observed water levels of online tide gauges (REFMAR in France, NOAA CO-OPS
   in the United States): see section 6.
 
-PersonalDepth fonctionne sans ces fichiers (stations de marée d'OpenCPN,
+BathyView fonctionne sans ces fichiers (stations de marée d'OpenCPN,
 données au zéro des cartes affichées telles qu'importées). Ils servent à la
 marée maillée FES2022 et à relier les références verticales : la base range
 les profondeurs sous le niveau moyen et les affiche au zéro des cartes, au
@@ -85,7 +85,7 @@ la liste donne chaque fichier, son producteur, sa licence et s'il est installé.
 ### 1. Reference folder (BathyElli, RAF20, RAC23)
 
 Put all these files in **one folder**, for example
-`D:\Bathymetry\ReferenceElevation\`. PersonalDepth searches it, including
+`D:\Bathymetry\ReferenceElevation\`. BathyView searches it, including
 sub-folders, by file name:
 
 ```
@@ -103,7 +103,7 @@ ReferenceElevation\
   files **ZH / ell** and **NM / ell** (`.7z` archives containing the
   `.glhi`): together they link chart datum (ZH) to mean sea level in France,
   for the database and the FES2022 tide.
-- Keep the original file names: PersonalDepth recognises them by `ZH` and
+- Keep the original file names: BathyView recognises them by `ZH` and
   `NM` in the name.
 
 **RAF20** (IGN): geoid grid converting ellipsoidal heights to IGN69.
@@ -111,7 +111,7 @@ ReferenceElevation\
 - By hand: [IGN geodesy website — conversion grids](https://geodesie.ign.fr/grilles-de-conversion)
   (direct link `https://www.ign.fr/publications-de-l-ign/Geodesie/RAF20.tac`).
 - Keep the `.tac` format. PROJ's GeoTIFF version `fr_ign_RAF20.tif` is not
-  read by PersonalDepth.
+  read by BathyView.
 
 **RAC23** (IGN): same for IGN78C in Corsica. File `RAC23.mnt`
 (`https://www.ign.fr/publications-de-l-ign/Geodesie/RAC23.mnt`), also in the
@@ -119,7 +119,7 @@ ReferenceElevation\
 
 IGN grids: *Licence Ouverte / Open Licence 2.0*.
 
-**In PersonalDepth**
+**In BathyView**
 - The *External data* window saves the files in the reference folder
   (*Folder* row of the window, the same as *France folder* of the import).
 - *Data management… › Import…*, section "Vertical reference":
@@ -133,7 +133,7 @@ IGN grids: *Licence Ouverte / Open Licence 2.0*.
 ### 2. FES2022 gridded tide
 
 **Download** (AVISO, free registration; "can be used for any purpose"
-according to AVISO, but redistribution is not allowed by PersonalDepth):
+according to AVISO, but redistribution is not allowed by BathyView):
 1. Register at [AVISO+](https://www.aviso.altimetry.fr/en/data/products/auxiliary-products/global-tide-fes.html)
    and select the product **FES (Finite Element Solution — Oceanic Tides Heights)**.
 2. Download the folder **`fes2022b/ocean_tide_extrapolated`** (one NetCDF
@@ -165,7 +165,7 @@ python tools/pdtide_convert.py <...>\fes2022b\ocean_tide_extrapolated FES2022b_o
 Add `--max-seconds=1800` to work in batches and run the same command again
 to continue.
 
-**In PersonalDepth**, *Tide* section:
+**In BathyView**, *Tide* section:
 1. Source: **Gridded FES2022**.
 2. *Atlas*: choose `FES2022b_ocean.pdtide`.
 3. Chart datum (Z0), by priority:
@@ -184,12 +184,12 @@ datum outside France.
 ### 3. Mean sea surface (MSS) CNES_CLS 2025
 
 Height of mean sea level above the WGS84 ellipsoid (1993–2012 average,
-1/60° grid, built by CNES and CLS from satellite altimetry). PersonalDepth
+1/60° grid, built by CNES and CLS from satellite altimetry). BathyView
 uses it outside France, where BathyElli NM does not exist, for GNSS surveys
 (ellipsoidal heights) and for the display at the ellipsoid.
 
 **Download** (AVISO, same account as FES2022; AVISO licence, redistribution
-not allowed by PersonalDepth):
+not allowed by BathyView):
 1. In the [AVISO+](https://www.aviso.altimetry.fr/en/data/products/auxiliary-products/mss/mss-global-cnes-cls-2025.html)
    registration form, select the product **MSS_CNES_CLS (Mean Sea Surface)**.
 2. Download `mss_cnes_cls_2025.nc` (≈ 1.7 GB), by FTP (`/auxiliary/mss/mss_cnes_cls_2025`)
@@ -211,7 +211,7 @@ Another mean sea surface (for example a later CNES_CLS or the Hybrid MSS) can
 be converted the same way; a grid above the TOPEX/Poseidon ellipsoid is
 converted with `--tp2wgs84`.
 
-**In PersonalDepth**: *Data* tab, *Vertical reference surfaces* box, **MSS**: choose
+**In BathyView**: *Data* tab, *Vertical reference surfaces* box, **MSS**: choose
 `MSS_CNES_CLS_2025.pdgrid`. After changing it, **Update surfaces** corrects
 the sources concerned. Cite: *CNES_CLS 2025 Mean Sea Surface (Version 2025),
 CNES, DOI 10.24400/527896/a01-2024.011*.
@@ -229,7 +229,7 @@ Chart Downloader*, catalogues **OSMSHP** (OpenStreetMap land polygons,
 - GSHHG: LGPL; last version 2017; even `f` can be offset by about a hundred
   metres, and small islands are missing.
 
-**In PersonalDepth**: *Data* tab, *Coastline* box, **Folder**: choose that
+**In BathyView**: *Data* tab, *Coastline* box, **Folder**: choose that
 folder (or its `OSMSHP` / `GSHHG` subfolder). OSMSHP is preferred, in the
 best quality present.
 
@@ -278,7 +278,7 @@ depths below MLLW (mean lower low water), **Canada** below LLWLT (lower low
 water, large tide). There, LAT FES can differ from the charts by several
 decimetres.
 
-**In PersonalDepth**: *Data* tab, *Vertical reference surfaces* box, **Countries**:
+**In BathyView**: *Data* tab, *Vertical reference surfaces* box, **Countries**:
 choose one folder and put the official files in it (sub-folders allowed).
 The plugin recognises them and uses them where they exist; elsewhere it
 keeps LAT FES. The box says in plain words which one applies to the chart on
@@ -334,7 +334,7 @@ coasts (REFMAR network: RONIM and partner gauges), above chart datum, in UTC,
 under *Licence Ouverte / Open Licence 2.0*. They correct the soundings of a
 survey for the real water level (tide and surge), better than a prediction.
 
-**In PersonalDepth**: *Data management… › Import…*, section *Observed water
+**In BathyView**: *Data management… › Import…*, section *Observed water
 levels*, **Tide gauge…**:
 1. the gauges are listed by distance from the centre of the chart (search
    box to find one by name);
@@ -395,7 +395,7 @@ Cite "REFMAR" (DOI 10.17183/REFMAR) if you share a result.
 ### 1. Dossier des références (BathyElli, RAF20, RAC23)
 
 Rangez tous ces fichiers dans **un même dossier**, par exemple
-`D:\Bathymetry\ReferenceElevation\`. PersonalDepth les y cherche, sous-dossiers
+`D:\Bathymetry\ReferenceElevation\`. BathyView les y cherche, sous-dossiers
 compris, d'après leur nom :
 
 ```
@@ -413,7 +413,7 @@ ReferenceElevation\
   fichiers **ZH / ell** et **NM / ell** (archives `.7z` contenant les
   `.glhi`) : ensemble, ils relient le zéro hydrographique au niveau moyen en
   France, pour la base et pour la marée FES2022.
-- Garder les noms d'origine : PersonalDepth les reconnaît à `ZH` et `NM` dans
+- Garder les noms d'origine : BathyView les reconnaît à `ZH` et `NM` dans
   le nom.
 
 **RAF20** (IGN) : grille de géoïde, hauteurs ellipsoïdales → IGN69.
@@ -421,7 +421,7 @@ ReferenceElevation\
 - À la main : [site de géodésie de l'IGN — grilles de conversion](https://geodesie.ign.fr/grilles-de-conversion)
   (lien direct `https://www.ign.fr/publications-de-l-ign/Geodesie/RAF20.tac`).
 - Garder le format `.tac`. La version GeoTIFF de PROJ `fr_ign_RAF20.tif` n'est
-  pas lue par PersonalDepth.
+  pas lue par BathyView.
 
 **RAC23** (IGN) : idem pour l'IGN78C en Corse. Fichier `RAC23.mnt`
 (`https://www.ign.fr/publications-de-l-ign/Geodesie/RAC23.mnt`), aussi dans
@@ -429,7 +429,7 @@ la fenêtre *Données externes*. Utile seulement pour des levés en Corse.
 
 Grilles de l'IGN : *Licence Ouverte 2.0*.
 
-**Dans PersonalDepth**
+**Dans BathyView**
 - La fenêtre *Données externes* range les fichiers dans le dossier des
   références (ligne *Dossier* de la fenêtre, le même que *Dossier France* de
   l'import).
@@ -444,7 +444,7 @@ Grilles de l'IGN : *Licence Ouverte 2.0*.
 ### 2. Marée maillée FES2022
 
 **Téléchargement** (AVISO, inscription gratuite ; utilisable « pour tout
-usage » selon AVISO, mais PersonalDepth ne le redistribue pas) :
+usage » selon AVISO, mais BathyView ne le redistribue pas) :
 1. S'inscrire sur [AVISO+](https://www.aviso.altimetry.fr/en/data/products/auxiliary-products/global-tide-fes.html)
    en choisissant le produit **FES (Finite Element Solution — Oceanic Tides Heights)**.
 2. Télécharger le dossier **`fes2022b/ocean_tide_extrapolated`** (un fichier
@@ -476,7 +476,7 @@ python tools/pdtide_convert.py <...>\fes2022b\ocean_tide_extrapolated FES2022b_o
 Ajouter `--max-seconds=1800` pour travailler par tranches et relancer la même
 commande pour continuer.
 
-**Dans PersonalDepth**, cadre *Marée* :
+**Dans BathyView**, cadre *Marée* :
 1. Source : **FES2022 maillé**.
 2. *Atlas* : choisir `FES2022b_ocean.pdtide`.
 3. Référence Z0 (niveau moyen au-dessus du ZH), par priorité :
@@ -497,11 +497,11 @@ cartes hors de France.
 
 Hauteur du niveau moyen au-dessus de l'ellipsoïde WGS84 (moyenne 1993–2012,
 grille au 1/60°, calculée par le CNES et CLS par altimétrie satellitaire).
-PersonalDepth s'en sert hors de France, là où BathyElli NM n'existe pas, pour
+BathyView s'en sert hors de France, là où BathyElli NM n'existe pas, pour
 les levés GNSS (hauteurs ellipsoïdales) et l'affichage à l'ellipsoïde.
 
 **Téléchargement** (AVISO, même compte que FES2022 ; licence AVISO,
-PersonalDepth ne le redistribue pas) :
+BathyView ne le redistribue pas) :
 1. Dans le formulaire d'inscription [AVISO+](https://www.aviso.altimetry.fr/en/data/products/auxiliary-products/mss/mss-global-cnes-cls-2025.html),
    choisir le produit **MSS_CNES_CLS (Mean Sea Surface)**.
 2. Télécharger `mss_cnes_cls_2025.nc` (≈ 1,7 Go), par FTP
@@ -524,7 +524,7 @@ Une autre surface moyenne (une version CNES_CLS ultérieure, la Hybrid MSS…)
 se convertit de la même façon ; une grille au-dessus de l'ellipsoïde
 TOPEX/Poseidon se convertit avec `--tp2wgs84`.
 
-**Dans PersonalDepth** : onglet *Données*, cadre *Surfaces de référence verticale*, **MSS** :
+**Dans BathyView** : onglet *Données*, cadre *Surfaces de référence verticale*, **MSS** :
 choisir `MSS_CNES_CLS_2025.pdgrid`. Après un changement, **Mettre à jour les
 surfaces** corrige les sources concernées. Citer : *CNES_CLS 2025 Mean Sea
 Surface (Version 2025), CNES, DOI 10.24400/527896/a01-2024.011*.
@@ -543,7 +543,7 @@ d'enregistrement.
 - GSHHG : LGPL ; dernière version de 2017 ; même en `f`, le trait peut être
   décalé d'une centaine de mètres, et les petites îles manquent.
 
-**Dans PersonalDepth** : onglet *Données*, cadre *Trait de côte*, **Dossier** :
+**Dans BathyView** : onglet *Données*, cadre *Trait de côte*, **Dossier** :
 choisir ce dossier (ou son sous-dossier `OSMSHP` / `GSHHG`). OSMSHP est
 préféré, dans la meilleure qualité présente.
 
@@ -593,7 +593,7 @@ sous le MLLW (moyenne des plus basses mers quotidiennes), le **Canada** sous
 le LLWLT (plus basse mer, grande marée). Là, le LAT FES peut s'écarter des
 cartes de plusieurs décimètres.
 
-**Dans PersonalDepth** : onglet *Données*, cadre *Surfaces de référence verticale*, **Pays** :
+**Dans BathyView** : onglet *Données*, cadre *Surfaces de référence verticale*, **Pays** :
 choisir un dossier et y déposer les fichiers officiels (sous-dossiers
 acceptés). Le plugin les reconnaît et les utilise là où ils existent ;
 ailleurs il garde le LAT FES. Le cadre dit en clair lequel s'applique à la
@@ -651,7 +651,7 @@ Le Shom diffuse les mesures d'environ 180 marégraphes des côtes françaises
 en UTC, sous *Licence Ouverte 2.0*. Elles corrigent les sondes d'un levé de
 la hauteur d'eau réelle (marée et surcote), mieux qu'une prédiction.
 
-**Dans PersonalDepth** : *Gestion des données… › Importer…*, section
+**Dans BathyView** : *Gestion des données… › Importer…*, section
 *Hauteurs d'eau observées*, **Marégraphe…** :
 1. les marégraphes sont classés par distance au centre de la carte (case de
    recherche pour en trouver un par son nom) ;

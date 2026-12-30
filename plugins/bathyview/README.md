@@ -1,9 +1,4 @@
-> **Ce dossier est BathyView** (nom provisoire), le plugin OpenCPN d'[OpenBathy](../../README.md), parti du code de
-> PersonalDepth_pi. Le texte ci-dessous est encore celui de PersonalDepth ; le plugin distribué aux testeurs reste
-> [PersonalDepth_pi](https://github.com/margouilla/PersonalDepth_pi). / *This folder is BathyView (provisional name),
-> the OpenCPN plugin of OpenBathy, started from PersonalDepth_pi; the text below is still PersonalDepth's.*
-
-# PersonalDepth_pi
+# BathyView
 
 **Personal high-resolution bathymetry for OpenCPN — bathymétrie personnelle haute résolution pour OpenCPN**
 
@@ -11,11 +6,14 @@
 
 > ⚠️ Beta software — not for navigation. / Logiciel en test — ne pas utiliser pour la navigation.
 
+BathyView (provisional name) is the OpenCPN plugin of [OpenBathy](../../README.md) and the successor of PersonalDepth. /
+*BathyView (nom provisoire) est le plugin OpenCPN d'[OpenBathy](../../README.md) et succède à PersonalDepth.*
+
 ---
 
 ## English
 
-PersonalDepth is an OpenCPN plugin (OpenCPN ≥ 5.14) inspired by
+BathyView is an OpenCPN plugin (OpenCPN ≥ 5.14) inspired by
 TimeZero's PBG module. Large personal surveys (XYZ point clouds, grids, TIN)
 are imported **once** into a local database. The colour ramp, depth
 thresholds, safety depth and hillshading can then be changed **instantly**,
@@ -55,16 +53,18 @@ grids are never recomputed.
 | **Units** | Survey files can be imported in metres or feet; the database always stores metres. Soundings, isobaths, legend, palette thresholds, safety depth and tide heights follow OpenCPN's units (*Options › Display › Units*: metres or feet — fathoms are shown in feet) |
 | **Survey metadata** | Survey date set at import (or read from the file name) and editable afterwards; vertical reference, coordinate system and Z unit of an imported source can be changed (*Edit…*: the original files are re-read with the new settings, which are stored per source) |
 | **Tide curve** | Separate window plotting height versus time for every tide point used (OpenCPN station, or up to 9 FES2022 points spread over the data), legend with checkboxes, automatic bounds (one tide cycle around the chosen time) or user-defined, marker at the current or chosen time |
-| **Language** | French, English or Russian, following OpenCPN's language (*Options › User › General options › Language*: French → French, Russian → Russian, any other language → English, unless a `PersonalDepth_<code>.po` translation file exists; see the user guide) |
+| **Language** | French, English or Russian, following OpenCPN's language (*Options › User › General options › Language*: French → French, Russian → Russian, any other language → English, unless a `BathyView_<code>.po` translation file exists; see the user guide) |
 | **Seabed imagery** | Reflectivity, backscatter and side-scan sonar mosaics in GeoTIFF (dB, 8/16-bit grey levels, palette; Ifremer, Infomar, EMODnet…) and side-scan sonar of Lowrance / Simrad / B&G sounders (`.sl2` / `.sl3`, assembled into a mosaic: ground range, equalisation, interference removed) in an imagery database (`.pdi`) next to the bathymetry; original values read at the cursor; uniform background detected and discarded; greyscale, copper or sepia rendering with contrast, gamma and inversion changed instantly; separate switches, layer order and opacity for overlaying bathymetry and imagery |
 | **Display** | Hillshading (adjustable, vertical exaggeration), GLSL smoothing, isobaths (marching squares, cached per zoom level, labels, safety contour), decluttered exact soundings, cursor read-out with source survey |
 
 ### Installation (testers)
 
-Requirements: **OpenCPN 5.14 or newer**, OpenGL enabled. Pick the file for
-your system in [Releases](https://github.com/margouilla/PersonalDepth_pi/releases):
+Requirements: **OpenCPN 5.14 or newer**, OpenGL enabled. BathyView has no public
+release yet: use the file or the link you received, or take the file for your system (*Artifacts*, `bathyview-…`) from the
+most recent [automatic build](https://github.com/margouilla/OpenBathy/actions/workflows/build.yml?query=branch%3Amain+is%3Asuccess)
+(GitHub account needed). GitHub adds a `.zip` around it: unzip it once, but do not unpack the `.tar.gz` file inside.
 
-| System | File `PersonalDepth-<version>_…` |
+| System | File `BathyView-<version>_…` |
 |---|---|
 | Windows, OpenCPN 5.14 (32-bit) | `msvc-wx32-10.tar.gz` |
 | Windows, OpenCPN 5.15 and later (64-bit) ² | `msvc-64-10.tar.gz` |
@@ -75,19 +75,18 @@ your system in [Releases](https://github.com/margouilla/PersonalDepth_pi/release
 | Ubuntu 26.04 (OpenCPN PPA) — ARM 64-bit ¹ | `ubuntu-arm64-26.04-arm64.tar.gz` |
 | OpenCPN Flatpak (Flathub) — 64-bit PC ¹ | `flatpak-x86_64-25.08-x86_64.tar.gz` |
 | OpenCPN Flatpak (Flathub) — ARM 64-bit ¹ | `flatpak-aarch64-25.08-aarch64.tar.gz` |
-| Debian 12 — 64-bit PC (PersonalDepth: Ubuntu 24.04 too) | `debian-x86_64-12-x86_64.tar.gz` |
+| Debian 12 — 64-bit PC | `debian-x86_64-12-x86_64.tar.gz` |
 | Debian 13 (OpenCPN from trixie-backports) — 64-bit PC | `debian-x86_64-13-x86_64.tar.gz` |
 | Raspberry Pi OS 64-bit bookworm, Debian 12 ARM 64-bit | `debian-arm64-12-arm64.tar.gz` |
 | Raspberry Pi OS 64-bit trixie, Debian 13 ARM 64-bit | `debian-arm64-13-arm64.tar.gz` |
 | Raspberry Pi OS 32-bit bookworm, Debian 12 armhf | `debian-armhf-12-armhf.tar.gz` |
 | Debian 13 armhf (OpenCPN from trixie-backports) ¹ | `debian-armhf-13-armhf.tar.gz` |
 
-¹ BathyView only (`BathyView-<version>_…`), built by OpenBathy's automatic builds and not released yet; no such
-PersonalDepth package. Only the 64-bit PC ones for Flatpak and Ubuntu 26.04 were tried in
-OpenCPN (loading and OpenGL drawing, software rendering); the others were never tried in it. Debian testing and sid: no package (their OpenCPN should refuse the
+¹ Only the 64-bit PC ones for Flatpak and Ubuntu 26.04 were tried in OpenCPN (loading and OpenGL drawing, software
+rendering); the others were never tried in it. Debian testing and sid: no package (their OpenCPN should refuse the
 Debian 13 one).
 
-² BathyView only, built by OpenBathy's automatic builds and not released yet; tried in OpenCPN 5.15 (development) on one PC
+² Tried in OpenCPN 5.15 (development) on one PC
 (Windows Sandbox, Intel graphics): import of the package and of an XYZ file, display, closing and restarting.
 OpenCPN 5.14 (32-bit) and 5.15 (64-bit) for Windows each accept only their own package. Installed side by side for the same
 Windows user, they share their settings (`C:\ProgramData\opencpn`) and their imported plugins
@@ -95,30 +94,29 @@ Windows user, they share their settings (`C:\ProgramData\opencpn`) and their imp
 OpenCPN may block the plugins of the first one until they are imported again. This was read in OpenCPN's source code, not
 tried. Safest: only one of the two OpenCPN per computer.
 
-The Linux and macOS packages are new (beta.4) and **not tested on real
-systems yet**: feedback welcome.
+The Linux, Raspberry Pi and macOS packages are new and still being tested: feedback welcome.
 
-1. Download the file for your system.
+1. Get the file for your system.
 2. OpenCPN: *Options › Plugins › Import plugin…*, select the file.
-3. Enable **PersonalDepth**, then click its toolbar icon.
+3. Enable **BathyView**, then click its toolbar icon.
 
 **Illustrated user guide: [docs/user-guide.md](docs/user-guide.md)** (with what to check for testers).
 What's new in each version: [CHANGELOG.md](CHANGELOG.md).
 
-The user interface is in **English or French**, following the language
+The user interface is in **English, French or Russian**, following the language
 chosen in OpenCPN.
 
 ### Sample data
 
 Ready-to-use database files for the Iroise Sea (Litto3D® Finistère 2014, 1 m,
-shown at chart datum; version 0.1.0-beta.10 or later) to try the rendering
+shown at chart datum; made for PersonalDepth, read as they are) to try the rendering
 without importing anything:
 [data-litto3d-finistere-samples](https://github.com/margouilla/PersonalDepth_pi/releases/tag/data-litto3d-finistere-samples)
 (Licence Ouverte 2.0 — see the attached `README_DATA.md`).
 
 ### Quick start
 
-1. In the PersonalDepth panel, choose a **database folder**.
+1. In the BathyView panel, choose a **database folder**.
 2. *Data management…* › *Import…*: pick the files, columns, Z sign and unit,
    survey date, coordinate system and vertical reference. *Edit…* changes
    these settings later for the selected sources.
@@ -165,29 +163,30 @@ Plugin: CMake ≥ 3.16, C++17 compiler, **the same wxWidgets version as
 OpenCPN** (3.2; 3.4 for the 64-bit OpenCPN 5.15 for Windows), OpenGL, GDAL optional. The OpenCPN API header is fetched
 from `opencpn-libs/api-21`.
 
-Windows (validated: OpenCPN 5.14 32-bit, Visual Studio 2026, wxWidgets
-3.2.6 prebuilt): `powershell -ExecutionPolicy Bypass -File build.ps1`
-(`-Clean`, `-NoInstall`, `-Package` builds the importable `.tar.gz` in
-`dist\`).
+All commands are run from the root of the OpenBathy repository.
 
-Windows 64-bit (OpenCPN 5.15 and later, wxWidgets 3.4.0): `build.ps1 -Cible bathyview -Arch x64`, `-Paquet` for the
-package (`msvc-64`). wxWidgets: `wxWidgets-3.4.0-headers.7z` and `wxMSW-3.4.0_vc14x_x64_Dev.7z` extracted into
+Windows 32-bit (OpenCPN 5.14, Visual Studio 2026, wxWidgets 3.2.6 prebuilt):
+`powershell -ExecutionPolicy Bypass -File build.ps1 -Cible bathyview`. Options: `-Paquet` builds the importable
+`.tar.gz` in `dist\`, `-Installer` copies the plugin into OpenCPN's user folder (OpenCPN closed), `-Clean` starts again from
+an empty build folder, `-Wx` gives the wxWidgets folder.
+
+Windows 64-bit (OpenCPN 5.15 and later, wxWidgets 3.4.0): add `-Arch x64` (package `msvc-64`; `-Installer` is refused).
+wxWidgets: `wxWidgets-3.4.0-headers.7z` and `wxMSW-3.4.0_vc14x_x64_Dev.7z` extracted into
 `build-deps\wxWidgets-3.4.0`. OpenCPN x64 ships no `msvcp140.dll`: the system one is used.
 
 Linux / macOS:
 ```
 sudo apt install build-essential cmake libwxgtk3.2-dev libgl-dev libgdal-dev
 cmake -S . -B build && cmake --build build -j
-cmake --build build --target pd-package   # dist/PersonalDepth-<version>_<target>.tar.gz
+cmake --build build --target pd-package   # dist/BathyView-<version>_<target>.tar.gz
 ```
 The package target defaults to the build system (`/etc/os-release`); set it
 with `-DPD_TARGET=… -DPD_TARGET_VERSION=… -DPD_TARGET_ARCH=…` and the
 pre-release suffix with `-DPD_PRE=beta.N`.
 
-Continuous integration (`.github/workflows/build.yml`, GitHub Actions):
-every push builds and tests the Linux (Debian 12/13, x86_64, arm64, armhf)
-and macOS (universal) packages; a `v*` tag also creates a draft release with
-all of them. The Windows package is still built locally with `build.ps1`.
+Continuous integration (`.github/workflows/build.yml`, GitHub Actions): every change of the code pushed to `main` builds,
+tests and checks the Windows (32 and 64-bit), macOS (universal), Debian, Ubuntu, Raspberry Pi OS and Flatpak packages. It
+publishes no release.
 
 Translations: every English text is in `src/core/LangTable.inc`, one line
 `{"French text", "English text"}` per text, looked up at run time — a
@@ -210,15 +209,13 @@ missing line simply leaves the French text.
 
 ### Roadmap
 
-Other user interface languages and OpenCPN plugin catalog
-(Cloudsmith), live echo-sounder input, export of the merged
-surface.
+Other user interface languages, OpenCPN plugin catalog, export of the merged surface.
 
 ---
 
 ## Français
 
-PersonalDepth est un plugin OpenCPN (OpenCPN ≥ 5.14) inspiré du
+BathyView est un plugin OpenCPN (OpenCPN ≥ 5.14) inspiré du
 module PBG de TimeZero. De gros levés personnels (nuages XYZ, grilles, TIN)
 sont importés **une seule fois** dans une base locale ; la palette, les seuils
 de profondeur, la zone dangereuse et l'ombrage se règlent ensuite **en
@@ -262,17 +259,20 @@ grilles de profondeur ne sont jamais recalculées.
 | Sondes chiffrées | Plus faible sonde par case d'écran, décimale en indice, valeurs découvrantes soulignées, troncature hydrographique, désencombrement ; lecture curseur avec la source du levé |
 | Métadonnées des levés | Date du levé imposée à l'import (sinon lue dans le nom du fichier) et modifiable ensuite ; référence verticale, système de coordonnées et unité de Z d'une source importée modifiables (*Modifier…* : les fichiers d'origine sont relus avec les nouveaux réglages, enregistrés par source) |
 | Courbe de marée | Fenêtre indépendante : hauteur d'eau en fonction du temps pour chaque point de marée utilisé (station OpenCPN, ou jusqu'à 9 points FES2022 répartis sur les données), légende à cocher, bornes automatiques (un cycle de marée autour de l'instant choisi) ou saisies, marqueur de l'instant (direct ou date choisie) |
-| Langue | Français, anglais ou russe, selon la langue d'OpenCPN (*Options › Utilisateur › Options générales › Langue* : français → français, russe → russe, toute autre langue → anglais, sauf fichier de traduction `PersonalDepth_<code>.po` ; voir le guide) |
+| Langue | Français, anglais ou russe, selon la langue d'OpenCPN (*Options › Utilisateur › Options générales › Langue* : français → français, russe → russe, toute autre langue → anglais, sauf fichier de traduction `BathyView_<code>.po` ; voir le guide) |
 | Imagerie du fond | Réflectivité, rétrodiffusion et mosaïques de sonar latéral en GeoTIFF (dB, niveaux de gris 8/16 bits, palette ; Ifremer, Infomar, EMODnet…) et sonar latéral des sondeurs Lowrance / Simrad / B&G (`.sl2` / `.sl3`, assemblé en mosaïque : distance au sol, égalisation, parasites retirés) dans une base d'imagerie (`.pdi`) à côté de la bathymétrie ; valeurs d'origine lues au curseur ; fond uniforme détecté et écarté ; rendu en niveaux de gris, cuivre ou sépia avec contraste, gamma et inversion modifiés instantanément ; interrupteurs séparés, ordre des couches et opacité pour superposer bathymétrie et imagerie |
 | Rendu | OpenGL (tuiles texturées, shader GLSL) et mode non-GL (wxDC) |
 
 ### Installation (testeurs)
 
 Configuration requise : **OpenCPN 5.14 ou plus récent**, OpenGL activé.
-Choisir le fichier de son système dans
-[Releases](https://github.com/margouilla/PersonalDepth_pi/releases) :
+BathyView n'a pas encore de version publique : utiliser le fichier ou le lien reçu, ou prendre celui de son système
+(*Artifacts*, `bathyview-…`) dans la
+[compilation automatique](https://github.com/margouilla/OpenBathy/actions/workflows/build.yml?query=branch%3Amain+is%3Asuccess)
+la plus récente (compte GitHub nécessaire). GitHub l'entoure d'un `.zip` : le décompresser une fois, mais pas le fichier
+`.tar.gz` qu'il contient.
 
-| Système | Fichier `PersonalDepth-<version>_…` |
+| Système | Fichier `BathyView-<version>_…` |
 |---|---|
 | Windows, OpenCPN 5.14 (32 bits) | `msvc-wx32-10.tar.gz` |
 | Windows, OpenCPN 5.15 et suivants (64 bits) ² | `msvc-64-10.tar.gz` |
@@ -283,19 +283,18 @@ Choisir le fichier de son système dans
 | Ubuntu 26.04 (PPA OpenCPN) — ARM 64 bits ¹ | `ubuntu-arm64-26.04-arm64.tar.gz` |
 | OpenCPN en Flatpak (Flathub) — PC 64 bits ¹ | `flatpak-x86_64-25.08-x86_64.tar.gz` |
 | OpenCPN en Flatpak (Flathub) — ARM 64 bits ¹ | `flatpak-aarch64-25.08-aarch64.tar.gz` |
-| Debian 12 — PC 64 bits (PersonalDepth : aussi Ubuntu 24.04) | `debian-x86_64-12-x86_64.tar.gz` |
+| Debian 12 — PC 64 bits | `debian-x86_64-12-x86_64.tar.gz` |
 | Debian 13 (OpenCPN de trixie-backports) — PC 64 bits | `debian-x86_64-13-x86_64.tar.gz` |
 | Raspberry Pi OS 64 bits bookworm, Debian 12 ARM 64 bits | `debian-arm64-12-arm64.tar.gz` |
 | Raspberry Pi OS 64 bits trixie, Debian 13 ARM 64 bits | `debian-arm64-13-arm64.tar.gz` |
 | Raspberry Pi OS 32 bits bookworm, Debian 12 armhf | `debian-armhf-12-armhf.tar.gz` |
 | Debian 13 armhf (OpenCPN de trixie-backports) ¹ | `debian-armhf-13-armhf.tar.gz` |
 
-¹ BathyView seulement (`BathyView-<version>_…`), compilé par la CI d'OpenBathy et pas encore publié ; ce paquet
-n'existe pas pour PersonalDepth. Seuls ceux du Flatpak et d'Ubuntu 26.04 pour PC 64 bits ont été essayés dans OpenCPN (chargement et
-dessin OpenGL, rendu logiciel) ; les autres n'y ont jamais été essayés. Debian testing et sid : pas de paquet (leur OpenCPN
-devrait refuser celui de Debian 13).
+¹ Seuls ceux du Flatpak et d'Ubuntu 26.04 pour PC 64 bits ont été essayés dans OpenCPN (chargement et dessin OpenGL, rendu
+logiciel) ; les autres n'y ont jamais été essayés. Debian testing et sid : pas de paquet (leur OpenCPN devrait refuser
+celui de Debian 13).
 
-² BathyView seulement, compilé par la CI d'OpenBathy et pas encore publié ; essayé dans OpenCPN 5.15 (développement) sur un
+² Essayé dans OpenCPN 5.15 (développement) sur un
 seul PC (bac à sable Windows, carte graphique Intel) : import du paquet et d'un fichier XYZ, affichage, fermeture et
 redémarrage.
 OpenCPN 5.14 (32 bits) et 5.15 (64 bits) pour Windows n'acceptent chacun que leur propre paquet. Installés ensemble pour le
@@ -304,30 +303,29 @@ même utilisateur de Windows, ils partagent leurs réglages (`C:\ProgramData\ope
 OpenCPN peut bloquer les plugins du premier jusqu'à ce qu'ils soient importés de nouveau. Lu dans le code d'OpenCPN, non
 essayé. Le plus sûr : un seul des deux OpenCPN par ordinateur.
 
-Les paquets Linux et macOS sont nouveaux (beta.4) et **pas encore testés sur
-de vrais systèmes** : retours bienvenus.
+Les paquets Linux, Raspberry Pi et macOS sont nouveaux et en cours d'essai : retours bienvenus.
 
-1. Télécharger le fichier de son système.
+1. Prendre le fichier de son système.
 2. OpenCPN : *Options › Plugins › Importer un plugin…*, choisir le fichier.
-3. Activer **PersonalDepth**, puis cliquer sur son icône dans la barre d'outils.
+3. Activer **BathyView**, puis cliquer sur son icône dans la barre d'outils.
 
 **Mode d'emploi illustré : [docs/guide-utilisateur.md](docs/guide-utilisateur.md)** (avec les points à vérifier pour les testeurs).
 Nouveautés de chaque version : [CHANGELOG.md](CHANGELOG.md#français).
 
-L'interface est en **français ou en anglais**, selon la langue choisie dans
+L'interface est en **français, en anglais ou en russe**, selon la langue choisie dans
 OpenCPN.
 
 ### Données d'exemple
 
 Fichiers de base prêts à l'emploi pour la mer d'Iroise (Litto3D® Finistère 2014,
-1 m, affichés au zéro hydrographique ; version 0.1.0-beta.10 ou suivante), pour
+1 m, affichés au zéro hydrographique ; faits pour PersonalDepth, lus tels quels), pour
 essayer le rendu sans rien importer :
 [data-litto3d-finistere-samples](https://github.com/margouilla/PersonalDepth_pi/releases/tag/data-litto3d-finistere-samples)
 (Licence Ouverte 2.0 — voir le `README_DATA.md` joint).
 
 ### Utilisation
 
-1. Panneau PersonalDepth, onglet *Données* : choisir le dossier de
+1. Panneau BathyView, onglet *Données* : choisir le dossier de
    la base. La liste montre les fichiers `.pdb` avec leur taille et leur nombre
    de sources ; la case de chaque fichier affiche ou masque sa zone (*Tout* /
    *Aucun*, *Centrer*). *Arrêter* interrompt l'opération en cours.
@@ -391,19 +389,19 @@ Plugin : CMake ≥ 3.16, compilateur C++17, **la même version de wxWidgets
 qu'OpenCPN** (3.2 ; 3.4 pour l'OpenCPN 5.15 64 bits de Windows), OpenGL, GDAL facultatif. L'en-tête d'API est récupéré
 depuis `opencpn-libs/api-21` (ou `-DOCPN_API_DIR=…`).
 
-Windows — procédure validée (OpenCPN 5.14 32 bits, Visual Studio 2026,
-wxWidgets 3.2.6 précompilé : `wxWidgets-3.2.6-headers.7z`,
-`wxMSW-3.2.6_vc14x_ReleaseDLL.7z`, `wxMSW-3.2.6_vc14x_Dev.7z` extraits dans
-`..\deps\wxWidgets-3.2.6`) :
-```
-powershell -ExecutionPolicy Bypass -File build.ps1            # compile, teste, installe
-powershell -ExecutionPolicy Bypass -File build.ps1 -Package   # + dist\*.tar.gz à importer
-```
-Options : `-Clean` (après une modification de `CMakeLists.txt`), `-NoInstall`
-(OpenCPN ouvert), `-Pre beta.N` (suffixe de version du paquet).
+Toutes les commandes se lancent depuis la racine du dépôt OpenBathy.
 
-Windows 64 bits (OpenCPN 5.15 et suivants, wxWidgets 3.4.0) : `build.ps1 -Cible bathyview -Arch x64`, avec `-Paquet` pour
-le paquet (`msvc-64`). wxWidgets : `wxWidgets-3.4.0-headers.7z` et `wxMSW-3.4.0_vc14x_x64_Dev.7z` extraits dans
+Windows 32 bits (OpenCPN 5.14, Visual Studio 2026, wxWidgets 3.2.6 précompilé : `wxWidgets-3.2.6-headers.7z`,
+`wxMSW-3.2.6_vc14x_ReleaseDLL.7z`, `wxMSW-3.2.6_vc14x_Dev.7z` extraits dans un même dossier, donné par `-Wx`) :
+```
+powershell -ExecutionPolicy Bypass -File build.ps1 -Cible bathyview            # compile et teste
+powershell -ExecutionPolicy Bypass -File build.ps1 -Cible bathyview -Paquet    # + dist\*.tar.gz à importer
+```
+Options : `-Installer` (copie le plugin dans le dossier utilisateur d'OpenCPN, OpenCPN fermé), `-Clean` (repart d'un dossier
+de compilation vide).
+
+Windows 64 bits (OpenCPN 5.15 et suivants, wxWidgets 3.4.0) : ajouter `-Arch x64` (paquet `msvc-64` ; `-Installer` est
+refusé). wxWidgets : `wxWidgets-3.4.0-headers.7z` et `wxMSW-3.4.0_vc14x_x64_Dev.7z` extraits dans
 `build-deps\wxWidgets-3.4.0`.
 
 Remarques Windows :
@@ -420,17 +418,15 @@ Linux / macOS :
 ```
 sudo apt install build-essential cmake libwxgtk3.2-dev libgl-dev libgdal-dev
 cmake -S . -B build && cmake --build build -j
-cmake --build build --target pd-package   # dist/PersonalDepth-<version>_<cible>.tar.gz
+cmake --build build --target pd-package   # dist/BathyView-<version>_<cible>.tar.gz
 ```
 La cible du paquet est par défaut le système de compilation
 (`/etc/os-release`) ; la préciser avec `-DPD_TARGET=… -DPD_TARGET_VERSION=…
 -DPD_TARGET_ARCH=…`, et le suffixe de pré-version avec `-DPD_PRE=beta.N`.
 
-Compilation automatique (`.github/workflows/build.yml`, GitHub Actions) :
-chaque push compile et teste les paquets Linux (Debian 12/13, x86_64, arm64,
-armhf) et macOS (universel) ; un tag `v*` crée en plus un brouillon de release
-avec tous les paquets. Le paquet Windows reste compilé localement par
-`build.ps1`.
+Compilation automatique (`.github/workflows/build.yml`, GitHub Actions) : chaque changement du code envoyé sur `main`
+compile, essaie et contrôle les paquets Windows (32 et 64 bits), macOS (universel), Debian, Ubuntu, Raspberry Pi OS et
+Flatpak. Aucune version n'est publiée.
 
 Traductions : tous les textes anglais sont dans `src/core/LangTable.inc`, une
 ligne `{"texte français", "English text"}` par texte, cherchée à l'exécution —
@@ -462,7 +458,7 @@ src/core/          cœur C++17 sans wxWidgets (testable seul)
   NetCdf           lecteur netCDF-3 et netCDF-4 / HDF5 sans bibliothèque externe
   NcConvert        conversion -> .pdtide (FES2022) / .pdgrid (MSS, zéros des cartes des pays)
   Triangulate      enveloppe de Delaunator.hpp (delaunator-cpp corrigé, MIT)
-src/PersonalDepth_pi.*   classe plugin, configuration, tâches de fond
+src/BathyView_pi.*       classe plugin, configuration, tâches de fond
 src/BathyRenderer.*      rendu GL / DC, sondes, bandeau de palette
 src/BathyDialog.*        panneau principal
 src/DataDialog.*         fenêtre « Gestion des données »
@@ -473,12 +469,12 @@ src/GaugeDialog.*        choix d'un marégraphe en ligne ; GaugeManager.* : tél
 data/catalog.json        catalogue des données externes (intégré au plugin, mis à jour depuis le dépôt)
 src/core/Lang.*          langue de l'interface ; LangTable.inc : table français -> anglais
 tools/pdtide_convert.py  conversion FES2022 NetCDF -> .pdtide (même résultat que « Convertir… »)
-tools/ci/                compilation Linux en conteneur (GitHub Actions)
 cmake/                   paquet OpenCPN (PdPackage), correctif wxWidgets macOS
 packaging/               modèle de metadata.xml
-.github/workflows/       compilation automatique Linux / Raspberry Pi / macOS
-tests/test_core.cpp      tests du cœur
-tests/data/netcdf/       fichiers netCDF / HDF5 d'essai (make_fixtures.c : bibliothèque HDF5, make_nc3.py : scipy)
+../../tests/bathyview/   essais du cœur (test_core.cpp) et données ; data/netcdf/ : fichiers netCDF / HDF5 d'essai
+                         (make_fixtures.c : bibliothèque HDF5, make_nc3.py : scipy)
+../../tools/ci/          compilation Linux et Flatpak, contrôle des paquets (GitHub Actions)
+../../.github/workflows/ compilation automatique
 ../../libs/util/         JSON, SHA-256, nombres, zlib, archives .zip / .7z, ouverture des fichiers (bathycore::util)
 ../../deps/              code tiers sans modification : SQLite (domaine public), miniz (MIT), SDK LZMA 7z (domaine public)
 ```
@@ -504,9 +500,7 @@ tests/data/netcdf/       fichiers netCDF / HDF5 d'essai (make_fixtures.c : bibli
 
 ### Pistes suivantes
 
-Autres langues d'interface et catalogue de plugins OpenCPN
-(Cloudsmith), intégration d'un sondeur en direct, export de
-la surface fusionnée.
+Autres langues d'interface, catalogue de plugins d'OpenCPN, export de la surface fusionnée.
 
 ---
 
@@ -516,7 +510,7 @@ la surface fusionnée.
 marcaurelio.franzetti@gmail.com
 
 Bug reports and feedback / retours et signalements :
-[Issues](https://github.com/margouilla/PersonalDepth_pi/issues)
+[Issues](https://github.com/margouilla/OpenBathy/issues)
 
 Contributions (translations, fixes, features) / contributions (traductions,
 corrections, fonctions) : see / voir [`CONTRIBUTING.md`](CONTRIBUTING.md).
@@ -524,7 +518,7 @@ corrections, fonctions) : see / voir [`CONTRIBUTING.md`](CONTRIBUTING.md).
 ## Licence
 
 GNU General Public License version 2 or (at your option) any later version —
-see [`LICENSE`](LICENSE). / Licence GNU GPL version 2 ou (à votre choix) toute
+see [`LICENSE`](../../LICENSE). / Licence GNU GPL version 2 ou (à votre choix) toute
 version ultérieure.
 
 Third-party code / code tiers : SQLite (public domain / domaine public),
