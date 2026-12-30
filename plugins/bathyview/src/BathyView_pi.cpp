@@ -62,6 +62,7 @@
 #include "bathycore/geo/RasterTiles.h"
 #include "core/SideScan.h"
 #include "core/TideUnits.h"
+#include "core/StationTide.h"
 #include "core/FileImport.h"
 
 #define U8(s) wxString::FromUTF8(pd::tr(s))
@@ -73,6 +74,12 @@ static std::string JobLabel(const char* fmt, size_t n) {
 }
 
 using namespace pd;
+
+// Seul accès aux hauteurs des stations d'OpenCPN (voir core/StationTide.h)
+static auto OpenCpnStation(HostApi121* a, int station, time_t firstTime) {
+  return MakeStationTide([a, station](long long t, float& h) { return a->GetTideHeight(station, (time_t)t, &h); },
+                         (long long)firstTime);
+}
 
 extern "C" DECL_EXP opencpn_plugin* create_pi(void* ppimgr) {
   return new BathyView_pi(ppimgr);
@@ -1135,9 +1142,8 @@ void BathyView_pi::UpdateTide(bool findStation) {
       m_tideRefLat = clat; m_tideRefLon = clon;
       m_tideStationK = TideStationToMetres(m_tideStationName, st.lat, st.lon);
     }
-    float h = 0;
-    if (!a->GetTideHeight(m_tideStation, t, &h) || !std::isfinite(h))
-      return U8("Hauteur de marée indisponible pour ") + m_tideStationName;
+    float h = (float)OpenCpnStation(a, m_tideStation, t).at(t);
+    if (!std::isfinite(h)) return U8("Hauteur de marée indisponible pour ") + m_tideStationName;
     h = (float)(h * m_tideStationK);  // unité de la station -> mètres
     s.tideH = h;
     s.tideOk = true;
@@ -3813,19 +3819,15 @@ void BathyView_pi::TideChartSeries(const std::vector<TideChartPoint>& pts,
           if (gs.at((long long)t[i], 1800, 0, v)) h[k][i] = v;  // trous laissés vides
         }
       } else if (pts[k].kind == 2 && a) {
-        for (size_t i = 0; i < t.size(); ++i) {
-          float v = 0;
-          if (a->GetTideHeight(pts[k].station, t[i], &v) && std::isfinite(v)) h[k][i] = v * pts[k].unitK;
-        }
+        auto st = OpenCpnStation(a, pts[k].station, t.front());
+        for (size_t i = 0; i < t.size(); ++i) h[k][i] = st.at(t[i]) * pts[k].unitK;
       }
     }
     return;
   }
   if (!a || m_tideStation < 0) return;
-  for (size_t i = 0; i < t.size(); ++i) {
-    float v = 0;
-    if (a->GetTideHeight(m_tideStation, t[i], &v) && std::isfinite(v)) h[0][i] = v * m_tideStationK;
-  }
+  auto st = OpenCpnStation(a, m_tideStation, t.front());
+  for (size_t i = 0; i < t.size(); ++i) h[0][i] = st.at(t[i]) * m_tideStationK;
 }
 
 // Nom de station présent dans un fichier .tcd (chaînes de 8 bits rangées à
@@ -4370,9 +4372,10 @@ int BathyView_pi::TideForMinutes(int source, const std::map<int64_t, std::pair<d
     stationK = TideStationToMetres(n, st.lat, st.lon);
     label = std::string(pd::tr("station")) + " " + std::string(n.ToUTF8().data());
   }
+  auto st = OpenCpnStation(a, station, (time_t)(need.begin()->first * 60));
   for (const auto& kv : need) {
-    float h = 0;
-    if (a->GetTideHeight(station, (time_t)(kv.first * 60), &h) && std::isfinite(h)) {
+    const double h = st.at(kv.first * 60);
+    if (std::isfinite(h)) {
       steps.set(kv.first, h * stationK);
       ++got;
     }

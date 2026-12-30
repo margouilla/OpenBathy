@@ -19,6 +19,9 @@
 - **3D soundings of StructureScan 3D `.sl3` logs** (task T21, A-VALIDER Q80): new box in the import window, unticked and shown
   only when a log contains them. Approximate values, kept to ± 45° by default and matched at the centre to the sounder.
 - **User guide**, README, contribution page and external data guide: they now speak of BathyView, with its own packages, folders and reporting page (OpenBathy issues).
+- **Tide of OpenCPN stations**: OpenCPN can give a subordinate station a wrong height, sometimes by metres, when another
+  station was computed just before (an OpenCPN fault, 5.14 and 5.15). BathyView now asks in a way that avoids it, for the
+  display, the tide curve and live soundings. Live sessions already reduced with a subordinate station keep their tide.
 - **OpenCPN log**: when HydroBridge is absent, `opencpn.log` no longer gets two lines every 6 seconds or so: one line when the
   connection fails, is made or is lost.
 - **Display language**: the names of the built-in palettes and of HydroBridge sounders were shown in French in every
@@ -792,6 +795,10 @@ crash of OpenCPN when opening the plugin panel.
 - **Mode d'emploi**, README, page des contributions et guide des données externes : ils parlent désormais de BathyView, avec
   ses paquets, ses dossiers et sa page de signalement (issues
   d'OpenBathy).
+- **Marée des stations d'OpenCPN** : OpenCPN peut donner à une station secondaire une hauteur fausse, parfois de plusieurs
+  mètres, quand une autre station vient d'être calculée (défaut d'OpenCPN, 5.14 et 5.15). BathyView demande maintenant la
+  hauteur d'une façon qui l'évite, pour l'affichage, la courbe de marée et le direct. Les sessions du direct déjà réduites
+  avec une station secondaire gardent leur marée.
 - **Journal d'OpenCPN** : sans HydroBridge, `opencpn.log` ne reçoit plus deux lignes toutes les 6 secondes environ : une ligne
   quand la connexion échoue, réussit ou est perdue.
 - **Langue de l'affichage** : les noms des palettes livrées et des sondeurs de HydroBridge restaient en français dans toutes

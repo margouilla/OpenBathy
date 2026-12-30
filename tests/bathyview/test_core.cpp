@@ -82,6 +82,7 @@
 #include "../src/core/NcConvert.h"
 #include "../src/core/Datum.h"
 #include "../src/core/TideUnits.h"
+#include "../src/core/StationTide.h"
 #include "bathycore/util/FileOpen.h"
 #include <cstring>
 #include "../src/core/Projection.h"
@@ -3927,6 +3928,33 @@ int main(int argc, char** argv) {
     CHECK(ReadableOn(RGBA(90, 90, 90), white) == RGBA(90, 90, 90));  // déjà lisible : inchangée
     SetCurrentScheme(DisplayScheme::Day);
     std::printf("Couleurs jour / crépuscule / nuit : contrastes, teintes, classes : OK\n");
+  }
+  {  // Stations d'OpenCPN : extrêmes communs à toutes les stations, gardés 45 h
+    long long at = 0;
+    double level = 0;
+    const auto opencpn = [&](double own) {
+      return [&, own](long long t, float& h) {
+        if (std::llabs(t - at) > 45 * 3600) { at = t; level = own; }
+        h = (float)level;
+        return own > 0;
+      };
+    };
+    const long long t = 1798588800;
+    float h = 0;
+    opencpn(8)(t, h);
+    opencpn(4)(t, h);
+    CHECK(h == 8);  // le défaut : hauteur de l'autre station
+    CHECK(MakeStationTide(opencpn(4), t).at(t) == 4);
+    // autre station calculée autour de l'instant de la première demande
+    for (long long d = -20 * 86400; d <= 20 * 86400; d += 6 * 3600) {
+      at = 0;
+      opencpn(8)(t + d, h);
+      auto st = MakeStationTide(opencpn(4), t);
+      CHECK(st.at(t) == 4 && st.at(t + 3600) == 4 && st.at(t + 30 * 86400LL) == 4);
+    }
+    CHECK(std::isnan(MakeStationTide(opencpn(-1), t).at(t)));
+    CHECK(std::isnan(MakeStationTide([](long long, float& v) { v = NAN; return true; }, t).at(t)));
+    std::printf("Stations d'OpenCPN : hauteur indépendante de la station précédente : OK\n");
   }
   std::printf("\nTOUS LES TESTS PASSENT\n");
   return 0;
