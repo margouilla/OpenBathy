@@ -18,6 +18,7 @@
   now always a cloud of soundings unless "grid" is chosen. Import the sources concerned again.
 - **3D soundings of StructureScan 3D `.sl3` logs** (task T21, A-VALIDER Q80): new box in the import window, unticked and shown
   only when a log contains them. Approximate values, kept to ± 45° by default and matched at the centre to the sounder.
+- **User guide**: it now speaks of BathyView, with its own packages, folders and reporting page (OpenBathy issues).
 - **OpenCPN log**: when HydroBridge is absent, `opencpn.log` no longer gets two lines every 6 seconds or so: one line when the
   connection fails, is made or is lost.
 - **Display language**: the names of the built-in palettes and of HydroBridge sounders were shown in French in every
@@ -788,6 +789,8 @@ crash of OpenCPN when opening the plugin panel.
 - **Sondes 3D des `.sl3` de StructureScan 3D** (tâche T21, A-VALIDER Q80) : nouvelle case de la fenêtre d'import, décochée et
   montrée seulement si un journal en contient. Valeurs approchées, limitées à ± 45° par défaut et calées au centre sur le
   sondeur.
+- **Mode d'emploi** : il parle désormais de BathyView, avec ses paquets, ses dossiers et sa page de signalement (issues
+  d'OpenBathy).
 - **Journal d'OpenCPN** : sans HydroBridge, `opencpn.log` ne reçoit plus deux lignes toutes les 6 secondes environ : une ligne
   quand la connexion échoue, réussit ou est perdue.
 - **Langue de l'affichage** : les noms des palettes livrées et des sondeurs de HydroBridge restaient en français dans toutes

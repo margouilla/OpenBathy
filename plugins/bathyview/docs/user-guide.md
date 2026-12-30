@@ -1,18 +1,19 @@
-# PersonalDepth — User guide
+# BathyView — User guide
 
 [🇫🇷 Version française](guide-utilisateur.md) · [README](../README.md) · [What's new](../CHANGELOG.md)
 
 > ⚠️ Beta software — **not for navigation**. Always use official charts.
 
-PersonalDepth displays your own high-resolution bathymetric surveys (XYZ point
+BathyView (provisional name) is the successor of the PersonalDepth plugin. Some screenshots still show the name PersonalDepth.
+
+BathyView displays your own high-resolution bathymetric surveys (XYZ point
 clouds, grids, TIN) in OpenCPN, as a coloured and shaded surface with the
 exact soundings. The surveys are imported once into a local database; the
 palette, the depth thresholds, the safety depth and the shading then change
 instantly, without regenerating anything.
 
 > 🧪 **Testers** — boxes like this one list what to check in each section.
-> Everything works? Send a short [test report](https://github.com/margouilla/PersonalDepth_pi/issues/new?template=test_report.yml).
-> Something wrong? [Report a problem](https://github.com/margouilla/PersonalDepth_pi/issues/new?template=bug_report.yml)
+> Everything works, or something is wrong? [Tell us](https://github.com/margouilla/OpenBathy/issues/new)
 > — see [§11](#11-reporting-a-problem) for what to include.
 
 **Contents**
@@ -22,7 +23,7 @@ instantly, without regenerating anything.
 4. [Importing a survey](#4-importing-a-survey)
 5. [Data management](#5-data-management)
 6. [Palette and depth thresholds](#6-palette-and-depth-thresholds)
-7. [Depth contours and display](#7-depth-contours-and-display)
+7. [Depth contours, soundings and display](#7-depth-contours-soundings-and-display)
 8. [Tide](#8-tide)
 9. [Seabed imagery](#9-seabed-imagery)
 10. [Units and language](#10-units-and-language)
@@ -36,22 +37,31 @@ instantly, without regenerating anything.
 You need **OpenCPN 5.14 or newer**, with OpenGL enabled (*Options › Display ›
 Advanced › Use accelerated graphics (OpenGL)*).
 
-1. Download the file for your system from
-   [Releases](https://github.com/margouilla/PersonalDepth_pi/releases)
-   (take the most recent **pre-release**):
+1. Get the file for your system. BathyView has no public release yet: use the file or the link you received, or a file from
+   the [automatic builds](https://github.com/margouilla/OpenBathy/actions/workflows/build.yml?query=branch%3Amain+is%3Asuccess) (GitHub account needed): open
+   the most recent one, then *Artifacts*, `bathyview-…`. GitHub adds a `.zip` around it: unzip it once, but do not unpack the
+   `.tar.gz` file inside.
 
-   | System | File `PersonalDepth-<version>_…` |
+   | System | File `BathyView-<version>_…` |
    |---|---|
    | Windows, OpenCPN 5.14 (32-bit) | `msvc-wx32-10.tar.gz` |
-   | Windows, OpenCPN 5.15 and later (64-bit), BathyView only | `msvc-64-10.tar.gz` |
+   | Windows, OpenCPN 5.15 and later (64-bit) | `msvc-64-10.tar.gz` |
    | macOS 11 or newer, Intel and Apple Silicon | `darwin-wx32-10-universal.tar.gz` |
-   | Debian 12, Ubuntu 24.04 (OpenCPN PPA) — 64-bit PC | `debian-x86_64-12-x86_64.tar.gz` |
-   | Debian 13 — 64-bit PC | `debian-x86_64-13-x86_64.tar.gz` |
-   | Raspberry Pi OS 64-bit bookworm | `debian-arm64-12-arm64.tar.gz` |
-   | Raspberry Pi OS 64-bit trixie | `debian-arm64-13-arm64.tar.gz` |
-   | Raspberry Pi OS 32-bit bookworm | `debian-armhf-12-armhf.tar.gz` |
+   | Ubuntu 24.04 (OpenCPN PPA) — 64-bit PC | `ubuntu-x86_64-24.04-x86_64.tar.gz` |
+   | Ubuntu 24.04 (OpenCPN PPA) — ARM 64-bit | `ubuntu-arm64-24.04-arm64.tar.gz` |
+   | Ubuntu 26.04 (OpenCPN PPA) — 64-bit PC | `ubuntu-x86_64-26.04-x86_64.tar.gz` |
+   | Ubuntu 26.04 (OpenCPN PPA) — ARM 64-bit | `ubuntu-arm64-26.04-arm64.tar.gz` |
+   | OpenCPN Flatpak (Flathub) — 64-bit PC | `flatpak-x86_64-25.08-x86_64.tar.gz` |
+   | OpenCPN Flatpak (Flathub) — ARM 64-bit | `flatpak-aarch64-25.08-aarch64.tar.gz` |
+   | Debian 12 — 64-bit PC | `debian-x86_64-12-x86_64.tar.gz` |
+   | Debian 13 (OpenCPN from trixie-backports) — 64-bit PC | `debian-x86_64-13-x86_64.tar.gz` |
+   | Raspberry Pi OS 64-bit bookworm, Debian 12 ARM 64-bit | `debian-arm64-12-arm64.tar.gz` |
+   | Raspberry Pi OS 64-bit trixie, Debian 13 ARM 64-bit | `debian-arm64-13-arm64.tar.gz` |
+   | Raspberry Pi OS 32-bit bookworm, Debian 12 armhf | `debian-armhf-12-armhf.tar.gz` |
+   | Debian 13 armhf (OpenCPN from trixie-backports) | `debian-armhf-13-armhf.tar.gz` |
 
-   Do not download the *Source code* archives: they are not the plugin.
+   Of the Ubuntu, Flatpak and Debian 13 armhf packages, only the 64-bit PC ones for Flatpak and Ubuntu 26.04 were tried in
+   OpenCPN (loading and OpenGL drawing, software rendering).
 
    The 64-bit Windows package was tried in OpenCPN 5.15 (development) on one PC
    (Windows Sandbox, Intel graphics): import of the package and of an XYZ file, display, closing and restarting.
@@ -61,9 +71,9 @@ Advanced › Use accelerated graphics (OpenGL)*).
    OpenCPN may block the plugins of the first one until they are imported again. This was read in OpenCPN's source code, not
    tried. Safest: only one of the two OpenCPN per computer.
 2. In OpenCPN: *Options › Plugins › Import plugin…*, select the file.
-3. Tick **Enable** next to PersonalDepth, then *OK*.
-4. Click the PersonalDepth icon in the toolbar: the main panel opens. The
-   panel also opens from the chart's right-click menu (*PersonalDepth…*); the
+3. Tick **Enable** next to BathyView, then *OK*.
+4. Click the BathyView icon in the toolbar: the main panel opens. The
+   panel also opens from the chart's right-click menu (*BathyView…*); the
    icon can instead show / hide the whole plugin (*Display* tab, *Banner and
    cursor* box, *Icon*).
 
@@ -78,12 +88,12 @@ Advanced › Use accelerated graphics (OpenGL)*).
 
 Ready-made database files for the Iroise Sea (Litto3D® Finistère 2014, 1 m
 resolution, shown at chart datum) let you see the rendering without importing
-anything. They need version 0.1.0-beta.10 or later.
+anything. They were made for PersonalDepth and BathyView reads them as they are.
 
 1. Download the `.pdb` files **and `PersonalDepth_datum.sqlite`** of the
    [data-litto3d-finistere-samples](https://github.com/margouilla/PersonalDepth_pi/releases/tag/data-litto3d-finistere-samples)
-   release and put them **in one empty folder** (e.g. `Documents/PersonalDepth/base`).
-2. In the PersonalDepth panel, *Data* tab, *Database folder* box: click **…** and
+   release and put them **in one empty folder** (e.g. `Documents/BathyView/base`).
+2. In the BathyView panel, *Data* tab, *Database folder* box: click **…** and
    choose this folder. The `.pdb` files appear in the list.
 3. Select the files and click **Centre**: the chart moves to the Iroise Sea.
 4. Zoom in: the colour surface appears, then the exact soundings at large
@@ -513,8 +523,8 @@ reference surfaces* box.
 - **Update surfaces**: after adding or changing BathyElli, the FES2022 atlas
   or the MSS, recomputes the surfaces and corrects the sources concerned. The
   chart-datum display of a source imported at chart datum does not change.
-- **Migrate database…** (databases created before version 0.1.0-beta.10, at
-  chart datum): when such a database is opened, PersonalDepth offers to
+- **Migrate database…** (databases created by PersonalDepth before version 0.1.0-beta.10, at
+  chart datum): when such a database is opened, BathyView offers to
   convert it to mean sea level. The `.pdb` files are first copied to
   `backup_before_MSL` (in the database folder). Without migration the
   database is still displayed as it is, but import is blocked. A migrated
@@ -655,7 +665,7 @@ the screenshot in § 6)
 | Interpolated areas of the database | Show the surface interpolated at import between soundings; *lighter* lightens its colours |
 | Banner | Palette banner on the chart and where it sits; *Lock* its position |
 | Cursor readout | Depth and source next to the cursor |
-| Icon | Toolbar icon: *opens this panel* (default) or *shows / hides PersonalDepth* (bathymetry, imagery and banner with one click; the panel then opens from the chart's right-click menu, *PersonalDepth…*, the banner's gear or *Options › Plugins › Preferences*) |
+| Icon | Toolbar icon: *opens this panel* (default) or *shows / hides BathyView* (bathymetry, imagery and banner with one click; the panel then opens from the chart's right-click menu, *BathyView…*, the banner's gear or *Options › Plugins › Preferences*) |
 
 **Day, dusk, night** — BathyView follows the colour scheme of OpenCPN (*F5*
 key), with no setting. Layers and legends are dimmed together: a colour of the
@@ -755,7 +765,7 @@ prediction, and the *online tide gauge* for the actual height.
 
 ## 9. Seabed imagery
 
-PersonalDepth displays **seabed imagery**: reflectivity, backscatter or
+BathyView displays **seabed imagery**: reflectivity, backscatter or
 side-scan sonar mosaics, for instance the mosaics that Ifremer, Infomar or
 EMODnet distribute free of charge. The images are imported once into an
 imagery database (`PD_*.pdi` files, in the same folder as the bathymetry
@@ -985,13 +995,13 @@ HydroBridge warns in both cases, using thresholds set on simulated data: no warn
   names and labels stored in the database keep the language they were
   created in.
 - **Translation files** — translations other than English are text files
-  `PersonalDepth_<code>.po` (gettext format, editable in a text editor or in
+  `BathyView_<code>.po` (gettext format, editable in a text editor or in
   Poedit): `msgid` = English text, `msgstr` = translation, and the original
-  French text as a comment. The plugin ships `PersonalDepth_ru.po` in
+  French text as a comment. The plugin ships `BathyView_ru.po` in
   `data/lang` of its folder. To correct a translation or add one (e.g.
-  `PersonalDepth_de.po` for German), put the file in the `lang` subfolder of
+  `BathyView_de.po` for German), put the file in the `lang` subfolder of
   the plugin's user folder (the one that holds the `palettes` folder; on
-  Windows `%LOCALAPPDATA%\opencpn\plugins\PersonalDepth_pi\lang`): it is read
+  Windows `%LOCALAPPDATA%\opencpn\plugins\BathyView_pi\lang`): it is read
   after the shipped file, its entries win, and plugin updates leave it alone.
   Only the changed entries are needed. Restart OpenCPN to apply it. A
   translation whose `%d`, `%s`, `%.2f`… differ from the English text is
@@ -1003,8 +1013,8 @@ HydroBridge warns in both cases, using thresholds set on simulated data: no warn
 
 ## 11. Reporting a problem
 
-Use the [problem report form](https://github.com/margouilla/PersonalDepth_pi/issues/new?template=bug_report.yml)
-(free GitHub account needed) or the
+[Open an issue](https://github.com/margouilla/OpenBathy/issues/new) in the OpenBathy repository (free GitHub account needed; issues are
+public) or use the
 [Cruisers Forum thread](https://www.cruisersforum.com/forums/f134/plugin-dev-dynamic-bathymetry-and-topography-grid-overlay-302721.html).
 Please include:
 
@@ -1013,7 +1023,7 @@ Please include:
 2. what you did, what you expected, what happened;
 3. a **screenshot** if it is a display problem;
 4. the end of the **OpenCPN log** (lines with `BathyView` and the last
-   lines before a crash):
+   lines before a crash). It contains folder names: check it before posting:
 
    | System | Log file |
    |---|---|
@@ -1036,7 +1046,6 @@ On a Raspberry Pi, prefer importing on a PC and copying the `.pdb` files.
 
 **Known limitations**
 - Linux, Raspberry Pi and macOS packages are new and still being tested.
-- Flatpak OpenCPN (Flathub) is not supported yet.
 - Not compatible with Android (OpenGL ES).
 - Mercator chart projection assumed; antimeridian not handled.
 - Older datums (NTF, ED50, OSGB36…): mean Helmert parameters (~1–2 m).
@@ -1044,7 +1053,7 @@ On a Raspberry Pi, prefer importing on a PC and copying the `.pdb` files.
   1 ft lower than the NOAA tide gauges, on every coast (datum of the stations
   under investigation, see § 8).
 - Interpolation is done at import: re-import a survey to apply a new survey
-  type, nature or max distance. Line surveys imported before beta.9 should be
+  type, nature or max distance. Line surveys imported by PersonalDepth before beta.9 should be
   re-imported (interpolated surface computed differently).
 - Text files over 200 MB (XYZ, CSV, custom columns, ESRI ASCII grids) are
   imported in blocks: memory stays at a few hundred MB whatever their size

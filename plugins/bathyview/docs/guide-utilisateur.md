@@ -1,20 +1,20 @@
-# PersonalDepth — Mode d'emploi
+# BathyView — Mode d'emploi
 
 [🇬🇧 English version](user-guide.md) · [README](../README.md) · [Nouveautés](../CHANGELOG.md#français)
 
 > ⚠️ Logiciel en test — **ne pas utiliser pour la navigation**. Utilisez
 > toujours les cartes officielles.
 
-PersonalDepth affiche dans OpenCPN vos propres levés bathymétriques haute
+BathyView (nom provisoire) succède au plugin PersonalDepth. Certaines captures d'écran montrent encore le nom PersonalDepth.
+
+BathyView affiche dans OpenCPN vos propres levés bathymétriques haute
 résolution (nuages de points XYZ, grilles, TIN) sous forme de surface colorée
 et ombrée, avec les sondes exactes. Les levés sont importés une seule fois dans
 une base locale ; la palette, les seuils de profondeur, la zone dangereuse et
 l'ombrage se règlent ensuite en direct, sans rien régénérer.
 
 > 🧪 **Testeurs** — les encadrés comme celui-ci indiquent quoi vérifier dans
-> chaque partie. Tout fonctionne ? Envoyez un court
-> [retour de test](https://github.com/margouilla/PersonalDepth_pi/issues/new?template=test_report.yml).
-> Un problème ? [Signalez-le](https://github.com/margouilla/PersonalDepth_pi/issues/new?template=bug_report.yml)
+> chaque partie. Tout fonctionne, ou il y a un problème ? [Dites-le-nous](https://github.com/margouilla/OpenBathy/issues/new)
 > — voir [§11](#11-signaler-un-problème) pour les informations utiles.
 
 **Sommaire**
@@ -24,7 +24,7 @@ l'ombrage se règlent ensuite en direct, sans rien régénérer.
 4. [Importer un levé](#4-importer-un-levé)
 5. [Gestion des données](#5-gestion-des-données)
 6. [Palette et seuils de profondeur](#6-palette-et-seuils-de-profondeur)
-7. [Isobathes et affichage](#7-isobathes-et-affichage)
+7. [Isobathes, sondes et affichage](#7-isobathes-sondes-et-affichage)
 8. [Marée](#8-marée)
 9. [Imagerie du fond](#9-imagerie-du-fond)
 10. [Unités et langue](#10-unités-et-langue)
@@ -38,22 +38,31 @@ l'ombrage se règlent ensuite en direct, sans rien régénérer.
 Il faut **OpenCPN 5.14 ou plus récent**, avec OpenGL activé (*Options ›
 Affichage › Avancé › Utiliser l'accélération graphique (OpenGL)*).
 
-1. Télécharger le fichier de votre système dans
-   [Releases](https://github.com/margouilla/PersonalDepth_pi/releases)
-   (prendre la **pre-release** la plus récente) :
+1. Prendre le fichier de votre système. BathyView n'a pas encore de version publique : utiliser le fichier ou le lien reçu, ou
+   un fichier des [compilations automatiques](https://github.com/margouilla/OpenBathy/actions/workflows/build.yml?query=branch%3Amain+is%3Asuccess) (compte
+   GitHub nécessaire) : ouvrir la plus récente, puis *Artifacts*, `bathyview-…`. GitHub l'entoure d'un `.zip` : le
+   décompresser une fois, mais pas le fichier `.tar.gz` qu'il contient.
 
-   | Système | Fichier `PersonalDepth-<version>_…` |
+   | Système | Fichier `BathyView-<version>_…` |
    |---|---|
    | Windows, OpenCPN 5.14 (32 bits) | `msvc-wx32-10.tar.gz` |
-   | Windows, OpenCPN 5.15 et suivants (64 bits), BathyView seulement | `msvc-64-10.tar.gz` |
+   | Windows, OpenCPN 5.15 et suivants (64 bits) | `msvc-64-10.tar.gz` |
    | macOS 11 ou plus récent, Intel et Apple Silicon | `darwin-wx32-10-universal.tar.gz` |
-   | Debian 12, Ubuntu 24.04 (PPA OpenCPN) — PC 64 bits | `debian-x86_64-12-x86_64.tar.gz` |
-   | Debian 13 — PC 64 bits | `debian-x86_64-13-x86_64.tar.gz` |
-   | Raspberry Pi OS 64 bits bookworm | `debian-arm64-12-arm64.tar.gz` |
-   | Raspberry Pi OS 64 bits trixie | `debian-arm64-13-arm64.tar.gz` |
-   | Raspberry Pi OS 32 bits bookworm | `debian-armhf-12-armhf.tar.gz` |
+   | Ubuntu 24.04 (PPA OpenCPN) — PC 64 bits | `ubuntu-x86_64-24.04-x86_64.tar.gz` |
+   | Ubuntu 24.04 (PPA OpenCPN) — ARM 64 bits | `ubuntu-arm64-24.04-arm64.tar.gz` |
+   | Ubuntu 26.04 (PPA OpenCPN) — PC 64 bits | `ubuntu-x86_64-26.04-x86_64.tar.gz` |
+   | Ubuntu 26.04 (PPA OpenCPN) — ARM 64 bits | `ubuntu-arm64-26.04-arm64.tar.gz` |
+   | OpenCPN en Flatpak (Flathub) — PC 64 bits | `flatpak-x86_64-25.08-x86_64.tar.gz` |
+   | OpenCPN en Flatpak (Flathub) — ARM 64 bits | `flatpak-aarch64-25.08-aarch64.tar.gz` |
+   | Debian 12 — PC 64 bits | `debian-x86_64-12-x86_64.tar.gz` |
+   | Debian 13 (OpenCPN de trixie-backports) — PC 64 bits | `debian-x86_64-13-x86_64.tar.gz` |
+   | Raspberry Pi OS 64 bits bookworm, Debian 12 ARM 64 bits | `debian-arm64-12-arm64.tar.gz` |
+   | Raspberry Pi OS 64 bits trixie, Debian 13 ARM 64 bits | `debian-arm64-13-arm64.tar.gz` |
+   | Raspberry Pi OS 32 bits bookworm, Debian 12 armhf | `debian-armhf-12-armhf.tar.gz` |
+   | Debian 13 armhf (OpenCPN de trixie-backports) | `debian-armhf-13-armhf.tar.gz` |
 
-   Ne pas prendre les archives *Source code* : ce n'est pas le plugin.
+   Parmi les paquets Ubuntu, Flatpak et Debian 13 armhf, seuls ceux du Flatpak et d'Ubuntu 26.04 pour PC 64 bits ont été
+   essayés dans OpenCPN (chargement et dessin OpenGL, rendu logiciel).
 
    Le paquet Windows 64 bits a été essayé dans OpenCPN 5.15 (développement) sur un
    seul PC (bac à sable Windows, carte graphique Intel) : import du paquet et d'un fichier XYZ, affichage, fermeture et
@@ -64,10 +73,10 @@ Affichage › Avancé › Utiliser l'accélération graphique (OpenGL)*).
    OpenCPN peut bloquer les plugins du premier jusqu'à ce qu'ils soient importés de nouveau. Lu dans le code d'OpenCPN, non
    essayé. Le plus sûr : un seul des deux OpenCPN par ordinateur.
 2. Dans OpenCPN : *Options › Plugins › Importer un plugin…*, choisir le fichier.
-3. Cocher **Activer** en face de PersonalDepth, puis *OK*.
-4. Cliquer sur l'icône PersonalDepth de la barre d'outils : le panneau
+3. Cocher **Activer** en face de BathyView, puis *OK*.
+4. Cliquer sur l'icône BathyView de la barre d'outils : le panneau
    principal s'ouvre. Le panneau s'ouvre aussi par le clic droit sur la
-   carte (*PersonalDepth…*) ; l'icône peut à la place afficher / masquer tout
+   carte (*BathyView…*) ; l'icône peut à la place afficher / masquer tout
    le plugin (onglet *Affichage*, cadre *Bandeau et curseur*, *Icône*).
 
 ![Plugin activé dans le gestionnaire de plugins d'OpenCPN](images/fr/01-plugin-manager.png)
@@ -82,13 +91,13 @@ Affichage › Avancé › Utiliser l'accélération graphique (OpenGL)*).
 
 Des fichiers de base prêts à l'emploi pour la mer d'Iroise (Litto3D®
 Finistère 2014, résolution 1 m, affichés au zéro hydrographique)
-permettent de voir le rendu sans rien importer. Ils demandent la version
-0.1.0-beta.10 ou suivante.
+permettent de voir le rendu sans rien importer. Ils ont été faits pour
+PersonalDepth et BathyView les lit tels quels.
 
 1. Télécharger les fichiers `.pdb` **et `PersonalDepth_datum.sqlite`** de la release
    [data-litto3d-finistere-samples](https://github.com/margouilla/PersonalDepth_pi/releases/tag/data-litto3d-finistere-samples)
-   et les placer **dans un même dossier vide** (ex. `Documents/PersonalDepth/base`).
-2. Panneau PersonalDepth, onglet *Données*, cadre *Dossier de la base* :
+   et les placer **dans un même dossier vide** (ex. `Documents/BathyView/base`).
+2. Panneau BathyView, onglet *Données*, cadre *Dossier de la base* :
    cliquer sur **…** et choisir ce dossier. Les fichiers `.pdb` apparaissent dans la liste.
 3. Sélectionner les fichiers et cliquer sur **Centrer** : la carte se place
    sur la mer d'Iroise.
@@ -538,8 +547,8 @@ se règlent dans l'onglet **Données**, cadre *Surfaces de référence verticale
   l'atlas FES2022 ou la MSS, recalcule les surfaces et corrige les sources
   concernées. L'affichage au zéro des cartes d'une source importée au zéro
   des cartes ne change pas.
-- **Migrer la base…** (bases créées avant la version 0.1.0-beta.10, au ZH) :
-  à l'ouverture, PersonalDepth propose de ramener ces bases au niveau moyen.
+- **Migrer la base…** (bases créées par PersonalDepth avant la version 0.1.0-beta.10, au ZH) :
+  à l'ouverture, BathyView propose de ramener ces bases au niveau moyen.
   Les fichiers `.pdb` sont d'abord copiés dans `backup_before_MSL` (dans le
   dossier de la base). Sans migration, la base reste affichée telle quelle,
   mais l'import est bloqué. Une base migrée ne doit plus être ouverte avec
@@ -683,7 +692,7 @@ voir la capture du § 6)
 | Zones interpolées de la base | Affiche la surface interpolée à l'import entre les sondes ; *plus claires* éclaircit ses couleurs |
 | Bandeau | Bandeau de palette sur la carte et sa position ; *Verrouiller* sa position |
 | Lecture au curseur | Profondeur et source à côté du curseur |
-| Icône | Icône de la barre d'outils : *ouvre ce panneau* (défaut) ou *affiche / masque PersonalDepth* (bathymétrie, imagerie et bandeau d'un clic ; le panneau s'ouvre alors par le clic droit sur la carte, *PersonalDepth…*, la roue du bandeau ou *Options › Plugins › Préférences*) |
+| Icône | Icône de la barre d'outils : *ouvre ce panneau* (défaut) ou *affiche / masque BathyView* (bathymétrie, imagerie et bandeau d'un clic ; le panneau s'ouvre alors par le clic droit sur la carte, *BathyView…*, la roue du bandeau ou *Options › Plugins › Préférences*) |
 
 **Jour, crépuscule, nuit** — BathyView suit le mode de couleurs d'OpenCPN
 (touche *F5*), sans réglage. Couches et légendes sont assombries ensemble :
@@ -788,7 +797,7 @@ réelle.
 
 ## 9. Imagerie du fond
 
-PersonalDepth affiche l'**imagerie du fond** : réflectivité,
+BathyView affiche l'**imagerie du fond** : réflectivité,
 rétrodiffusion ou mosaïques de sonar latéral, par exemple les mosaïques
 diffusées gratuitement par l'Ifremer, Infomar ou EMODnet. Les images sont
 importées une fois dans une base d'imagerie (fichiers `PD_*.pdi`, dans le
@@ -1023,14 +1032,14 @@ réglés sur des données simulées : l'absence d'avertissement ne garantit rien
   Les noms de classe et libellés enregistrés dans la base restent dans la
   langue où ils ont été créés.
 - **Fichiers de traduction** — les traductions autres que l'anglais sont des
-  fichiers texte `PersonalDepth_<code>.po` (format gettext, modifiable dans un
+  fichiers texte `BathyView_<code>.po` (format gettext, modifiable dans un
   éditeur de texte ou dans Poedit) : `msgid` = texte anglais, `msgstr` =
   traduction, et en commentaire le texte français d'origine. Le plugin livre
-  `PersonalDepth_ru.po` dans `data/lang` de son dossier. Pour corriger une
-  traduction ou en ajouter une (ex. `PersonalDepth_de.po` pour l'allemand),
+  `BathyView_ru.po` dans `data/lang` de son dossier. Pour corriger une
+  traduction ou en ajouter une (ex. `BathyView_de.po` pour l'allemand),
   placer le fichier dans le sous-dossier `lang` du dossier utilisateur du
   plugin (celui qui contient le dossier `palettes`, sous Windows
-  `%LOCALAPPDATA%\opencpn\plugins\PersonalDepth_pi\lang`) : il est lu après le
+  `%LOCALAPPDATA%\opencpn\plugins\BathyView_pi\lang`) : il est lu après le
   fichier livré, ses entrées l'emportent, et les mises à jour du plugin ne le
   touchent pas. Il suffit d'y mettre les entrées modifiées. Relancer OpenCPN
   pour l'appliquer. Une traduction dont les `%d`, `%s`, `%.2f`… diffèrent de
@@ -1042,8 +1051,8 @@ réglés sur des données simulées : l'absence d'avertissement ne garantit rien
 
 ## 11. Signaler un problème
 
-Utiliser le [formulaire de signalement](https://github.com/margouilla/PersonalDepth_pi/issues/new?template=bug_report.yml)
-(compte GitHub gratuit nécessaire) ou le
+[Ouvrir une issue](https://github.com/margouilla/OpenBathy/issues/new) dans le dépôt OpenBathy (compte GitHub gratuit nécessaire ; les issues
+sont publiques) ou utiliser le
 [fil Cruisers Forum](https://www.cruisersforum.com/forums/f134/plugin-dev-dynamic-bathymetry-and-topography-grid-overlay-302721.html).
 Indiquer :
 
@@ -1052,7 +1061,7 @@ Indiquer :
 2. ce que vous avez fait, ce que vous attendiez, ce qui s'est passé ;
 3. une **capture d'écran** pour un problème d'affichage ;
 4. la fin du **journal d'OpenCPN** (lignes contenant `BathyView` et
-   dernières lignes avant un plantage) :
+   dernières lignes avant un plantage). Il contient des noms de dossiers : le relire avant de l'envoyer :
 
    | Système | Journal |
    |---|---|
@@ -1077,7 +1086,6 @@ un PC puis copier les fichiers `.pdb`.
 
 **Limites connues**
 - Paquets Linux, Raspberry Pi et macOS nouveaux, en cours de test.
-- OpenCPN en Flatpak (Flathub) pas encore pris en charge.
 - Pas compatible Android (OpenGL ES).
 - Projection de carte supposée Mercator ; antiméridien non géré.
 - Datums anciens (NTF, ED50, OSGB36…) : paramètres de Helmert moyens (~1–2 m).
@@ -1086,7 +1094,7 @@ un PC puis copier les fichiers `.pdb`.
   côtes (zéro des stations en cours d'analyse, voir § 8).
 - L'interpolation est faite à l'import : réimporter un levé pour appliquer
   un autre type de levé, une autre nature ou une autre distance max. Les
-  levés en lignes importés avant la beta.9 sont à réimporter (surface
+  levés en lignes importés par PersonalDepth avant la beta.9 sont à réimporter (surface
   interpolée calculée autrement).
 - Les fichiers texte de plus de 200 Mo (XYZ, CSV, colonnes personnalisées,
   grilles ESRI ASCII) sont importés par blocs : mémoire limitée à quelques
