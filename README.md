@@ -7,7 +7,7 @@ de l'instrument jusqu'à la carte dans [OpenCPN](https://opencpn.org).
 
 | Produit | Dossier | Rôle | État |
 |---|---|---|---|
-| HydroBridge | [`apps/hydrobridge/`](apps/hydrobridge/) | application autonome (PC ou Raspberry Pi, 64 bits) : acquisition, traitement en direct et en post-traitement | conception |
+| HydroBridge | [`apps/hydrobridge/`](apps/hydrobridge/) | application autonome (PC ou Raspberry Pi, 64 bits) : acquisition, traitement en direct et en post-traitement | en cours d'essai, pas encore de version publique |
 | BathyView *(nom provisoire)* | [`plugins/bathyview/`](plugins/bathyview/) | plugin OpenCPN : base bathymétrique (imports, grilles, fusion des sources) et affichage | en cours, à partir de PersonalDepth |
 | bibliothèques | [`libs/`](libs/) | code commun C++17 sans wxWidgets | en cours |
 
