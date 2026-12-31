@@ -311,6 +311,10 @@ class BathyDb {
                      const DbProgress& progress = nullptr, const std::atomic<bool>* cancel = nullptr,
                      long long* removed = nullptr);
 
+  // Lecture d'une source seule, à son niveau natif (valeurs rangées ; T22, core/SurveyExport.h)
+  bool sourceTiles(int64_t id, std::set<std::pair<int, int>>& keys, std::string& err);
+  bool readSourceTile(int64_t id, int x, int y, DepthTile& t);  // false : tuile absente ou illisible
+
   // Lecture de la surface fusionnée (valeurs rangées, sous le niveau moyen)
   bool readMerged(int z, int x, int y, DepthTile& t);
   int maxMergedLevel(double lonMin, double lonMax, double latMin, double latMax);
@@ -426,7 +430,12 @@ class DatumSampler {
  public:
   DatumSampler(DatumStore& st, Datum k) : st_(st), k_(k) {}
   double at(double lon, double lat, int* origin = nullptr);  // m, NaN si absente
+  // Vrai lien au point : surface présente et aucun des nœuds voisins « non défini » (écart nul de kOrigNone)
+  bool linked(double lon, double lat);
+  // modèle de la surface moyenne employée par la tuile du point (Ell ; vide sinon)
+  std::string modelAt(double lon, double lat);
  private:
+  const DatumStore::Tile& tileAt(double& lon, double lat, double& lonW, double& latS);
   DatumStore& st_;
   Datum k_;
   std::map<std::pair<int, int>, DatumStore::Tile> tiles_;

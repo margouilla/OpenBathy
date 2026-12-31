@@ -4314,3 +4314,6 @@ But : ouvrir un levé de la base dans QGIS, le sauvegarder ou le partager. Rien 
 **Décidé sans question (technique)** : écriture dans `libs/geo`, réels de 32 bits, compression sans perte ; mémoire bornée ; au-delà de
 4 Gio, variante BigTIFF du format, lue par QGIS et par BathyView ; fichier écrit à part puis renommé, donc rien de partiel après une
 annulation, un disque plein ou une erreur ; sondes rejetées non exportées ; progression et « Arrêter » de *Gestion des données*.
+
+**Réponse de l'auteur (2026-12-31) à Q83** : 1 partout (a à j).
+Codé. Essai à l'œil de l'auteur réussi (2026-12-31) : OpenCPN, et fichiers exportés ouverts dans QGIS.

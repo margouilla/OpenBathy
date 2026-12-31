@@ -6,6 +6,10 @@
 
 ### BathyView 0.1.0 (unreleased) — from PersonalDepth_pi
 
+- **Export a survey as GeoTIFF** (task T22, A-VALIDER Q83): new button *Export…* in *Data management*, for QGIS, a backup or
+  sharing. Whole survey or area shown; vertical reference of the survey or another one (refused, with no file written, where
+  the link is unknown); elevations or depths; interpolated cells left out unless asked for, then marked in a second band.
+  The file never contains local paths; `SIMULATION` is written in the name and the file for simulated data.
 - **New Windows 64-bit package** (`msvc-64`, wxWidgets 3.4.0) for OpenCPN 5.15 (development) and 5.16; the 32-bit package
   (`msvc-wx32`) remains the one for OpenCPN 5.14. Each OpenCPN accepts only its own package. Built and tested automatically,
   and tried in OpenCPN 5.15 x64 on one PC (Windows Sandbox, Intel graphics): import of the package and of an XYZ file,
@@ -777,6 +781,10 @@ crash of OpenCPN when opening the plugin panel.
 
 ### BathyView 0.1.0 (non publié) — à partir de PersonalDepth_pi
 
+- **Export d'un levé en GeoTIFF** (tâche T22, A-VALIDER Q83) : nouveau bouton *Exporter…* dans *Gestion des données*, pour QGIS,
+  une sauvegarde ou un partage. Levé entier ou zone affichée ; référence verticale du levé ou une autre (refus, sans fichier
+  écrit, là où le lien est inconnu) ; altitudes ou profondeurs ; cases interpolées exclues sauf demande, alors marquées dans une
+  deuxième bande. Aucun chemin local dans le fichier ; `SIMULATION` dans le nom et dans le fichier pour des données simulées.
 - **Nouveau paquet Windows 64 bits** (`msvc-64`, wxWidgets 3.4.0) pour OpenCPN 5.15 (développement) et 5.16 ; le paquet 32 bits
   (`msvc-wx32`) reste celui d'OpenCPN 5.14. Chaque OpenCPN n'accepte que le sien. Compilé et essayé automatiquement, et
   essayé dans OpenCPN 5.15 x64 sur un seul PC (bac à sable Windows, carte graphique Intel) : import du paquet et d'un

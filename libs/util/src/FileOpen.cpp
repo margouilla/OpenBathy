@@ -112,8 +112,18 @@ bool WriteFileReplace(const std::string& path, const std::string& data, std::str
     err = std::strerror(errno);
     return false;
   }
-  bool ok = data.empty() || std::fwrite(data.data(), 1, data.size(), f) == data.size();
-  ok = std::fflush(f) == 0 && ok;
+  if (!data.empty() && std::fwrite(data.data(), 1, data.size(), f) != data.size()) {
+    err = std::strerror(errno);
+    std::fclose(f);
+    RemoveFile(tmp);
+    return false;
+  }
+  return CommitFile(f, tmp, path, err);
+}
+
+bool CommitFile(std::FILE* f, const std::string& tmp, const std::string& path, std::string& err) {
+  err.clear();
+  bool ok = std::fflush(f) == 0;
 #if defined(_WIN32)
   ok = _commit(_fileno(f)) == 0 && ok;
 #else

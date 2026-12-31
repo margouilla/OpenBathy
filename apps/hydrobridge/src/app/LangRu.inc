@@ -1121,3 +1121,6 @@
     {"gravier", "гравий"},
     {"herbier", "морская трава"},
     {",", ","},
+    {"zone trop étendue pour une seule image", "область слишком велика для одного изображения"},
+    {"compression impossible", "сжатие не удалось"},
+    {"échec", "ошибка"},

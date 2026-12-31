@@ -612,6 +612,15 @@ void BathyView_pi::FinishDbJob() {
       if (m_dlg) m_dlg->RefreshLive();
     }
     m_dbJobQuiet = false;
+    if (m_exportJob) {  // bilan montré hors de la minuterie ; arrêt demandé : la ligne d'état suffit
+      const std::shared_ptr<ExportJob> r = m_exportJob;
+      m_exportJob.reset();
+      {
+        std::lock_guard<std::mutex> lk(m_dbMx);
+        r->err = m_dbErr;
+      }
+      if (r->ok || !m_dbCancel) m_events->CallAfter([this, r]() { ShowExportResult(*r); });
+    }
     bool estAny = false;
     {  // décalage sonde / antenne estimé : affiché dans les réglages
       std::lock_guard<std::mutex> lk(m_dbMx);
@@ -2181,6 +2190,53 @@ void BathyView_pi::DbClean(const std::vector<int64_t>& ids, float zMin, float zM
              [ids, zMin, zMax, prio, cancel](BathyDb& db, std::string& err, const DbProgress& prog) {
                return db.cleanSources(ids, zMin, zMax, prio, err, prog, cancel);
              });
+}
+
+bool BathyView_pi::ViewBox(double box[4]) const {
+  for (int k = 0; k < 4; ++k) box[k] = m_vpBox[k];
+  return m_vpValid;
+}
+
+void BathyView_pi::DbExportSurvey(SurveyExportOptions o, const std::string& path) {
+  WaitLiveJob();
+  if (m_dbBusy || m_dbThread.joinable() || m_set.dbFolder.empty()) return;
+  const DbSource* src = nullptr;
+  for (const auto& d : m_dbSources)
+    if (d.id == o.id) src = &d;
+  if (!src) return;
+  o.national = NationalNames(DatumCfg().national);
+  o.version = std::to_string(PLUGIN_VERSION_MAJOR) + "." + std::to_string(PLUGIN_VERSION_MINOR) + "." +
+              std::to_string(PLUGIN_VERSION_PATCH);
+  auto job = std::make_shared<ExportJob>();
+  job->opt = o;
+  job->path = path;
+  job->datum = DatumName(o.ownDatum ? SurveyOwnDatum(*src) : o.datum);
+  m_exportJob = job;
+  const std::atomic<bool>* cancel = &m_dbCancel;
+  StartDbJob(U8("Export du levé").ToStdString(wxConvUTF8),
+             [job, cancel](BathyDb& db, std::string& err, const DbProgress& prog) {
+               job->ok = ExportSurveyGeoTiff(db, job->opt, job->path, job->res, err, prog, cancel);
+               return job->ok;
+             });
+}
+
+void BathyView_pi::ShowExportResult(const ExportJob& r) {
+  wxWindow* parent = m_dlg && m_dlg->IsShown() ? static_cast<wxWindow*>(m_dlg) : GetOCPNCanvasWindow();
+  if (!r.ok) {
+    wxMessageBox(wxString::Format(U8("Export impossible : %s.\nAucun fichier n'a été écrit."), W8(r.err.c_str())) +
+                     (r.opt.ownDatum ? wxString()
+                                     : U8("\n\nChoisir la référence du levé, ou compléter les surfaces de référence (onglet "
+                                          "Données).")),
+                 "BathyView", wxOK | wxICON_ERROR, parent);
+    return;
+  }
+  wxString t = wxString::Format(U8("Levé exporté : %s"), W8(r.path.c_str())) + "\n" +
+               wxString::Format(U8("%lld cases, de %.2f à %.2f m, %s."), r.res.cells, r.res.lo, r.res.hi, W8(r.datum.c_str()));
+  if (r.res.interpolated)
+    t += "\n" + wxString::Format(r.opt.interpolated ? U8("Dont cases interpolées : %lld.")
+                                                    : U8("Cases interpolées non incluses : %lld."),
+                                 r.res.interpolated);
+  wxMessageBox(t, "BathyView", wxOK | wxICON_INFORMATION, parent);
 }
 
 void BathyView_pi::DbSetVisible(const std::vector<int64_t>& ids, bool visible) {

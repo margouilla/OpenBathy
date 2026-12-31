@@ -458,12 +458,36 @@ in km² and NM²; for several sources, the sum).
 | **Edit…** (or double-click) | Survey date and class (instant); Z unit, coordinate system, vertical reference (the original files are re-read) |
 | **Remove** | Removes the sources from the database (original files untouched) |
 | **Clean…** | Deletes the soundings outside Z1 – Z2 (e.g. fill values) |
+| **Export…** | Writes the selected survey as a GeoTIFF (see below) |
 | **Centre** | Centres the chart on the selection |
 | **Classify selection** | Gives a class to the selected sources |
 | **Re-split…** | Changes the size of the geographic cells of the `.pdb` files (smaller cells = smaller files) |
 
 > 🧪 **Testers — check:** changing the priority rule changes the display
 > where two surveys overlap; *Edit…* of the date or class is immediate.
+
+### Export a survey as GeoTIFF
+
+Select **one** survey, then **Export…**: the file opens in QGIS and other mapping software.
+
+| Setting | Effect |
+|---|---|
+| **Area** | Whole survey, or the area shown on the chart; always at the resolution of the survey |
+| **Vertical reference** | That of the survey (original values, within 1 or 2 mm on small cells), or another one: the export is then refused if the link is missing in part of the area. A lake only has its own. A survey converted at import (IGN69…) is at chart datum |
+| **Values** | Elevations (seabed negative, like GEBCO) or depths positive down; always in metres |
+| **Include interpolated cells** | Unticked: only measured cells are written. Ticked: a second band marks each cell (0 measured, 1 interpolated) |
+
+Each cell holds the shoalest sounding (the mean for a live source), placed at the cell centre. The image is in Web Mercator
+(EPSG:3857), not resampled; QGIS shows cells larger than on the ground (1.5 times at 48° latitude). The file gives the name and
+date of the survey, the direction of the values and the reference, never the path of the original files: in QGIS, *Layer
+properties › Information*. The date can be that of the imported file, if nothing else was known.
+**Before sharing**, check the licence of the survey: BathyView does not know it.
+
+To read back into BathyView a file exported as elevations, choose *Heights (positive up)* at import if much of the survey dries: the
+automatic direction follows the majority of the values.
+
+> 🧪 **Testers — check:** in QGIS, the survey is in the right place, with the values read at the cursor in BathyView
+> (same reference, opposite sign for elevations).
 
 ### Vertical datum of the database
 

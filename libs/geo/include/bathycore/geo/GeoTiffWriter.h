@@ -28,7 +28,9 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace bathycore::geo {
@@ -55,5 +57,33 @@ bool WriteGeoTiff8(const std::string& path, const GeoRaster8& r, std::string& er
 
 // Octets du fichier GeoTIFF (même contenu que WriteGeoTiff8) ; false si l'image est vide ou trop grande
 bool EncodeGeoTiff8(const GeoRaster8& r, std::string& out, std::string& err);
+
+// Image de réels de 32 bits en tuiles de 256 × 256 (T22 : levé de BathyView), écrite au fil de l'eau : une tuile en
+// mémoire à la fois. Petit-boutien, Deflate avec prédicteur des réels (3), plans séparés s'il y a plusieurs bandes ;
+// système projeté en mètres (GeoKeys, code EPSG), PixelIsArea. Les tuiles sans donnée partagent un seul bloc.
+// TIFF classique, ou BigTIFF quand 4 Gio pourraient être dépassés.
+struct GeoTiffTiles {
+  int tilesX = 0, tilesY = 0;             // image de 256·tilesX × 256·tilesY pixels
+  double xWest = 0, yNorth = 0;           // coin nord-ouest (m)
+  double pixel = 0;                       // côté d'un pixel (m, > 0)
+  int epsg = 3857;
+  int bands = 1;
+  float noData = -99999.f;                // valeur des pixels sans donnée, dans toutes les bandes
+  int64_t dataTiles = -1;                 // tuiles avec données, au plus (choix du BigTIFF) ; -1 : toutes
+  bool forceBig = false;                  // BigTIFF imposé (essais)
+  std::string description;                // balise ImageDescription (UTF-8)
+  std::vector<std::pair<std::string, std::string>> metadata;  // balise GDAL_METADATA (lue par GDAL, QGIS)
+  std::vector<std::string> bandNames, bandUnits;              // facultatifs, une entrée par bande
+};
+constexpr int kGeoTiffTile = 256;
+constexpr int64_t kGeoTiffMaxTiles = 2000000;  // table des tuiles bornée en mémoire
+
+// Remplit la tuile (tx, ty) : `px` reçoit bands × 65536 valeurs, bande après bande, déjà à noData. Les tuiles sont
+// demandées du nord au sud, d'ouest en est.
+enum class TileFill { Data, Empty, Stop };  // Stop : arrêt (annulation, erreur), `err` rempli
+using TileFillFn = std::function<TileFill(int tx, int ty, std::vector<float>& px, std::string& err)>;
+
+// Écrit `path` (chemin UTF-8) dans un fichier voisin renommé à la fin ; false et `err` sinon, rien n'est alors laissé
+bool WriteGeoTiffTiles(const std::string& path, const GeoTiffTiles& g, const TileFillFn& fill, std::string& err);
 
 }  // namespace bathycore::geo

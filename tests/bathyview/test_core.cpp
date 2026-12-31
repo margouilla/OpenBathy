@@ -42,6 +42,7 @@
 #include "../src/core/Lang.h"
 #include "../src/core/LiveCursor.h"
 #include "../src/core/NightColors.h"
+#include "../src/core/SurveyExport.h"
 #include "bathycore/c2/SeabedColors.h"
 #include "../src/core/Triangulate.h"
 #include "../src/core/WebMerc.h"
@@ -250,6 +251,7 @@ static bool write(const std::string& path, const Img& m) {
 #include "../src/core/SpikeFilter.h"
 #include "test_spikes.inc"
 #include "test_contacts.inc"
+#include "test_export.inc"
 
 
 // --3d <journal.sl3> [angle] : import d'un journal réel (hors du dépôt), comme la fenêtre d'import ; rien n'est contrôlé
@@ -289,11 +291,13 @@ int main(int argc, char** argv) {
   // essais T20 seuls (mise au point) ; reproduction de la bande blanche (point 4)
   if (argc > 1 && std::string(argv[1]) == "--t20") return TestSpikes();
   if (argc > 1 && std::string(argv[1]) == "--t19e") return TestContacts();
+  if (argc > 1 && std::string(argv[1]) == "--t22") return TestExport();
   if (argc > 1 && std::string(argv[1]) == "--bande") return TestBandRepro();
   if (argc > 2 && std::string(argv[1]) == "--3d") return Import3d(argv[2], argc > 3 ? std::atof(argv[3]) : 45);
   if (TestFileImport()) return 1;
   if (TestSpikes()) return 1;
   if (TestContacts()) return 1;
+  if (TestExport()) return 1;
   if (TestNetCdf()) return 1;
   std::printf("netCDF / HDF5 : lecture et conversions OK\n");
   {  // base d'imagerie (.pdi) : mosaïque 8 bits à fond blanc, étirement, moyenne, valeurs d'origine

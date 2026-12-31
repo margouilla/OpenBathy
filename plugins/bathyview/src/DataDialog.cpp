@@ -19,12 +19,14 @@
 
 #include <wx/spinctrl.h>
 #include <wx/statline.h>
+#include <wx/wrapsizer.h>
 
 #include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <map>
 
+#include "ExportDialog.h"
 #include "ImportDialog.h"
 #include "BathyView_pi.h"
 
@@ -137,10 +139,12 @@ DataDialog::DataDialog(wxWindow* parent, BathyView_pi* pi)
                              wxTE_MULTILINE | wxTE_READONLY | wxTE_DONTWRAP);
   col->Add(m_details, 0, wxEXPAND | wxALL, 8);
 
-  auto* r3 = new wxBoxSizer(wxHORIZONTAL);
+  auto* r3 = new wxWrapSizer(wxHORIZONTAL);  // à la ligne quand la place manque (A-VALIDER Q83 i)
   m_import = new wxButton(this, wxID_ANY, U8("Importer…"));
   m_import->SetToolTip(U8("Fichiers, colonnes, NODATA, bornes, système de coordonnées, "
                           "référence verticale et transformation vers le ZH, classe."));
+  m_export = new wxButton(this, wxID_ANY, U8("Exporter…"));
+  m_export->SetToolTip(U8("Écrire le levé sélectionné (un seul) en GeoTIFF, pour QGIS, une sauvegarde ou un partage"));
   m_up = new wxButton(this, wxID_ANY, U8("▲"), wxDefaultPosition, wxSize(FromDIP(30), -1));
   m_down = new wxButton(this, wxID_ANY, U8("▼"), wxDefaultPosition, wxSize(FromDIP(30), -1));
   m_up->SetToolTip(U8("Monter la sélection dans l'ordre des rangs (règle « rang manuel »)"));
@@ -159,7 +163,8 @@ DataDialog::DataDialog(wxWindow* parent, BathyView_pi* pi)
   m_soundEdit = new wxButton(this, wxID_ANY, U8("Éditer les sondes…"));
   m_soundEdit->SetToolTip(U8("Rejeter ou rétablir les sondes d'une zone tracée sur la carte, pour les sources "
                              "sélectionnées ou toutes ; liste des éditions de la base"));
-  r3->Add(m_import, 0, wxRIGHT, 8);
+  r3->Add(m_import, 0, wxRIGHT, 4);
+  r3->Add(m_export, 0, wxRIGHT, 8);
   r3->Add(m_up, 0);
   r3->Add(m_down, 0, wxRIGHT, 8);
   r3->Add(m_edit, 0, wxRIGHT, 4);
@@ -171,7 +176,7 @@ DataDialog::DataDialog(wxWindow* parent, BathyView_pi* pi)
   r3->Add(m_clean, 0, wxRIGHT, 4);
   r3->Add(m_soundEdit, 0, wxRIGHT, 4);
   r3->Add(m_zoom, 0);
-  col->Add(r3, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
+  col->Add(r3, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
 
   auto* r4 = new wxBoxSizer(wxHORIZONTAL);
   m_class = new wxComboBox(this, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, 0, nullptr, wxCB_DROPDOWN);
@@ -211,6 +216,7 @@ DataDialog::DataDialog(wxWindow* parent, BathyView_pi* pi)
   });
   m_splitBtn->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { OnResplit(); });
   m_import->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { OnImport(); });
+  m_export->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { OnExport(); });
   m_clean->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { OnClean(); });
   m_soundEdit->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { m_pi->ShowSoundingEdits(this); });
   m_edit->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { OnEdit(); });
@@ -341,6 +347,19 @@ void DataDialog::OnImport() {
     }
   }
   m_pi->DbImport(files, dlg.Group(), replace);
+  UpdateButtons();
+}
+
+// ------------------------------------------------------------------ export
+void DataDialog::OnExport() {
+  const auto ids = SelectedSources();
+  if (ids.size() != 1 || m_pi->DbBusy()) return;
+  for (const auto& d : m_pi->DbSources())
+    if (d.id == ids.front()) {
+      ExportDialog dlg(this, m_pi, d);
+      if (dlg.ShowModal() == wxID_OK) m_pi->DbExportSurvey(dlg.Options(), dlg.Path());
+      break;
+    }
   UpdateButtons();
 }
 
@@ -493,6 +512,7 @@ void DataDialog::UpdateButtons() {
   const bool busy = m_pi->DbBusy(), has = !m_pi->Settings().dbFolder.empty();
   const bool any = !SelectedSources().empty();
   m_import->Enable(has && !busy);
+  m_export->Enable(SelectedSources().size() == 1 && !busy);
   m_up->Enable(any && !busy);
   m_down->Enable(any && !busy);
   m_del->Enable(any && !busy);

@@ -1121,3 +1121,6 @@
     {"gravier", "gravel"},
     {"herbier", "seagrass"},
     {",", "."},
+    {"zone trop étendue pour une seule image", "area too large for a single image"},
+    {"compression impossible", "compression failed"},
+    {"échec", "failed"},

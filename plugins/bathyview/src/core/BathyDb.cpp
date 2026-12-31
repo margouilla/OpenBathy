@@ -1653,6 +1653,21 @@ bool BathyDb::nativeKeys(int64_t id, int zs, std::set<std::pair<int, int>>& keys
   return true;
 }
 
+bool BathyDb::sourceTiles(int64_t id, std::set<std::pair<int, int>>& keys, std::string& err) {
+  const DbSource* s = source(id);
+  if (!s) {
+    keys.clear();
+    err = pd::tr("Source absente de la base");
+    return false;
+  }
+  return nativeKeys(id, s->level, keys, err);
+}
+
+bool BathyDb::readSourceTile(int64_t id, int x, int y, DepthTile& t) {
+  const DbSource* s = source(id);
+  return s && readSrc(id, s->level, x, y, t);
+}
+
 bool IsClassesSource(const DbSource& d) { return ("\n" + d.params + "\n").find("\nkind=classes\n") != std::string::npos; }
 
 bool BathyDb::isClasses(int64_t id) const {
@@ -2585,7 +2600,7 @@ bool BathyDb::cleanSourcesImpl(const std::vector<int64_t>& ids, float zMin, floa
 }
 
 // ================================================================ référence verticale
-double DatumSampler::at(double lon, double lat, int* origin) {
+const DatumStore::Tile& DatumSampler::tileAt(double& lon, double lat, double& lonW, double& latS) {
   if (lon >= 180.0) lon -= 360.0;
   if (lon < -180.0) lon += 360.0;
   int tx, ty;
@@ -2597,11 +2612,35 @@ double DatumSampler::at(double lon, double lat, int* origin) {
     if (!st_.get(k_, tx, ty, t)) t = DatumStore::Tile();
     it = tiles_.emplace(std::make_pair(tx, ty), std::move(t)).first;
   }
-  const DatumStore::Tile& t = it->second;
+  DatumStore::TileBox(tx, ty, lonW, latS);
+  return it->second;
+}
+
+bool DatumSampler::linked(double lon, double lat) {
+  double lonW, latS;
+  const DatumStore::Tile& t = tileAt(lon, lat, lonW, latS);
+  if (!t.ok()) return false;
+  if (!(t.origin & kOrigNone)) return true;
+  // origine gardée pour la tuile entière : un nœud non défini se reconnaît à son écart exactement nul
+  const double fx = std::min<double>(kDatumTileNodes, std::max(0.0, (lon - lonW) * kDatumPerDeg));
+  const double fy = std::min<double>(kDatumTileNodes, std::max(0.0, (lat - latS) * kDatumPerDeg));
+  const int i = std::min(kDatumTileNodes - 1, (int)fx), j = std::min(kDatumTileNodes - 1, (int)fy);
+  for (int dj = 0; dj <= 1; ++dj)
+    for (int di = 0; di <= 1; ++di)
+      if (t.v[(size_t)(j + dj) * kDatumTileN + i + di] == 0.f) return false;
+  return true;
+}
+
+std::string DatumSampler::modelAt(double lon, double lat) {
+  double lonW, latS;
+  return tileAt(lon, lat, lonW, latS).model;
+}
+
+double DatumSampler::at(double lon, double lat, int* origin) {
+  double lonW, latS;
+  const DatumStore::Tile& t = tileAt(lon, lat, lonW, latS);
   if (!t.ok()) return NAN;
   if (origin) *origin |= t.origin;
-  double lonW, latS;
-  DatumStore::TileBox(tx, ty, lonW, latS);
   const double fx = std::min<double>(kDatumTileNodes, std::max(0.0, (lon - lonW) * kDatumPerDeg));
   const double fy = std::min<double>(kDatumTileNodes, std::max(0.0, (lat - latS) * kDatumPerDeg));
   const int i = std::min(kDatumTileNodes - 1, (int)fx), j = std::min(kDatumTileNodes - 1, (int)fy);

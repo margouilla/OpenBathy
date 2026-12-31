@@ -2,6 +2,12 @@
 
 ## Non publié
 
+### 2026-12-31 — GeoTIFF en réels de 32 bits (T22, A-VALIDER Q83)
+
+- `geo` : `WriteGeoTiffTiles` (tuiles de 256 × 256 au fil de l'eau, Deflate et prédicteur 3, plusieurs bandes, système
+  projeté, métadonnées de GDAL, BigTIFF au-delà de 4 Gio, tuiles vides partagées).
+- `util` : `CommitFile`, fin de `WriteFileReplace`, aussi pour un fichier écrit par morceaux.
+
 ### 2026-12-25 — texture dans les classes de fond (A-VALIDER Q75)
 
 - `sonar` : `SeabedLevels::across` et `along`, `SeabedMapOptions::textureWeight`, `SeabedClass::texture`,

@@ -57,6 +57,10 @@ bool ReadWholeFile(const std::string& path, std::string& out);
 // (message du système) sinon ; l'ancien fichier reste alors intact.
 bool WriteFileReplace(const std::string& path, const std::string& data, std::string& err);
 
+// Fin d'une écriture par morceaux, même garantie : `f` (ouvert sur `tmp`) est écrit sur le support et fermé, puis `tmp`
+// remplace `path` d'un coup. false et `err` sinon : `tmp` est effacé, l'ancien fichier reste intact. `f` est toujours fermé.
+bool CommitFile(std::FILE* f, const std::string& tmp, const std::string& path, std::string& err);
+
 // Déplace la position (SEEK_SET, SEEK_CUR, SEEK_END) ; 0 si réussi, comme fseek.
 int Seek64(std::FILE* f, int64_t offset, int whence);
 

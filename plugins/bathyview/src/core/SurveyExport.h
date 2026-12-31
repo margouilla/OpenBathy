@@ -1,0 +1,115 @@
+// OpenBathy - BathyView : lecture et export d'un levé de la base (T22, A-VALIDER Q83)
+// Copyright (C) 2026 Marcaurelio Franzetti <marcaurelio.franzetti@gmail.com>
+//
+// This program is free software; you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation; either version 2 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// Un levé (une source de la base) relu à son niveau natif, tuile par tuile, dans la référence verticale demandée :
+//   - valeurs rangées sous le niveau moyen (profondeur_NM = profondeur_origine + S_origine, voir Datum.h) ;
+//   - référence du levé : S_origine est retirée, y compris l'écart nul des zones « non défini » : toujours possible ;
+//   - autre référence : le lien doit être connu à chaque case, pour les deux références ; sinon refus.
+// SurveyReader ne connaît pas le format de sortie ; ExportSurveyGeoTiff l'écrit en GeoTIFF (Web Mercator, réels de
+// 32 bits, une tuile en mémoire à la fois). Le fichier ne contient jamais de chemin ni de réglage d'import.
+#pragma once
+#include <atomic>
+#include <functional>
+#include <memory>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "BathyDb.h"
+
+namespace pd {
+
+struct SurveyExportOptions {
+  int64_t id = 0;
+  bool box = false;  // zone seulement : cases dont le centre est dans l'emprise (longitudes à 360° près)
+  double lonMin = 0, lonMax = 0, latMin = 0, latMax = 0;
+  bool ownDatum = true;         // référence du levé, sinon `datum`
+  Datum datum = Datum::Msl;     // Cd, Lat, Ell ou Msl
+  bool elevation = true;        // altitudes (fond négatif), sinon profondeurs positives vers le bas
+  bool interpolated = false;    // cases interpolées incluses, marquées dans une deuxième bande
+  std::string national;         // noms des zéros nationaux employés (NationalNames)
+  std::string version;          // version de BathyView, écrite dans le fichier
+};
+
+struct SurveyExportResult {
+  long long cells = 0;          // cases écrites
+  long long interpolated = 0;   // cases interpolées de la zone (écrites ou non selon l'option)
+  double lo = 0, hi = 0;        // valeurs extrêmes écrites (m, dans le sens choisi)
+  int width = 0, height = 0;
+};
+
+// Référence du levé telle qu'elle peut être exportée (une base ancienne est au zéro des cartes)
+Datum SurveyOwnDatum(const DbSource& d);
+// Petite liste de références. Pas de std::vector<Datum> : GCC 12 exporte du plugin le code des modèles de la bibliothèque
+// standard instanciés sur une énumération, malgré les symboles cachés (essai bathyview_exports)
+struct DatumList {
+  Datum v[4] = {};
+  size_t n = 0;
+  void add(Datum d) { if (n < 4) v[n++] = d; }
+  bool has(Datum d) const {
+    for (size_t i = 0; i < n; i++)
+      if (v[i] == d) return true;
+    return false;
+  }
+  size_t size() const { return n; }
+  bool empty() const { return n == 0; }
+  Datum operator[](size_t i) const { return v[i]; }
+};
+// Autres références possibles : aucune pour un lac ou une base ancienne non migrée
+DatumList SurveyOtherDatums(const DbSource& d);
+
+// Taille annoncée avant l'export, d'après l'emprise de la source : majorant sans compression ; false si la zone ne
+// touche pas le levé
+bool EstimateSurveyExport(const DbSource& d, const SurveyExportOptions& o, long long& width, long long& height,
+                          long long& bytes);
+
+class SurveyReader {
+ public:
+  // `db` doit rester ouverte ; false et `err` (traduit) sinon
+  bool open(BathyDb& db, const SurveyExportOptions& o, std::string& err, const std::atomic<bool>* cancel = nullptr);
+  const DbSource& source() const { return src_; }
+  int level() const { return src_.level; }
+  const std::set<std::pair<int, int>>& tiles() const { return keys_; }  // (x, y) des tuiles à lire
+  // Tuile (x, y) de tiles() : t.v en mm, positive vers le bas, dans la référence demandée ; cases hors de la zone et
+  // cases interpolées non demandées vides. `interpolated` : cases interpolées de la zone, ajoutées au compte
+  bool read(int x, int y, DepthTile& t, long long& interpolated, std::string& err);
+  // Surfaces employées par les tuiles lues, en anglais (« BathyElli v2.1 (Shom) »…) ; vide : référence du levé
+  std::string surfaces() const;
+  bool usesFes() const { return (origins_ & kOrigFes) != 0; }
+
+ private:
+  bool inBox(double lon, double lat) const;
+  BathyDb* db_ = nullptr;
+  SurveyExportOptions opt_;
+  DbSource src_;
+  bool change_ = false;  // autre référence que celle du levé
+  std::unique_ptr<DatumSampler> own_, out_;  // nuls : pas de surface (niveau moyen, lac)
+  std::set<std::pair<int, int>> keys_;
+  int origins_ = 0;
+  std::set<std::string> models_;
+};
+
+// Description du fichier, en anglais (balise ImageDescription)
+std::string SurveyDescription(const DbSource& d, const SurveyExportOptions& o);
+// Nom de fichier proposé, sans extension : nom du levé sans son extension ni caractère interdit
+std::string SurveyFileName(const DbSource& d);
+
+// Échec ou annulation (`err` = « Annulé ») : aucun fichier laissé, un fichier existant reste intact
+bool ExportSurveyGeoTiff(BathyDb& db, const SurveyExportOptions& o, const std::string& path, SurveyExportResult& r,
+                         std::string& err, const DbProgress& progress = nullptr,
+                         const std::atomic<bool>* cancel = nullptr);
+
+}  // namespace pd
