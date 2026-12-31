@@ -4215,3 +4215,102 @@ partagent `C:\ProgramData\opencpn` (réglages, journal, routes) et `%LOCALAPPDAT
 **Réponse (2026-12-29)** : 1, bac à sable. Dossier préparé hors du dépôt (`dist/essai-q82-sandbox/`, étapes dans `ESSAI.md`) et lancé
 une fois : OpenCPN 5.15 x64 installé et ouvert, OpenGL 4.6 sur la carte graphique (Intel Iris Xe). Import du paquet, import d'un
 XYZ, affichage, fermeture et redémarrage : essayés par l'auteur le même jour, tout fonctionne (journal et copie d'écran relus).
+
+## Q83 — 2026-12-31 — T22 : exporter un levé en GeoTIFF (§ 6.2, points 1, 3, 4 et 5)
+
+But : ouvrir un levé de la base dans QGIS, le sauvegarder ou le partager. Rien n'est codé. Maquette (données inventées, hors dépôt) :
+`dist/t22/maquette-export.png`.
+
+**Ce que l'étude du code a montré**
+- La base garde une profondeur par case, placée au centre de la case : la plus faible sonde pour un import, la **moyenne** pour une
+  source « Direct ». Le fichier dira laquelle. Ni incertitude ni nombre de sondes par case.
+- **La référence du levé reste exportable sans lien connu avec le niveau moyen** : l'écart ajouté à l'import est retiré à l'export, y
+  compris l'écart nul des zones sans surface. Valeurs d'origine retrouvées à 1 ou 2 mm près sur de petites cases. Le refus pour lien
+  manquant ne concerne donc que le passage à une **autre** référence.
+- Un levé converti à l'import (IGN69 vers zéro des cartes, par exemple) sort au zéro des cartes, pas dans la référence de son fichier.
+- La date du levé peut être celle du fichier ou de l'import, quand rien d'autre n'était connu.
+- Les réglages d'import enregistrés avec la source contiennent des chemins du poste : ils ne seront jamais écrits.
+- Seules les sources venues de HydroBridge portent la marque « simulé » ; un XYZ simulé importé à la main n'est pas reconnu.
+
+```
+┌ BathyView — exporter un levé ───────────────────────────────┐
+│ Levé                 leve_exemple.xyz                       │
+│                      2025-06-14, résolution 1.00 m          │
+│ Zone                 (•) Levé entier                        │
+│                      ( ) Zone affichée sur la carte         │
+│ Référence verticale  [Celle du levé : zéro des cartes    v] │
+│ Valeurs              [Altitudes (fond négatif)           v] │
+│                      [ ] Inclure les cases interpolées      │
+│ Image                8192 × 6144 cases, 192 Mo au plus      │
+│─────────────────────────────────────────────────────────────│
+│ Avant de partager ce fichier, vérifier la licence du levé : │
+│ BathyView ne la connaît pas.                                │
+│                                     [Exporter…]  [Annuler]  │
+└─────────────────────────────────────────────────────────────┘
+```
+
+**a) Que peut-on exporter ?**
+  1. **Un levé à la fois.** Bouton grisé si plusieurs sources ou une classe sont choisies.
+  2. Plusieurs levés choisis, un fichier chacun dans un dossier.
+  3. Aussi la surface fusionnée affichée.
+  Recommandation : 1. La fusion mélange des auteurs et des licences ; 2 peut s'ajouter ensuite.
+
+**b) Zone**
+  1. **Au choix : levé entier (au départ) ou zone affichée sur la carte.** Carte tournée : rectangle nord en haut qui la contient.
+  2. Levé entier seulement.
+  Recommandation : 1. Dans les deux cas, résolution complète du levé, même si un fichier `.pdb` est masqué.
+
+**c) Référence verticale**
+  1. **Celle du levé au départ ; autres au choix** (zéro des cartes, LAT, niveau moyen, ellipsoïde). Lien manquant sur une partie de la
+     zone : message, aucun fichier. Lac : sa référence seulement. Base ancienne non migrée : zéro des cartes seulement.
+  2. Celle du levé seulement.
+  Recommandation : 1. Pour une autre référence, le fichier cite la surface employée (BathyElli, FES2022, MSS…) et ses auteurs.
+
+**d) Cases interpolées**
+  1. **Exclues au départ, case à cocher.** Si elles sont incluses, une deuxième bande marque chaque case : 0 mesurée, 1 interpolée.
+  2. Comme 1, mais signalées par une phrase seulement : on ne sait plus lesquelles sont interpolées.
+  3. Jamais exportées.
+  Recommandation : 1. Les cases comblées entre deux nœuds d'une grille comptent comme mesurées, comme à l'affichage ; le fichier le dit.
+  L'affichage des deux bandes dans QGIS est à vérifier à votre essai.
+
+**e) Signe des valeurs**
+  1. **Au choix, altitudes au départ** : fond négatif, partie découvrante positive, comme GEBCO et les fichiers BAG de la NOAA.
+  2. Au choix, profondeurs au départ : positives vers le bas, comme dans BathyView.
+  3. Altitudes seulement.
+  Recommandation : 1. Le sens est écrit dans le fichier ; valeurs toujours en mètres.
+
+**f) Projection**
+  1. **Web Mercator (EPSG:3857)** : les cases de la base, sans recalcul. Dans QGIS, la taille affichée d'une case dépasse sa taille au sol
+     (1,5 fois à 48° de latitude).
+  2. WGS84 en degrés : cases recalculées, valeurs déplacées ou répétées.
+  Recommandation : 1.
+
+**g) Licence du levé**
+  1. **Rappel dans la fenêtre, sans bloquer** (texte de la maquette). Le fichier dit « licence : inconnue de BathyView ».
+  2. Case « J'ai le droit de partager ce levé » à cocher.
+  3. Aucun rappel.
+  Recommandation : 1. Exporter pour soi ne demande pas d'autorisation de partage.
+
+**h) Données simulées**
+  1. **`_SIMULATION` imposé dans le nom, `SIMULATION` dans le fichier et dans la fenêtre**, comme pour les contacts.
+  2. Export refusé.
+  Recommandation : 1.
+
+**i) Bouton**
+  1. **« Exporter… » à côté de « Importer… »** dans *Gestion des données*. La rangée est presque pleine à la taille de départ : ses
+     boutons passeraient à la ligne quand la place manque.
+  2. Même bouton, fenêtre élargie au départ, sans passage à la ligne.
+  3. Clic droit sur le levé, sans bouton.
+  Recommandation : 1.
+
+**j) Ce que le fichier dit de lui-même**, en anglais pour être lu partout (visible dans les propriétés de la couche de QGIS)
+  1. **Nom et date du levé, sens et unité, référence, sorte de valeur, interpolation, licence inconnue, version de BathyView.** Exemple :
+     `Survey: leve_exemple.xyz | Date recorded in BathyView: 2025-06-14 | Elevation in metres, positive up | Vertical reference: chart
+     datum | Cell value: shoalest sounding | Interpolated cells: excluded | Licence: unknown to BathyView`.
+  2. Comme 1, sans le nom ni la date.
+  Recommandation : 1. **Jamais** le chemin du fichier d'origine, ni les réglages d'import, ni le nom de l'utilisateur. Le nom du levé est
+  souvent celui du fichier importé : il est montré en tête de la fenêtre.
+
+**Décidé sans question (technique)** : écriture dans `libs/geo`, réels de 32 bits, compression sans perte ; mémoire bornée ; au-delà de
+4 Gio, variante BigTIFF du format, lue par QGIS et par BathyView ; fichier écrit à part puis renommé, donc rien de partiel après une
+annulation, un disque plein ou une erreur ; sondes rejetées non exportées ; progression et « Arrêter » de *Gestion des données*.
