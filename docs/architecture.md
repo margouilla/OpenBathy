@@ -33,6 +33,8 @@ code de la base et de l'affichage est gardé aussi indépendant que possible de 
 choisis plus tard **avec la communauté des utilisateurs**. Aucune publication publique (release, paquet dans le
 catalogue d'OpenCPN, annonce) avant ce choix ; le dépôt reste public (code, CI). Les **testeurs** sont servis par
 **import manuel des paquets d'essai** (artefacts de la CI, guide du testeur).
+Exception (2026-12-31) : les développeurs d'OpenCPN peuvent être contactés avant ce choix, sous les noms provisoires,
+signalés comme tels. Restent interdits jusque-là : version publiée, paquet au catalogue, annonce aux utilisateurs.
 
 | Produit | Nature | Contient | État (2026-12-12) |
 |---|---|---|---|
