@@ -1,6 +1,6 @@
 # HydroBridge_pi — Fichiers d'acquisition et de traitement (v0.2)
 
-Statut : 2026-11-27, à valider. Remplace la v0.1 du même jour (conservée à côté). Complète le contrat
+Statut : 2026-11-27, **en vigueur** (format écrit et relu par HydroBridge depuis T03, 2026-11-29). Remplace la v0.1 du même jour (conservée à côté). Complète le contrat
 v0.4 (`HydroBridge_pi-modele-donnees-contrat-v0.4.md`, § 6) et l'architecture générale
 (`OpenCPN-architecture-generale.md`, contrats C1 et C2, niveaux L0–L4).
 Révision du 2026-11-27 : **MCAP retenu pour C1** (architecture D5 clos, essai `HydroBridge_pi-essai-mcap.md`) ;
@@ -57,7 +57,7 @@ robotique. L'essai de compilation (MSVC x86 avec la `msvcp140.dll` d'OpenCPN, Li
 |---|---|
 | Header `profile` | `hydrobridge` ; `library` = version de HydroBridge |
 | Metadata `session` | identifiant de session, n° de fichier dans la session, version, poste, **simulé**, session HydroSim (`$PHBSIM`) |
-| Attachment `registry.json` | registre des capteurs à l'ouverture (schéma `hydrosim-set/1` ou registre HydroBridge, mêmes champs) |
+| Attachment `registry.json` | registre des capteurs à l'ouverture : configuration HydroBridge (`hydrobridge-config/1`), seule forme dont le rejeu tire ses corrections (§ 2.7) |
 | Channel par **connexion** | topic `/raw/<connexion>` ; `message_encoding` = format du transport (§ 2.2) ; métadonnées : transport (COM3 4800 8N1, UDP:10110…), `via` = `direct` ou `opencpn`, simulé |
 | Message | un **message de transport** (une ligne NMEA, une trame de passerelle, un delta Signal K, un bloc d'octets) |
 | Channel `/hb/events` (JSON) | début / fin de ligne, note de l'opérateur, changement de configuration (avec nouvelle pièce jointe `registry.json`), perte / retour d'une source, journal sonar référencé |
@@ -130,7 +130,12 @@ Abandonné (D5 clos le 2026-11-27).
   `host_id` (le « poste » du § 2.1 : identifiant **anonyme** tiré une fois par installation, jamais le nom de la
   machine, A-VALIDER Q8 ; absent s'il n'est pas fourni).
 - **Pièce jointe `registry.json`** (`application/json`) : registre en vigueur à l'ouverture de chaque fichier, puis
-  une nouvelle à chaque `config_changed` (même `log_time` que l'événement).
+  une nouvelle à chaque `config_changed` (même `log_time` que l'événement). Contenu : la configuration de HydroBridge
+  (forme de `hydrobridge.json`, champ `format` = `hydrobridge-config/1`), sans dossier des données, langue ni jeton.
+  **Attention** : un registre d'une autre forme, dont un set HydroSim (`hydrosim-set/1`), est accepté sans erreur, mais
+  le rejeu n'en tire **aucune correction** (bras de levier, latences, immersion). Un outil qui écrit un brut, comme
+  HydroSim (son axe A8), y met donc une configuration HydroBridge avec les valeurs **déclarées** des capteurs, et
+  garde la vérité terrain dans un fichier séparé.
 - **Canaux** : `/hb/events` et `/hb/clock` en `json` sans schéma (`schema_id` 0) ; `/raw/<connexion>` (nom :
   lettres, chiffres, `_`, `-`, `.`), métadonnées `transport`, `via` (`direct` / `opencpn`), `simulated`
   (`true` / `false`). Tous les canaux sont redéclarés au début de chaque fichier. Une session simulée marque toutes
