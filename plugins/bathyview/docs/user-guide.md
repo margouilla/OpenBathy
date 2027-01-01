@@ -456,6 +456,7 @@ in km² and NM²; for several sources, the sum).
 | **Priority** | Rule used where surveys overlap: *Best resolution, then most recent* (default), *Shoalest sounding*, *Most recent survey*, *List order (manual rank)*. No averaging: each pixel takes the value of one source |
 | ▲ ▼ | Rank order, for the *manual rank* rule |
 | **Edit…** (or double-click) | Survey date and class (instant); Z unit, coordinate system, vertical reference (the original files are re-read) |
+| **Record…** | Author, licence, instrument, method and sharing agreement of the selected surveys (see below) |
 | **Remove** | Removes the sources from the database (original files untouched) |
 | **Clean…** | Deletes the soundings outside Z1 – Z2 (e.g. fill values) |
 | **Export…** | Writes the selected surveys (one file per survey), or the surface shown on the chart, as a GeoTIFF or XYZ (see below) |
@@ -465,6 +466,27 @@ in km² and NM²; for several sources, the sum).
 
 > 🧪 **Testers — check:** changing the priority rule changes the display
 > where two surveys overlap; *Edit…* of the date or class is immediate.
+
+### Survey record
+
+**Record…** notes who made a survey, with what, how, under which licence, and whether its author agrees to it being shared. All fields
+are optional; an empty field stays "unknown", BathyView guesses nothing. **Nothing is sent**: it is only a note in the database.
+Changing a record recomputes nothing.
+
+| Field | Good to know |
+|---|---|
+| **Licence** | *Other…* opens a free text, written in the exported files |
+| **Instrument** | If HydroBridge or the file format gives it, it is suggested below; **Use** copies it into the field. `.sl2` and `.sl3` logs do not say whether they come from Lowrance, Simrad or B&G |
+| **Sharing** | *Not stated* counts as no. The agreement is never deduced from the licence; its date is kept, and it can be withdrawn |
+
+With several surveys selected, only the fields you edit are changed; setting sharing to *Yes* asks for a confirmation.
+
+The record follows the survey when it is imported again, when the files are split again and when a "Live" source is converted.
+*Remove* erases the record with the survey. Records are kept in `BathyView_surveys.json`, in the database folder. A `.pdb` file copied
+alone carries the licence, instrument, method and agreement, but neither the author nor the note; it does contain the original path
+of the imported files.
+
+> 🧪 **Testers — to check:** fill in a record, import the survey again, close and reopen OpenCPN: the record is still there.
 
 ### Export a survey as GeoTIFF or XYZ
 
@@ -485,7 +507,9 @@ date of the survey, the direction of the values and the reference, never the pat
 properties › Information*. The date can be that of the imported file, if nothing else was known.
 An XYZ starts with `#` lines giving the same information; their number is written on the first one, for software that asks how many
 lines to skip. BathyView skips them by itself; to read back an XYZ in metres, choose at import the coordinate system given in these lines.
-**Before sharing**, check the licence of the survey: BathyView does not know it.
+The licence, instrument, method and sharing agreement of the *Survey record* are written in it, or `unknown` if not filled in. The author
+and the note are written only if **Write the author and the note** is ticked: they may contain personal data. **Before sharing**,
+read the reminder at the bottom of the window: it gives the known licence and agreement, and blocks nothing.
 
 To read back into BathyView a file exported as elevations, choose *Heights (positive up)* at import if much of the survey dries: the
 automatic direction follows the majority of the values.
@@ -508,11 +532,11 @@ not exported.
 
 | Setting | Effect |
 |---|---|
-| **Surveys of the area** | Those that can enter the file. **Before sharing**, check the licence of each one |
+| **Surveys of the area** | Those that can enter the file, with their licence and sharing agreement. **Before sharing**, check the licence of each one: the file has no single licence |
 | **Area** | Area shown, or whole database; a warning is given if the file can exceed 1 GB |
 | **Pixel size** | By default, that of the finest survey of the area. A coarser survey is repeated on these small pixels: the file grows without gaining accuracy |
 | **Vertical reference** | The same for the whole file: chart datum by default. A pixel with no link to it stays empty, and their number is given at the end. Lakes are not exported |
-| **Write which survey each pixel comes from** | Adds the survey number, in the last band (GeoTIFF) or the last column (XYZ), and the list of surveys with their name, date and number of pixels. Unticked: neither numbers nor names |
+| **Write which survey each pixel comes from** | Adds the survey number, in the last band (GeoTIFF) or the last column (XYZ), and the list of surveys with their name, date and number of pixels. Unticked: neither numbers nor names, only the number of surveys per licence |
 
 > 🧪 **Testers — check:** in QGIS, the file shows the same surface as the chart, with no gap at the limit between two surveys.
 

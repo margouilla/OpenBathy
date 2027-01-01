@@ -472,7 +472,7 @@ std::string SurveyDescription(const DbSource& d, const SurveyExportOptions& o) {
   s += std::string(" | Vertical reference: ") + DatumEnglish(change ? o.datum : SurveyOwnDatum(d));
   s += IsLiveSource(d) ? " | Pixel value: mean of the soundings" : " | Pixel value: shoalest sounding";
   s += o.interpolated ? " | Interpolated pixels: included, band 2 = 1" : " | Interpolated pixels: excluded";
-  s += " | Licence: unknown to BathyView | " + VersionText(o.version);
+  s += " | Licence: " + SurveyLicenceEnglish(d.card) + " | " + VersionText(o.version);
   return s;
 }
 
@@ -538,6 +538,31 @@ std::string SurveyLine(const DbSource& d) {
          (IsSimulatedSource(d) ? ", SIMULATION" : "");
 }
 
+const char* const kSharingLabel = "Sharing agreement noted in BathyView";
+
+std::string OrUnknown(const std::string& s) { return s.empty() ? "unknown" : OneLine(s); }
+
+// Suite de SurveyLine : la fiche du levé (T25) ; auteur et remarque seulement s'ils sont demandés
+std::string CardLine(const SurveyCard& c, bool personal) {
+  std::string s = ", licence: " + SurveyLicenceEnglish(c) + ", instrument: " + OrUnknown(c.instrument) +
+                  ", method: " + SurveyMethodEnglish(c.method) + ", sharing: " + SurveySharingEnglish(c);
+  if (personal) s += ", author: " + OrUnknown(c.author) + (c.remark.empty() ? "" : ", remark: " + OneLine(c.remark));
+  return s;
+}
+
+// Décompte sans nom de levé (surface fusionnée exportée sans l'origine des pixels, Q86 d)
+std::string LicenceCounts(const std::vector<DbSource>& used) {
+  std::map<std::string, int> n;
+  int yes = 0;
+  for (const DbSource& d : used) {
+    ++n[SurveyLicenceEnglish(d.card)];
+    yes += d.card.sharing == SurveySharing::Yes;
+  }
+  std::string s;
+  for (const auto& kv : n) s += (s.empty() ? "" : ", ") + kv.first + " (" + std::to_string(kv.second) + ")";
+  return s + "; sharing: yes (" + std::to_string(yes) + "), no or not stated (" + std::to_string((int)used.size() - yes) + ")";
+}
+
 // Lecteur ouvert pour les options, et ce que le fichier dit de lui
 struct Export {
   SurveyReader one;
@@ -564,6 +589,12 @@ struct Export {
       simulated = IsSimulatedSource(one.area());
     }
     return true;
+  }
+  std::vector<DbSource> used(const SurveyExportResult& r) const {  // levés qui ont donné au moins un pixel
+    std::vector<DbSource> v;
+    for (const DbSource& d : all.candidates())
+      if (r.bySource.count(d.id)) v.push_back(d);
+    return v;
   }
   Datum datum(const SurveyExportOptions& o) const { return change ? o.datum : SurveyOwnDatum(in->area()); }
   bool nothing(std::string& err) const {
@@ -611,7 +642,7 @@ bool ExportSurveyGeoTiff(BathyDb& db, const SurveyExportOptions& o, const std::s
                     (o.elevation ? "Elevation in metres, positive up" : "Depth in metres, positive down") +
                     " | Vertical reference: " + reference + " | Overlaps: " + PriorityEnglish(o.priority) +
                     (o.interpolated ? " | Interpolated pixels: included, band 2 = 1" : " | Interpolated pixels: excluded") +
-                    " | Licences: unknown to BathyView, check each survey | " + VersionText(o.version);
+                    " | Licences: no single licence, see each survey | " + VersionText(o.version);
     g.metadata = {{"CONTENT", "merged surface of several surveys"},
                   {"SIMULATED", x.simulated ? "YES, at least one survey of the area" : "NO"},
                   {"VALUES", values},
@@ -619,7 +650,7 @@ bool ExportSurveyGeoTiff(BathyDb& db, const SurveyExportOptions& o, const std::s
                   {"PIXEL_VALUE", "value of the survey that has priority in the pixel; coarser surveys are repeated on finer pixels"},
                   {"OVERLAPS", PriorityEnglish(o.priority)},
                   {"INTERPOLATED_PIXELS", o.interpolated ? "included, marked 1 in band 2" : "excluded"},
-                  {"LICENCE", "unknown to BathyView, check each survey"},
+                  {"LICENCE", "no single licence, see each survey"},
                   {"SOFTWARE", VersionText(o.version)}};
   } else {
     g.description = SurveyDescription(d, o);
@@ -632,8 +663,15 @@ bool ExportSurveyGeoTiff(BathyDb& db, const SurveyExportOptions& o, const std::s
                                                  : "shoalest sounding of the pixel, at the pixel centre"},
                   {"INTERPOLATED_PIXELS", o.interpolated ? "included, marked 1 in band 2" : "excluded"},
                   {"GRID_GAPS", "pixels filled between two nodes of a gridded survey count as measured"},
-                  {"LICENCE", "unknown to BathyView"},
+                  {"LICENCE", SurveyLicenceEnglish(d.card)},
+                  {"INSTRUMENT", OrUnknown(d.card.instrument)},
+                  {"METHOD", SurveyMethodEnglish(d.card.method)},
+                  {"SHARING_AGREEMENT", SurveySharingEnglish(d.card)},
                   {"SOFTWARE", VersionText(o.version)}};
+    if (o.personal) {
+      g.metadata.push_back({"AUTHOR", OrUnknown(d.card.author)});
+      if (!d.card.remark.empty()) g.metadata.push_back({"REMARK", OneLine(d.card.remark)});
+    }
   }
   int32_t lo = INT32_MAX, hi = INT32_MIN;
   size_t done = 0;
@@ -675,7 +713,9 @@ bool ExportSurveyGeoTiff(BathyDb& db, const SurveyExportOptions& o, const std::s
         for (const DbSource& c : x.all.candidates())
           if (r.bySource.count(c.id))
             g.metadata.push_back({"SURVEY_" + std::to_string(x.number[c.id]),
-                                  SurveyLine(c) + ", " + std::to_string(r.bySource[c.id]) + " pixels"});
+                                  SurveyLine(c) + ", " + std::to_string(r.bySource[c.id]) + " pixels" +
+                                      CardLine(c.card, o.personal)});
+      if (x.merged && !origin) g.metadata.push_back({"LICENCES_OF_SURVEYS_USED", LicenceCounts(x.used(r))});
     }
     return any ? geo::TileFill::Data : geo::TileFill::Empty;
   };
@@ -730,19 +770,34 @@ std::string XyzHeader(const Export& x, const SurveyExportOptions& o, int utm, co
     head.push_back("One point per pixel, at the pixel centre: value of the survey that has priority; coarser surveys are repeated "
                    "on finer pixels");
     head.push_back(o.interpolated ? "Interpolated pixels: included, fourth column 1 (0 = measured)" : "Interpolated pixels: excluded");
-    head.push_back("Licences: unknown to BathyView, check each survey");
+    head.push_back("Licences: no single licence, see each survey");
+    if (!o.origin) {  // connu après la lecture : place prévue pour tous les levés de la zone
+      std::string s = "Licences of the surveys used: ";
+      const size_t room = s.size() + LicenceCounts(x.all.candidates()).size() + 16;
+      s += LicenceCounts(x.used(r));
+      s.resize(std::max(room, s.size()), ' ');
+      head.push_back(s);
+    }
     if (o.origin)
       for (const DbSource& c : x.all.candidates()) {
         const auto it = r.bySource.find(c.id);
         std::string n = std::to_string(it == r.bySource.end() ? 0 : it->second);
         n.insert(0, n.size() < 12 ? 12 - n.size() : 0, ' ');
-        head.push_back("Survey number " + std::to_string(x.number.at(c.id)) + ":" + n + " pixels, " + SurveyLine(c));
+        head.push_back("Survey number " + std::to_string(x.number.at(c.id)) + ":" + n + " pixels, " + SurveyLine(c) +
+                       CardLine(c.card, o.personal));
       }
   } else {
     head.push_back(IsLiveSource(d) ? "One point per pixel, at the pixel centre: mean of the soundings of the pixel"
                                    : "One point per pixel, at the pixel centre: shoalest sounding of the pixel");
     head.push_back(o.interpolated ? "Interpolated pixels: included, last column 1 (0 = measured)" : "Interpolated pixels: excluded");
-    head.push_back("Licence: unknown to BathyView");
+    head.push_back("Licence: " + SurveyLicenceEnglish(d.card));
+    head.push_back("Instrument: " + OrUnknown(d.card.instrument));
+    head.push_back(std::string("Method: ") + SurveyMethodEnglish(d.card.method));
+    head.push_back(std::string(kSharingLabel) + ": " + SurveySharingEnglish(d.card));
+    if (o.personal) {
+      head.push_back("Author: " + OrUnknown(d.card.author));
+      if (!d.card.remark.empty()) head.push_back("Remark: " + OneLine(d.card.remark));
+    }
   }
   if (x.change) {
     constexpr size_t kSurfaces = 700;

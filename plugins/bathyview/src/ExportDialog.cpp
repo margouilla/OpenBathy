@@ -136,6 +136,10 @@ ExportDialog::ExportDialog(wxWindow* parent, BathyView_pi* pi, const std::vector
   m_origin->SetValue(true);
   g->Add(m_origin);
 
+  g->AddSpacer(0);
+  m_personal = new wxCheckBox(this, wxID_ANY, U8("Écrire l'auteur et la remarque (peuvent contenir des données personnelles)"));
+  g->Add(m_personal);
+
   label(U8("Taille"));
   m_size = new wxStaticText(this, wxID_ANY, "");
   g->Add(m_size, 0, wxEXPAND);
@@ -168,6 +172,7 @@ ExportDialog::ExportDialog(wxWindow* parent, BathyView_pi* pi, const std::vector
   m_view->Bind(wxEVT_RADIOBUTTON, zoned);
   m_interp->Bind(wxEVT_CHECKBOX, changed);
   m_origin->Bind(wxEVT_CHECKBOX, changed);
+  m_personal->Bind(wxEVT_CHECKBOX, changed);
   m_levelBox->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) {
     const int k = m_levelBox->GetSelection();
     m_level = k > 0 && (size_t)k < m_levels.size() ? m_levels[(size_t)k] : 0;
@@ -181,6 +186,7 @@ ExportDialog::ExportDialog(wxWindow* parent, BathyView_pi* pi, const std::vector
 void ExportDialog::ReadControls() {
   m_opt = pd::SurveyExportOptions();
   m_opt.id = m_src.id;
+  m_opt.personal = m_personal->GetValue();
   m_opt.format = m_format->GetSelection() == 1 ? pd::SurveyFormat::Xyz : pd::SurveyFormat::GeoTiff;
   const int c = m_coords->GetSelection();
   m_opt.coords = c == 2 ? pd::SurveyCoords::Utm : c == 1 ? pd::SurveyCoords::WebMercator : pd::SurveyCoords::Wgs84;
@@ -251,11 +257,39 @@ void ExportDialog::RefreshWhat() {
   m_datum->SetToolTip(all ? U8("Un pixel sans lien avec cette référence reste vide ; leur nombre est donné à la fin. Les lacs ne sont pas exportés.")
                       : several ? U8("Un levé sans lien avec la référence choisie n'est pas exporté ; les autres le sont.")
                                 : wxString());
-  m_lic->SetLabel(all ? U8("Avant de partager ce fichier, vérifier la licence de chaque levé de la zone : BathyView ne les connaît pas.")
-                  : several ? U8("Avant de partager ces fichiers, vérifier la licence de chaque levé : BathyView ne les connaît pas.")
-                            : U8("Avant de partager ce fichier, vérifier la licence du levé : BathyView ne la connaît pas."));
-  m_lic->Wrap(FromDIP(470));
   RefreshZone();
+  GetSizer()->SetSizeHints(this);
+  Fit();
+}
+
+// Licence et accord d'un levé dans une liste
+static wxString CardText(const pd::DbSource& d) {
+  return wxString::Format(U8("licence : %s ; partage : %s"), W8(pd::SurveyLicenceName(d.card).c_str()),
+                          W8(pd::SurveySharingName(d.card).c_str()));
+}
+
+void ExportDialog::RefreshLicence() {
+  wxString t;
+  if (Merged() || Several()) {
+    const std::vector<pd::DbSource>& v = Merged() ? m_cand : m_part;
+    int unknown = 0, refused = 0;
+    for (const auto& d : v) {
+      unknown += !d.card.licenceKnown();
+      refused += d.card.sharing != pd::SurveySharing::Yes;
+    }
+    t = wxString::Format(U8("Licence inconnue : %d levé(s) sur %d. Partage non accepté ou non précisé : %d sur %d."), unknown,
+                         (int)v.size(), refused, (int)v.size()) +
+        "\n" + (Merged() ? U8("Avant de partager ce fichier, vérifier la licence de chaque levé de la liste.")
+                         : U8("Avant de partager ces fichiers, vérifier la licence de chaque levé de la liste."));
+  } else {
+    t = wxString::Format(U8("Licence de ce levé : %s. Accord de partage : %s."), W8(pd::SurveyLicenceName(m_src.card).c_str()),
+                         W8(pd::SurveySharingName(m_src.card).c_str())) +
+        "\n" + (m_src.card.licenceKnown() ? U8("Avant de partager ce fichier, vérifier que la licence le permet.")
+                                          : U8("Avant de partager ce fichier, demander à l'auteur du levé."));
+  }
+  t.Replace("&", "&&");  // texte libre de la licence
+  m_lic->SetLabel(t);
+  m_lic->Wrap(FromDIP(470));
   GetSizer()->SetSizeHints(this);
   Fit();
 }
@@ -268,7 +302,7 @@ void ExportDialog::RefreshZone() {
     wxString names;
     int finest = 0;
     for (const auto& c : m_cand) {
-      names += (names.empty() ? "" : "\n") + W8(c.name.c_str()) + (c.date.empty() ? "" : "  " + W8(c.date.c_str()));
+      names += (names.empty() ? "" : "\n") + W8(c.name.c_str()) + (c.date.empty() ? "" : "  " + W8(c.date.c_str())) + "  " + CardText(c);
       finest = std::max(finest, c.level);
     }
     m_list->ChangeValue(names);
@@ -293,7 +327,7 @@ void ExportDialog::RefreshZone() {
       long long w, h, b;
       if (!pd::EstimateSurveyExport(d, m_opt, w, h, b)) continue;  // hors de la zone
       m_part.push_back(d);
-      names += (names.empty() ? "" : "\n") + W8(d.name.c_str()) + (d.date.empty() ? "" : "  " + W8(d.date.c_str()));
+      names += (names.empty() ? "" : "\n") + W8(d.name.c_str()) + (d.date.empty() ? "" : "  " + W8(d.date.c_str())) + "  " + CardText(d);
       utm = utm && pd::SurveyUtmEpsg(d) != 0;
     }
     m_list->ChangeValue(names);
@@ -308,6 +342,7 @@ void ExportDialog::RefreshZone() {
     m_coords->Append(wxString::Format(U8("UTM, fuseau %d %s (mètres, EPSG:%d)"), m_utm % 100, m_utm >= 32700 ? "S" : "N", m_utm));
   else if (m_xyzCoords == 2)
     m_xyzCoords = 0;
+  RefreshLicence();
   RefreshFormat();
 }
 
@@ -323,6 +358,7 @@ void ExportDialog::RefreshFormat() {
 }
 
 void ExportDialog::RefreshSize() {
+  m_personal->Enable(!Merged() || m_origin->GetValue());  // sans liste des levés, aucun nom n'est écrit
   ReadControls();
   const bool xyz = m_opt.format == pd::SurveyFormat::Xyz;
   long long w = 0, h = 0, b = 0, cells = 0;

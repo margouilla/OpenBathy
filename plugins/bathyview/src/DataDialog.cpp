@@ -28,6 +28,7 @@
 
 #include "ExportDialog.h"
 #include "ImportDialog.h"
+#include "SurveyCardDialog.h"
 #include "BathyView_pi.h"
 
 #define U8(s) wxString::FromUTF8(pd::tr(s))
@@ -157,6 +158,8 @@ DataDialog::DataDialog(wxWindow* parent, BathyView_pi* pi)
   m_edit->SetToolTip(U8("Date du levé, classe, unité verticale, système de coordonnées, "
                         "référence verticale des sources sélectionnées (double-clic sur une "
                         "source : idem)"));
+  m_card = new wxButton(this, wxID_ANY, U8("Fiche…"));
+  m_card->SetToolTip(U8("Auteur, licence, instrument, méthode et accord de partage des levés sélectionnés"));
   m_zoom = new wxButton(this, wxID_ANY, U8("Centrer"));
   m_zoom->SetToolTip(U8("Centrer la carte sur les sources sélectionnées"));
   m_convert = new wxButton(this, wxID_ANY, U8("Convertir en source normale…"));
@@ -168,6 +171,7 @@ DataDialog::DataDialog(wxWindow* parent, BathyView_pi* pi)
   r3->Add(m_up, 0);
   r3->Add(m_down, 0, wxRIGHT, 8);
   r3->Add(m_edit, 0, wxRIGHT, 4);
+  r3->Add(m_card, 0, wxRIGHT, 4);
   r3->Add(m_convert, 0, wxRIGHT, 4);
   m_convertWhy = new wxStaticText(this, wxID_ANY, "");
   SetTone(m_convertWhy, wxColour(110, 110, 110));
@@ -220,6 +224,7 @@ DataDialog::DataDialog(wxWindow* parent, BathyView_pi* pi)
   m_clean->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { OnClean(); });
   m_soundEdit->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { m_pi->ShowSoundingEdits(this); });
   m_edit->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { OnEdit(); });
+  m_card->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { OnCard(); });
   m_convert->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
     const auto ids = SelectedSources();
     if (ids.size() == 1) m_pi->ConvertLiveSource(ids.front(), this);
@@ -241,8 +246,12 @@ DataDialog::DataDialog(wxWindow* parent, BathyView_pi* pi)
     const wxString q = ids.size() == 1
         ? U8("Retirer cette source de la base ?")
         : wxString::Format(U8("Retirer ces %d sources de la base ?"), (int)ids.size());
+    bool card = false;
+    for (const auto& d : m_pi->DbSources())
+      card = card || (d.card.touched() && std::find(ids.begin(), ids.end(), d.id) != ids.end());
     if (wxMessageBox(q + U8("\nLeurs sondes seront supprimées de la base (les fichiers d'origine "
-                            "ne sont pas touchés)."),
+                            "ne sont pas touchés).") +
+                         (card ? U8("\nLeur fiche (auteur, licence, partage…) sera effacée aussi.") : wxString()),
                      "BathyView", wxYES_NO | wxICON_QUESTION, this) != wxYES)
       return;
     m_pi->DbRemove(ids);
@@ -359,6 +368,18 @@ void DataDialog::OnExport() {
     if (std::find(ids.begin(), ids.end(), d.id) != ids.end()) sel.push_back(d);
   ExportDialog dlg(this, m_pi, sel);
   if (dlg.ShowModal() == wxID_OK) m_pi->DbExport(dlg.Files());
+  UpdateButtons();
+}
+
+// ------------------------------------------------------------------- fiche
+void DataDialog::OnCard() {
+  const auto ids = SelectedSources();
+  std::vector<DbSource> srcs;
+  for (const auto& d : m_pi->DbSources())
+    if (std::find(ids.begin(), ids.end(), d.id) != ids.end()) srcs.push_back(d);
+  if (srcs.empty() || m_pi->DbBusy()) return;
+  SurveyCardDialog dlg(this, m_pi, srcs);
+  dlg.ShowModal();
   UpdateButtons();
 }
 
@@ -518,6 +539,7 @@ void DataDialog::UpdateButtons() {
   m_clean->Enable(any && !busy);
   m_soundEdit->Enable(has && !m_pi->DbSources().empty());
   m_edit->Enable(any && !busy);
+  m_card->Enable(any && !busy);
   m_zoom->Enable(any);
   m_setClass->Enable(any && !busy);
   m_prio->Enable(has && !busy);
@@ -576,6 +598,11 @@ void DataDialog::UpdateDetails() {
         << (d.datum == (int)pd::Datum::Legacy ? U8(" (ZH)")
             : d.datum == (int)pd::Datum::Free ? U8(" (non rattachée)") : U8(" (sous le niveau moyen)"))
         << "\n";
+      t << U8("Fiche       : ") << U8("licence ") << W8(SurveyLicenceName(d.card).c_str());
+      if (d.card.method != SurveyMethod::Unknown) t << "   " << U8(SurveyMethodLabel(d.card.method));
+      if (!d.card.instrument.empty()) t << "   " << W8(d.card.instrument.c_str());
+      if (!d.card.author.empty()) t << U8("   auteur : ") << W8(d.card.author.c_str());
+      t << "\n" << U8("Partage     : ") << W8(SurveySharingName(d.card).c_str()) << "\n";
       if (!d.info.empty()) t << U8("Analyse     : ") << W8(d.info.c_str()) << "\n";
       if (d.rejectedFilter || d.rejectedEdit)
         t << wxString::Format(U8("Rejetées    : %lld sondes (filtre : %lld ; éditions : %lld)"),

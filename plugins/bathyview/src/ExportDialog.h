@@ -41,6 +41,7 @@ class ExportDialog : public wxDialog {
   void ExportSeveral();
   void RefreshWhat();    // levé ou surface fusionnée : lignes montrées, références
   void RefreshZone();    // levés de la zone, tailles de case, fuseau UTM
+  void RefreshLicence();  // rappel avant partage
   void RefreshFormat();
   void RefreshSize();
   void OnExport();
@@ -70,7 +71,7 @@ class ExportDialog : public wxDialog {
   int m_utm = 0;       // code EPSG du fuseau du levé ; 0 : UTM non proposé
   int m_xyzCoords = 0;  // choix gardé pendant que le format GeoTIFF impose Web Mercator
   wxChoice *m_datum = nullptr, *m_sign = nullptr;
-  wxCheckBox* m_interp = nullptr;
+  wxCheckBox *m_interp = nullptr, *m_personal = nullptr;
   wxStaticText* m_size = nullptr;
   wxButton* m_ok = nullptr;
 };

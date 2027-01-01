@@ -50,6 +50,7 @@ struct SurveyExportOptions {
   Datum datum = Datum::Msl;     // Cd, Lat, Ell ou Msl
   bool elevation = true;        // altitudes (fond négatif), sinon profondeurs positives vers le bas
   bool interpolated = false;    // cases interpolées incluses, marquées dans une deuxième bande
+  bool personal = false;        // auteur et remarque des fiches (peuvent contenir des données personnelles ; T25)
   std::string national;         // noms des zéros nationaux employés (NationalNames)
   std::string version;          // version de BathyView, écrite dans le fichier
 };

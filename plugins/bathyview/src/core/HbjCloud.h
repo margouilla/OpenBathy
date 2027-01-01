@@ -38,6 +38,7 @@ constexpr const char* kHbjGroup = "HydroBridge";  // classe des sources tirées 
 struct HbjInfo {
   std::vector<std::string> files;  // journal et ses suivants
   std::string session;             // UUID de la session (texte)
+  std::vector<std::string> sensors;  // capteurs des flux de sondes (entête), sans double
   bool simulated = false;          // entête ou sonde marquée simulée
   bool zrefDatum = false;          // profondeurs déjà réduites au zéro
   uint64_t records = 0;            // sondes des journaux

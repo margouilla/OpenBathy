@@ -6,6 +6,10 @@
 
 ### BathyView 0.1.0 (unreleased) — from PersonalDepth_pi
 
+- **Survey record** (task T25, A-VALIDER Q86): new button *Record…* in *Data management*, for one or several surveys: author, licence,
+  instrument, method, sharing agreement (not stated counts as no; its date is kept) and note, all optional. Nothing is sent. The
+  record survives a new import, a new split of the files and the conversion of a live source; *Remove* erases it. Existing databases
+  open as before. Exports write the licence, instrument, method and agreement; author and note only if a box is ticked.
 - **Export the merged surface** (task T24, A-VALIDER Q85): the export window can write what the chart shows, as GeoTIFF or XYZ. Area
   shown or whole database, pixel size, one vertical reference for all (pixels with no link stay empty and are counted), survey
   number of each pixel and list of surveys (can be left out). *Export…* now works without selecting a survey.
@@ -790,6 +794,11 @@ crash of OpenCPN when opening the plugin panel.
 
 ### BathyView 0.1.0 (non publié) — à partir de PersonalDepth_pi
 
+- **Fiche du levé** (tâche T25, A-VALIDER Q86) : nouveau bouton *Fiche…* dans *Gestion des données*, pour un ou plusieurs levés :
+  auteur, licence, instrument, méthode, accord de partage (non précisé vaut refus ; sa date est gardée) et remarque, tous facultatifs.
+  Rien n'est envoyé. La fiche survit à un réimport, au redécoupage des fichiers et à la conversion d'une source « Direct » ; *Retirer*
+  l'efface. Les bases existantes s'ouvrent comme avant. Les exports écrivent la licence, l'instrument, la méthode et l'accord ;
+  l'auteur et la remarque seulement si une case est cochée.
 - **Export de la surface fusionnée** (tâche T24, A-VALIDER Q85) : la fenêtre d'export peut écrire ce que montre la carte, en GeoTIFF ou
   en XYZ. Zone affichée ou base entière, taille des pixels, une référence verticale pour tous (pixels sans lien laissés vides et
   comptés), numéro du levé de chaque pixel et liste des levés (facultatifs). *Exporter…* marche maintenant sans levé sélectionné.

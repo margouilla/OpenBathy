@@ -42,6 +42,7 @@ class DataDialog : public wxDialog {
   void OnExport();  // un levé en GeoTIFF (T22, A-VALIDER Q83)
   void OnClean();
   void OnEdit();
+  void OnCard();  // fiche du levé (T25)
   void OnResplit();
 
   BathyView_pi* m_pi;
@@ -51,7 +52,7 @@ class DataDialog : public wxDialog {
   wxTreeListCtrl* m_tree = nullptr;
   wxTextCtrl* m_details = nullptr;
   wxButton *m_import = nullptr, *m_export = nullptr, *m_up = nullptr, *m_down = nullptr, *m_del = nullptr,
-           *m_clean = nullptr, *m_zoom = nullptr, *m_edit = nullptr, *m_setClass = nullptr, *m_stop = nullptr;
+           *m_clean = nullptr, *m_zoom = nullptr, *m_edit = nullptr, *m_card = nullptr, *m_setClass = nullptr, *m_stop = nullptr;
   wxButton* m_soundEdit = nullptr;  // « Éditer les sondes… » (T20)
   wxButton* m_convert = nullptr;  // « Convertir en source normale… » : source « Direct » (T07b)
   wxStaticText* m_convertWhy = nullptr;  // raison du bouton grisé (A-VALIDER Q33)

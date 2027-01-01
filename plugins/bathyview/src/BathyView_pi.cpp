@@ -73,6 +73,17 @@ static std::string JobLabel(const char* fmt, size_t n) {
   return wxString::Format(U8(fmt), (int)n).ToStdString(wxConvUTF8);
 }
 
+// Capteurs des sondes de HydroBridge, gardés avec la source : instrument proposé dans la fiche du levé (T25)
+static std::string SensorsParam(const std::vector<std::string>& sensors) {
+  std::string s;
+  for (std::string n : sensors) {
+    for (char& c : n)
+      if ((unsigned char)c < 0x20 || c == '|') c = ' ';
+    if (!n.empty()) s += (s.empty() ? "" : "|") + n;
+  }
+  return s.empty() ? s : "sensors=" + s + "\n";
+}
+
 using namespace pd;
 
 // Seul accès aux hauteurs des stations d'OpenCPN (voir core/StationTide.h)
@@ -1846,6 +1857,9 @@ void BathyView_pi::DbOpen() {
     db.pruneEmptyCells();  // fichiers vides restés d'un retrait (fichier alors ouvert ailleurs)
   }
   if (opened) {
+    std::string ce;
+    if (!db.syncCards(ce)) err = ce;
+    else if (!db.cardsError().empty()) err = db.cardsError();
     m_dbSources = db.sources();
     m_dbCells = db.cellInfo();
     m_dbCellDeg = db.cellDeg();
@@ -1938,6 +1952,7 @@ void BathyView_pi::StartDbJob(
       db.ensureDatumForSources(vk, e2, prog, &m_dbCancel);
     e2.clear();
     if (ok && !db.needsMigration()) db.syncDatum(e2);  // copies des surfaces dans les .pdb
+    if (ok && !db.syncCards(err)) ok = false;          // fiches des levés (T25)
     e2.clear();
     db.reloadSources(e2);
     {
@@ -2058,6 +2073,11 @@ void BathyView_pi::DbImportFiles(const std::vector<LayerParams>& files, const st
                    errors += name + " : " + e + "\n";
                    continue;
                  }
+                 // fiche du levé remplacé reprise (T25) ; sans elle, l'ancienne version n'est pas retirée
+                 if (newId && !db.replaceCards(newId, rep ? replace[i] : std::vector<int64_t>(), e)) {
+                   errors += name + " : " + e + "\n";
+                   continue;
+                 }
                  // réimport : l'ancienne version de ce fichier est retirée de la base
                  if (rep && p.keepRank && newId) {  // à la place de la source remplacée (Q32 f)
                    std::vector<int64_t> order;
@@ -2132,6 +2152,15 @@ void BathyView_pi::DbEditMeta(const std::vector<int64_t>& ids, const std::string
                if (!date.empty() && !db.setDates(ids, date, prio, err, prog)) return false;
                return group.empty() || db.setGroup(ids, group, err);
              });
+}
+
+bool BathyView_pi::DbSetCards(const std::vector<int64_t>& ids, const SurveyCardChange& ch) {
+  if (ids.empty() || !ch.any()) return true;
+  WaitLiveJob();
+  if (m_dbBusy || m_dbThread.joinable() || m_set.dbFolder.empty()) return false;
+  StartDbJob(JobLabel("Fiche (%d levé(s))", ids.size()),
+             [ids, ch](BathyDb& db, std::string& err, const DbProgress&) { return db.setCards(ids, ch, err); });
+  return m_dbThread.joinable();
 }
 
 void BathyView_pi::DbSetCellsVisible(const std::vector<std::string>& names, bool visible) {
@@ -4574,6 +4603,12 @@ void BathyView_pi::LiveStoreTick() {
       m.params = "live=1\nsession=" + L.session + "\nsimulated=" + (L.simulated ? "1" : "0") +
                  "\nstep=" + std::to_string(m_set.liveStep) + "\ndoubtful=" + (m_set.liveDoubtful ? "1" : "0") +
                  "\ntide=" + L.tideLabel + "\nzFeet=0\n";  // sondes de HydroBridge : mètres (SI)
+      if (m_liveView.hasStatus && m_liveView.status.session == L.session) {
+        std::vector<std::string> sensors;
+        for (const auto& s : m_liveView.status.streams)
+          if (s.kind == "soundings") sensors.push_back(s.sensor);
+        m.params += SensorsParam(sensors);
+      }
       char b[512];
       std::snprintf(b, sizeof b,
                     pd::tr("Direct de HydroBridge, session %s ; grille au pas de %d m, sans interpolation ; "
@@ -5425,7 +5460,7 @@ void BathyView_pi::HbjTick() {
                   m_set.liveDoubtful ? pd::tr("douteuses comprises") : pd::tr("valides seulement"), tide.c_str());
     p.sourceInfo = b;
     p.sourceParams = "hbj=1\nsession=" + info.session + "\nsimulated=" + (info.simulated ? "1" : "0") +
-                     "\ndoubtful=" + (m_set.liveDoubtful ? "1" : "0") + "\ntide=" + tide + "\n";
+                     "\ndoubtful=" + (m_set.liveDoubtful ? "1" : "0") + "\ntide=" + tide + "\n" + SensorsParam(info.sensors);
     p.keepRank = !T->replace.empty();
     T->miss = std::make_shared<std::atomic<long long>>(0);
     p.tideMiss = T->miss;

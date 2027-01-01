@@ -19,6 +19,7 @@
 #include <cmath>
 
 #include "bathycore/model/Hbj.h"
+#include "bathycore/util/Json.h"
 #include "bathycore/util/Uuid.h"
 #include "Lang.h"
 #include "LiveGrid.h"
@@ -87,6 +88,7 @@ bool KeepHbjState(int state, bool doubtful) { return state == 0 || (state == 1 &
 
 bool ScanHbj(const std::string& first, bool doubtful, HbjInfo& info, std::string& err,
              const std::function<void(float)>& progress, const std::atomic<bool>* cancel) {
+  using bathycore::model::HbjReader;
   info = HbjInfo();
   bool any = false;
   auto each = [&](const bathycore::model::Sounding& s) {
@@ -105,8 +107,19 @@ bool ScanHbj(const std::string& first, bool doubtful, HbjInfo& info, std::string
     info.minutes.emplace(m, std::make_pair(lon, s.lat));
     info.minutes.emplace(m + 1, std::make_pair(lon, s.lat));
   };
-  return ForEach(first, info.files, info.session, info.simulated, info.zrefDatum, info.records, each, err, progress,
-                 cancel);
+  if (!ForEach(first, info.files, info.session, info.simulated, info.zrefDatum, info.records, each, err, progress, cancel))
+    return false;
+  for (const std::string& f : info.files) {
+    HbjReader r;
+    bathycore::util::Json j;
+    std::string e;
+    if (!r.open(f, e) || !bathycore::util::Json::Parse(r.header().json, j, e)) continue;  // facultatif
+    for (const auto& st : j["streams"].items()) {
+      const std::string s = st["sensor"].str();
+      if (!s.empty() && std::find(info.sensors.begin(), info.sensors.end(), s) == info.sensors.end()) info.sensors.push_back(s);
+    }
+  }
+  return true;
 }
 
 bool LoadHbj(const std::string& first, bool doubtful, const LiveTideSteps* tide, PointCloud& pc, std::string& err,

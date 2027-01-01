@@ -41,6 +41,7 @@
 #include "LandMask.h"
 #include "PointCloud.h"
 #include "SoundingEdits.h"
+#include "SurveyCard.h"
 #include "TileCodec.h"
 
 struct sqlite3;
@@ -105,6 +106,8 @@ struct DbSource {
   // Sondes rejetées rangées dans la base (table `rejected`, T20), lues avec les sources : par le filtre (le long
   // des routes et entre routes) et par les éditions manuelles
   long long rejectedFilter = 0, rejectedEdit = 0;
+  // Fiche d'identité (T25), lue avec les sources ; jamais écrite avec elles : setCards seulement
+  SurveyCard card;
 };
 
 // Imagerie « classes de fond » (T19i, A-VALIDER Q73) : « kind=classes » dans `params`. Valeurs rangées : n° de classe,
@@ -243,6 +246,15 @@ class BathyDb {
   // Opérations groupées : une seule refusion des tuiles concernées
   bool removeSources(const std::vector<int64_t>& ids, DbPriority prio, std::string& err,
                      const DbProgress& progress = nullptr);
+  // ---- fiches des levés (T25, SurveyCard.h ; base de profondeurs seulement). Aucune tuile lue ni écrite
+  bool setCards(const std::vector<int64_t>& ids, const SurveyCardChange& ch, std::string& err);
+  // Après un import : la source `newId` reçoit la fiche de celles qu'elle remplace (`old`, pas encore retirées) ; les
+  // fiches sans source du même fichier sont oubliées (un levé retiré puis réimporté a une fiche vide, Q86 a)
+  bool replaceCards(int64_t newId, const std::vector<int64_t>& old, std::string& err);
+  // Fichier des fiches et copies des `.pdb` (sans auteur ni remarque) remis d'accord ; n'écrit que ce qui diffère
+  bool syncCards(std::string& err);
+  // Fichier des fiches illisible ou d'une version inconnue : message ; il n'est alors jamais réécrit
+  const std::string& cardsError() const { return cardsErr_; }
   // supprime les fichiers de cellule sans source (après un retrait) ; nombre supprimé
   int pruneEmptyCells();
 
@@ -404,6 +416,11 @@ class BathyDb {
   bool cleanSourcesImpl(const std::vector<int64_t>& ids, float zMin, float zMax, DbPriority prio,
                         std::string& err, const DbProgress& progress,
                         const std::atomic<bool>* cancel, long long* removed);
+  void attachCards(const std::vector<DbCell*>& cells);  // fiches → sources_
+  bool saveCards(std::string& err);                     // sources_ → fichier des fiches
+  SurveyCardMap cards_;       // fichier des fiches, sources absentes de la base comprises
+  std::string cardsErr_;
+  bool cardsDirty_ = false;   // fiche reprise d'un .pdb ou rattachée par son chemin : fichier à réécrire
   std::string folder_;
   DbKind kind_ = DbKind::Depth;
   double cellDeg_ = kDefaultCellDeg;

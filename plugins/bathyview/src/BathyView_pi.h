@@ -401,6 +401,8 @@ class BathyView_pi : public opencpn_plugin_118 {
   bool KeyboardEventHook(wxKeyEvent& event) override;  // Échap : tracé annulé
   void DbEditMeta(const std::vector<int64_t>& ids, const std::string& date, const std::string& group,
                   const std::string& params = std::string());                    // arrêt de l'opération en cours
+  // Fiches des levés (T25) ; false : base occupée, rien n'est lancé
+  bool DbSetCards(const std::vector<int64_t>& ids, const pd::SurveyCardChange& ch);
   void DbSetCellsVisible(const std::vector<std::string>& names, bool visible);
   void DbZoomToCells(const std::vector<std::string>& names);
   void DbResplit(double deg);

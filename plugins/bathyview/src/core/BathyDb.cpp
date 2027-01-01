@@ -40,6 +40,7 @@
 #include "WebMerc.h"
 #include "LiveGrid.h"
 #include "SpikeFilter.h"
+#include "WaterLevel.h"
 
 namespace pd {
 namespace fs = std::filesystem;
@@ -92,6 +93,8 @@ class DbCell {
         // antérieures l'ignorent).
         "CREATE TABLE IF NOT EXISTS rejected(src INTEGER, qlon INTEGER, qlat INTEGER, z INTEGER, why INTEGER);"
         "CREATE INDEX IF NOT EXISTS rejected_pos ON rejected(qlon, qlat);"
+        // fiches des levés (T25), sans auteur ni remarque : copie de BathyView_surveys.json (voir SurveyCard.h)
+        "CREATE TABLE IF NOT EXISTS survey_cards(src INTEGER PRIMARY KEY, card TEXT);"
         "INSERT OR IGNORE INTO meta VALUES('format', 'PersonalDepth 1');";
     if (!exec(schema, err)) return false;
     // contacts du sonar latéral (T19e) : fichiers d'imagerie ; table ajoutée sans changer de format
@@ -239,6 +242,11 @@ static std::string Today() {
   char b[32];
   std::strftime(b, sizeof b, "%Y-%m-%d", std::localtime(&t));
   return b;
+}
+
+static std::string NowUtc() {
+  const std::string s = FormatTime((long long)std::time(nullptr), true);  // « AAAA-MM-JJ hh:mm:ss »
+  return s.size() < 19 ? s : s.substr(0, 10) + "T" + s.substr(11, 8) + "Z";
 }
 
 std::string GuessSurveyDate(const std::string& path) {
@@ -504,7 +512,168 @@ bool BathyDb::reloadSources(std::string& err) {
   for (auto& kv : m) sources_.push_back(kv.second);
   std::sort(sources_.begin(), sources_.end(),
             [](const DbSource& a, const DbSource& b) { return a.rank < b.rank; });
+  attachCards(allCells(err));
   return true;
+}
+
+// ------------------------------------------------------------- fiches des levés (T25)
+void BathyDb::attachCards(const std::vector<DbCell*>& cells) {
+  cards_.clear();
+  cardsErr_.clear();
+  cardsDirty_ = false;
+  if (kind_ != DbKind::Depth) return;
+  const bool readable = LoadSurveyCards(folder_, cards_, cardsErr_);
+  if (!readable && cardsErr_.empty()) cardsErr_ = pd::tr("Fiches des levés : format inconnu");
+  // source réimportée par une version plus ancienne : nouveau numéro, même fichier d'origine ; rattachée s'il n'y a
+  // aucun doute (une seule fiche sans source et une seule source de ce chemin)
+  std::vector<int64_t> lost;
+  for (const auto& kv : cards_)
+    if (!source(kv.first)) lost.push_back(kv.first);
+  for (const int64_t id : lost) {
+    const std::string path = cards_[id].path;
+    int n = 0, m = 0;
+    int64_t to = 0;
+    for (const int64_t o : lost) {
+      const auto it = cards_.find(o);
+      n += it != cards_.end() && SameSurveyPath(it->second.path, path);
+    }
+    for (const DbSource& d : sources_)
+      if (SameSurveyPath(d.path, path)) {
+        ++m;
+        to = d.id;
+      }
+    if (n != 1 || m != 1 || cards_.count(to)) continue;
+    cards_[to] = cards_[id];
+    cards_.erase(id);
+    cardsDirty_ = true;
+  }
+  // .pdb venu d'un autre dossier : sa copie sert quand le fichier des fiches ne connaît pas la source
+  std::map<int64_t, SurveyCard> copies;
+  for (DbCell* c : cells) {
+    sqlite3_stmt* q = nullptr;
+    if (sqlite3_prepare_v2(c->db, "SELECT src, card FROM survey_cards", -1, &q, nullptr) == SQLITE_OK)
+      while (sqlite3_step(q) == SQLITE_ROW) {
+        const unsigned char* t = sqlite3_column_text(q, 1);
+        SurveyCard k;
+        if (!t || !ParseSurveyCard((const char*)t, k) || !k.touched()) continue;
+        SurveyCard& best = copies[sqlite3_column_int64(q, 0)];
+        if (k.changed > best.changed) best = k;
+      }
+    sqlite3_finalize(q);
+  }
+  for (DbSource& d : sources_) {
+    const auto it = cards_.find(d.id);
+    const auto cp = copies.find(d.id);
+    if (it != cards_.end()) {
+      d.card = it->second.card;
+    } else if (cp != copies.end()) {
+      d.card = cp->second;
+      cardsDirty_ = true;
+    } else {
+      d.card = SurveyCard();
+    }
+  }
+}
+
+bool BathyDb::saveCards(std::string& err) {
+  if (!cardsErr_.empty()) {
+    err = cardsErr_;
+    return false;
+  }
+  for (const DbSource& d : sources_) {
+    if (d.card.touched()) cards_[d.id] = {d.card, d.name, d.path};
+    else cards_.erase(d.id);
+  }
+  if (!SaveSurveyCards(folder_, cards_, err)) return false;
+  cardsDirty_ = false;
+  return true;
+}
+
+bool BathyDb::syncCards(std::string& err) {
+  if (kind_ != DbKind::Depth || !cardsErr_.empty()) return true;  // fichier illisible : rien n'est touché
+  if (cardsDirty_ && !saveCards(err)) return false;
+  for (DbCell* c : allCells(err)) {
+    std::map<int64_t, std::string> have, want;
+    sqlite3_stmt* q = nullptr;
+    if (sqlite3_prepare_v2(c->db, "SELECT src, card FROM survey_cards", -1, &q, nullptr) == SQLITE_OK)
+      while (sqlite3_step(q) == SQLITE_ROW) {
+        const unsigned char* t = sqlite3_column_text(q, 1);
+        have[sqlite3_column_int64(q, 0)] = t ? (const char*)t : "";
+      }
+    sqlite3_finalize(q);
+    q = nullptr;
+    if (sqlite3_prepare_v2(c->db, "SELECT id FROM sources", -1, &q, nullptr) == SQLITE_OK)
+      while (sqlite3_step(q) == SQLITE_ROW) {
+        const DbSource* d = source(sqlite3_column_int64(q, 0));
+        if (d && d->card.touched()) want[d->id] = SurveyCardJson(d->card, false);
+      }
+    sqlite3_finalize(q);
+    if (have == want) continue;
+    if (!c->begin(err)) return false;
+    bool ok = c->exec("DELETE FROM survey_cards", err);
+    q = nullptr;
+    ok = ok && sqlite3_prepare_v2(c->db, "INSERT INTO survey_cards VALUES(?,?)", -1, &q, nullptr) == SQLITE_OK;
+    for (auto it = want.begin(); ok && it != want.end(); ++it) {
+      sqlite3_bind_int64(q, 1, it->first);
+      sqlite3_bind_text(q, 2, it->second.c_str(), -1, SQLITE_TRANSIENT);
+      ok = sqlite3_step(q) == SQLITE_DONE;
+      sqlite3_reset(q);
+    }
+    if (!ok && err.empty()) err = std::string(pd::tr("Base : ")) + sqlite3_errmsg(c->db);
+    sqlite3_finalize(q);
+    if (!ok) {
+      c->rollback();
+      return false;
+    }
+  }
+  return commitAll(err);
+}
+
+bool BathyDb::setCards(const std::vector<int64_t>& ids, const SurveyCardChange& ch, std::string& err) {
+  if (!cardsErr_.empty() || kind_ != DbKind::Depth) {
+    err = cardsErr_.empty() ? std::string("base d'imagerie") : cardsErr_;
+    return false;
+  }
+  for (const int64_t id : ids)
+    if (!source(id)) {
+      err = pd::tr("Source inconnue");
+      return false;
+    }
+  const std::vector<DbSource> before = sources_;
+  const SurveyCardMap was = cards_;
+  const std::string today = Today(), now = NowUtc();
+  bool diff = false;
+  for (DbSource& d : sources_)
+    if (std::find(ids.begin(), ids.end(), d.id) != ids.end()) diff = ApplyCardChange(d.card, ch, today, now) || diff;
+  if (!diff) return true;
+  if (!saveCards(err)) {
+    sources_ = before;
+    cards_ = was;
+    return false;
+  }
+  return syncCards(err);
+}
+
+bool BathyDb::replaceCards(int64_t newId, const std::vector<int64_t>& old, std::string& err) {
+  // fichier illisible : les fiches y restent, et seront rattachées par le chemin quand il sera lisible
+  if (kind_ != DbKind::Depth || !cardsErr_.empty()) return true;
+  DbSource* to = nullptr;
+  for (DbSource& d : sources_)
+    if (d.id == newId) to = &d;
+  if (!to) return true;
+  std::vector<SurveyCard> from;
+  for (const int64_t id : old)
+    if (const DbSource* d = source(id))
+      if (id != newId) from.push_back(d->card);
+  bool change = to->card.touched();
+  to->card = MergeCards(from);
+  change = change || to->card.touched();
+  for (auto it = cards_.begin(); it != cards_.end();) {
+    const bool drop = !source(it->first) && SameSurveyPath(it->second.path, to->path);
+    change = change || drop;
+    it = drop ? cards_.erase(it) : std::next(it);
+  }
+  return !change || (saveCards(err) && syncCards(err));
 }
 
 bool BathyDb::needsRepair() const {
@@ -1847,7 +2016,7 @@ bool BathyDb::updateLiveImageryImpl(DbSource& meta, double midLat, const std::ve
 bool BathyDb::resplit(double deg, std::string& err, const DbProgress& progress,
                       const std::atomic<bool>* cancel) {
   if (!(deg >= 0.05 && deg <= 1.0)) { err = pd::tr("Taille de cellule invalide"); return false; }
-  if (!commitAll(err)) return false;
+  if (!commitAll(err) || !syncCards(err)) return false;  // fiches connues des seuls .pdb : gardées dans leur fichier
   const fs::path dir = fs::u8path(folder_), tmp = dir / "_redecoupage";
   std::error_code ec;
   fs::remove_all(tmp, ec);
@@ -1967,7 +2136,7 @@ bool BathyDb::resplit(double deg, std::string& err, const DbProgress& progress,
     if (ec) { err = pd::tr("Déplacement impossible : ") + n + " (" + ec.message() + ")"; return false; }
   }
   fs::remove_all(tmp, ec);
-  return open(folder_, err);
+  return open(folder_, err) && syncCards(err);
 }
 
 // ------------------------------------------------------------- sondes rejetées et éditions (T20)
@@ -3255,8 +3424,8 @@ bool BathyDb::removeSources(const std::vector<int64_t>& ids, DbPriority prio, st
       char sql[240];
       std::snprintf(sql, sizeof sql,
                     "DELETE FROM src_tiles WHERE src=%lld; DELETE FROM sources WHERE id=%lld; "
-                    "DELETE FROM rejected WHERE src=%lld;",
-                    (long long)s.id, (long long)s.id, (long long)s.id);
+                    "DELETE FROM rejected WHERE src=%lld; DELETE FROM survey_cards WHERE src=%lld;",
+                    (long long)s.id, (long long)s.id, (long long)s.id, (long long)s.id);
       if (!c->exec(sql, err)) return false;
     }
     sources_.erase(std::remove_if(sources_.begin(), sources_.end(),
@@ -3269,7 +3438,11 @@ bool BathyDb::removeSources(const std::vector<int64_t>& ids, DbPriority prio, st
   // journal vidé (les pages libérées sont réutilisées par les imports suivants)
   for (DbCell* c : allCells(err)) c->exec("PRAGMA wal_checkpoint(TRUNCATE);", err);
   pruneEmptyCells();
-  return true;
+  // fiche effacée avec le levé (Q86 a)
+  bool carded = false;
+  if (kind_ == DbKind::Depth && cardsErr_.empty())
+    for (const DbSource& s : gone) carded = cards_.erase(s.id) > 0 || carded;
+  return !carded || saveCards(err);
 }
 
 // Fichiers de cellule sans aucune source (dernière source retirée) : fermés

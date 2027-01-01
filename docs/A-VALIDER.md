@@ -4357,3 +4357,95 @@ défaut, jamais de chemin local, `SIMULATION` dans le nom et le fichier dès qu'
 **Réponse de l'auteur (2027-01-01) à Q85** : b 1, c 1, d 1, f 1, g 1 ; a : zone affichée par défaut, base entière au choix, avec un avertissement si le fichier peut devenir énorme ; e : oui par défaut, case à décocher pour ne pas écrire l'origine.
 Codé. Essai à l'œil de l'auteur réussi (2027-01-01), avec deux demandes : dire « pixel » et non « case » ; exporter plusieurs levés sélectionnés, un fichier par levé.
 Deuxième essai à l'œil réussi (2027-01-01) ; essais Windows et WSL réussis.
+
+## Q86 — 2027-01-01 — T25 : fiche d'identité de chaque levé (§ 6.2, points 1, 3, 4 et 5)
+
+But : savoir qui a fait chaque levé, avec quoi, comment, sous quelle licence, et si son auteur accepte qu'il soit partagé. Rien n'est
+codé. Maquette (données inventées, hors dépôt) : `dist/t25/maquette-fiche.png`.
+
+**Accepté d'avance par l'auteur (consigne de T25)**
+- Bouton « Fiche… » de *Gestion des données*, pour un ou plusieurs levés ; aucune question de plus à l'import.
+- Champs facultatifs : auteur ou organisme, licence, instrument, méthode, accord de partage, remarque. Date, résolution et référence
+  verticale montrées, pas ressaisies.
+- Licences : inconnue (par défaut), domaine public ou CC0, CC BY 4.0, CC BY-SA 4.0, CC BY-NC 4.0, Licence Ouverte 2.0, ODbL 1.0, tous
+  droits réservés, autre (texte libre).
+- Accord : non précisé (par défaut, vaut refus), non, oui ; jamais déduit ; date gardée ; peut être retiré ; rien n'est envoyé.
+- Levés déjà importés : fiche vide, aucun message. Plusieurs levés : seuls les champs modifiés changent ; « oui » pour plusieurs :
+  confirmation avec leur liste.
+- Exports : licence, instrument, méthode et accord toujours écrits ; auteur et remarque seulement si la case est cochée (décochée au
+  départ). Le rappel dit la licence, ou qu'elle est inconnue ; il ne bloque jamais. Surface fusionnée : licence et accord de chaque levé,
+  jamais une licence unique.
+
+```
+┌ BathyView — fiche du levé ──────────────────────────────────┐
+│ Levé                 baie_exemple.xyz                       │
+│                      2025-06-14, résolution 1.00 m,         │
+│                      zéro des cartes                        │
+│ Auteur ou organisme  [Association Exemple                 ] │
+│ Licence              [CC BY 4.0                          v] │
+│ Instrument           [Marque Modèle 200                   ] │
+│ Méthode              [Multifaisceau                      v] │
+│ Remarque             [Levé fait à marée haute.            ] │
+│─────────────────────────────────────────────────────────────│
+│ Partage              L'auteur accepte que ce levé soit      │
+│                      partagé :                              │
+│                      ( ) Non précisé (vaut refus)           │
+│                      ( ) Non                                │
+│                      (•) Oui                                │
+│                      Noté le 2027-01-01. L'accord peut être │
+│                      retiré à tout moment.                  │
+│ Rien n'est envoyé : BathyView note seulement ce choix. Tous │
+│ les champs sont facultatifs.                                │
+│                                   [Enregistrer]  [Annuler]  │
+└─────────────────────────────────────────────────────────────┘
+```
+
+**Textes nouveaux** (anglais et russe après accord)
+- Bouton : « Fiche… » ; infobulle : « Auteur, licence, instrument, méthode et accord de partage des levés sélectionnés ».
+- Licence « Autre… » : un champ « Texte de la licence » apparaît ; infobulle : « Écrit dans les fichiers exportés ».
+- Plusieurs levés : « (valeurs différentes) » ; « Seuls les champs modifiés sont changés. »
+- Confirmation : « Noter que l'auteur accepte le partage de ces %d levés ? », la liste, « Rien n'est envoyé. L'accord peut être retiré à
+  tout moment. » ; « Non » est le bouton par défaut.
+- Export, case : « Écrire l'auteur et la remarque (peuvent contenir des données personnelles) ».
+- Rappel, un levé : « Licence de ce levé : CC BY 4.0. Accord de partage : oui (2027-01-01). » puis « Avant de partager ce fichier, vérifier
+  que la licence le permet. » ; licence inconnue : « Licence de ce levé : inconnue. Accord de partage : non précisé. » puis « Avant de
+  partager ce fichier, demander à l'auteur du levé. »
+- Rappel, plusieurs levés ou surface fusionnée : licence et accord de chacun dans la liste, puis « Licence inconnue : %d levé(s) sur %d.
+  Partage non accepté ou non précisé : %d sur %d. »
+- Fichiers exportés, en anglais comme aujourd'hui : `Licence: CC BY 4.0`, `Instrument: unknown`, `Method: multibeam echosounder`,
+  `Sharing agreement noted in BathyView: yes (2027-01-01)` ou `not stated (counts as no)` ; surface fusionnée : `Licences: no single
+  licence, see each survey`.
+
+**Ce que l'étude du code a montré**
+- Aucun fichier lu par BathyView ne donne une marque et un modèle complets. Au mieux : `.sl2` / `.sl3` = Lowrance, Simrad ou B&G, sans
+  pouvoir dire lequel ; journaux Humminbird et Garmin = la marque ; HydroBridge = le nom du sondeur dans sa configuration (« Ping 1D »
+  par exemple).
+- **Un `.pdb` copié contient déjà le chemin d'origine des fichiers importés**, donc parfois le nom de l'utilisateur du poste. Cela existe
+  depuis le début et ne concerne pas les exports. Le corriger serait une autre tâche.
+- Si la case « Écrire de quel levé vient chaque pixel » est décochée (Q85 e), le fichier fusionné ne contient aucune liste de levés : il
+  n'y a alors pas d'endroit où écrire la licence de chacun (question d).
+
+**Questions que la consigne ne règle pas**
+
+| | Question | Options (recommandation en premier) |
+|---|---|---|
+| a | « Retirer » un levé, puis réimporter plus tard le même fichier | **1. la fiche est effacée avec le levé ; le nouvel import a une fiche vide** : un accord ou un nom ne reste pas sans qu'on le voie ; 2. la fiche est gardée et reprise |
+| b | Un fichier `.pdb` copié seul chez quelqu'un d'autre | **1. il emporte licence, instrument, méthode et accord, mais ni auteur ni remarque** (même règle que les exports) ; 2. toute la fiche ; 3. rien de la fiche. Dans les trois cas, copier le dossier entier de la base emporte tout |
+| c | Instrument lu dans le fichier ou reçu de HydroBridge | **1. montré sous le champ avec son origine et un bouton « Reprendre » ; rien n'est rempli sans ce clic** ; 2. champ rempli d'avance avec la mention « lu dans le fichier », gardé seulement si on enregistre |
+| d | Surface fusionnée exportée sans l'origine des pixels | **1. une ligne de décompte, sans nom de levé : `Licences of the surveys used: CC BY 4.0 (2), unknown (1); sharing: yes (1), no or not stated (2)`** ; 2. seulement `several surveys, licences not listed` |
+| e | Voir les fiches dans *Gestion des données* | **1. deux lignes sous la liste, pour le levé sélectionné** ; 2. aussi deux colonnes « Licence » et « Partage » dans la liste, qui en a déjà 12 |
+
+**Comportements prévus, sauf avis contraire**
+- Un réimport qui remplace plusieurs levés aux fiches différentes : chaque champ vient de la fiche modifiée le plus récemment où il est
+  rempli ; l'accord n'est « oui » que si tous les levés remplacés étaient à « oui ».
+- La méthode n'est pas proposée d'après le type de levé choisi à l'import : ce réglage sert à l'interpolation et confond multifaisceau et
+  lidar.
+- Une version plus ancienne de BathyView lit la base comme avant et ignore les fiches. Si c'est elle qui réimporte un levé, la fiche est
+  rattachée au nouveau levé par le chemin du fichier à la réouverture, sauf si plusieurs levés ont ce chemin.
+- L'imagerie (`.pdi`) n'a pas de fiche dans cette tâche : elle n'est ni dans *Gestion des données*, ni dans ces exports.
+
+**Réponse de l'auteur (2027-01-01) à Q86** : maquette et textes acceptés, 1 partout (a à e).
+Codé, avec trois écarts à la maquette : valeurs de partage différentes, un choix « Valeurs différentes : ne rien changer » est coché (sans
+lui, un passage au clavier cocherait « Non précisé ») ; vider un champ aux valeurs différentes demande confirmation ; marque déduite de
+l'extension annoncée « D'après le format du fichier ». Ajout : « Retirer » prévient que la fiche sera effacée aussi.
+Essai à l'œil réussi (OpenCPN et QGIS, 2027-01-02).

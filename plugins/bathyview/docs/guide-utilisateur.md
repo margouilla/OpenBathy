@@ -477,6 +477,7 @@ NM² ; pour plusieurs sources, la somme).
 | **Priorité** | Règle dans les recouvrements : *Meilleure résolution, puis plus récente* (défaut), *Sonde la plus faible*, *Levé le plus récent*, *Ordre de la liste (rang manuel)*. Pas de moyenne : chaque pixel prend la valeur d'une seule source |
 | ▲ ▼ | Ordre des rangs, pour la règle *rang manuel* |
 | **Modifier…** (ou double-clic) | Date du levé et classe (immédiat) ; unité de Z, système de coordonnées, référence verticale (relecture des fichiers d'origine) |
+| **Fiche…** | Auteur, licence, instrument, méthode et accord de partage des levés sélectionnés (voir ci-dessous) |
 | **Retirer** | Retire les sources de la base (fichiers d'origine non touchés) |
 | **Exporter…** | Écrit les levés sélectionnés (un fichier par levé), ou la surface que montre la carte, en GeoTIFF ou en XYZ (voir ci-dessous) |
 | **Nettoyer…** | Supprime les sondes hors des bornes Z1 – Z2 (ex. remplissages) |
@@ -487,6 +488,27 @@ NM² ; pour plusieurs sources, la somme).
 > 🧪 **Testeurs — à vérifier :** changer la règle de priorité modifie
 > l'affichage là où deux levés se recouvrent ; *Modifier…* de la date ou de la
 > classe est immédiat.
+
+### Fiche du levé
+
+**Fiche…** note qui a fait un levé, avec quoi, comment, sous quelle licence, et si son auteur accepte qu'il soit partagé. Tous les
+champs sont facultatifs ; un champ vide reste « inconnu », BathyView ne devine rien. **Rien n'est envoyé** : ce n'est qu'une note dans la
+base. Changer une fiche ne recalcule rien.
+
+| Champ | À savoir |
+|---|---|
+| **Licence** | *Autre…* ouvre un texte libre, écrit dans les fichiers exportés |
+| **Instrument** | S'il est donné par HydroBridge ou par le format du fichier, il est proposé dessous ; **Reprendre** le copie dans le champ. Les journaux `.sl2` et `.sl3` ne disent pas s'ils viennent de Lowrance, Simrad ou B&G |
+| **Partage** | *Non précisé* vaut refus. L'accord n'est jamais déduit de la licence ; sa date est gardée, et il peut être retiré |
+
+Avec plusieurs levés sélectionnés, seuls les champs modifiés sont changés ; mettre le partage à *Oui* demande une confirmation.
+
+La fiche suit le levé quand il est réimporté, quand les fichiers sont redécoupés et quand une source « Direct » est convertie.
+*Retirer* un levé efface sa fiche. Les fiches sont dans `BathyView_surveys.json`, dans le dossier de la base. Un fichier `.pdb` copié
+seul emporte la licence, l'instrument, la méthode et l'accord, mais ni l'auteur ni la remarque ; il contient en revanche le chemin
+d'origine des fichiers importés.
+
+> 🧪 **Testeurs — à vérifier :** remplir une fiche, réimporter le levé, fermer et rouvrir OpenCPN : la fiche est toujours là.
 
 ### Exporter un levé en GeoTIFF ou en XYZ
 
@@ -508,7 +530,9 @@ QGIS, *Propriétés de la couche › Information*. La date peut être celle du f
 Un XYZ commence par des lignes `#` qui donnent les mêmes renseignements ; leur nombre est écrit sur la première, pour les
 logiciels qui demandent combien de lignes sauter. BathyView les saute seul ; à la relecture d'un XYZ en mètres, choisir à l'import le
 système de coordonnées écrit dans ces lignes.
-**Avant de partager**, vérifier la licence du levé : BathyView ne la connaît pas.
+La licence, l'instrument, la méthode et l'accord de partage de la *Fiche du levé* y sont écrits, ou `unknown` s'ils ne sont pas remplis.
+L'auteur et la remarque ne le sont que si la case **Écrire l'auteur et la remarque** est cochée : ils peuvent contenir des données
+personnelles. **Avant de partager**, lire le rappel au bas de la fenêtre : il donne la licence et l'accord connus, sans rien bloquer.
 
 Pour relire dans BathyView un fichier exporté en altitudes, choisir *Altitudes (positives vers le haut)* à l'import si le levé découvre beaucoup : le sens
 automatique se fie à la majorité des valeurs.
@@ -531,11 +555,11 @@ fichier masqué n'est pas exporté.
 
 | Réglage | Effet |
 |---|---|
-| **Levés de la zone** | Ceux qui peuvent entrer dans le fichier. **Avant de partager**, vérifier la licence de chacun |
+| **Levés de la zone** | Ceux qui peuvent entrer dans le fichier, avec leur licence et leur accord de partage. **Avant de partager**, vérifier la licence de chacun : le fichier n'a pas de licence unique |
 | **Zone** | Zone affichée, ou base entière ; un avertissement est donné si le fichier peut dépasser 1 Go |
 | **Taille des pixels** | Par défaut, celle du levé le plus fin de la zone. Un levé plus grossier est répété sur ces petits pixels : le fichier grossit sans gagner en précision |
 | **Référence verticale** | La même pour tout le fichier : zéro des cartes par défaut. Un pixel sans lien avec elle reste vide, et leur nombre est donné à la fin. Les lacs ne sont pas exportés |
-| **Écrire de quel levé vient chaque pixel** | Ajoute le numéro du levé, dans la dernière bande (GeoTIFF) ou la dernière colonne (XYZ), et la liste des levés avec leur nom, leur date et leur nombre de pixels. Décoché : ni numéro, ni noms |
+| **Écrire de quel levé vient chaque pixel** | Ajoute le numéro du levé, dans la dernière bande (GeoTIFF) ou la dernière colonne (XYZ), et la liste des levés avec leur nom, leur date et leur nombre de pixels. Décoché : ni numéro, ni noms, seulement le nombre de levés par licence |
 
 > 🧪 **Testeurs — à vérifier :** dans QGIS, le fichier montre la même surface que la carte, sans trou à la limite entre deux levés.
 

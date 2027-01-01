@@ -1528,6 +1528,10 @@ msgstr "Морская карта (ступени)"
 msgid "Rainbow"
 msgstr "Радуга"
 
+#. fr: Sondeur
+msgid "Sounder"
+msgstr "Эхолот"
+
 #. fr: Sécurité tirant d'eau
 msgid "Draught safety"
 msgstr "Безопасность по осадке"
@@ -2122,9 +2126,9 @@ msgstr "Заданное разрешение"
 msgid "m (automatic if unticked)"
 msgstr "м (авто, если флажок снят)"
 
-#. fr: Pas horizontal de stockage des sondes dans la base. Sinon estimé : pas de la grille, ou espacement des sondes consécutives (lignes de sonde), ou surface / nombre de sondes. Une valeur plus grande donne une surface plus continue entre des lignes de sonde espacées ; dans chaque case, la sonde la plus faible est gardée.
-msgid "Horizontal step used to store the soundings in the database. Otherwise estimated: grid step, or spacing of consecutive soundings (sounding lines), or area / number of soundings. A larger value gives a more continuous surface between widely spaced sounding lines; in each cell the shoalest sounding is kept."
-msgstr "Горизонтальный шаг хранения отметок в базе. Иначе оценивается: шаг сетки, или расстояние между соседними отметками (галсы), или площадь / число отметок. Большее значение даёт более сплошную поверхность между далёкими галсами; в каждой ячейке сохраняется наименьшая глубина."
+#. fr: Pas horizontal de stockage des sondes dans la base. Sinon estimé : pas de la grille, ou espacement des sondes consécutives (lignes de sonde), ou surface / nombre de sondes. Une valeur plus grande donne une surface plus continue entre des lignes de sonde espacées ; dans chaque pixel, la sonde la plus faible est gardée.
+msgid "Horizontal step used to store the soundings in the database. Otherwise estimated: grid step, or spacing of consecutive soundings (sounding lines), or area / number of soundings. A larger value gives a more continuous surface between widely spaced sounding lines; in each pixel the shoalest sounding is kept."
+msgstr "Горизонтальный шаг хранения отметок в базе. Иначе оценивается: шаг сетки, или расстояние между соседними отметками (галсы), или площадь / число отметок. Большее значение даёт более сплошную поверхность между далёкими галсами; в каждом пикселе сохраняется наименьшая глубина."
 
 #. fr: Format personnalisé (colonnes choisies)
 msgid "Custom format (chosen columns)"
@@ -2818,9 +2822,9 @@ msgstr "Часовой пояс "
 msgid "Interpolated areas of the database"
 msgstr "Интерполированные зоны базы"
 
-#. fr: Surface calculée entre les sondes d'un nuage de points à l'import (levés en lignes, sondes de carte…). Décoché : seules les cases mesurées sont affichées.
-msgid "Surface computed between the soundings of a point cloud at import (line surveys, chart soundings…). Unticked: only measured cells are shown."
-msgstr "Поверхность, вычисленная между отметками облака точек при импорте (галсы, отметки с карт…). Флажок снят: показываются только измеренные ячейки."
+#. fr: Surface calculée entre les sondes d'un nuage de points à l'import (levés en lignes, sondes de carte…). Décoché : seuls les pixels mesurés sont affichés.
+msgid "Surface computed between the soundings of a point cloud at import (line surveys, chart soundings…). Unticked: only measured pixels are shown."
+msgstr "Поверхность, вычисленная между отметками облака точек при импорте (галсы, отметки с карт…). Флажок снят: показываются только измеренные пиксели."
 
 #. fr: les distinguer (plus claires)
 msgid "distinguish them (lighter)"
@@ -2842,9 +2846,9 @@ msgstr " : анализ съёмки"
 msgid "Interpolation between soundings"
 msgstr "Интерполяция между отметками"
 
-#. fr: Pas horizontal de stockage des sondes dans la base. Sinon estimé par l'analyse du levé : pas de la grille, ou espacement des sondes le long des routes (levé en lignes), ou espacement typique des sondes. Dans chaque case, la sonde la plus faible est gardée.
-msgid "Horizontal storage step of the soundings in the database. Otherwise estimated by the survey analysis: grid step, or sounding spacing along the tracks (line survey), or typical sounding spacing. In each cell, the shoalest sounding is kept."
-msgstr "Горизонтальный шаг хранения отметок в базе. Иначе определяется анализом съёмки: шаг сетки, или расстояние между отметками вдоль галсов (съёмка галсами), или типичное расстояние между отметками. В каждой ячейке сохраняется наименьшая глубина."
+#. fr: Pas horizontal de stockage des sondes dans la base. Sinon estimé par l'analyse du levé : pas de la grille, ou espacement des sondes le long des routes (levé en lignes), ou espacement typique des sondes. Dans chaque pixel, la sonde la plus faible est gardée.
+msgid "Horizontal storage step of the soundings in the database. Otherwise estimated by the survey analysis: grid step, or sounding spacing along the tracks (line survey), or typical sounding spacing. In each pixel, the shoalest sounding is kept."
+msgstr "Горизонтальный шаг хранения отметок в базе. Иначе определяется анализом съёмки: шаг сетки, или расстояние между отметками вдоль галсов (съёмка галсами), или типичное расстояние между отметками. В каждом пикселе сохраняется наименьшая глубина."
 
 #. fr: automatique (d'après les données)
 msgid "automatic (from the data)"
@@ -3154,9 +3158,9 @@ msgstr "Ю"
 msgid "E"
 msgstr "В"
 
-#. fr: Pas horizontal de stockage des sondes et de la surface interpolée dans la base. Décoché : déduit de l'analyse du levé (pas de la grille, espacement des sondes le long des routes, ou pas fin de la surface interpolée d'un nuage). Dans chaque case, la sonde la plus faible est gardée. Une résolution plus grossière que l'espacement des sondes regroupe plusieurs sondes par case et donne un aspect en blocs.
-msgid "Horizontal step at which soundings and the interpolated surface are stored in the database. Unticked: given by the survey analysis (grid step, sounding spacing along tracks, or the fine step of a point cloud's interpolated surface). In each cell the shallowest sounding is kept. A resolution coarser than the sounding spacing merges several soundings per cell and gives a blocky look."
-msgstr "Горизонтальный шаг хранения отметок и интерполированной поверхности в базе. Флажок снят: определяется анализом съёмки (шаг сетки, расстояние между отметками вдоль галсов или мелкий шаг интерполированной поверхности облака). В каждой ячейке сохраняется наименьшая глубина. Разрешение грубее расстояния между отметками объединяет несколько отметок в ячейке и даёт ступенчатый вид."
+#. fr: Pas horizontal de stockage des sondes et de la surface interpolée dans la base. Décoché : déduit de l'analyse du levé (pas de la grille, espacement des sondes le long des routes, ou pas fin de la surface interpolée d'un nuage). Dans chaque pixel, la sonde la plus faible est gardée. Une résolution plus grossière que l'espacement des sondes regroupe plusieurs sondes par pixel et donne un aspect en blocs.
+msgid "Horizontal step at which soundings and the interpolated surface are stored in the database. Unticked: given by the survey analysis (grid step, sounding spacing along tracks, or the fine step of a point cloud's interpolated surface). In each pixel the shallowest sounding is kept. A resolution coarser than the sounding spacing merges several soundings per pixel and gives a blocky look."
+msgstr "Горизонтальный шаг хранения отметок и интерполированной поверхности в базе. Флажок снят: определяется анализом съёмки (шаг сетки, расстояние между отметками вдоль галсов или мелкий шаг интерполированной поверхности облака). В каждом пикселе сохраняется наименьшая глубина. Разрешение грубее расстояния между отметками объединяет несколько отметок в пикселе и даёт ступенчатый вид."
 
 #. fr: zéro des cartes (base à migrer)
 msgid "chart datum (database to migrate)"
@@ -6133,4 +6137,650 @@ msgstr "Порт (предсказанный прилив)"
 #. fr:  (prédiction)
 msgid " (prediction)"
 msgstr " (прогноз)"
+
+#. fr: Sondes 3D : seuls les journaux .sl3 de version 1 sont lus
+msgid "3D soundings: only version 1 .sl3 logs can be read"
+msgstr "3D-глубины: читаются только журналы .sl3 версии 1"
+
+#. fr: Journal sans sondes 3D (voie StructureScan 3D absente)
+msgid "Log without 3D soundings (no StructureScan 3D channel)"
+msgstr "Журнал без 3D-глубин (нет канала StructureScan 3D)"
+
+#. fr: Sondes 3D : aucune sonde placée (position ou cap absent)
+msgid "3D soundings: no sounding could be placed (no position or heading)"
+msgstr "3D-глубины: ни одной глубины не размещено (нет позиции или курса)"
+
+#. fr:  ; sondes 3D approchées, ± %.0f°, montage %+.1f°
+msgid " ; approximate 3D soundings, ± %.0f°, mounting %+.1f°"
+msgstr " ; приблизительные 3D-глубины, ± %.0f°, установка %+.1f°"
+
+#. fr: , bords inversés
+msgid ", sides swapped"
+msgstr ", борта переставлены"
+
+#. fr: , calées de %+.2f m sur le sondeur
+msgid ", shifted by %+.2f m to match the sounder"
+msgstr ", сдвинуты на %+.2f м по эхолоту"
+
+#. fr: , non calées sur le sondeur
+msgid ", not matched to the sounder"
+msgstr ", не привязаны к эхолоту"
+
+#. fr: Sondes 3D de la fauchée (approchées)
+msgid "3D swath soundings (approximate)"
+msgstr "3D-глубины полосы обзора (приблизительные)"
+
+#. fr: Journaux .sl3 de StructureScan 3D : toutes les sondes calculées par l'appareil de part et d'autre du bateau, au lieu d'une ligne sous le bateau. Valeurs approchées : sur les journaux essayés, le fond paraît trop haut vers les bords. Les sondes sont calées au centre sur la profondeur du sondeur ; le calage est indiqué dans les informations de la source après l'import. Ne pas utiliser pour la navigation.
+msgid "StructureScan 3D .sl3 logs: all the soundings computed by the unit on both sides of the boat, instead of one line under the boat. Approximate values: in the logs tested, the seabed appears too shallow towards the edges. The soundings are matched at the centre to the sounder depth; the shift is shown in the source information after import. Do not use for navigation."
+msgstr "Журналы .sl3 StructureScan 3D: все глубины, вычисленные прибором по обе стороны судна, вместо одной линии под судном. Значения приблизительные: в проверенных журналах дно к краям кажется слишком мелким. В центре глубины привязаны к глубине эхолота; сдвиг показан в сведениях об источнике после импорта. Не использовать для навигации."
+
+#. fr: Angle gardé (°)
+msgid "Angle kept (°)"
+msgstr "Угол обзора (°)"
+
+#. fr: De part et d'autre de la verticale. 45° : fauchée large de deux fois la profondeur. Au-delà, les sondes sont de plus en plus fausses.
+msgid "On each side of the vertical. 45°: swath twice as wide as the depth. Beyond that, the soundings are more and more wrong."
+msgstr "По обе стороны от вертикали. 45°: полоса шириной в две глубины. Дальше глубины всё менее верны."
+
+#. fr: Angle de montage (°)
+msgid "Mounting angle (°)"
+msgstr "Угол установки (°)"
+
+#. fr: Transducteur penché : un fond plat paraît en pente d'un bord à l'autre. Positif : les sondes de tribord deviennent plus profondes, celles de bâbord moins profondes.
+msgid "Tilted transducer: a flat seabed appears to slope from one side to the other. Positive: starboard soundings become deeper, port soundings shallower."
+msgstr "Наклонённый датчик: ровное дно кажется наклонным от борта к борту. Плюс: глубины справа увеличиваются, слева уменьшаются."
+
+#. fr: Inverser bâbord et tribord
+msgid "Swap port and starboard"
+msgstr "Поменять левый и правый борт"
+
+#. fr: Transducteur monté à l'envers : le relief paraît du mauvais côté du bateau.
+msgid "Transducer mounted backwards: the relief appears on the wrong side of the boat."
+msgstr "Датчик установлен задом наперёд: рельеф оказывается не с той стороны судна."
+
+#. fr: Levé
+msgid "Survey"
+msgstr "Съёмка"
+
+#. fr: Zone
+msgid "Area"
+msgstr "Область"
+
+#. fr: %s, résolution %.2f m
+msgid "%s, resolution %.2f m"
+msgstr "%s, разрешение %.2f м"
+
+#. fr: Levé entier
+msgid "Whole survey"
+msgstr "Вся съёмка"
+
+#. fr: Zone affichée sur la carte
+msgid "Area shown on the chart"
+msgstr "Область, показанная на карте"
+
+#. fr: Celle du levé : %s
+msgid "That of the survey: %s"
+msgstr "Как у съёмки: %s"
+
+#. fr: Altitudes (fond négatif)
+msgid "Elevations (seabed negative)"
+msgstr "Высоты (дно отрицательное)"
+
+#. fr: Inclure les pixels interpolés
+msgid "Include interpolated pixels"
+msgstr "Включить интерполированные пиксели"
+
+#. fr: Une deuxième bande du fichier les marque : 0 mesuré, 1 interpolé.
+msgid "A second band of the file marks them: 0 measured, 1 interpolated."
+msgstr "Второй канал файла отмечает их: 0 — измерено, 1 — интерполировано."
+
+#. fr: Aucun pixel du levé dans la zone affichée
+msgid "No pixel of the survey in the area shown"
+msgstr "В показанной области нет пикселей съёмки"
+
+#. fr: %lld × %lld pixels, %s au plus
+msgid "%lld × %lld pixels, %s at most"
+msgstr "%lld × %lld пикселей, не более %s"
+
+#. fr: Exporter le levé…
+msgid "Export the survey…"
+msgstr "Экспорт съёмки…"
+
+#. fr: Écrire les levés sélectionnés (un fichier par levé), ou la surface que montre la carte, en GeoTIFF ou en XYZ, pour QGIS, une sauvegarde ou un partage
+msgid "Write the selected surveys (one file per survey), or the surface shown on the chart, as GeoTIFF or XYZ, for QGIS, a backup or sharing"
+msgstr "Записать выбранные съёмки (один файл на съёмку) или показанную на карте поверхность в GeoTIFF или XYZ: для QGIS, резервной копии или обмена"
+
+#. fr: Export du levé
+msgctxt "Export du levé"
+msgid "Survey export"
+msgstr "Экспорт съёмки"
+
+#. fr: Export impossible : %s.\nAucun fichier n'a été écrit.
+msgid "Export not possible: %s.\nNo file was written."
+msgstr "Экспорт невозможен: %s.\nФайл не записан."
+
+#. fr: \n\nChoisir la référence du levé, ou compléter les surfaces de référence (onglet Données).
+msgid "\n\nChoose the reference of the survey, or complete the reference surfaces (Data tab)."
+msgstr "\n\nВыберите привязку съёмки или дополните опорные поверхности (вкладка «Данные»)."
+
+#. fr: Levé exporté : %s
+msgid "Survey exported: %s"
+msgstr "Съёмка экспортирована: %s"
+
+#. fr: %lld pixels, de %.2f à %.2f m, %s.
+msgid "%lld pixels, from %.2f to %.2f m, %s."
+msgstr "%lld пикселей, от %.2f до %.2f м, %s."
+
+#. fr: Dont pixels interpolés : %lld.
+msgid "Of which interpolated pixels: %lld."
+msgstr "Из них интерполированных пикселей: %lld."
+
+#. fr: Pixels interpolés non inclus : %lld.
+msgid "Interpolated pixels not included: %lld."
+msgstr "Интерполированные пиксели не включены: %lld."
+
+#. fr: Source absente de la base
+msgid "Source not in the database"
+msgstr "Источник отсутствует в базе"
+
+#. fr: Ce levé ne peut être exporté que dans sa référence
+msgid "This survey can only be exported in its own reference"
+msgstr "Эту съёмку можно экспортировать только в её собственной привязке"
+
+#. fr: Tuile du levé illisible dans la base
+msgid "Unreadable survey tile in the database"
+msgstr "Нечитаемый тайл съёмки в базе"
+
+#. fr: le lien avec la référence du levé manque sur une partie de la zone
+msgid "the link with the reference of the survey is missing in part of the area"
+msgstr "на части области нет связи с привязкой съёмки"
+
+#. fr: surface de référence absente de la base : 
+msgid "reference surface missing from the database: "
+msgstr "в базе нет опорной поверхности: "
+
+#. fr: GeoTIFF : image, pour QGIS et les logiciels de cartographie. XYZ : texte, un point par pixel, bien plus gros.
+msgid "GeoTIFF: image, for QGIS and mapping software. XYZ: text, one point per pixel, much larger."
+msgstr "GeoTIFF: изображение, для QGIS и картографических программ. XYZ: текст, одна точка на пиксель, намного больше."
+
+#. fr: WGS84 : longitude et latitude (degrés)
+msgid "WGS84: longitude and latitude (degrees)"
+msgstr "WGS84: долгота и широта (градусы)"
+
+#. fr: Web Mercator (mètres, EPSG:3857)
+msgid "Web Mercator (metres, EPSG:3857)"
+msgstr "Web Mercator (метры, EPSG:3857)"
+
+#. fr: UTM, fuseau %d %s (mètres, EPSG:%d)
+msgid "UTM, zone %d %s (metres, EPSG:%d)"
+msgstr "UTM, зона %d %s (метры, EPSG:%d)"
+
+#. fr: Au choix pour un XYZ. Un GeoTIFF est toujours en Web Mercator, comme la base : aucune valeur n'est recalculée.
+msgid "Your choice for an XYZ. A GeoTIFF is always in Web Mercator, like the database: no value is recomputed."
+msgstr "На выбор для XYZ. GeoTIFF всегда в Web Mercator, как и база: значения не пересчитываются."
+
+#. fr: Une quatrième colonne les marque : 0 mesuré, 1 interpolé.
+msgid "A fourth column marks them: 0 measured, 1 interpolated."
+msgstr "Четвёртый столбец отмечает их: 0 — измерено, 1 — интерполировано."
+
+#. fr: %lld points, %s au plus
+msgid "%lld points, %s at most"
+msgstr "%lld точек, не более %s"
+
+#. fr: ce levé est trop étendu pour un seul fuseau UTM
+msgid "this survey is too wide for a single UTM zone"
+msgstr "эта съёмка слишком широка для одной зоны UTM"
+
+#. fr: BathyView — exporter
+msgid "BathyView — export"
+msgstr "BathyView — экспорт"
+
+#. fr: Exporter
+msgid "Export"
+msgstr "Экспорт"
+
+#. fr: Levé sélectionné
+msgid "Selected survey"
+msgstr "Выбранная съёмка"
+
+#. fr: Surface fusionnée (carte)
+msgid "Merged surface (chart)"
+msgstr "Объединённая поверхность (карта)"
+
+#. fr: Ce que montre la carte : dans chaque pixel, la valeur du levé prioritaire parmi les levés visibles
+msgid "What the chart shows: in each pixel, the value of the priority survey among the visible surveys"
+msgstr "То, что показывает карта: в каждом пикселе — значение приоритетной съёмки среди видимых"
+
+#. fr: Levés de la zone
+msgid "Surveys of the area"
+msgstr "Съёмки области"
+
+#. fr: Taille des pixels
+msgid "Pixel size"
+msgstr "Размер пикселей"
+
+#. fr: Un levé plus grossier est répété sur les petits pixels : le fichier grossit sans gagner en précision
+msgid "A coarser survey is repeated on small pixels: the file grows without gaining accuracy"
+msgstr "Более грубая съёмка повторяется на мелких пикселях: файл растёт, а точность — нет"
+
+#. fr: Écrire de quel levé vient chaque pixel
+msgid "Write which survey each pixel comes from"
+msgstr "Записать, из какой съёмки взят каждый пиксель"
+
+#. fr: Base entière
+msgid "Whole database"
+msgstr "Вся база"
+
+#. fr: Un pixel sans lien avec cette référence reste vide ; leur nombre est donné à la fin. Les lacs ne sont pas exportés.
+msgid "A pixel with no link to this reference stays empty; their number is given at the end. Lakes are not exported."
+msgstr "Пиксель без связи с этим уровнем остаётся пустым; их число сообщается в конце. Озёра не экспортируются."
+
+#. fr: %.2f m (levé le plus fin)
+msgid "%.2f m (finest survey)"
+msgstr "%.2f м (самая подробная съёмка)"
+
+#. fr: %.2f m
+msgid "%.2f m"
+msgstr "%.2f м"
+
+#. fr: La dernière colonne donne le numéro du levé ; les levés sont nommés au début du fichier
+msgid "The last column gives the survey number; the surveys are named at the top of the file"
+msgstr "Последний столбец — номер съёмки; съёмки названы в начале файла"
+
+#. fr: La dernière bande donne le numéro du levé ; les levés sont nommés dans les informations du fichier
+msgid "The last band gives the survey number; the surveys are named in the file information"
+msgstr "Последний канал — номер съёмки; съёмки названы в сведениях о файле"
+
+#. fr: Trop de pixels pour un seul fichier : choisir des pixels plus grands
+msgid "Too many pixels for a single file: choose larger pixels"
+msgstr "Слишком много пикселей для одного файла: выберите пиксели крупнее"
+
+#. fr: Aucun levé visible dans cette zone
+msgid "No visible survey in this area"
+msgstr "В этой области нет видимых съёмок"
+
+#. fr: Ce fichier peut atteindre %.1f Go, et l'export durer longtemps.\nPour un fichier plus petit, choisir la zone affichée ou des pixels plus grands.\n\nContinuer ?
+msgid "This file can reach %.1f GB, and the export can take a long time.\nFor a smaller file, choose the area shown or larger pixels.\n\nContinue?"
+msgstr "Этот файл может достичь %.1f ГБ, а экспорт — занять много времени.\nЧтобы файл был меньше, выберите показанную область или пиксели крупнее.\n\nПродолжить?"
+
+#. fr: surface_fusionnee
+msgid "merged_surface"
+msgstr "merged_surface"
+
+#. fr: Exporter la surface fusionnée…
+msgid "Export the merged surface…"
+msgstr "Экспорт объединённой поверхности…"
+
+#. fr: Export de la surface fusionnée
+msgid "Merged surface export"
+msgstr "Экспорт объединённой поверхности"
+
+#. fr: Surface fusionnée exportée : %s
+msgid "Merged surface exported: %s"
+msgstr "Объединённая поверхность экспортирована: %s"
+
+#. fr: Levés employés : %d.
+msgid "Surveys used: %d."
+msgstr "Использовано съёмок: %d."
+
+#. fr: Pixels laissés vides, sans lien avec cette référence : %lld.
+msgid "Pixels left empty, with no link to this reference: %lld."
+msgstr "Пиксели, оставленные пустыми, без связи с этим уровнем: %lld."
+
+#. fr: Pixels de lacs, non exportés : %lld.
+msgid "Lake pixels, not exported: %lld."
+msgstr "Пиксели озёр, не экспортированы: %lld."
+
+#. fr: zone trop étendue pour cette taille de pixels
+msgid "area too large for this pixel size"
+msgstr "область слишком велика для такого размера пикселей"
+
+#. fr: cette zone est trop étendue pour un seul fuseau UTM
+msgid "this area is too wide for a single UTM zone"
+msgstr "эта область слишком широка для одной зоны UTM"
+
+#. fr: Levés sélectionnés : %d (un fichier par levé)
+msgid "Selected surveys: %d (one file per survey)"
+msgstr "Выбрано съёмок: %d (один файл на съёмку)"
+
+#. fr: Sélectionner un ou plusieurs levés dans la liste ; chacun donne un fichier
+msgid "Select one or more surveys in the list; each gives one file"
+msgstr "Выберите одну или несколько съёмок в списке; каждая даёт один файл"
+
+#. fr: Levés entiers
+msgid "Whole surveys"
+msgstr "Съёмки целиком"
+
+#. fr: Celle de chaque levé
+msgid "That of each survey"
+msgstr "Собственный уровень каждой съёмки"
+
+#. fr: Un levé sans lien avec la référence choisie n'est pas exporté ; les autres le sont.
+msgid "A survey with no link to the chosen reference is not exported; the others are."
+msgstr "Съёмка без связи с выбранным уровнем не экспортируется; остальные экспортируются."
+
+#. fr: UTM, fuseau de chaque levé (mètres)
+msgid "UTM, zone of each survey (metres)"
+msgstr "UTM, зона каждой съёмки (метры)"
+
+#. fr: Aucun pixel de ces levés dans la zone affichée
+msgid "No pixel of these surveys in the area shown"
+msgstr "В показанной области нет пикселей этих съёмок"
+
+#. fr: %d fichiers, %s au plus
+msgid "%d files, %s at most"
+msgstr "Файлов: %d, не более %s"
+
+#. fr:  (levés hors de la zone : %d)
+msgid " (surveys outside the area: %d)"
+msgstr " (съёмок вне области: %d)"
+
+#. fr: Ces fichiers peuvent atteindre %.1f Go en tout, et l'export durer longtemps.\n\nContinuer ?
+msgid "These files can reach %.1f GB in total, and the export can take a long time.\n\nContinue?"
+msgstr "Эти файлы могут достичь %.1f ГБ в сумме, а экспорт — занять много времени.\n\nПродолжить?"
+
+#. fr: Dossier où écrire les fichiers (%d)
+msgid "Folder in which to write the files (%d)"
+msgstr "Папка для записи файлов (%d)"
+
+#. fr: Fichiers déjà présents dans ce dossier : %d
+msgid "Files already in this folder: %d"
+msgstr "Файлов уже в этой папке: %d"
+
+#. fr: Les remplacer ?
+msgid "Replace them?"
+msgstr "Заменить их?"
+
+#. fr: Export des levés
+msgctxt "Export des levés"
+msgid "Survey export"
+msgstr "Экспорт съёмок"
+
+#. fr: Levés exportés : %d sur %d.
+msgid "Surveys exported: %d of %d."
+msgstr "Экспортировано съёмок: %d из %d."
+
+#. fr: Dossier : %s
+msgid "Folder: %s"
+msgstr "Папка: %s"
+
+#. fr: Export arrêté : les fichiers déjà écrits sont gardés.
+msgid "Export stopped: the files already written are kept."
+msgstr "Экспорт остановлен: уже записанные файлы сохранены."
+
+#. fr: Non exportés :
+msgid "Not exported:"
+msgstr "Не экспортированы:"
+
+#. fr:  : 
+msgid ": "
+msgstr ": "
+
+#. fr: aucun pixel à exporter dans cette zone
+msgid "no pixel to export in this area"
+msgstr "в этой области нет пикселей для экспорта"
+
+#. fr: écriture
+msgid "writing"
+msgstr "запись"
+
+#. fr: image vide ou de taille incohérente
+msgid "empty image or inconsistent size"
+msgstr "пустое изображение или неверный размер"
+
+#. fr: géoréférencement de l'image invalide
+msgid "invalid image georeferencing"
+msgstr "неверная геопривязка изображения"
+
+#. fr: zone trop étendue pour une seule image
+msgid "area too large for a single image"
+msgstr "область слишком велика для одного изображения"
+
+#. fr: compression impossible
+msgid "compression failed"
+msgstr "сжатие не удалось"
+
+#. fr: écriture impossible de {0} : {1}
+msgid "cannot write {0}: {1}"
+msgstr "не удалось записать {0}: {1}"
+
+#. fr: image trop grande pour un GeoTIFF classique (4 Gio)
+msgid "image too large for a classic GeoTIFF (4 GiB)"
+msgstr "изображение слишком велико для классического GeoTIFF (4 ГиБ)"
+
+#. fr: BathyView — fiche de %d levés
+msgid "BathyView — record of %d surveys"
+msgstr "BathyView — карточка съёмок: %d"
+
+#. fr: BathyView — fiche du levé
+msgid "BathyView — survey record"
+msgstr "BathyView — карточка съёмки"
+
+#. fr: (valeurs différentes)
+msgid "(different values)"
+msgstr "(разные значения)"
+
+#. fr: Levés
+msgid "Surveys"
+msgstr "Съёмки"
+
+#. fr: Auteur ou organisme
+msgid "Author or organisation"
+msgstr "Автор или организация"
+
+#. fr: Licence
+msgid "Licence"
+msgstr "Лицензия"
+
+#. fr: Écrit dans les fichiers exportés
+msgid "Written in the exported files"
+msgstr "Записывается в экспортируемые файлы"
+
+#. fr: Instrument
+msgid "Instrument"
+msgstr "Прибор"
+
+#. fr: Reçu de HydroBridge : « %s »
+msgid "Received from HydroBridge: \"%s\""
+msgstr "Получено от HydroBridge: «%s»"
+
+#. fr: D'après le format du fichier : « %s »
+msgid "From the file format: \"%s\""
+msgstr "По формату файла: «%s»"
+
+#. fr: Reprendre
+msgid "Use"
+msgstr "Взять"
+
+#. fr: Méthode
+msgid "Method"
+msgstr "Метод"
+
+#. fr: L'auteur accepte que ces levés soient partagés :
+msgid "The author agrees to these surveys being shared:"
+msgstr "Автор согласен на распространение этих съёмок:"
+
+#. fr: L'auteur accepte que ce levé soit partagé :
+msgid "The author agrees to this survey being shared:"
+msgstr "Автор согласен на распространение этой съёмки:"
+
+#. fr: Valeurs différentes : ne rien changer
+msgid "Different values: change nothing"
+msgstr "Разные значения: ничего не менять"
+
+#. fr: Non précisé (vaut refus)
+msgid "Not stated (counts as no)"
+msgstr "Не указано (считается отказом)"
+
+#. fr: Non
+msgid "No"
+msgstr "Нет"
+
+#. fr: Oui
+msgid "Yes"
+msgstr "Да"
+
+#. fr: Noté le %s. L'accord peut être retiré à tout moment.
+msgid "Noted on %s. The agreement can be withdrawn at any time."
+msgstr "Записано %s. Согласие можно отозвать в любое время."
+
+#. fr: Rien n'est envoyé : BathyView note seulement ce choix.
+msgid "Nothing is sent: BathyView only notes this choice."
+msgstr "Ничего не отправляется: BathyView только записывает этот выбор."
+
+#. fr: Seuls les champs modifiés sont changés.
+msgid "Only the fields you edit are changed."
+msgstr "Меняются только изменённые поля."
+
+#. fr: Tous les champs sont facultatifs.
+msgid "All fields are optional."
+msgstr "Все поля необязательны."
+
+#. fr: Enregistrer
+msgid "Save"
+msgstr "Сохранить"
+
+#. fr: Effacer ces champs pour les %d levés ?
+msgid "Clear these fields for the %d surveys?"
+msgstr "Очистить эти поля для съёмок (%d)?"
+
+#. fr: … et %d autre(s)
+msgid "… and %d more"
+msgstr "… и ещё %d"
+
+#. fr: Noter que l'auteur accepte le partage de ces %d levés ?
+msgid "Note that the author agrees to these %d surveys being shared?"
+msgstr "Записать, что автор согласен на распространение этих съёмок (%d)?"
+
+#. fr: Rien n'est envoyé. L'accord peut être retiré à tout moment.
+msgid "Nothing is sent. The agreement can be withdrawn at any time."
+msgstr "Ничего не отправляется. Согласие можно отозвать в любое время."
+
+#. fr: Une opération de la base est en cours : la fiche n'est pas encore enregistrée. Réessayer quand elle sera finie.
+msgid "A database operation is running: the record is not saved yet. Try again when it has finished."
+msgstr "Выполняется операция с базой: карточка ещё не сохранена. Повторите после её завершения."
+
+#. fr: Inconnue
+msgid "Unknown"
+msgstr "Неизвестно"
+
+#. fr: Domaine public ou CC0
+msgid "Public domain or CC0"
+msgstr "Общественное достояние или CC0"
+
+#. fr: Tous droits réservés
+msgid "All rights reserved"
+msgstr "Все права защищены"
+
+#. fr: Autre…
+msgid "Other…"
+msgstr "Другая…"
+
+#. fr: Monofaisceau
+msgid "Single beam"
+msgstr "Однолучевой"
+
+#. fr: Multifaisceau
+msgid "Multibeam"
+msgstr "Многолучевой"
+
+#. fr: Sonar interférométrique ou 3D
+msgid "Interferometric or 3D sonar"
+msgstr "Интерферометрический или 3D-гидролокатор"
+
+#. fr: Lidar
+msgid "Lidar"
+msgstr "Лидар"
+
+#. fr: Carte ou compilation
+msgid "Chart or compilation"
+msgstr "Карта или компиляция"
+
+#. fr: inconnue
+msgid "unknown"
+msgstr "неизвестна"
+
+#. fr: non précisé
+msgid "not stated"
+msgstr "не указано"
+
+#. fr: Fiches des levés : format inconnu
+msgid "Survey records: unknown format"
+msgstr "Карточки съёмок: неизвестный формат"
+
+#. fr: Fiches des levés : version non prise en charge 
+msgid "Survey records: unsupported version "
+msgstr "Карточки съёмок: неподдерживаемая версия "
+
+#. fr: Fiches des levés : lecture impossible de 
+msgid "Survey records: cannot read "
+msgstr "Карточки съёмок: не удалось прочитать "
+
+#. fr: Fiches des levés : écriture impossible de 
+msgid "Survey records: cannot write "
+msgstr "Карточки съёмок: не удалось записать "
+
+#. fr: Fiche (%d levé(s))
+msgid "Record (%d survey(s))"
+msgstr "Карточка (съёмок: %d)"
+
+#. fr: Fiche…
+msgid "Record…"
+msgstr "Карточка…"
+
+#. fr: Auteur, licence, instrument, méthode et accord de partage des levés sélectionnés
+msgid "Author, licence, instrument, method and sharing agreement of the selected surveys"
+msgstr "Автор, лицензия, прибор, метод и согласие на распространение выбранных съёмок"
+
+#. fr: \nLeur fiche (auteur, licence, partage…) sera effacée aussi.
+msgid "\nTheir record (author, licence, sharing…) will be erased too."
+msgstr "\nИх карточка (автор, лицензия, распространение…) тоже будет удалена."
+
+#. fr: Fiche       : 
+msgid "Record      : "
+msgstr "Карточка    : "
+
+#. fr: licence 
+msgid "licence "
+msgstr "лицензия "
+
+#. fr:    auteur : 
+msgid "   author: "
+msgstr "   автор: "
+
+#. fr: Partage     : 
+msgid "Sharing     : "
+msgstr "Распростр.  : "
+
+#. fr: Écrire l'auteur et la remarque (peuvent contenir des données personnelles)
+msgid "Write the author and the note (may contain personal data)"
+msgstr "Записать автора и примечание (могут содержать личные данные)"
+
+#. fr: licence : %s ; partage : %s
+msgid "licence: %s; sharing: %s"
+msgstr "лицензия: %s; распространение: %s"
+
+#. fr: Licence inconnue : %d levé(s) sur %d. Partage non accepté ou non précisé : %d sur %d.
+msgid "Licence unknown: %d survey(s) out of %d. Sharing refused or not stated: %d out of %d."
+msgstr "Лицензия неизвестна: %d из %d съёмок. Распространение не разрешено или не указано: %d из %d."
+
+#. fr: Avant de partager ce fichier, vérifier la licence de chaque levé de la liste.
+msgid "Before sharing this file, check the licence of each survey in the list."
+msgstr "Прежде чем передавать этот файл, проверьте лицензию каждой съёмки в списке."
+
+#. fr: Avant de partager ces fichiers, vérifier la licence de chaque levé de la liste.
+msgid "Before sharing these files, check the licence of each survey in the list."
+msgstr "Прежде чем передавать эти файлы, проверьте лицензию каждой съёмки в списке."
+
+#. fr: Licence de ce levé : %s. Accord de partage : %s.
+msgid "Licence of this survey: %s. Sharing agreement: %s."
+msgstr "Лицензия этой съёмки: %s. Согласие на распространение: %s."
+
+#. fr: Avant de partager ce fichier, vérifier que la licence le permet.
+msgid "Before sharing this file, check that the licence allows it."
+msgstr "Прежде чем передавать этот файл, убедитесь, что лицензия это разрешает."
+
+#. fr: Avant de partager ce fichier, demander à l'auteur du levé.
+msgid "Before sharing this file, ask the author of the survey."
+msgstr "Прежде чем передавать этот файл, спросите автора съёмки."
 

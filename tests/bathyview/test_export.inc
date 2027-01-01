@@ -189,7 +189,7 @@ int TestExport() {
   CHECK(bytes.find("secret") == std::string::npos && bytes.find("Users") == std::string::npos);  // aucun chemin
   CHECK(bytes.find(u8"Survey: levé & <A>.xyz | Date recorded in BathyView: 2025-06-14 | Elevation in metres, positive up | "
                    "Vertical reference: chart datum | Pixel value: shoalest sounding | Interpolated pixels: excluded | "
-                   "Licence: unknown to BathyView | BathyView 0.0.0") != std::string::npos);
+                   "Licence: unknown | BathyView 0.0.0") != std::string::npos);
   CHECK(bytes.find("&amp;amp; &amp;lt;A&amp;gt;") != std::string::npos && bytes.find("SIMULATION") == std::string::npos);
   // interpolé inclus : deux bandes ; profondeurs
   o.interpolated = true;
