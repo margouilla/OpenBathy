@@ -18,6 +18,7 @@
 #include <cassert>
 #include <chrono>
 #include <cmath>
+#include <clocale>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -251,6 +252,7 @@ static bool write(const std::string& path, const Img& m) {
 #include "../src/core/SpikeFilter.h"
 #include "test_spikes.inc"
 #include "test_contacts.inc"
+#include "bathycore/util/Number.h"
 #include "test_export.inc"
 
 

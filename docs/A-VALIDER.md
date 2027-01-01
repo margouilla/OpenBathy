@@ -4333,3 +4333,6 @@ mètres, rappel de la licence, `SIMULATION` dans le nom et le fichier, jamais de
 | d | Fenêtre | **1. la même fenêtre, avec une liste « Format » en haut : GeoTIFF (par défaut) ou XYZ** ; la taille annoncée devient un nombre de points et une taille, au plus ; 2. un second bouton dans *Gestion des données* |
 
 Un XYZ est bien plus gros qu'un GeoTIFF : environ 35 octets par point, soit 350 Mo pour 10 millions de points.
+
+**Réponse de l'auteur (2027-01-01) à Q84** : b 1, c 1, d 1 ; a : au choix dans la fenêtre, WGS84 (par défaut), Web Mercator ou UTM en mètres.
+Codé. Essai à l'œil de l'auteur réussi (2027-01-01).

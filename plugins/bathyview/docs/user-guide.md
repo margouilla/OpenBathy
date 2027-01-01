@@ -458,7 +458,7 @@ in km² and NM²; for several sources, the sum).
 | **Edit…** (or double-click) | Survey date and class (instant); Z unit, coordinate system, vertical reference (the original files are re-read) |
 | **Remove** | Removes the sources from the database (original files untouched) |
 | **Clean…** | Deletes the soundings outside Z1 – Z2 (e.g. fill values) |
-| **Export…** | Writes the selected survey as a GeoTIFF (see below) |
+| **Export…** | Writes the selected survey as a GeoTIFF or XYZ (see below) |
 | **Centre** | Centres the chart on the selection |
 | **Classify selection** | Gives a class to the selected sources |
 | **Re-split…** | Changes the size of the geographic cells of the `.pdb` files (smaller cells = smaller files) |
@@ -466,21 +466,25 @@ in km² and NM²; for several sources, the sum).
 > 🧪 **Testers — check:** changing the priority rule changes the display
 > where two surveys overlap; *Edit…* of the date or class is immediate.
 
-### Export a survey as GeoTIFF
+### Export a survey as GeoTIFF or XYZ
 
 Select **one** survey, then **Export…**: the file opens in QGIS and other mapping software.
 
 | Setting | Effect |
 |---|---|
+| **Format** | *GeoTIFF*: image, the most compact. *XYZ*: text, one point per cell (not the original soundings), much larger: about 350 MB for 10 million points |
+| **Coordinates** | XYZ: WGS84 in degrees (longitude, latitude), Web Mercator or UTM in metres. The UTM zone is that of the middle of the survey; it is not offered for a survey that is too wide. GeoTIFF: always Web Mercator |
 | **Area** | Whole survey, or the area shown on the chart; always at the resolution of the survey |
 | **Vertical reference** | That of the survey (original values, within 1 or 2 mm on small cells), or another one: the export is then refused if the link is missing in part of the area. A lake only has its own. A survey converted at import (IGN69…) is at chart datum |
 | **Values** | Elevations (seabed negative, like GEBCO) or depths positive down; always in metres |
-| **Include interpolated cells** | Unticked: only measured cells are written. Ticked: a second band marks each cell (0 measured, 1 interpolated) |
+| **Include interpolated cells** | Unticked: only measured cells are written. Ticked: a second band (GeoTIFF) or a fourth column (XYZ) marks each cell (0 measured, 1 interpolated) |
 
-Each cell holds the shoalest sounding (the mean for a live source), placed at the cell centre. The image is in Web Mercator
+Each cell holds the shoalest sounding (the mean for a live source), placed at the cell centre. The GeoTIFF is in Web Mercator
 (EPSG:3857), not resampled; QGIS shows cells larger than on the ground (1.5 times at 48° latitude). The file gives the name and
 date of the survey, the direction of the values and the reference, never the path of the original files: in QGIS, *Layer
 properties › Information*. The date can be that of the imported file, if nothing else was known.
+An XYZ starts with `#` lines giving the same information; their number is written on the first one, for software that asks how many
+lines to skip. BathyView skips them by itself; to read back an XYZ in metres, choose at import the coordinate system given in these lines.
 **Before sharing**, check the licence of the survey: BathyView does not know it.
 
 To read back into BathyView a file exported as elevations, choose *Heights (positive up)* at import if much of the survey dries: the

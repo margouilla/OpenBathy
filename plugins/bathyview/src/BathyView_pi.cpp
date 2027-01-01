@@ -2215,7 +2215,7 @@ void BathyView_pi::DbExportSurvey(SurveyExportOptions o, const std::string& path
   const std::atomic<bool>* cancel = &m_dbCancel;
   StartDbJob(U8("Export du levé").ToStdString(wxConvUTF8),
              [job, cancel](BathyDb& db, std::string& err, const DbProgress& prog) {
-               job->ok = ExportSurveyGeoTiff(db, job->opt, job->path, job->res, err, prog, cancel);
+               job->ok = ExportSurvey(db, job->opt, job->path, job->res, err, prog, cancel);
                return job->ok;
              });
 }

@@ -407,7 +407,7 @@ class BathyView_pi : public opencpn_plugin_118 {
   void DbRemove(const std::vector<int64_t>& ids);
   void DbClean(const std::vector<int64_t>& ids, float zMin, float zMax);
   void DbSetVisible(const std::vector<int64_t>& ids, bool visible);
-  void DbExportSurvey(pd::SurveyExportOptions o, const std::string& path);  // GeoTIFF (T22) ; bilan affiché à la fin
+  void DbExportSurvey(pd::SurveyExportOptions o, const std::string& path);  // GeoTIFF ou XYZ (T22, T23) ; bilan affiché à la fin
   bool ViewBox(double box[4]) const;  // zone affichée (lon min, max, lat min, max) ; false : pas encore de carte
   void DbMove(const std::vector<int64_t>& ids, int delta);   // rang manuel (bloc)
   void DbSetGroup(const std::vector<int64_t>& ids, const std::string& group);

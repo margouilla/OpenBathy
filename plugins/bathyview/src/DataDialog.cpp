@@ -144,7 +144,7 @@ DataDialog::DataDialog(wxWindow* parent, BathyView_pi* pi)
   m_import->SetToolTip(U8("Fichiers, colonnes, NODATA, bornes, système de coordonnées, "
                           "référence verticale et transformation vers le ZH, classe."));
   m_export = new wxButton(this, wxID_ANY, U8("Exporter…"));
-  m_export->SetToolTip(U8("Écrire le levé sélectionné (un seul) en GeoTIFF, pour QGIS, une sauvegarde ou un partage"));
+  m_export->SetToolTip(U8("Écrire le levé sélectionné (un seul) en GeoTIFF ou en XYZ, pour QGIS, une sauvegarde ou un partage"));
   m_up = new wxButton(this, wxID_ANY, U8("▲"), wxDefaultPosition, wxSize(FromDIP(30), -1));
   m_down = new wxButton(this, wxID_ANY, U8("▼"), wxDefaultPosition, wxSize(FromDIP(30), -1));
   m_up->SetToolTip(U8("Monter la sélection dans l'ordre des rangs (règle « rang manuel »)"));

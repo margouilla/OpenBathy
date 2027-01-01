@@ -6,6 +6,8 @@
 
 ### BathyView 0.1.0 (unreleased) — from PersonalDepth_pi
 
+- **Export a survey as XYZ** (task T23, A-VALIDER Q84): new *Format* and *Coordinates* lists in the export window. Text file, one
+  point per cell, in WGS84 degrees (default), Web Mercator or UTM metres; `#` lines at the top describe the file.
 - **Export a survey as GeoTIFF** (task T22, A-VALIDER Q83): new button *Export…* in *Data management*, for QGIS, a backup or
   sharing. Whole survey or area shown; vertical reference of the survey or another one (refused, with no file written, where
   the link is unknown); elevations or depths; interpolated cells left out unless asked for, then marked in a second band.
@@ -781,6 +783,8 @@ crash of OpenCPN when opening the plugin panel.
 
 ### BathyView 0.1.0 (non publié) — à partir de PersonalDepth_pi
 
+- **Export d'un levé en XYZ** (tâche T23, A-VALIDER Q84) : listes *Format* et *Coordonnées* dans la fenêtre d'export. Fichier texte, un
+  point par case, en degrés WGS84 (par défaut), en mètres Web Mercator ou UTM ; des lignes `#` en tête décrivent le fichier.
 - **Export d'un levé en GeoTIFF** (tâche T22, A-VALIDER Q83) : nouveau bouton *Exporter…* dans *Gestion des données*, pour QGIS,
   une sauvegarde ou un partage. Levé entier ou zone affichée ; référence verticale du levé ou une autre (refus, sans fichier
   écrit, là où le lien est inconnu) ; altitudes ou profondeurs ; cases interpolées exclues sauf demande, alors marquées dans une

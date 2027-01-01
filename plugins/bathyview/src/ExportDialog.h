@@ -13,7 +13,7 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// Fenêtre modale ouverte depuis « Gestion des données » : zone, référence verticale, sens des valeurs, cases
+// Fenêtre modale ouverte depuis « Gestion des données » : format, coordonnées, zone, référence verticale, sens des valeurs, cases
 // interpolées, taille annoncée, rappel de la licence ; puis choix du fichier. L'export lui-même est une opération de la
 // base (BathyView_pi::DbExportSurvey).
 #pragma once
@@ -34,6 +34,7 @@ class ExportDialog : public wxDialog {
 
  private:
   void ReadControls();
+  void RefreshFormat();
   void RefreshSize();
   void OnExport();
 
@@ -45,6 +46,9 @@ class ExportDialog : public wxDialog {
   double m_box[4] = {0, 0, 0, 0};  // zone affichée à l'ouverture (lon min, max, lat min, max)
   std::string m_path;
   wxRadioButton *m_whole = nullptr, *m_view = nullptr;
+  wxChoice *m_format = nullptr, *m_coords = nullptr;
+  int m_utm = 0;       // code EPSG du fuseau du levé ; 0 : UTM non proposé
+  int m_xyzCoords = 0;  // choix gardé pendant que le format GeoTIFF impose Web Mercator
   wxChoice *m_datum = nullptr, *m_sign = nullptr;
   wxCheckBox* m_interp = nullptr;
   wxStaticText* m_size = nullptr;

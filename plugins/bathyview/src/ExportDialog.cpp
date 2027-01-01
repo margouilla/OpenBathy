@@ -1,4 +1,4 @@
-// OpenBathy - BathyView : fenêtre d'export d'un levé en GeoTIFF (T22, A-VALIDER Q83)
+// OpenBathy - BathyView : fenêtre d'export d'un levé en GeoTIFF ou en XYZ (T22, T23 ; A-VALIDER Q83, Q84)
 // Copyright (C) 2026 Marcaurelio Franzetti <marcaurelio.franzetti@gmail.com>
 //
 // This program is free software; you can redistribute it and/or modify
@@ -55,6 +55,25 @@ ExportDialog::ExportDialog(wxWindow* parent, BathyView_pi* pi, const pd::DbSourc
   }
   g->Add(id, 0, wxEXPAND);
 
+  label(U8("Format"));
+  wxArrayString formats;
+  formats.Add("GeoTIFF (.tif)");
+  formats.Add("XYZ (.xyz)");
+  m_format = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, formats);
+  m_format->SetToolTip(U8("GeoTIFF : image, pour QGIS et les logiciels de cartographie. XYZ : texte, un point par case, bien plus gros."));
+  g->Add(m_format, 0, wxEXPAND);
+
+  label(U8("Coordonnées"));
+  m_utm = pd::SurveyUtmEpsg(d);
+  wxArrayString coords;
+  coords.Add(U8("WGS84 : longitude et latitude (degrés)"));
+  coords.Add(U8("Web Mercator (mètres, EPSG:3857)"));
+  if (m_utm)
+    coords.Add(wxString::Format(U8("UTM, fuseau %d %s (mètres, EPSG:%d)"), m_utm % 100, m_utm >= 32700 ? "S" : "N", m_utm));
+  m_coords = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, coords);
+  m_coords->SetToolTip(U8("Au choix pour un XYZ. Un GeoTIFF est toujours en Web Mercator, comme la base : aucune valeur n'est recalculée."));
+  g->Add(m_coords, 0, wxEXPAND);
+
   label(U8("Zone"));
   auto* zone = new wxBoxSizer(wxVERTICAL);
   m_whole = new wxRadioButton(this, wxID_ANY, U8("Levé entier"), wxDefaultPosition, wxDefaultSize, wxRB_GROUP);
@@ -82,10 +101,9 @@ ExportDialog::ExportDialog(wxWindow* parent, BathyView_pi* pi, const pd::DbSourc
 
   g->AddSpacer(0);
   m_interp = new wxCheckBox(this, wxID_ANY, U8("Inclure les cases interpolées"));
-  m_interp->SetToolTip(U8("Une deuxième bande du fichier les marque : 0 mesurée, 1 interpolée."));
   g->Add(m_interp);
 
-  label(U8("Image"));
+  label(U8("Taille"));
   m_size = new wxStaticText(this, wxID_ANY, "");
   g->Add(m_size, 0, wxEXPAND);
   col->Add(g, 0, wxEXPAND | wxALL, 12);
@@ -106,7 +124,8 @@ ExportDialog::ExportDialog(wxWindow* parent, BathyView_pi* pi, const pd::DbSourc
   m_whole->SetValue(true);
   m_datum->SetSelection(0);
   m_sign->SetSelection(0);
-  RefreshSize();
+  m_format->SetSelection(0);
+  RefreshFormat();
   SetSizerAndFit(col);
   CentreOnParent();
 
@@ -114,12 +133,17 @@ ExportDialog::ExportDialog(wxWindow* parent, BathyView_pi* pi, const pd::DbSourc
   m_whole->Bind(wxEVT_RADIOBUTTON, changed);
   m_view->Bind(wxEVT_RADIOBUTTON, changed);
   m_interp->Bind(wxEVT_CHECKBOX, changed);
+  m_format->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { RefreshFormat(); });
+  m_coords->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { m_xyzCoords = m_coords->GetSelection(); });
   m_ok->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { OnExport(); });
 }
 
 void ExportDialog::ReadControls() {
   m_opt = pd::SurveyExportOptions();
   m_opt.id = m_src.id;
+  m_opt.format = m_format->GetSelection() == 1 ? pd::SurveyFormat::Xyz : pd::SurveyFormat::GeoTiff;
+  const int c = m_coords->GetSelection();
+  m_opt.coords = c == 2 ? pd::SurveyCoords::Utm : c == 1 ? pd::SurveyCoords::WebMercator : pd::SurveyCoords::Wgs84;
   m_opt.box = m_boxOk && m_view->GetValue();
   m_opt.lonMin = m_box[0];
   m_opt.lonMax = m_box[1];
@@ -132,10 +156,20 @@ void ExportDialog::ReadControls() {
   m_opt.interpolated = m_interp->GetValue();
 }
 
+void ExportDialog::RefreshFormat() {
+  const bool xyz = m_format->GetSelection() == 1;
+  m_coords->Enable(xyz);
+  m_coords->SetSelection(xyz ? m_xyzCoords : 1);
+  m_interp->SetToolTip(xyz ? U8("Une quatrième colonne les marque : 0 mesurée, 1 interpolée.")
+                           : U8("Une deuxième bande du fichier les marque : 0 mesurée, 1 interpolée."));
+  RefreshSize();
+}
+
 void ExportDialog::RefreshSize() {
   ReadControls();
+  const bool xyz = m_opt.format == pd::SurveyFormat::Xyz;
   long long w = 0, h = 0, b = 0;
-  const bool ok = pd::EstimateSurveyExport(m_src, m_opt, w, h, b);
+  const bool ok = xyz ? pd::EstimateSurveyXyz(m_src, m_opt, w, b) : pd::EstimateSurveyExport(m_src, m_opt, w, h, b);
   m_ok->Enable(ok);
   if (!ok) {
     m_size->SetLabel(U8("Aucune case du levé dans la zone affichée"));
@@ -143,21 +177,24 @@ void ExportDialog::RefreshSize() {
   }
   const wxString size = b >= (1LL << 30) ? wxString::Format(U8("%.2f Go"), (double)b / (double)(1LL << 30))
                                          : wxString::Format(U8("%.0f Mo"), std::max(1.0, (double)b / (double)(1LL << 20)));
-  m_size->SetLabel(wxString::Format(U8("%lld × %lld cases, %s au plus"), w, h, size));
+  m_size->SetLabel(xyz ? wxString::Format(U8("%lld points, %s au plus"), w, size)
+                       : wxString::Format(U8("%lld × %lld cases, %s au plus"), w, h, size));
 }
 
 void ExportDialog::OnExport() {
   ReadControls();
-  const bool sim = pd::IsSimulatedSource(m_src);
+  const bool sim = pd::IsSimulatedSource(m_src), xyz = m_opt.format == pd::SurveyFormat::Xyz;
   std::string base = pd::SurveyFileName(m_src);
   if (sim) base += "_SIMULATION";
-  wxFileDialog fd(this, U8("Exporter le levé…"), "", W8(base.c_str()) + ".tif", "GeoTIFF (*.tif)|*.tif",
+  wxFileDialog fd(this, U8("Exporter le levé…"), "", W8(base.c_str()) + (xyz ? ".xyz" : ".tif"),
+                  xyz ? "XYZ (*.xyz)|*.xyz" : "GeoTIFF (*.tif)|*.tif",
                   wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
   if (fd.ShowModal() != wxID_OK) return;
   const std::string asked = fd.GetPath().ToUTF8().data();
   const wxString low = fd.GetPath().Lower();
   std::string path = asked;
-  if (!low.EndsWith(".tif") && !low.EndsWith(".tiff")) path += ".tif";
+  if (xyz ? !low.EndsWith(".xyz") && !low.EndsWith(".txt") : !low.EndsWith(".tif") && !low.EndsWith(".tiff"))
+    path += xyz ? ".xyz" : ".tif";
   if (sim) path = bathycore::util::SimulationName(path);
   if (path != asked && bathycore::util::FileSize(path) >= 0 &&  // autre nom que celui confirmé dans la fenêtre
       wxMessageBox(wxString::Format(U8("Le fichier existe déjà : %s\nLe remplacer ?"), W8(path.c_str())), "BathyView",

@@ -16,14 +16,20 @@
 #include "SurveyExport.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <cctype>
 #include <climits>
 #include <cmath>
+#include <cstdio>
+#include <cstring>
 
 #include "Lang.h"
 #include "LiveGrid.h"
+#include "Projection.h"
 #include "WebMerc.h"
 #include "bathycore/geo/GeoTiffWriter.h"
+#include "bathycore/util/FileOpen.h"
+#include "bathycore/util/Text.h"
 
 namespace pd {
 
@@ -32,6 +38,10 @@ namespace geo = bathycore::geo;
 namespace {
 
 constexpr double kMercHalf = 20037508.342789244;  // demi-largeur du monde en Web Mercator (m)
+
+const char* const kFesNotice =  // mention demandée par AVISO
+    "The FES2022 Tide product was funded by CNES, produced by LEGOS, NOVELTIS and CLS and made freely available by "
+    "AVISO. Depths converted by BathyView.";
 
 const char* DatumEnglish(Datum d) {
   switch (d) {
@@ -86,6 +96,23 @@ bool EstimateSurveyExport(const DbSource& d, const SurveyExportOptions& o, long 
   height = ((long long)std::floor(gy1 / 256) - (long long)std::floor(gy0 / 256) + 1) * 256;
   bytes = width * height * 4 * (o.interpolated ? 2 : 1);
   return true;
+}
+
+bool EstimateSurveyXyz(const DbSource& d, const SurveyExportOptions& o, long long& points, long long& bytes) {
+  long long w = 0, h = 0, b = 0;
+  points = bytes = 0;
+  if (!EstimateSurveyExport(d, o, w, h, b)) return false;
+  points = d.count > 0 && !o.interpolated ? std::min(d.count, w * h) : w * h;  // count : cases mesurées seulement
+  bytes = points * (o.interpolated ? 39 : 37);  // ligne la plus longue : « -179.12345678 -48.12345678 -1234.567 »
+  return true;
+}
+
+int SurveyUtmEpsg(const DbSource& d) {
+  const double lon = (d.lonMin + d.lonMax) / 2;
+  const int zone = std::min(60, std::max(1, (int)std::floor((lon + 180) / 6) + 1));
+  const double mid = zone * 6 - 183;
+  if (d.lonMin < mid - 10 || d.lonMax > mid + 10 || d.latMin < -80 || d.latMax > 84) return 0;
+  return (d.latMin + d.latMax < 0 ? 32700 : 32600) + zone;
 }
 
 // ================================================================ lecture
@@ -296,8 +323,7 @@ bool ExportSurveyGeoTiff(BathyDb& db, const SurveyExportOptions& o, const std::s
     if (change && done == keys.size()) {
       g.metadata.push_back({"VERTICAL_SURFACES", in.surfaces()});
       if (in.usesFes())
-        g.metadata.push_back({"FES2022", "The FES2022 Tide product was funded by CNES, produced by LEGOS, NOVELTIS and "
-                                         "CLS and made freely available by AVISO. Depths converted by BathyView."});
+        g.metadata.push_back({"FES2022", kFesNotice});
     }
     bool any = false;
     for (int k = 0; k < DepthTile::kN; ++k) {
@@ -324,6 +350,175 @@ bool ExportSurveyGeoTiff(BathyDb& db, const SurveyExportOptions& o, const std::s
   r.height = g.tilesY * 256;
   if (progress) progress(1.f, pd::tr("écriture"));
   return true;
+}
+
+// ================================================================ XYZ
+namespace {
+
+// Ajoute v / 10^dec avec un point décimal (snprintf suivrait la langue du système : « 4,5 »)
+void AddFixed(std::string& s, long long v, int dec) {
+  char b[32];
+  int n = 0;
+  unsigned long long u = v < 0 ? 0ULL - (unsigned long long)v : (unsigned long long)v;
+  do {
+    b[n++] = (char)('0' + u % 10);
+    u /= 10;
+    if (n == dec) b[n++] = '.';
+  } while (u || n < dec + 2);
+  if (v < 0) s += '-';
+  while (n) s += b[--n];
+}
+
+std::string OneLine(std::string s) {
+  for (char& c : s)
+    if ((unsigned char)c < 0x20) c = ' ';
+  return s;
+}
+
+}  // namespace
+
+bool ExportSurveyXyz(BathyDb& db, const SurveyExportOptions& o, const std::string& path, SurveyExportResult& r,
+                     std::string& err, const DbProgress& progress, const std::atomic<bool>* cancel) {
+  namespace util = bathycore::util;
+  r = SurveyExportResult();
+  err.clear();
+  SurveyReader in;
+  if (!in.open(db, o, err, cancel)) return false;
+  const DbSource& d = in.source();
+  const bool geographic = o.coords == SurveyCoords::Wgs84;
+  const int utm = o.coords == SurveyCoords::Utm ? SurveyUtmEpsg(d) : 0;
+  Crs crs;
+  if (o.coords == SurveyCoords::Utm) {
+    if (!utm) {
+      err = pd::tr("ce levé est trop étendu pour un seul fuseau UTM");
+      return false;
+    }
+    if (!Crs::Parse("EPSG:" + std::to_string(utm), crs, err)) return false;
+  }
+  const bool change = !o.ownDatum && o.datum != SurveyOwnDatum(d);
+
+  std::vector<std::string> head;
+  if (IsSimulatedSource(d)) head.push_back("SIMULATION: simulated data, not a real survey");
+  head.push_back("Survey: " + OneLine(d.name));
+  head.push_back("Date recorded in BathyView: " + (d.date.empty() ? "unknown" : OneLine(d.date)));
+  head.push_back(geographic ? std::string("Coordinates: WGS84 longitude and latitude, decimal degrees (EPSG:4326)")
+                 : utm ? "Coordinates: WGS84 / UTM zone " + std::to_string(utm % 100) + (utm >= 32700 ? "S" : "N") +
+                             ", easting and northing in metres (EPSG:" + std::to_string(utm) + ")"
+                       : std::string("Coordinates: WGS84 / Pseudo-Mercator, easting and northing in metres (EPSG:3857)"));
+  head.push_back(o.elevation ? "Values: elevation in metres, positive up" : "Values: depth in metres, positive down");
+  head.push_back(std::string("Vertical reference: ") + DatumEnglish(change ? o.datum : SurveyOwnDatum(d)));
+  head.push_back(IsLiveSource(d) ? "One point per cell, at the cell centre: mean of the soundings of the cell"
+                                 : "One point per cell, at the cell centre: shoalest sounding of the cell");
+  head.push_back(o.interpolated ? "Interpolated cells: included, last column 1 (0 = measured)" : "Interpolated cells: excluded");
+  head.push_back("Licence: unknown to BathyView");
+  // surfaces connues après la lecture seulement : ligne de longueur fixe, remplie à la fin
+  constexpr size_t kSurfaces = 700;
+  const size_t lines = head.size() + 2 + (change ? 1 : 0);
+  std::string buf = "# " + VersionText(o.version) + " XYZ export, " + std::to_string(lines) + " header lines\n";
+  for (const std::string& h : head) buf += "# " + h + "\n";
+  const size_t surfacesAt = buf.size();
+  if (change) buf += "#" + std::string(kSurfaces - 1, ' ') + "\n";
+  buf += geographic ? "# longitude latitude " : "# easting northing ";
+  buf += o.elevation ? "elevation" : "depth";
+  buf += o.interpolated ? " interpolated\n" : "\n";
+
+  const std::string tmp = path + ".tmp";
+  std::FILE* f = util::OpenUtf8(tmp, "wb");
+  const auto failed = [&](const std::string& why) {
+    err = util::Format(pd::tr("écriture impossible de {0} : {1}"), {path, why});
+    return false;
+  };
+  if (!f) return failed(std::strerror(errno));
+  struct Guard {  // fichier provisoire fermé et effacé, même après une exception (mémoire épuisée)
+    std::FILE*& f;
+    const std::string& tmp;
+    ~Guard() {
+      if (!f) return;
+      std::fclose(f);
+      util::RemoveFile(tmp);
+    }
+  } guard{f, tmp};
+  const auto flush = [&]() {
+    const bool ok = std::fwrite(buf.data(), 1, buf.size(), f) == buf.size();
+    buf.clear();
+    return ok;
+  };
+  if (!flush()) return failed(std::strerror(errno));
+
+  const double pixel = 2 * kMercHalf / std::ldexp(256.0, in.level());
+  const double step = 360.0 / std::ldexp(256.0, in.level());
+  int32_t lo = INT32_MAX, hi = INT32_MIN;
+  size_t done = 0;
+  DepthTile t;
+  for (const auto& key : in.tiles()) {
+    if (cancel && *cancel) { err = "Annulé"; return false; }
+    if (progress) progress((float)done / (float)in.tiles().size(), pd::tr("écriture"));
+    ++done;
+    if (!in.read(key.first, key.second, t, r.interpolated, err)) return false;
+    for (int j = 0; j < 256; ++j) {
+      const double gx = key.first * 256.0 + 0.5, gy = key.second * 256.0 + j + 0.5;
+      double lon0 = 0, lat = 0;
+      PixelToLonLat(in.level(), gx, gy, lon0, lat);
+      for (int i = 0; i < 256; ++i) {
+        const size_t k = (size_t)(j * 256 + i);
+        if (t.v[k] == DepthTile::kEmpty) continue;
+        const double lon = lon0 + i * step;
+        if (geographic) {  // 8 décimales : environ 1 mm
+          AddFixed(buf, std::llround(lon * 1e8), 8);
+          buf += ' ';
+          AddFixed(buf, std::llround(lat * 1e8), 8);
+        } else {
+          double x = (gx + i) * pixel - kMercHalf, y = kMercHalf - gy * pixel;
+          if (utm && !crs.fromWGS84(lon, lat, x, y)) {
+            err = pd::tr("ce levé est trop étendu pour un seul fuseau UTM");
+            return false;
+          }
+          AddFixed(buf, std::llround(x * 1000), 3);
+          buf += ' ';
+          AddFixed(buf, std::llround(y * 1000), 3);
+        }
+        const int32_t mm = o.elevation ? -t.v[k] : t.v[k];
+        lo = std::min(lo, mm);
+        hi = std::max(hi, mm);
+        buf += ' ';
+        AddFixed(buf, mm, 3);
+        if (o.interpolated) buf += t.isInterp((int)k) ? " 1" : " 0";
+        buf += '\n';
+        ++r.cells;
+      }
+    }
+    if (!flush()) return failed(std::strerror(errno));
+  }
+  if (!r.cells) {
+    err = pd::tr("aucune case à exporter dans cette zone");
+    return false;
+  }
+  if (change) {
+    std::string s = "# Vertical surfaces: " + OneLine(in.surfaces());
+    if (in.usesFes()) s += std::string(". ") + kFesNotice;
+    if (s.size() > kSurfaces) {
+      size_t n = kSurfaces;
+      while (n && ((unsigned char)s[n] & 0xC0) == 0x80) --n;  // pas au milieu d'un caractère UTF-8
+      s.resize(n);
+    }
+    s.resize(kSurfaces, ' ');
+    buf = s;
+    if (util::Seek64(f, (int64_t)surfacesAt, SEEK_SET) != 0 || !flush()) return failed(std::strerror(errno));
+  }
+  std::FILE* whole = f;
+  f = nullptr;  // fermé par CommitFile
+  std::string why;
+  if (!util::CommitFile(whole, tmp, path, why)) return failed(why);
+  r.lo = lo / 1000.0;
+  r.hi = hi / 1000.0;
+  if (progress) progress(1.f, pd::tr("écriture"));
+  return true;
+}
+
+bool ExportSurvey(BathyDb& db, const SurveyExportOptions& o, const std::string& path, SurveyExportResult& r,
+                  std::string& err, const DbProgress& progress, const std::atomic<bool>* cancel) {
+  return o.format == SurveyFormat::Xyz ? ExportSurveyXyz(db, o, path, r, err, progress, cancel)
+                                       : ExportSurveyGeoTiff(db, o, path, r, err, progress, cancel);
 }
 
 }  // namespace pd

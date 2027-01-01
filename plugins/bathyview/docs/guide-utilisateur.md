@@ -478,7 +478,7 @@ NM² ; pour plusieurs sources, la somme).
 | ▲ ▼ | Ordre des rangs, pour la règle *rang manuel* |
 | **Modifier…** (ou double-clic) | Date du levé et classe (immédiat) ; unité de Z, système de coordonnées, référence verticale (relecture des fichiers d'origine) |
 | **Retirer** | Retire les sources de la base (fichiers d'origine non touchés) |
-| **Exporter…** | Écrit le levé sélectionné en GeoTIFF (voir ci-dessous) |
+| **Exporter…** | Écrit le levé sélectionné en GeoTIFF ou en XYZ (voir ci-dessous) |
 | **Nettoyer…** | Supprime les sondes hors des bornes Z1 – Z2 (ex. remplissages) |
 | **Centrer** | Centre la carte sur la sélection |
 | **Classer la sélection** | Donne une classe aux sources sélectionnées |
@@ -488,21 +488,26 @@ NM² ; pour plusieurs sources, la somme).
 > l'affichage là où deux levés se recouvrent ; *Modifier…* de la date ou de la
 > classe est immédiat.
 
-### Exporter un levé en GeoTIFF
+### Exporter un levé en GeoTIFF ou en XYZ
 
 Sélectionner **un seul** levé, puis **Exporter…** : le fichier s'ouvre dans QGIS et les autres logiciels de cartographie.
 
 | Réglage | Effet |
 |---|---|
+| **Format** | *GeoTIFF* : image, le plus compact. *XYZ* : texte, un point par case (et non les sondes d'origine), bien plus gros : environ 350 Mo pour 10 millions de points |
+| **Coordonnées** | XYZ : WGS84 en degrés (longitude, latitude), Web Mercator ou UTM en mètres. Le fuseau UTM est celui du milieu du levé ; il n'est pas proposé pour un levé trop étendu. GeoTIFF : toujours Web Mercator |
 | **Zone** | Levé entier, ou zone affichée sur la carte ; toujours à la résolution du levé |
 | **Référence verticale** | Celle du levé (valeurs d'origine, à 1 ou 2 mm près sur de petites cases), ou une autre : l'export est alors refusé si le lien manque sur une partie de la zone. Un lac n'a que la sienne. Un levé converti à l'import (IGN69…) est au zéro des cartes |
 | **Valeurs** | Altitudes (fond négatif, comme GEBCO) ou profondeurs positives vers le bas ; toujours en mètres |
-| **Inclure les cases interpolées** | Décoché : seules les cases mesurées sont écrites. Coché : une deuxième bande marque chaque case (0 mesurée, 1 interpolée) |
+| **Inclure les cases interpolées** | Décoché : seules les cases mesurées sont écrites. Coché : une deuxième bande (GeoTIFF) ou une quatrième colonne (XYZ) marque chaque case (0 mesurée, 1 interpolée) |
 
-Chaque case contient la plus faible sonde (la moyenne pour une source du direct), placée au centre de la case. L'image est en
+Chaque case contient la plus faible sonde (la moyenne pour une source du direct), placée au centre de la case. Le GeoTIFF est en
 Web Mercator (EPSG:3857), sans recalcul ; QGIS y affiche des cases plus grandes qu'au sol (1,5 fois à 48° de latitude).
 Le fichier donne le nom et la date du levé, le sens des valeurs et la référence, jamais le chemin des fichiers d'origine : dans
 QGIS, *Propriétés de la couche › Information*. La date peut être celle du fichier importé, si rien d'autre n'était connu.
+Un XYZ commence par des lignes `#` qui donnent les mêmes renseignements ; leur nombre est écrit sur la première, pour les
+logiciels qui demandent combien de lignes sauter. BathyView les saute seul ; à la relecture d'un XYZ en mètres, choisir à l'import le
+système de coordonnées écrit dans ces lignes.
 **Avant de partager**, vérifier la licence du levé : BathyView ne la connaît pas.
 
 Pour relire dans BathyView un fichier exporté en altitudes, choisir *Altitudes (positives vers le haut)* à l'import si le levé découvre beaucoup : le sens

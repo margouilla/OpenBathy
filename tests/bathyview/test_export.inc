@@ -1,4 +1,4 @@
-// OpenBathy - BathyView : essais de l'export d'un levé en GeoTIFF (T22)
+// OpenBathy - BathyView : essais de l'export d'un levé en GeoTIFF et en XYZ (T22, T23)
 // Copyright (C) 2026 Marcaurelio Franzetti <marcaurelio.franzetti@gmail.com>
 //
 // This program is free software; you can redistribute it and/or modify
@@ -282,6 +282,126 @@ int TestExport() {
   CHECK(SurveyFileName(live) == "Direct 2026-11-26 10-00" && SurveyFileName(*db.source(ia)) == u8"levé & -A-");
   live.name = "zone 1.25";
   CHECK(SurveyFileName(live) == "zone 1.25");
+  // XYZ (T23) : chaque système de coordonnées, relu et comparé case par case à la base ; une virgule décimale du système
+  // ne doit pas passer dans le fichier
+  const char* const oldLocale = std::setlocale(LC_NUMERIC, nullptr);
+  const std::string locale = oldLocale ? oldLocale : "C";
+  for (const char* l : {"fr_FR.UTF-8", "French_France.1252", "de_DE.UTF-8"})
+    if (std::setlocale(LC_NUMERIC, l)) break;
+  const std::string px = file(u8"levé é.xyz");
+  const auto readXyz = [&](const SurveyExportOptions& q, const std::string& p, int level, Cells& out, long long& interp,
+                           std::string& head) {
+    std::string text;
+    Crs crs;
+    if (!bathycore::util::ReadWholeFile(p, text)) return false;
+    if (q.coords == SurveyCoords::Utm && !Crs::Parse("EPSG:" + std::to_string(SurveyUtmEpsg(*db.source(q.id))), crs, err))
+      return false;
+    out.clear();
+    head.clear();
+    interp = 0;
+    int nHead = 0;
+    size_t b0 = 0;
+    while (b0 < text.size()) {
+      const size_t e0 = text.find('\n', b0);
+      if (e0 == std::string::npos) return false;  // dernière ligne finie
+      const std::string line = text.substr(b0, e0 - b0);
+      b0 = e0 + 1;
+      if (line[0] == '#') {
+        if (!out.empty()) return false;
+        head += line + "\n";
+        ++nHead;
+        continue;
+      }
+      if (line.find(',') != std::string::npos) return false;
+      double v[4];
+      int n = 0;
+      const char *c = line.data(), *ce = c + line.size();
+      while (n < 4 && bathycore::util::ParseNumberAt(c, ce, v[n])) ++n;
+      if (n != (q.interpolated ? 4 : 3)) return false;
+      double lon = v[0], lat = v[1], gx, gy;
+      if (q.coords == SurveyCoords::Utm && !crs.toWGS84(v[0], v[1], lon, lat)) return false;
+      if (q.coords == SurveyCoords::WebMercator) {
+        const double half = 20037508.342789244, cell = 2 * half / std::ldexp(256.0, level);
+        gx = (v[0] + half) / cell;
+        gy = (half - v[1]) / cell;
+      } else {
+        LonLatToPixel(level, lon, lat, gx, gy);
+      }
+      // centre de la case, à 1 % de case près
+      if (std::fabs(gx - std::floor(gx) - 0.5) > 0.01 || std::fabs(gy - std::floor(gy) - 0.5) > 0.01) return false;
+      if (!out.emplace(std::make_pair((long long)std::floor(gx), (long long)std::floor(gy)), std::llround(v[2] * 1000)).second)
+        return false;
+      if (q.interpolated) interp += v[3] == 1;
+    }
+    return head.find(" XYZ export, " + std::to_string(nHead) + " header lines\n") != std::string::npos;
+  };
+  const size_t nFiles = files();
+  std::string head;
+  long long marked = 0, points = 0;
+  CHECK(SurveyUtmEpsg(*db.source(ia)) == 32630);
+  for (const SurveyCoords c : {SurveyCoords::Wgs84, SurveyCoords::WebMercator, SurveyCoords::Utm})
+    for (const bool interp : {false, true}) {
+      o = SurveyExportOptions();
+      o.id = ia;
+      o.version = "0.0.0";
+      o.format = SurveyFormat::Xyz;
+      o.coords = c;
+      o.interpolated = interp;
+      CHECK(ExportSurvey(db, o, px, r, err) && expected(ia, x::Cd, interp, -1, want));
+      CHECK(readXyz(o, px, za, got, marked, head) && near1(got, want));
+      CHECK(r.cells == (long long)want.size() && r.interpolated == nInterp && marked == (interp ? nInterp : 0));
+      CHECK(EstimateSurveyXyz(*db.source(ia), o, points, b) && points >= r.cells && b >= bathycore::util::FileSize(px));
+      CHECK(head.find(c == SurveyCoords::Wgs84 ? "EPSG:4326" : c == SurveyCoords::Utm ? "UTM zone 30N" : "EPSG:3857") !=
+            std::string::npos);
+    }
+  std::setlocale(LC_NUMERIC, locale.c_str());
+  CHECK(head.find(u8"# Survey: levé & <A>.xyz\n") != std::string::npos && head.find("secret") == std::string::npos);
+  CHECK(head.find("# Vertical reference: chart datum\n") != std::string::npos && head.find("SIMULATION") == std::string::npos);
+  // autre référence : surfaces et mention de FES2022 dans une ligne de longueur fixe ; profondeurs
+  o.coords = SurveyCoords::Wgs84;
+  o.interpolated = false;
+  o.elevation = false;
+  o.ownDatum = false;
+  o.datum = Datum::Lat;
+  CHECK(ExportSurvey(db, o, px, r, err) && expected(ia, x::Lat, false, 1, want));
+  CHECK(readXyz(o, px, za, got, marked, head) && near1(got, want));
+  CHECK(head.find("# Vertical surfaces: BathyElli v2.1 (Shom) + FES2022b") != std::string::npos);
+  CHECK(head.find("made freely available by AVISO. Depths converted by BathyView.") != std::string::npos);
+  {  // relu par l'import de BathyView : les lignes « # » sont sautées
+    PointCloud back;
+    LoadOptions lo;
+    CHECK(LoadXYZ(px, lo, back, err) && back.size() == got.size());
+  }
+  // zone ; refus et annulation : fichier existant intact, rien de laissé
+  o.box = true;
+  o.lonMin = -4.507; o.lonMax = -4.493; o.latMin = 48.244; o.latMax = 48.256;
+  const size_t whole = got.size();
+  CHECK(ExportSurvey(db, o, px, r, err) && readXyz(o, px, za, got, marked, head) && got.size() < whole && !got.empty());
+  CHECK(bathycore::util::ReadWholeFile(px, before));
+  o.latMin = 10; o.latMax = 11;
+  CHECK(!ExportSurvey(db, o, px, r, err) && !EstimateSurveyXyz(*db.source(ia), o, points, b));
+  o.box = false;
+  stop = false;
+  CHECK(!ExportSurvey(db, o, px, r, err, [&](float, const std::string&) { stop = true; }, &stop) && err == "Annulé");
+  thrown = false;
+  try {
+    ExportSurvey(db, o, px, r, err, [&](float, const std::string&) { throw std::bad_alloc(); });
+  } catch (const std::bad_alloc&) { thrown = true; }
+  CHECK(thrown && !ExportSurvey(db, o, file("absent/x.xyz"), r, err));
+  o.id = in;
+  o.datum = Datum::Msl;
+  CHECK(!ExportSurvey(db, o, px, r, err) && err.find("le lien") == 0);
+  CHECK(bathycore::util::ReadWholeFile(px, after) && after == before && files() == nFiles + 1);
+  {  // fuseau : sud, levé trop étendu, régions polaires
+    DbSource u;
+    u.lonMin = 174; u.lonMax = 175; u.latMin = -37; u.latMax = -36;
+    CHECK(SurveyUtmEpsg(u) == 32760);
+    u.lonMin = -180; u.lonMax = 180;
+    CHECK(SurveyUtmEpsg(u) == 0);
+    u.lonMin = 0; u.lonMax = 1; u.latMin = 80; u.latMax = 84.5;
+    CHECK(SurveyUtmEpsg(u) == 0);
+  }
+  bathycore::util::RemoveFile(px);
   // BigTIFF, tuiles vides partagées, valeurs relues ; limite de taille annoncée avant d'écrire
   bathycore::geo::GeoTiffTiles g;
   g.tilesX = 40;
@@ -318,8 +438,13 @@ int TestExport() {
     CHECK(ExportSurveyGeoTiff(db, o, std::string(keep) + "/deux_bandes.tif", r, err));
     g.tilesX = 40; g.tilesY = 30; g.forceBig = true;
     CHECK(bathycore::geo::WriteGeoTiffTiles(std::string(keep) + "/big.tif", g, fill, err));
+    for (const SurveyCoords c : {SurveyCoords::Wgs84, SurveyCoords::WebMercator, SurveyCoords::Utm}) {
+      o.format = SurveyFormat::Xyz;
+      o.coords = c;
+      CHECK(ExportSurvey(db, o, std::string(keep) + "/xyz_" + std::to_string((int)c) + ".xyz", r, err));
+    }
     std::printf("levé : %lld cases, %.3f à %.3f m\n", r.cells, r.lo, r.hi);
   }
-  std::printf("export d'un levé en GeoTIFF : OK (%zu fichiers .pdb)\n", pdb);
+  std::printf("export d'un levé en GeoTIFF et en XYZ : OK (%zu fichiers .pdb)\n", pdb);
   return 0;
 }

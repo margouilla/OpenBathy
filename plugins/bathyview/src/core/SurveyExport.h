@@ -18,7 +18,7 @@
 //   - référence du levé : S_origine est retirée, y compris l'écart nul des zones « non défini » : toujours possible ;
 //   - autre référence : le lien doit être connu à chaque case, pour les deux références ; sinon refus.
 // SurveyReader ne connaît pas le format de sortie ; ExportSurveyGeoTiff l'écrit en GeoTIFF (Web Mercator, réels de
-// 32 bits, une tuile en mémoire à la fois). Le fichier ne contient jamais de chemin ni de réglage d'import.
+// 32 bits, une tuile en mémoire à la fois), ExportSurveyXyz en texte, un point par case (T23, A-VALIDER Q84). Le fichier ne contient jamais de chemin ni de réglage d'import.
 #pragma once
 #include <atomic>
 #include <functional>
@@ -32,8 +32,13 @@
 
 namespace pd {
 
+enum class SurveyFormat { GeoTiff, Xyz };
+enum class SurveyCoords { Wgs84, WebMercator, Utm };  // XYZ seulement ; le GeoTIFF est en Web Mercator
+
 struct SurveyExportOptions {
   int64_t id = 0;
+  SurveyFormat format = SurveyFormat::GeoTiff;
+  SurveyCoords coords = SurveyCoords::Wgs84;
   bool box = false;  // zone seulement : cases dont le centre est dans l'emprise (longitudes à 360° près)
   double lonMin = 0, lonMax = 0, latMin = 0, latMax = 0;
   bool ownDatum = true;         // référence du levé, sinon `datum`
@@ -76,6 +81,13 @@ DatumList SurveyOtherDatums(const DbSource& d);
 bool EstimateSurveyExport(const DbSource& d, const SurveyExportOptions& o, long long& width, long long& height,
                           long long& bytes);
 
+// XYZ : nombre de points et octets, majorants ; false si la zone ne touche pas le levé
+bool EstimateSurveyXyz(const DbSource& d, const SurveyExportOptions& o, long long& points, long long& bytes);
+
+// Code EPSG du fuseau UTM WGS84 du milieu du levé (326zz au nord, 327zz au sud) ; 0 si le levé s'étend à plus de 10° du
+// méridien central ou hors de 80° S – 84° N : l'UTM n'est alors pas proposé
+int SurveyUtmEpsg(const DbSource& d);
+
 class SurveyReader {
  public:
   // `db` doit rester ouverte ; false et `err` (traduit) sinon
@@ -111,5 +123,12 @@ std::string SurveyFileName(const DbSource& d);
 bool ExportSurveyGeoTiff(BathyDb& db, const SurveyExportOptions& o, const std::string& path, SurveyExportResult& r,
                          std::string& err, const DbProgress& progress = nullptr,
                          const std::atomic<bool>* cancel = nullptr);
+// Texte : lignes « # » (description, nombre annoncé sur la première), puis « x y z » par case, et 0 (mesurée) ou
+// 1 (interpolée) si les cases interpolées sont incluses. Point décimal quelle que soit la langue du système
+bool ExportSurveyXyz(BathyDb& db, const SurveyExportOptions& o, const std::string& path, SurveyExportResult& r,
+                     std::string& err, const DbProgress& progress = nullptr, const std::atomic<bool>* cancel = nullptr);
+// Selon o.format
+bool ExportSurvey(BathyDb& db, const SurveyExportOptions& o, const std::string& path, SurveyExportResult& r,
+                  std::string& err, const DbProgress& progress = nullptr, const std::atomic<bool>* cancel = nullptr);
 
 }  // namespace pd
