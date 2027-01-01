@@ -4317,3 +4317,19 @@ annulation, un disque plein ou une erreur ; sondes rejetées non exportées ; pr
 
 **Réponse de l'auteur (2026-12-31) à Q83** : 1 partout (a à j).
 Codé. Essai à l'œil de l'auteur réussi (2026-12-31) : OpenCPN, et fichiers exportés ouverts dans QGIS.
+
+## Q84 — 2027-01-01 — T23 : exporter un levé en XYZ (§ 6.2, points 1 et 4)
+
+Demandé par l'auteur le 2027-01-01 ; BAG et S-102 écartés le même jour. Le fichier contient **un point par case**, au centre
+de la case (la sonde la moins profonde, ou la moyenne pour le direct) : ce ne sont pas les sondes d'origine, que la base ne garde pas.
+Repris de Q83 sans nouvelle question : un levé à la fois, entier ou zone affichée, choix de la référence, altitudes ou profondeurs en
+mètres, rappel de la licence, `SIMULATION` dans le nom et le fichier, jamais de chemin local.
+
+| | Question | Options (recommandation en premier) |
+|---|---|---|
+| a | Coordonnées | **1. longitude et latitude WGS84, en degrés, 8 décimales (environ 1 mm)** ; 2. mètres Web Mercator, comme le GeoTIFF ; 3. mètres UTM, fuseau choisi d'après le levé |
+| b | Présentation | **1. `lon lat z` séparés par des espaces, point décimal, après quelques lignes `#` qui donnent le nom, la date, la référence et le sens** (BathyView les saute ; dans d'autres logiciels il faut parfois indiquer le nombre de lignes à sauter) ; 2. données seules dans le `.xyz`, description dans un `.txt` à côté (lu partout, mais les deux fichiers peuvent être séparés) |
+| c | Cases interpolées | **1. exclues par défaut ; si on les inclut, 4ᵉ colonne : 0 mesurée, 1 interpolée** ; 2. jamais exportées en XYZ |
+| d | Fenêtre | **1. la même fenêtre, avec une liste « Format » en haut : GeoTIFF (par défaut) ou XYZ** ; la taille annoncée devient un nombre de points et une taille, au plus ; 2. un second bouton dans *Gestion des données* |
+
+Un XYZ est bien plus gros qu'un GeoTIFF : environ 35 octets par point, soit 350 Mo pour 10 millions de points.
