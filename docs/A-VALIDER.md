@@ -4336,3 +4336,20 @@ Un XYZ est bien plus gros qu'un GeoTIFF : environ 35 octets par point, soit 350 
 
 **Réponse de l'auteur (2027-01-01) à Q84** : b 1, c 1, d 1 ; a : au choix dans la fenêtre, WGS84 (par défaut), Web Mercator ou UTM en mètres.
 Codé. Essai à l'œil de l'auteur réussi (2027-01-01).
+
+## Q85 — 2027-01-01 — T24 : exporter la surface fusionnée (§ 6.2, points 1, 3 et 4)
+
+Demandé par l'auteur le 2027-01-01. La surface fusionnée est celle que montre la carte : dans chaque case, la valeur du levé prioritaire
+parmi les levés **visibles** ; une valeur mesurée passe avant une valeur interpolée. Un levé grossier voisin d'un levé fin y est répété sur
+de petites cases. Repris de Q83 et Q84 : GeoTIFF ou XYZ, choix des coordonnées en XYZ, altitudes ou profondeurs, interpolé exclu par
+défaut, jamais de chemin local, `SIMULATION` dans le nom et le fichier dès qu'un levé simulé y contribue.
+
+| | Question | Options (recommandation en premier) |
+|---|---|---|
+| a | Zone | **1. zone affichée seulement** ; 2. aussi la base entière (fichier vite énorme) |
+| b | Taille des cases | **1. liste dans la fenêtre, par défaut celle du levé le plus fin de la zone, avec la taille du fichier annoncée** ; 2. toujours la plus fine ; 3. celle de l'écran |
+| c | Référence verticale, commune à tous les levés | **1. zéro des cartes par défaut, les autres au choix** ; 2. niveau moyen par défaut |
+| d | Cases sans lien avec cette référence, et lacs | **1. laissées vides, leur nombre est annoncé à la fin** ; 2. export refusé, comme pour un seul levé |
+| e | Origine de chaque case | **1. numéro du levé dans une bande (GeoTIFF) ou une colonne (XYZ), et liste des levés (numéro, nom, date) dans le fichier** ; 2. liste des levés seulement ; 3. rien |
+| f | Où | **1. même fenêtre, avec un choix en haut : « Levé sélectionné » ou « Surface fusionnée (carte) » ; « Exporter… » reste actif sans sélection** ; 2. un bouton à part |
+| g | Licences | **1. rappel qui liste les levés employés avant l'export, sans bloquer** ; 2. même phrase que pour un seul levé |
