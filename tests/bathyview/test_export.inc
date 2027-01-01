@@ -188,7 +188,7 @@ int TestExport() {
   CHECK(bathycore::util::ReadWholeFile(pa, bytes));
   CHECK(bytes.find("secret") == std::string::npos && bytes.find("Users") == std::string::npos);  // aucun chemin
   CHECK(bytes.find(u8"Survey: levé & <A>.xyz | Date recorded in BathyView: 2025-06-14 | Elevation in metres, positive up | "
-                   "Vertical reference: chart datum | Cell value: shoalest sounding | Interpolated cells: excluded | "
+                   "Vertical reference: chart datum | Pixel value: shoalest sounding | Interpolated pixels: excluded | "
                    "Licence: unknown to BathyView | BathyView 0.0.0") != std::string::npos);
   CHECK(bytes.find("&amp;amp; &amp;lt;A&amp;gt;") != std::string::npos && bytes.find("SIMULATION") == std::string::npos);
   // interpolé inclus : deux bandes ; profondeurs
@@ -282,6 +282,18 @@ int TestExport() {
   CHECK(SurveyFileName(live) == "Direct 2026-11-26 10-00" && SurveyFileName(*db.source(ia)) == u8"levé & -A-");
   live.name = "zone 1.25";
   CHECK(SurveyFileName(live) == "zone 1.25");
+  {  // plusieurs levés dans un dossier : noms distincts, même à la casse près
+    std::vector<DbSource> many(5);
+    many[0].name = u8"Été.xyz";
+    many[1].name = u8"ÉTÉ.tif";
+    many[2].name = u8"été";
+    many[3].name = many[4].name = "Direct 2026-11-26 10:00 SIMULATION";
+    many[3].path = many[4].path = live.path;
+    many[3].params = many[4].params = live.params;
+    const std::vector<std::string> names = SurveyFileNames(many);
+    CHECK((names == std::vector<std::string>{u8"Été", u8"ÉTÉ (2)", u8"été (3)", "Direct 2026-11-26 10-00_SIMULATION",
+                                            "Direct 2026-11-26 10-00 (2)_SIMULATION"}));
+  }
   // XYZ (T23) : chaque système de coordonnées, relu et comparé case par case à la base ; une virgule décimale du système
   // ne doit pas passer dans le fichier
   const char* const oldLocale = std::setlocale(LC_NUMERIC, nullptr);
@@ -401,6 +413,203 @@ int TestExport() {
     u.lonMin = 0; u.lonMax = 1; u.latMin = 80; u.latMax = 84.5;
     CHECK(SurveyUtmEpsg(u) == 0);
   }
+  bathycore::util::RemoveFile(px);
+  // ---- surface fusionnée (T24) : levé grossier sous le levé fin, et lac par-dessus une partie
+  int64_t ib = 0, ik = 0, ih = 0;
+  {
+    const auto add = [&](const PointCloud& pc, const char* name, double res, Datum d, const char* date, const char* params,
+                         int64_t& id) {
+      DbSource m;
+      m.name = name;
+      m.path = std::string("C:/secret/") + name;
+      m.date = date;
+      m.res = res;
+      m.datum = (int)d;
+      m.params = params;
+      return db.importCloud(pc, m, false, DbPriority::ResolutionDate, err, nullptr, nullptr, &id);
+    };
+    CHECK(add(cloud(-4.54, -4.47, 48.22, 48.258, 0.0008), "grossier", 90, Datum::Msl, "2001-01-01", "", ib));
+    CHECK(add(cloud(-4.50, -4.495, 48.25, 48.255, 0.0001), "lac", 10, Datum::Free, "2020-01-01", "", ik));
+    CHECK(add(cloud(-4.53, -4.52, 48.24, 48.25, 0.0002), "masqué", 20, Datum::Cd, "2024-01-01", "", ih));
+    CHECK(db.setVisible(ih, false, DbPriority::ResolutionDate, err));
+  }
+  const int zk = db.source(ik)->level, zb = db.source(ib)->level;
+  CHECK(zb < za && za < zk);
+  struct Brute { Cells v, src; size_t all = 0; long long noLink = 0, lakes = 0, interp = 0; };
+  // recalcul indépendant, sans lire la fusion : mesuré d'abord, puis interpolé ; levé le plus fin, puis le plus récent
+  const auto brute = [&](const SurveyExportOptions& q, int sign, Brute& out) {
+    out = Brute();
+    std::vector<DbSource> by;
+    for (const DbSource& d : db.sources())
+      if (d.visible) by.push_back(d);
+    std::sort(by.begin(), by.end(), [](const DbSource& a, const DbSource& b) {
+      return a.level != b.level ? a.level > b.level : std::fabs(a.res - b.res) > 1e-6 ? a.res < b.res : a.date > b.date;
+    });
+    struct C { int32_t v; int64_t id; bool interp; int datum; };
+    std::map<std::pair<long long, long long>, C> top;
+    for (const bool interp : {false, true})
+      for (const DbSource& d : by) {
+        std::set<std::pair<int, int>> keys;
+        if (!db.sourceTiles(d.id, keys, err) || d.level > q.level) return false;
+        const int up = q.level - d.level;
+        for (const auto& k : keys) {
+          DepthTile t;
+          if (!db.readSourceTile(d.id, k.first, k.second, t)) return false;
+          for (int p = 0; p < DepthTile::kN; ++p) {
+            if (t.v[(size_t)p] == DepthTile::kEmpty || t.isInterp(p) != interp) continue;
+            const long long gx = (k.first * 256LL + (p & 255)) << up, gy = (k.second * 256LL + (p >> 8)) << up;
+            for (long long b0 = 0; b0 < (1LL << up); ++b0)
+              for (long long a0 = 0; a0 < (1LL << up); ++a0) {
+                double lon, lat;
+                PixelToLonLat(q.level, (double)(gx + a0) + 0.5, (double)(gy + b0) + 0.5, lon, lat);
+                if (q.box && (lon < q.lonMin || lon > q.lonMax || lat < q.latMin || lat > q.latMax)) continue;
+                top.emplace(std::make_pair(gx + a0, gy + b0), C{t.v[(size_t)p], d.id, interp, d.datum});
+              }
+          }
+        }
+      }
+    const auto surf = [](int d, double lon) {
+      return d == (int)Datum::Cd ? x::Cd(lon) : d == (int)Datum::Lat ? x::Lat(lon) : d == (int)Datum::Ell ? x::Ell(lon) : 0.0;
+    };
+    out.all = top.size();
+    for (const auto& c : top) {
+      if (c.second.datum == (int)Datum::Free) { ++out.lakes; continue; }
+      if (c.second.interp && !q.interpolated) { ++out.interp; continue; }
+      double lon, lat;
+      PixelToLonLat(q.level, (double)c.first.first + 0.5, (double)c.first.second + 0.5, lon, lat);
+      const bool known = lon < -4.25, same = c.second.datum == (int)q.datum;
+      if (!known && !same) { ++out.noLink; continue; }
+      out.interp += c.second.interp;
+      out.v[c.first] = sign * (c.second.v - std::llround((known ? surf((int)q.datum, lon) : 0.0) * 1000));
+      out.src[c.first] = c.second.id;
+    }
+    return true;
+  };
+  o = SurveyExportOptions();
+  o.merged = true;
+  o.version = "0.0.0";
+  o.format = SurveyFormat::Xyz;
+  o.coords = SurveyCoords::WebMercator;
+  Brute bt;
+  const auto readMergedXyz = [&](const SurveyExportOptions& q, const std::vector<DbSource>& cand, Cells& v, Cells& src,
+                                 long long& interp, std::string& text) {
+    v.clear();
+    src.clear();
+    interp = 0;
+    if (!bathycore::util::ReadWholeFile(px, text)) return false;
+    const double half = 20037508.342789244, cell = 2 * half / std::ldexp(256.0, q.level);
+    int nHead = 0;
+    for (size_t a = 0; a < text.size();) {
+      const size_t e = text.find('\n', a);
+      if (e == std::string::npos) return false;
+      if (text[a] == '#') { ++nHead; a = e + 1; continue; }
+      const char *p = text.data() + a, *pe = text.data() + e;
+      double f[5];
+      int n = 0;
+      while (n < 5 && bathycore::util::ParseNumberAt(p, pe, f[n])) ++n;
+      a = e + 1;
+      if (n != 3 + q.interpolated + q.origin) return false;
+      const std::pair<long long, long long> key((long long)std::floor((f[0] + half) / cell), (long long)std::floor((half - f[1]) / cell));
+      if (!v.emplace(key, std::llround(f[2] * 1000)).second) return false;
+      if (q.interpolated) interp += f[3] == 1;
+      if (q.origin) {
+        const int num = (int)f[n - 1];
+        if (num < 1 || num > (int)cand.size()) return false;
+        src[key] = cand[(size_t)num - 1].id;
+      }
+    }
+    return text.find(" XYZ export, " + std::to_string(nHead) + " header lines\n") != std::string::npos;
+  };
+  std::string text2;
+  long long w2, h2, c2, b2;
+  bool big2 = false;
+  Cells gotSrc;
+  const struct { bool box; int level; Datum datum; bool interp, origin; } cases[] = {
+      {false, zk, Datum::Cd, false, true}, {false, zk, Datum::Msl, true, true}, {true, zk + 1, Datum::Lat, true, true},
+      {true, zk, Datum::Ell, false, false}};
+  for (const auto& c : cases) {
+    o.box = c.box;
+    o.lonMin = -4.515; o.lonMax = -4.48; o.latMin = 48.24; o.latMax = 48.262;
+    o.level = c.level;
+    o.datum = c.datum;
+    o.interpolated = c.interp;
+    o.origin = c.origin;
+    const auto cand = MergedCandidates(db.sources(), o);
+    CHECK(brute(o, -1, bt) && ExportSurvey(db, o, px, r, err));
+    CHECK(readMergedXyz(o, cand, got, gotSrc, marked, text2) && near1(got, bt.v) && (!c.origin || gotSrc == bt.src));
+    CHECK(r.cells == (long long)bt.v.size() && r.noLink == bt.noLink && r.lakes == bt.lakes && r.interpolated == bt.interp);
+    CHECK(!c.interp || (marked == bt.interp && marked > 0));
+    CHECK(r.lakes > 0 && (c.box || c.datum == Datum::Cd || r.noLink > 0) && r.bySource.count(ib) && r.bySource.count(ia) && !r.bySource.count(ih));
+    CHECK(EstimateMerged(cand, o, w2, h2, c2, b2, big2) && !big2 && c2 >= r.cells && b2 >= bathycore::util::FileSize(px) - 4096);
+    CHECK((text2.find("# Survey number ") != std::string::npos) == c.origin && text2.find("secret") == std::string::npos);
+    CHECK(text2.find("lac (") == std::string::npos && text2.find(u8"masqué") == std::string::npos);
+    std::printf("surface fusionnée, niveau %d : %lld cases, %lld sans lien, %lld de lac, %lld interpolées\n", c.level, r.cells,
+                r.noLink, r.lakes, r.interpolated);
+  }
+  {  // la carte montre les mêmes cases, sans trou au bord du levé fin
+    o.box = true;
+    o.level = zk;
+    o.lonMin = -4.54; o.lonMax = -4.47; o.latMin = 48.22; o.latMax = 48.28;
+    PointCloud view;
+    double dlon = 0, dlat = 0;
+    int used = 0;
+    std::vector<int64_t> ids;
+    CHECK(brute(o, -1, bt) && db.buildView(o.lonMin, o.lonMax, o.latMin, o.latMax, zk, 4000000, view, dlon, dlat, used, err, nullptr, &ids));
+    std::set<std::pair<long long, long long>> shown;
+    for (size_t k = 0; k < view.size(); ++k) {
+      if (view.lon(k) < o.lonMin || view.lon(k) > o.lonMax || view.lat(k) < o.latMin || view.lat(k) > o.latMax) continue;
+      double gx, gy;
+      LonLatToPixel(zk, view.lon(k), view.lat(k), gx, gy);
+      shown.insert({(long long)std::floor(gx), (long long)std::floor(gy)});
+    }
+    std::printf("carte : niveau %d, %zu cases montrées sur %zu\n", used, shown.size(), bt.all);
+    CHECK(used == zk && shown.size() + 600 > bt.all && shown.size() <= bt.all);  // 600 : lignes et colonnes du bord
+  }
+  // GeoTIFF : mêmes cases, trois bandes, levés cités avec leur nombre de cases ; niveau plus grossier que les levés
+  o.box = false;
+  o.format = SurveyFormat::GeoTiff;
+  o.level = zk;
+  o.datum = Datum::Cd;
+  o.interpolated = o.origin = true;
+  CHECK(brute(o, -1, bt) && ExportSurvey(db, o, pa, r, err) && x::Read(pa, zk, got, &info) && near1(got, bt.v) && info.samples == 3);
+  CHECK(bathycore::util::ReadWholeFile(pa, bytes) && bytes.find("name=\"SURVEY_1\"") != std::string::npos);
+  CHECK(bytes.find("2001-01-01), resolution 90.00 m, " + std::to_string(r.bySource[ib]) + " pixels") != std::string::npos);
+  CHECK(bytes.find("secret") == std::string::npos && bytes.find("SIMULATION") == std::string::npos);
+  CHECK(EstimateMerged(MergedCandidates(db.sources(), o), o, w2, h2, c2, b2, big2) && w2 >= r.width && h2 >= r.height);
+  o.origin = false;
+  CHECK(ExportSurvey(db, o, pa, r, err) && x::Read(pa, zk, got, &info) && near1(got, bt.v) && info.samples == 2);
+  CHECK(bathycore::util::ReadWholeFile(pa, bytes) && bytes.find("SURVEY_1") == std::string::npos);
+  for (const int level : {za - 1, zb}) {
+    o.level = level;
+    CHECK(ExportSurvey(db, o, pa, r, err) && x::Read(pa, level, got) && (long long)got.size() == r.cells && r.cells > 0);
+  }
+  // fichiers .pdb masqués : rien de leur emprise
+  o.level = zk;
+  CHECK(ExportSurvey(db, o, pa, r, err));
+  const long long all = r.cells;
+  {
+    std::set<std::string> names;
+    for (const auto& e : fs::directory_iterator(dir / "base"))
+      if (e.path().extension() == ".pdb") names.insert(e.path().filename().u8string());
+    db.setHiddenCells(names);
+    CHECK(!ExportSurvey(db, o, pa, r, err) && err == pd::tr("aucun pixel à exporter dans cette zone"));
+    names.erase(CellFileName(-4.49, 48.26, kDefaultCellDeg));
+    db.setHiddenCells(names);
+    CHECK(ExportSurvey(db, o, pa, r, err) && r.cells > 0 && r.cells < all);
+    db.setHiddenCells({});
+  }
+  // levé simulé parmi les levés ; annulation ; niveau trop fin pour la base entière ; zone vide
+  CHECK(bathycore::util::ReadWholeFile(pa, before));
+  const size_t nf = files();
+  stop = false;
+  CHECK(!ExportSurvey(db, o, pa, r, err, [&](float, const std::string&) { stop = true; }, &stop) && err == "Annulé");
+  o.level = kDbMaxLevel;
+  CHECK(EstimateMerged(MergedCandidates(db.sources(), o), o, w2, h2, c2, b2, big2) && big2 && !ExportSurvey(db, o, pa, r, err));
+  o.level = zk;
+  o.box = true;
+  o.latMin = 10; o.latMax = 11;
+  CHECK(MergedCandidates(db.sources(), o).empty() && !ExportSurvey(db, o, pa, r, err));
+  CHECK(bathycore::util::ReadWholeFile(pa, after) && after == before && files() == nf);
   bathycore::util::RemoveFile(px);
   // BigTIFF, tuiles vides partagées, valeurs relues ; limite de taille annoncée avant d'écrire
   bathycore::geo::GeoTiffTiles g;

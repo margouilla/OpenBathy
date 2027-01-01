@@ -644,9 +644,9 @@ wxSizer* ImportDialog::BuildMain(wxWindow* p) {
   const wxString rt = U8("Pas horizontal de stockage des sondes et de la surface interpolée dans la "
                          "base. Décoché : déduit de l'analyse du levé (pas de la grille, espacement "
                          "des sondes le long des routes, ou pas fin de la surface interpolée d'un "
-                         "nuage). Dans chaque case, la sonde la plus faible est gardée. Une "
+                         "nuage). Dans chaque pixel, la sonde la plus faible est gardée. Une "
                          "résolution plus grossière que l'espacement des sondes regroupe plusieurs "
-                         "sondes par case et donne un aspect en blocs.");
+                         "sondes par pixel et donne un aspect en blocs.");
   m_resOn->SetToolTip(rt);
   m_res->SetToolTip(rt);
   auto* resr = new wxBoxSizer(wxHORIZONTAL);  // même ligne : valeur et rappel

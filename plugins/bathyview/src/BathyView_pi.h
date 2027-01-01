@@ -407,7 +407,7 @@ class BathyView_pi : public opencpn_plugin_118 {
   void DbRemove(const std::vector<int64_t>& ids);
   void DbClean(const std::vector<int64_t>& ids, float zMin, float zMax);
   void DbSetVisible(const std::vector<int64_t>& ids, bool visible);
-  void DbExportSurvey(pd::SurveyExportOptions o, const std::string& path);  // GeoTIFF ou XYZ (T22, T23) ; bilan affiché à la fin
+  void DbExport(const std::vector<std::pair<pd::SurveyExportOptions, std::string>>& files);  // GeoTIFF ou XYZ (T22 à T24) ; bilan affiché à la fin
   bool ViewBox(double box[4]) const;  // zone affichée (lon min, max, lat min, max) ; false : pas encore de carte
   void DbMove(const std::vector<int64_t>& ids, int delta);   // rang manuel (bloc)
   void DbSetGroup(const std::vector<int64_t>& ids, const std::string& group);
@@ -509,10 +509,20 @@ class BathyView_pi : public opencpn_plugin_118 {
   pd::DbKind m_dbJobKind = pd::DbKind::Depth;
   std::atomic<bool> m_dbJobQuiet{false};  // opération en cours : mise en grille du direct (silencieuse, courte)
   struct ExportJob {  // export en cours (T22) : bilan affiché par FinishDbJob
-    pd::SurveyExportOptions opt;
-    std::string path, datum, err;
-    pd::SurveyExportResult res;
+    struct Part {  // un fichier : un levé, ou la surface fusionnée
+      pd::SurveyExportOptions opt;
+      std::string path, datum, name, err;
+      pd::SurveyExportResult res;
+      bool ok = false;
+    };
+    std::vector<Part> parts;
+    std::string err;
     bool ok = false;
+    size_t written() const {
+      size_t n = 0;
+      for (const Part& p : parts) n += p.ok;
+      return n;
+    }
   };
   std::shared_ptr<ExportJob> m_exportJob;
   void ShowExportResult(const ExportJob& r);

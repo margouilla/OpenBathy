@@ -3757,8 +3757,8 @@ bool BathyDb::buildView(double lonMin, double lonMax, double latMin, double latM
       if (IsClassesSource(s)) classSrc.insert(s.id);
   DatumSampler dS(datum_, display);
   // Valeur d'un pixel : celle du niveau de la vue ; sinon (tuile absente ou
-  // pixel vide) celle d'une source plus grossière, à son propre niveau
-  // seulement. On ne remonte jamais aux agrégats d'une source plus fine : la
+  // pixel vide) celle d'une source plus grossière, à son propre niveau ou
+  // répétée à un niveau intermédiaire. On ne remonte jamais aux agrégats d'une source plus fine : la
   // surface d'une source et son emprise sont les mêmes à toutes les échelles.
   auto pixel = [&](long long gx, long long gy, int32_t& v, int64_t& src, bool& ip, bool& fill) -> bool {
     for (int d = 0; zz - d >= kDbMinLevel && d <= 10; ++d) {
@@ -3770,7 +3770,9 @@ bool BathyDb::buildView(double lonMin, double lonMax, double latMin, double latM
       const int64_t s = t->sourceAt(k);
       if (d > 0) {
         auto it = srcLevel.find(s);
-        if (it == srcLevel.end() || it->second != zz - d) continue;  // agrégat d'une source plus fine
+        // agrégat d'une source plus fine ; une source plus grossière que ce niveau y est répétée telle quelle : la prendre ici,
+        // car à son propre niveau la source plus fine voisine peut l'emporter (sinon : trous au bord du levé fin)
+        if (it == srcLevel.end() || it->second > zz - d) continue;
       }
       v = t->v[k];
       src = s;
@@ -3825,6 +3827,63 @@ bool BathyDb::buildView(double lonMin, double lonMax, double latMin, double latM
   if (out.empty()) { err = pd::tr("Aucune donnée de la base dans cette zone"); return false; }
   out.computeBounds();
   return true;
+}
+
+bool BathyDb::readDisplayed(int z, int x, int y, DepthTile& t, TileCache& parents) {
+  DepthTile m;
+  const bool have = readMerged(z, x, y, m) && m.allocated();
+  t.reset();
+  t.src.assign((size_t)DepthTile::kN, 0);
+  std::map<int64_t, int> slot;
+  const auto put = [&](int k, const DepthTile& from, int q) {
+    const int64_t id = from.sourceAt(q);
+    auto it = slot.find(id);
+    if (it == slot.end()) {
+      if (t.srcIds.size() >= 255) return;
+      it = slot.emplace(id, (int)t.srcIds.size()).first;
+      t.srcIds.push_back(id);
+    }
+    t.v[(size_t)k] = from.v[(size_t)q];
+    t.src[(size_t)k] = (uint8_t)it->second;
+    if (const uint8_t f = from.flags(q)) t.setFlags(k, f);
+  };
+  std::vector<int> empty;
+  for (int k = 0; k < DepthTile::kN; ++k) {
+    if (have && m.v[(size_t)k] != DepthTile::kEmpty) put(k, m, k);
+    else empty.push_back(k);
+  }
+  for (int d = 1; z - d >= kDbMinLevel && !empty.empty(); ++d) {
+    const auto key = std::make_tuple(z - d, x >> d, y >> d);
+    auto it = parents.find(key);
+    if (it == parents.end()) {
+      if (parents.size() >= 48) parents.clear();  // mémoire bornée
+      DepthTile p;
+      if (!readMerged(z - d, x >> d, y >> d, p)) p = DepthTile();
+      it = parents.emplace(key, std::move(p)).first;
+    }
+    const DepthTile& p = it->second;
+    if (!p.allocated()) continue;
+    std::set<int64_t> own;  // sources à leur niveau propre ou répétées ; les plus fines n'y sont que des agrégats
+    for (const DbSource& s : sources_)
+      if (s.level <= z - d) own.insert(s.id);
+    if (own.empty()) continue;
+    size_t n = 0;
+    for (const int k : empty) {
+      const long long gx = x * 256LL + (k & 255), gy = y * 256LL + (k >> 8);
+      const int q = (int)(((gy >> d) & 255) * 256 + ((gx >> d) & 255));
+      if (p.v[(size_t)q] != DepthTile::kEmpty && own.count(p.sourceAt(q))) put(k, p, q);
+      else empty[n++] = k;
+    }
+    empty.resize(n);
+  }
+  if (!hidden_.empty())
+    for (int k = 0; k < DepthTile::kN; ++k) {
+      if (t.v[(size_t)k] == DepthTile::kEmpty) continue;
+      double lon, lat;
+      PixelToLonLat(z, x * 256.0 + (k & 255) + 0.5, y * 256.0 + (k >> 8) + 0.5, lon, lat);
+      if (hiddenAt(lon, lat)) t.v[(size_t)k] = DepthTile::kEmpty;
+    }
+  return !t.srcIds.empty();
 }
 
 int64_t BathyDb::sourceAt(double lon, double lat, int z) {

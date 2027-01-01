@@ -4353,3 +4353,7 @@ défaut, jamais de chemin local, `SIMULATION` dans le nom et le fichier dès qu'
 | e | Origine de chaque case | **1. numéro du levé dans une bande (GeoTIFF) ou une colonne (XYZ), et liste des levés (numéro, nom, date) dans le fichier** ; 2. liste des levés seulement ; 3. rien |
 | f | Où | **1. même fenêtre, avec un choix en haut : « Levé sélectionné » ou « Surface fusionnée (carte) » ; « Exporter… » reste actif sans sélection** ; 2. un bouton à part |
 | g | Licences | **1. rappel qui liste les levés employés avant l'export, sans bloquer** ; 2. même phrase que pour un seul levé |
+
+**Réponse de l'auteur (2027-01-01) à Q85** : b 1, c 1, d 1, f 1, g 1 ; a : zone affichée par défaut, base entière au choix, avec un avertissement si le fichier peut devenir énorme ; e : oui par défaut, case à décocher pour ne pas écrire l'origine.
+Codé. Essai à l'œil de l'auteur réussi (2027-01-01), avec deux demandes : dire « pixel » et non « case » ; exporter plusieurs levés sélectionnés, un fichier par levé.
+Deuxième essai à l'œil réussi (2027-01-01) ; essais Windows et WSL réussis.

@@ -619,7 +619,7 @@ void BathyView_pi::FinishDbJob() {
         std::lock_guard<std::mutex> lk(m_dbMx);
         r->err = m_dbErr;
       }
-      if (r->ok || !m_dbCancel) m_events->CallAfter([this, r]() { ShowExportResult(*r); });
+      if (r->ok || !m_dbCancel || r->written()) m_events->CallAfter([this, r]() { ShowExportResult(*r); });
     }
     bool estAny = false;
     {  // décalage sonde / antenne estimé : affiché dans les réglages
@@ -2197,45 +2197,93 @@ bool BathyView_pi::ViewBox(double box[4]) const {
   return m_vpValid;
 }
 
-void BathyView_pi::DbExportSurvey(SurveyExportOptions o, const std::string& path) {
+void BathyView_pi::DbExport(const std::vector<std::pair<SurveyExportOptions, std::string>>& files) {
   WaitLiveJob();
   if (m_dbBusy || m_dbThread.joinable() || m_set.dbFolder.empty()) return;
-  const DbSource* src = nullptr;
-  for (const auto& d : m_dbSources)
-    if (d.id == o.id) src = &d;
-  if (!src) return;
-  o.national = NationalNames(DatumCfg().national);
-  o.version = std::to_string(PLUGIN_VERSION_MAJOR) + "." + std::to_string(PLUGIN_VERSION_MINOR) + "." +
-              std::to_string(PLUGIN_VERSION_PATCH);
   auto job = std::make_shared<ExportJob>();
-  job->opt = o;
-  job->path = path;
-  job->datum = DatumName(o.ownDatum ? SurveyOwnDatum(*src) : o.datum);
+  for (const auto& f : files) {
+    ExportJob::Part p;
+    p.opt = f.first;
+    p.path = f.second;
+    const DbSource* src = nullptr;
+    for (const auto& d : m_dbSources)
+      if (d.id == p.opt.id) src = &d;
+    if (!src && !p.opt.merged) continue;
+    p.opt.priority = (DbPriority)m_set.dbPriority;
+    p.opt.national = NationalNames(DatumCfg().national);
+    p.opt.version = std::to_string(PLUGIN_VERSION_MAJOR) + "." + std::to_string(PLUGIN_VERSION_MINOR) + "." +
+                    std::to_string(PLUGIN_VERSION_PATCH);
+    p.datum = DatumName(p.opt.merged || !p.opt.ownDatum ? p.opt.datum : SurveyOwnDatum(*src));
+    if (!p.opt.merged) p.name = src->name;
+    job->parts.push_back(p);
+  }
+  if (job->parts.empty()) return;
   m_exportJob = job;
   const std::atomic<bool>* cancel = &m_dbCancel;
-  StartDbJob(U8("Export du levé").ToStdString(wxConvUTF8),
-             [job, cancel](BathyDb& db, std::string& err, const DbProgress& prog) {
-               job->ok = ExportSurvey(db, job->opt, job->path, job->res, err, prog, cancel);
+  const std::set<std::string> hidden = m_set.dbHidden;
+  const bool merged = job->parts.front().opt.merged;
+  StartDbJob((merged ? U8("Export de la surface fusionnée") : job->parts.size() > 1 ? U8("Export des levés") : U8("Export du levé"))
+                 .ToStdString(wxConvUTF8),
+             [job, cancel, hidden, merged](BathyDb& db, std::string& err, const DbProgress& prog) {
+               if (merged) db.setHiddenCells(hidden);  // comme la carte
+               const size_t n = job->parts.size();
+               for (size_t k = 0; k < n; ++k) {  // un levé refusé n'arrête pas les suivants
+                 ExportJob::Part& p = job->parts[k];
+                 const auto sub = [&](float f, const std::string& step) {
+                   prog(((float)k + f) / (float)n,
+                        n == 1 ? step : "[" + std::to_string(k + 1) + "/" + std::to_string(n) + "] " + p.name + " : " + step);
+                 };
+                 p.ok = ExportSurvey(db, p.opt, p.path, p.res, p.err, sub, cancel);
+                 if (!p.ok && *cancel) {  // les fichiers déjà écrits sont gardés
+                   err = "Annulé";
+                   return false;
+                 }
+               }
+               job->ok = job->written() > 0;
+               if (!job->ok) err = job->parts.front().err;
                return job->ok;
              });
 }
 
 void BathyView_pi::ShowExportResult(const ExportJob& r) {
   wxWindow* parent = m_dlg && m_dlg->IsShown() ? static_cast<wxWindow*>(m_dlg) : GetOCPNCanvasWindow();
+  if (r.parts.size() > 1) {  // un fichier par levé
+    const size_t n = r.parts.size(), done = r.written();
+    wxString t = wxString::Format(U8("Levés exportés : %d sur %d."), (int)done, (int)n);
+    if (done)
+      t += "\n" + wxString::Format(U8("Dossier : %s"),
+                                   W8(std::filesystem::u8path(r.parts.front().path).parent_path().u8string().c_str()));
+    const bool stopped = !r.ok && m_dbCancel;
+    if (stopped) t += "\n" + U8("Export arrêté : les fichiers déjà écrits sont gardés.");
+    int shown = 0;
+    for (const auto& p : r.parts) {
+      if (p.ok || p.err.empty() || p.err == "Annulé") continue;
+      if (!shown) t += "\n\n" + U8("Non exportés :");
+      if (++shown > 10) { t += "\n…"; break; }
+      t += "\n- " + W8(p.name.c_str()) + U8(" : ") + W8(p.err.c_str());
+    }
+    if (!done && !shown && !r.err.empty()) t += "\n" + W8(r.err.c_str());
+    wxMessageBox(t, "BathyView", wxOK | (done == n ? wxICON_INFORMATION : wxICON_WARNING), parent);
+    return;
+  }
+  const ExportJob::Part& p = r.parts.front();
   if (!r.ok) {
     wxMessageBox(wxString::Format(U8("Export impossible : %s.\nAucun fichier n'a été écrit."), W8(r.err.c_str())) +
-                     (r.opt.ownDatum ? wxString()
+                     (p.opt.ownDatum || p.opt.merged ? wxString()
                                      : U8("\n\nChoisir la référence du levé, ou compléter les surfaces de référence (onglet "
                                           "Données).")),
                  "BathyView", wxOK | wxICON_ERROR, parent);
     return;
   }
-  wxString t = wxString::Format(U8("Levé exporté : %s"), W8(r.path.c_str())) + "\n" +
-               wxString::Format(U8("%lld cases, de %.2f à %.2f m, %s."), r.res.cells, r.res.lo, r.res.hi, W8(r.datum.c_str()));
-  if (r.res.interpolated)
-    t += "\n" + wxString::Format(r.opt.interpolated ? U8("Dont cases interpolées : %lld.")
-                                                    : U8("Cases interpolées non incluses : %lld."),
-                                 r.res.interpolated);
+  wxString t = wxString::Format(p.opt.merged ? U8("Surface fusionnée exportée : %s") : U8("Levé exporté : %s"), W8(p.path.c_str())) + "\n" +
+               wxString::Format(U8("%lld pixels, de %.2f à %.2f m, %s."), p.res.cells, p.res.lo, p.res.hi, W8(p.datum.c_str()));
+  if (p.res.interpolated)
+    t += "\n" + wxString::Format(p.opt.interpolated ? U8("Dont pixels interpolés : %lld.")
+                                                    : U8("Pixels interpolés non inclus : %lld."),
+                                 p.res.interpolated);
+  if (p.opt.merged) t += "\n" + wxString::Format(U8("Levés employés : %d."), (int)p.res.bySource.size());
+  if (p.res.noLink) t += "\n" + wxString::Format(U8("Pixels laissés vides, sans lien avec cette référence : %lld."), p.res.noLink);
+  if (p.res.lakes) t += "\n" + wxString::Format(U8("Pixels de lacs, non exportés : %lld."), p.res.lakes);
   wxMessageBox(t, "BathyView", wxOK | wxICON_INFORMATION, parent);
 }
 

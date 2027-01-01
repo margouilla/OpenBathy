@@ -1,4 +1,5 @@
-// OpenBathy - BathyView : fenêtre d'export d'un levé en GeoTIFF ou en XYZ (T22, T23 ; A-VALIDER Q83, Q84)
+// OpenBathy - BathyView : fenêtre d'export d'un levé ou de la surface fusionnée, en GeoTIFF ou en XYZ (T22 à T24 ; A-VALIDER
+// Q83 à Q85)
 // Copyright (C) 2026 Marcaurelio Franzetti <marcaurelio.franzetti@gmail.com>
 //
 // This program is free software; you can redistribute it and/or modify
@@ -18,27 +19,55 @@
 #include <wx/statline.h>
 
 #include <algorithm>
+#include <filesystem>
 
 #include "BathyView_pi.h"
 #include "NightWindows.h"
 #include "bathycore/util/FileOpen.h"
 #include "core/Lang.h"
 #include "core/LiveGrid.h"
+#include "core/WebMerc.h"
 
 #define U8(s) wxString::FromUTF8(pd::tr(s))
 #define W8(s) wxString::FromUTF8(s)  // données : pas de traduction
 
-ExportDialog::ExportDialog(wxWindow* parent, BathyView_pi* pi, const pd::DbSource& d)
-    : wxDialog(parent, wxID_ANY, U8("BathyView — exporter un levé")), m_pi(pi), m_src(d) {
+static wxString SizeText(long long b) {
+  return b >= (1LL << 30) ? wxString::Format(U8("%.2f Go"), (double)b / (double)(1LL << 30))
+                          : wxString::Format(U8("%.0f Mo"), std::max(1.0, (double)b / (double)(1LL << 20)));
+}
+
+ExportDialog::ExportDialog(wxWindow* parent, BathyView_pi* pi, const std::vector<pd::DbSource>& sel)
+    : wxDialog(parent, wxID_ANY, U8("BathyView — exporter")), m_pi(pi), m_sel(sel) {
+  if (sel.size() == 1) m_src = sel.front();
+  const pd::DbSource& d = m_src;
   FollowScheme(this);
   m_boxOk = m_pi->ViewBox(m_box);
   auto* col = new wxBoxSizer(wxVERTICAL);
-  auto* g = new wxFlexGridSizer(2, 8, 12);
+  auto* g = m_grid = new wxFlexGridSizer(2, 8, 12);
   g->AddGrowableCol(1, 1);
-  const auto label = [&](const wxString& t) { g->Add(new wxStaticText(this, wxID_ANY, t), 0, wxALIGN_CENTER_VERTICAL); };
+  const auto label = [&](const wxString& t) {
+    auto* l = new wxStaticText(this, wxID_ANY, t);
+    g->Add(l, 0, wxALIGN_CENTER_VERTICAL);
+    return l;
+  };
 
-  label(U8("Levé"));
+  label(U8("Exporter"));
+  auto* what = new wxBoxSizer(wxVERTICAL);
+  m_one = new wxRadioButton(this, wxID_ANY,
+                            sel.size() > 1 ? wxString::Format(U8("Levés sélectionnés : %d (un fichier par levé)"), (int)sel.size())
+                                           : U8("Levé sélectionné"),
+                            wxDefaultPosition, wxDefaultSize, wxRB_GROUP);
+  m_all = new wxRadioButton(this, wxID_ANY, U8("Surface fusionnée (carte)"));
+  m_one->Enable(!sel.empty());
+  m_one->SetToolTip(U8("Sélectionner un ou plusieurs levés dans la liste ; chacun donne un fichier"));
+  m_all->SetToolTip(U8("Ce que montre la carte : dans chaque pixel, la valeur du levé prioritaire parmi les levés visibles"));
+  what->Add(m_one);
+  what->Add(m_all, 0, wxTOP, 4);
+  g->Add(what);
+
+  m_lOne = label(U8("Levé"));
   auto* id = new wxBoxSizer(wxVERTICAL);
+  m_oneId = id;
   wxString name = W8(d.name.c_str());
   name.Replace("&", "&&");  // pas un raccourci clavier
   auto* n = new wxStaticText(this, wxID_ANY, name, wxDefaultPosition, wxSize(FromDIP(330), -1),
@@ -55,22 +84,21 @@ ExportDialog::ExportDialog(wxWindow* parent, BathyView_pi* pi, const pd::DbSourc
   }
   g->Add(id, 0, wxEXPAND);
 
+  m_lCand = label(U8("Levés de la zone"));
+  m_list = new wxTextCtrl(this, wxID_ANY, "", wxDefaultPosition, wxSize(FromDIP(330), FromDIP(74)),
+                          wxTE_MULTILINE | wxTE_READONLY | wxTE_DONTWRAP);
+  g->Add(m_list, 0, wxEXPAND);
+
   label(U8("Format"));
   wxArrayString formats;
   formats.Add("GeoTIFF (.tif)");
   formats.Add("XYZ (.xyz)");
   m_format = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, formats);
-  m_format->SetToolTip(U8("GeoTIFF : image, pour QGIS et les logiciels de cartographie. XYZ : texte, un point par case, bien plus gros."));
+  m_format->SetToolTip(U8("GeoTIFF : image, pour QGIS et les logiciels de cartographie. XYZ : texte, un point par pixel, bien plus gros."));
   g->Add(m_format, 0, wxEXPAND);
 
   label(U8("Coordonnées"));
-  m_utm = pd::SurveyUtmEpsg(d);
-  wxArrayString coords;
-  coords.Add(U8("WGS84 : longitude et latitude (degrés)"));
-  coords.Add(U8("Web Mercator (mètres, EPSG:3857)"));
-  if (m_utm)
-    coords.Add(wxString::Format(U8("UTM, fuseau %d %s (mètres, EPSG:%d)"), m_utm % 100, m_utm >= 32700 ? "S" : "N", m_utm));
-  m_coords = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, coords);
+  m_coords = new wxChoice(this, wxID_ANY);
   m_coords->SetToolTip(U8("Au choix pour un XYZ. Un GeoTIFF est toujours en Web Mercator, comme la base : aucune valeur n'est recalculée."));
   g->Add(m_coords, 0, wxEXPAND);
 
@@ -83,13 +111,13 @@ ExportDialog::ExportDialog(wxWindow* parent, BathyView_pi* pi, const pd::DbSourc
   zone->Add(m_view, 0, wxTOP, 4);
   g->Add(zone);
 
+  m_lLevel = label(U8("Taille des pixels"));
+  m_levelBox = new wxChoice(this, wxID_ANY);
+  m_levelBox->SetToolTip(U8("Un levé plus grossier est répété sur les petits pixels : le fichier grossit sans gagner en précision"));
+  g->Add(m_levelBox, 0, wxEXPAND);
+
   label(U8("Référence verticale"));
-  m_others = pd::SurveyOtherDatums(d);
-  wxArrayString refs;
-  refs.Add(wxString::Format(U8("Celle du levé : %s"), W8(pd::DatumName(pd::SurveyOwnDatum(d)).c_str())));
-  for (size_t i = 0; i < m_others.size(); i++) refs.Add(W8(pd::DatumName(m_others[i]).c_str()));
-  m_datum = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, refs);
-  m_datum->Enable(!m_others.empty());
+  m_datum = new wxChoice(this, wxID_ANY);
   g->Add(m_datum, 0, wxEXPAND);
 
   label(U8("Valeurs"));
@@ -100,8 +128,13 @@ ExportDialog::ExportDialog(wxWindow* parent, BathyView_pi* pi, const pd::DbSourc
   g->Add(m_sign, 0, wxEXPAND);
 
   g->AddSpacer(0);
-  m_interp = new wxCheckBox(this, wxID_ANY, U8("Inclure les cases interpolées"));
+  m_interp = new wxCheckBox(this, wxID_ANY, U8("Inclure les pixels interpolés"));
   g->Add(m_interp);
+
+  m_lOrigin = label("");
+  m_origin = new wxCheckBox(this, wxID_ANY, U8("Écrire de quel levé vient chaque pixel"));
+  m_origin->SetValue(true);
+  g->Add(m_origin);
 
   label(U8("Taille"));
   m_size = new wxStaticText(this, wxID_ANY, "");
@@ -109,10 +142,8 @@ ExportDialog::ExportDialog(wxWindow* parent, BathyView_pi* pi, const pd::DbSourc
   col->Add(g, 0, wxEXPAND | wxALL, 12);
 
   col->Add(new wxStaticLine(this), 0, wxEXPAND | wxLEFT | wxRIGHT, 12);
-  auto* lic = new wxStaticText(this, wxID_ANY,
-                               U8("Avant de partager ce fichier, vérifier la licence du levé : BathyView ne la connaît pas."));
-  lic->Wrap(FromDIP(470));
-  col->Add(lic, 0, wxALL, 12);
+  m_lic = new wxStaticText(this, wxID_ANY, "");
+  col->Add(m_lic, 0, wxALL, 12);
   auto* br = new wxBoxSizer(wxHORIZONTAL);
   m_ok = new wxButton(this, wxID_ANY, U8("Exporter…"));
   m_ok->SetDefault();
@@ -121,18 +152,27 @@ ExportDialog::ExportDialog(wxWindow* parent, BathyView_pi* pi, const pd::DbSourc
   br->Add(new wxButton(this, wxID_CANCEL, U8("Annuler")));
   col->Add(br, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 12);
 
-  m_whole->SetValue(true);
-  m_datum->SetSelection(0);
+  (m_sel.empty() ? m_all : m_one)->SetValue(true);
   m_sign->SetSelection(0);
   m_format->SetSelection(0);
-  RefreshFormat();
-  SetSizerAndFit(col);
+  SetSizer(col);
+  RefreshWhat();
   CentreOnParent();
 
+  const auto zoned = [this](wxCommandEvent&) { RefreshZone(); };
   const auto changed = [this](wxCommandEvent&) { RefreshSize(); };
-  m_whole->Bind(wxEVT_RADIOBUTTON, changed);
-  m_view->Bind(wxEVT_RADIOBUTTON, changed);
+  const auto switched = [this](wxCommandEvent&) { RefreshWhat(); };
+  m_one->Bind(wxEVT_RADIOBUTTON, switched);
+  m_all->Bind(wxEVT_RADIOBUTTON, switched);
+  m_whole->Bind(wxEVT_RADIOBUTTON, zoned);
+  m_view->Bind(wxEVT_RADIOBUTTON, zoned);
   m_interp->Bind(wxEVT_CHECKBOX, changed);
+  m_origin->Bind(wxEVT_CHECKBOX, changed);
+  m_levelBox->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) {
+    const int k = m_levelBox->GetSelection();
+    m_level = k > 0 && (size_t)k < m_levels.size() ? m_levels[(size_t)k] : 0;
+    RefreshSize();
+  });
   m_format->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { RefreshFormat(); });
   m_coords->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { m_xyzCoords = m_coords->GetSelection(); });
   m_ok->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { OnExport(); });
@@ -150,43 +190,214 @@ void ExportDialog::ReadControls() {
   m_opt.latMin = m_box[2];
   m_opt.latMax = m_box[3];
   const int k = m_datum->GetSelection();
+  m_opt.merged = Merged();
+  if (m_opt.merged) {
+    constexpr pd::Datum refs[] = {pd::Datum::Cd, pd::Datum::Lat, pd::Datum::Msl, pd::Datum::Ell};  // ordre de la liste
+    m_opt.datum = refs[k > 0 && k < 4 ? k : 0];
+    const int l = m_levelBox->GetSelection();
+    m_opt.level = l >= 0 && (size_t)l < m_levels.size() ? m_levels[(size_t)l] : 0;
+    m_opt.origin = m_origin->GetValue();
+    m_opt.elevation = m_sign->GetSelection() != 1;
+    m_opt.interpolated = m_interp->GetValue();
+    return;
+  }
+  if (Several()) {
+    constexpr pd::Datum refs[] = {pd::Datum::Cd, pd::Datum::Lat, pd::Datum::Msl, pd::Datum::Ell};
+    m_opt.ownDatum = k <= 0 || k > 4;
+    if (!m_opt.ownDatum) m_opt.datum = refs[k - 1];
+    m_opt.elevation = m_sign->GetSelection() != 1;
+    m_opt.interpolated = m_interp->GetValue();
+    return;
+  }
   m_opt.ownDatum = k <= 0 || (size_t)k > m_others.size();
   if (!m_opt.ownDatum) m_opt.datum = m_others[(size_t)k - 1];
   m_opt.elevation = m_sign->GetSelection() != 1;
   m_opt.interpolated = m_interp->GetValue();
 }
 
+pd::SurveyExportOptions ExportDialog::OptionsOf(const pd::DbSource& d) const {
+  pd::SurveyExportOptions o = m_opt;
+  o.id = d.id;
+  if (!o.ownDatum && o.datum == pd::SurveyOwnDatum(d)) o.ownDatum = true;
+  return o;
+}
+
+void ExportDialog::RefreshWhat() {
+  const bool all = Merged(), several = Several();
+  m_grid->Show(m_oneId, !all && !several, true);
+  m_lOne->Show(!all && !several);
+  for (wxWindow* w : std::initializer_list<wxWindow*>{m_lCand, m_list}) w->Show(all || several);
+  for (wxWindow* w : std::initializer_list<wxWindow*>{m_lLevel, m_levelBox, m_lOrigin, m_origin}) w->Show(all);
+  m_whole->SetLabel(all ? U8("Base entière") : several ? U8("Levés entiers") : U8("Levé entier"));
+  // surface fusionnée : zone affichée par défaut (la base entière peut donner un fichier énorme) ; un levé : entier
+  (all && m_boxOk ? m_view : m_whole)->SetValue(true);
+  m_datum->Clear();
+  if (all) {
+    for (pd::Datum k : {pd::Datum::Cd, pd::Datum::Lat, pd::Datum::Msl, pd::Datum::Ell})
+      m_datum->Append(W8(pd::DatumName(k).c_str()));
+    m_datum->Enable();
+  } else if (several) {
+    m_datum->Append(U8("Celle de chaque levé"));
+    for (pd::Datum k : {pd::Datum::Cd, pd::Datum::Lat, pd::Datum::Msl, pd::Datum::Ell})
+      m_datum->Append(W8(pd::DatumName(k).c_str()));
+    m_datum->Enable();
+  } else {
+    m_others = pd::SurveyOtherDatums(m_src);
+    m_datum->Append(wxString::Format(U8("Celle du levé : %s"), W8(pd::DatumName(pd::SurveyOwnDatum(m_src)).c_str())));
+    for (size_t i = 0; i < m_others.size(); i++) m_datum->Append(W8(pd::DatumName(m_others[i]).c_str()));
+    m_datum->Enable(!m_others.empty());
+  }
+  m_datum->SetSelection(0);
+  m_datum->SetToolTip(all ? U8("Un pixel sans lien avec cette référence reste vide ; leur nombre est donné à la fin. Les lacs ne sont pas exportés.")
+                      : several ? U8("Un levé sans lien avec la référence choisie n'est pas exporté ; les autres le sont.")
+                                : wxString());
+  m_lic->SetLabel(all ? U8("Avant de partager ce fichier, vérifier la licence de chaque levé de la zone : BathyView ne les connaît pas.")
+                  : several ? U8("Avant de partager ces fichiers, vérifier la licence de chaque levé : BathyView ne les connaît pas.")
+                            : U8("Avant de partager ce fichier, vérifier la licence du levé : BathyView ne la connaît pas."));
+  m_lic->Wrap(FromDIP(470));
+  RefreshZone();
+  GetSizer()->SetSizeHints(this);
+  Fit();
+}
+
+void ExportDialog::RefreshZone() {
+  ReadControls();
+  pd::DbSource area = m_src;
+  if (Merged()) {
+    m_cand = pd::MergedCandidates(m_pi->DbSources(), m_opt);
+    wxString names;
+    int finest = 0;
+    for (const auto& c : m_cand) {
+      names += (names.empty() ? "" : "\n") + W8(c.name.c_str()) + (c.date.empty() ? "" : "  " + W8(c.date.c_str()));
+      finest = std::max(finest, c.level);
+    }
+    m_list->ChangeValue(names);
+    area = pd::MergedArea(m_cand, m_opt);
+    m_levels.clear();
+    m_levelBox->Clear();
+    int sel = 0;
+    for (int z = finest; z >= pd::kDbMinLevel && z > finest - 9; --z) {
+      if (z == m_level) sel = (int)m_levels.size();
+      m_levels.push_back(z);
+      const double m = pd::PixelGroundSize(z, (area.latMin + area.latMax) / 2);
+      m_levelBox->Append(wxString::Format(z == finest ? U8("%.2f m (levé le plus fin)") : U8("%.2f m"), m));
+    }
+    if (!m_levels.empty()) m_levelBox->SetSelection(sel);
+  }
+  m_utm = Merged() && m_cand.empty() ? 0 : pd::SurveyUtmEpsg(area);
+  if (Several()) {
+    m_part.clear();
+    wxString names;
+    bool utm = true;
+    for (const auto& d : m_sel) {
+      long long w, h, b;
+      if (!pd::EstimateSurveyExport(d, m_opt, w, h, b)) continue;  // hors de la zone
+      m_part.push_back(d);
+      names += (names.empty() ? "" : "\n") + W8(d.name.c_str()) + (d.date.empty() ? "" : "  " + W8(d.date.c_str()));
+      utm = utm && pd::SurveyUtmEpsg(d) != 0;
+    }
+    m_list->ChangeValue(names);
+    m_utm = utm && !m_part.empty() ? 1 : 0;  // fuseau propre à chaque levé
+  }
+  m_coords->Clear();
+  m_coords->Append(U8("WGS84 : longitude et latitude (degrés)"));
+  m_coords->Append(U8("Web Mercator (mètres, EPSG:3857)"));
+  if (m_utm && Several())
+    m_coords->Append(U8("UTM, fuseau de chaque levé (mètres)"));
+  else if (m_utm)
+    m_coords->Append(wxString::Format(U8("UTM, fuseau %d %s (mètres, EPSG:%d)"), m_utm % 100, m_utm >= 32700 ? "S" : "N", m_utm));
+  else if (m_xyzCoords == 2)
+    m_xyzCoords = 0;
+  RefreshFormat();
+}
+
 void ExportDialog::RefreshFormat() {
   const bool xyz = m_format->GetSelection() == 1;
   m_coords->Enable(xyz);
   m_coords->SetSelection(xyz ? m_xyzCoords : 1);
-  m_interp->SetToolTip(xyz ? U8("Une quatrième colonne les marque : 0 mesurée, 1 interpolée.")
-                           : U8("Une deuxième bande du fichier les marque : 0 mesurée, 1 interpolée."));
+  m_interp->SetToolTip(xyz ? U8("Une quatrième colonne les marque : 0 mesuré, 1 interpolé.")
+                           : U8("Une deuxième bande du fichier les marque : 0 mesuré, 1 interpolé."));
+  m_origin->SetToolTip(xyz ? U8("La dernière colonne donne le numéro du levé ; les levés sont nommés au début du fichier")
+                           : U8("La dernière bande donne le numéro du levé ; les levés sont nommés dans les informations du fichier"));
   RefreshSize();
 }
 
 void ExportDialog::RefreshSize() {
   ReadControls();
   const bool xyz = m_opt.format == pd::SurveyFormat::Xyz;
-  long long w = 0, h = 0, b = 0;
-  const bool ok = xyz ? pd::EstimateSurveyXyz(m_src, m_opt, w, b) : pd::EstimateSurveyExport(m_src, m_opt, w, h, b);
-  m_ok->Enable(ok);
-  if (!ok) {
-    m_size->SetLabel(U8("Aucune case du levé dans la zone affichée"));
+  long long w = 0, h = 0, b = 0, cells = 0;
+  if (Several()) {
+    m_bytes = 0;
+    for (const auto& d : m_part)
+      if (xyz ? pd::EstimateSurveyXyz(d, m_opt, w, b) : pd::EstimateSurveyExport(d, m_opt, w, h, b)) m_bytes += b;
+    m_ok->Enable(!m_part.empty());
+    const int away = (int)(m_sel.size() - m_part.size());
+    m_size->SetLabel(m_part.empty() ? U8("Aucun pixel de ces levés dans la zone affichée")
+                                    : wxString::Format(U8("%d fichiers, %s au plus"), (int)m_part.size(), SizeText(m_bytes)) +
+                                          (away ? wxString::Format(U8(" (levés hors de la zone : %d)"), away) : wxString()));
     return;
   }
-  const wxString size = b >= (1LL << 30) ? wxString::Format(U8("%.2f Go"), (double)b / (double)(1LL << 30))
-                                         : wxString::Format(U8("%.0f Mo"), std::max(1.0, (double)b / (double)(1LL << 20)));
+  bool big = false;
+  const bool ok = Merged() ? pd::EstimateMerged(m_cand, m_opt, w, h, cells, b, big)
+                  : xyz    ? pd::EstimateSurveyXyz(m_src, m_opt, w, b)
+                           : pd::EstimateSurveyExport(m_src, m_opt, w, h, b);
+  if (Merged() && xyz) w = cells;
+  m_bytes = b;
+  m_ok->Enable(ok && !big);
+  if (!ok || big) {
+    m_size->SetLabel(big        ? U8("Trop de pixels pour un seul fichier : choisir des pixels plus grands")
+                     : Merged() ? U8("Aucun levé visible dans cette zone")
+                                : U8("Aucun pixel du levé dans la zone affichée"));
+    return;
+  }
+  const wxString size = SizeText(b);
   m_size->SetLabel(xyz ? wxString::Format(U8("%lld points, %s au plus"), w, size)
-                       : wxString::Format(U8("%lld × %lld cases, %s au plus"), w, h, size));
+                       : wxString::Format(U8("%lld × %lld pixels, %s au plus"), w, h, size));
+}
+
+// Un fichier par levé, dans un dossier choisi
+void ExportDialog::ExportSeveral() {
+  const bool xyz = m_opt.format == pd::SurveyFormat::Xyz;
+  if (m_bytes >= (1LL << 30) &&
+      wxMessageBox(wxString::Format(U8("Ces fichiers peuvent atteindre %.1f Go en tout, et l'export durer longtemps.\n\nContinuer ?"),
+                                    (double)m_bytes / (double)(1LL << 30)),
+                   "BathyView", wxYES_NO | wxNO_DEFAULT | wxICON_WARNING, this) != wxYES)
+    return;
+  wxDirDialog dd(this, wxString::Format(U8("Dossier où écrire les fichiers (%d)"), (int)m_part.size()), "", wxDD_DEFAULT_STYLE);
+  if (dd.ShowModal() != wxID_OK) return;
+  const std::filesystem::path dir = std::filesystem::u8path(std::string(dd.GetPath().ToUTF8().data()));
+  const std::vector<std::string> names = pd::SurveyFileNames(m_part);
+  m_files.clear();
+  int there = 0;
+  wxString list;
+  for (size_t k = 0; k < m_part.size(); ++k) {
+    const std::string path = (dir / std::filesystem::u8path(names[k] + (xyz ? ".xyz" : ".tif"))).u8string();
+    if (bathycore::util::FileSize(path) >= 0 && ++there <= 10) list += "\n- " + W8((names[k] + (xyz ? ".xyz" : ".tif")).c_str());
+    m_files.push_back({OptionsOf(m_part[k]), path});
+  }
+  if (there > 10) list += "\n…";
+  if (there && wxMessageBox(wxString::Format(U8("Fichiers déjà présents dans ce dossier : %d"), there) + list + "\n\n" + U8("Les remplacer ?"),
+                            "BathyView", wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, this) != wxYES)
+    return;
+  EndModal(wxID_OK);
 }
 
 void ExportDialog::OnExport() {
   ReadControls();
-  const bool sim = pd::IsSimulatedSource(m_src), xyz = m_opt.format == pd::SurveyFormat::Xyz;
-  std::string base = pd::SurveyFileName(m_src);
+  if (Several()) return ExportSeveral();
+  const bool all = Merged(), xyz = m_opt.format == pd::SurveyFormat::Xyz;
+  if (all && m_bytes >= (1LL << 30) &&
+      wxMessageBox(wxString::Format(U8("Ce fichier peut atteindre %.1f Go, et l'export durer longtemps.\nPour un fichier plus petit, choisir "
+                                       "la zone affichée ou des pixels plus grands.\n\nContinuer ?"),
+                                    (double)m_bytes / (double)(1LL << 30)),
+                   "BathyView", wxYES_NO | wxNO_DEFAULT | wxICON_WARNING, this) != wxYES)
+    return;
+  const bool sim = all ? std::any_of(m_cand.begin(), m_cand.end(), [](const pd::DbSource& c) { return pd::IsSimulatedSource(c); })
+                       : pd::IsSimulatedSource(m_src);
+  std::string base = all ? pd::tr("surface_fusionnee") + ("_" + wxDateTime::Now().FormatISODate().ToStdString())
+                         : pd::SurveyFileName(m_src);
   if (sim) base += "_SIMULATION";
-  wxFileDialog fd(this, U8("Exporter le levé…"), "", W8(base.c_str()) + (xyz ? ".xyz" : ".tif"),
+  wxFileDialog fd(this, all ? U8("Exporter la surface fusionnée…") : U8("Exporter le levé…"), "", W8(base.c_str()) + (xyz ? ".xyz" : ".tif"),
                   xyz ? "XYZ (*.xyz)|*.xyz" : "GeoTIFF (*.tif)|*.tif",
                   wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
   if (fd.ShowModal() != wxID_OK) return;
@@ -200,6 +411,6 @@ void ExportDialog::OnExport() {
       wxMessageBox(wxString::Format(U8("Le fichier existe déjà : %s\nLe remplacer ?"), W8(path.c_str())), "BathyView",
                    wxYES_NO | wxICON_QUESTION, this) != wxYES)
     return;
-  m_path = path;
+  m_files = {{m_opt, path}};
   EndModal(wxID_OK);
 }

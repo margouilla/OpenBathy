@@ -144,7 +144,7 @@ DataDialog::DataDialog(wxWindow* parent, BathyView_pi* pi)
   m_import->SetToolTip(U8("Fichiers, colonnes, NODATA, bornes, système de coordonnées, "
                           "référence verticale et transformation vers le ZH, classe."));
   m_export = new wxButton(this, wxID_ANY, U8("Exporter…"));
-  m_export->SetToolTip(U8("Écrire le levé sélectionné (un seul) en GeoTIFF ou en XYZ, pour QGIS, une sauvegarde ou un partage"));
+  m_export->SetToolTip(U8("Écrire les levés sélectionnés (un fichier par levé), ou la surface que montre la carte, en GeoTIFF ou en XYZ, pour QGIS, une sauvegarde ou un partage"));
   m_up = new wxButton(this, wxID_ANY, U8("▲"), wxDefaultPosition, wxSize(FromDIP(30), -1));
   m_down = new wxButton(this, wxID_ANY, U8("▼"), wxDefaultPosition, wxSize(FromDIP(30), -1));
   m_up->SetToolTip(U8("Monter la sélection dans l'ordre des rangs (règle « rang manuel »)"));
@@ -353,13 +353,12 @@ void DataDialog::OnImport() {
 // ------------------------------------------------------------------ export
 void DataDialog::OnExport() {
   const auto ids = SelectedSources();
-  if (ids.size() != 1 || m_pi->DbBusy()) return;
+  if (m_pi->DbBusy() || m_pi->DbSources().empty()) return;
+  std::vector<pd::DbSource> sel;
   for (const auto& d : m_pi->DbSources())
-    if (d.id == ids.front()) {
-      ExportDialog dlg(this, m_pi, d);
-      if (dlg.ShowModal() == wxID_OK) m_pi->DbExportSurvey(dlg.Options(), dlg.Path());
-      break;
-    }
+    if (std::find(ids.begin(), ids.end(), d.id) != ids.end()) sel.push_back(d);
+  ExportDialog dlg(this, m_pi, sel);
+  if (dlg.ShowModal() == wxID_OK) m_pi->DbExport(dlg.Files());
   UpdateButtons();
 }
 
@@ -512,7 +511,7 @@ void DataDialog::UpdateButtons() {
   const bool busy = m_pi->DbBusy(), has = !m_pi->Settings().dbFolder.empty();
   const bool any = !SelectedSources().empty();
   m_import->Enable(has && !busy);
-  m_export->Enable(SelectedSources().size() == 1 && !busy);
+  m_export->Enable(has && !busy && !m_pi->DbSources().empty());
   m_up->Enable(any && !busy);
   m_down->Enable(any && !busy);
   m_del->Enable(any && !busy);

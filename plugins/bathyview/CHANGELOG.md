@@ -6,11 +6,18 @@
 
 ### BathyView 0.1.0 (unreleased) — from PersonalDepth_pi
 
+- **Export the merged surface** (task T24, A-VALIDER Q85): the export window can write what the chart shows, as GeoTIFF or XYZ. Area
+  shown or whole database, pixel size, one vertical reference for all (pixels with no link stay empty and are counted), survey
+  number of each pixel and list of surveys (can be left out). *Export…* now works without selecting a survey.
+- **Export several surveys at once**: one file per selected survey, in a folder; a refused survey does not stop the others.
+- The texts now say "pixel" instead of "cell" for the grid step of the surveys.
+- **Gaps on the chart fixed**: when zoomed in on a fine survey, pixels of a coarser survey could be missing along the edge of a third
+  one of intermediate resolution.
 - **Export a survey as XYZ** (task T23, A-VALIDER Q84): new *Format* and *Coordinates* lists in the export window. Text file, one
-  point per cell, in WGS84 degrees (default), Web Mercator or UTM metres; `#` lines at the top describe the file.
+  point per pixel, in WGS84 degrees (default), Web Mercator or UTM metres; `#` lines at the top describe the file.
 - **Export a survey as GeoTIFF** (task T22, A-VALIDER Q83): new button *Export…* in *Data management*, for QGIS, a backup or
   sharing. Whole survey or area shown; vertical reference of the survey or another one (refused, with no file written, where
-  the link is unknown); elevations or depths; interpolated cells left out unless asked for, then marked in a second band.
+  the link is unknown); elevations or depths; interpolated pixels left out unless asked for, then marked in a second band.
   The file never contains local paths; `SIMULATION` is written in the name and the file for simulated data.
 - **New Windows 64-bit package** (`msvc-64`, wxWidgets 3.4.0) for OpenCPN 5.15 (development) and 5.16; the 32-bit package
   (`msvc-wx32`) remains the one for OpenCPN 5.14. Each OpenCPN accepts only its own package. Built and tested automatically,
@@ -783,11 +790,18 @@ crash of OpenCPN when opening the plugin panel.
 
 ### BathyView 0.1.0 (non publié) — à partir de PersonalDepth_pi
 
+- **Export de la surface fusionnée** (tâche T24, A-VALIDER Q85) : la fenêtre d'export peut écrire ce que montre la carte, en GeoTIFF ou
+  en XYZ. Zone affichée ou base entière, taille des pixels, une référence verticale pour tous (pixels sans lien laissés vides et
+  comptés), numéro du levé de chaque pixel et liste des levés (facultatifs). *Exporter…* marche maintenant sans levé sélectionné.
+- **Export de plusieurs levés à la fois** : un fichier par levé sélectionné, dans un dossier ; un levé refusé n'arrête pas les autres.
+- Les textes disent maintenant « pixel » et non « case » pour la maille des levés.
+- **Trous sur la carte corrigés** : en zoomant sur un levé fin, des pixels d'un levé grossier pouvaient manquer au bord d'un troisième
+  levé, de résolution intermédiaire.
 - **Export d'un levé en XYZ** (tâche T23, A-VALIDER Q84) : listes *Format* et *Coordonnées* dans la fenêtre d'export. Fichier texte, un
-  point par case, en degrés WGS84 (par défaut), en mètres Web Mercator ou UTM ; des lignes `#` en tête décrivent le fichier.
+  point par pixel, en degrés WGS84 (par défaut), en mètres Web Mercator ou UTM ; des lignes `#` en tête décrivent le fichier.
 - **Export d'un levé en GeoTIFF** (tâche T22, A-VALIDER Q83) : nouveau bouton *Exporter…* dans *Gestion des données*, pour QGIS,
   une sauvegarde ou un partage. Levé entier ou zone affichée ; référence verticale du levé ou une autre (refus, sans fichier
-  écrit, là où le lien est inconnu) ; altitudes ou profondeurs ; cases interpolées exclues sauf demande, alors marquées dans une
+  écrit, là où le lien est inconnu) ; altitudes ou profondeurs ; pixels interpolés exclus sauf demande, alors marqués dans une
   deuxième bande. Aucun chemin local dans le fichier ; `SIMULATION` dans le nom et dans le fichier pour des données simulées.
 - **Nouveau paquet Windows 64 bits** (`msvc-64`, wxWidgets 3.4.0) pour OpenCPN 5.15 (développement) et 5.16 ; le paquet 32 bits
   (`msvc-wx32`) reste celui d'OpenCPN 5.14. Chaque OpenCPN n'accepte que le sien. Compilé et essayé automatiquement, et

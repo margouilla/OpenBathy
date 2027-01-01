@@ -28,12 +28,19 @@ class BathyView_pi;
 
 class ExportDialog : public wxDialog {
  public:
-  ExportDialog(wxWindow* parent, BathyView_pi* pi, const pd::DbSource& d);
-  const pd::SurveyExportOptions& Options() const { return m_opt; }  // après wxID_OK
-  const std::string& Path() const { return m_path; }                // UTF-8
+  // sel : levés sélectionnés ; plusieurs : un fichier par levé dans un dossier ; aucun : surface fusionnée seulement (T24)
+  ExportDialog(wxWindow* parent, BathyView_pi* pi, const std::vector<pd::DbSource>& sel);
+  // Après wxID_OK : fichiers à écrire, chemins en UTF-8
+  const std::vector<std::pair<pd::SurveyExportOptions, std::string>>& Files() const { return m_files; }
 
  private:
   void ReadControls();
+  bool Merged() const { return m_all->GetValue(); }
+  bool Several() const { return !Merged() && m_sel.size() > 1; }
+  pd::SurveyExportOptions OptionsOf(const pd::DbSource& d) const;  // m_opt pour ce levé (plusieurs levés)
+  void ExportSeveral();
+  void RefreshWhat();    // levé ou surface fusionnée : lignes montrées, références
+  void RefreshZone();    // levés de la zone, tailles de case, fuseau UTM
   void RefreshFormat();
   void RefreshSize();
   void OnExport();
@@ -44,8 +51,21 @@ class ExportDialog : public wxDialog {
   pd::SurveyExportOptions m_opt;
   bool m_boxOk = false;
   double m_box[4] = {0, 0, 0, 0};  // zone affichée à l'ouverture (lon min, max, lat min, max)
-  std::string m_path;
+  std::vector<std::pair<pd::SurveyExportOptions, std::string>> m_files;
   wxRadioButton *m_whole = nullptr, *m_view = nullptr;
+  std::vector<pd::DbSource> m_sel;   // levés sélectionnés
+  std::vector<pd::DbSource> m_part;  // plusieurs levés : ceux qui touchent la zone
+  std::vector<pd::DbSource> m_cand;  // surface fusionnée : levés de la zone
+  std::vector<int> m_levels;         // surface fusionnée : niveaux proposés
+  int m_level = 0;                   // niveau choisi à la main ; 0 : le plus fin de la zone
+  long long m_bytes = 0;             // taille annoncée
+  wxFlexGridSizer* m_grid = nullptr;
+  wxSizer* m_oneId = nullptr;
+  wxRadioButton *m_one = nullptr, *m_all = nullptr;
+  wxStaticText *m_lOne = nullptr, *m_lCand = nullptr, *m_lLevel = nullptr, *m_lOrigin = nullptr, *m_lic = nullptr;
+  wxTextCtrl* m_list = nullptr;
+  wxChoice* m_levelBox = nullptr;
+  wxCheckBox* m_origin = nullptr;
   wxChoice *m_format = nullptr, *m_coords = nullptr;
   int m_utm = 0;       // code EPSG du fuseau du levé ; 0 : UTM non proposé
   int m_xyzCoords = 0;  // choix gardé pendant que le format GeoTIFF impose Web Mercator

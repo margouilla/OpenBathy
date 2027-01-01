@@ -317,6 +317,11 @@ class BathyDb {
 
   // Lecture de la surface fusionnée (valeurs rangées, sous le niveau moyen)
   bool readMerged(int z, int x, int y, DepthTile& t);
+  // Tuile de la surface telle que la carte la montre au niveau z : fusion de ce niveau, puis, dans ses vides, sources plus
+  // grossières (même règle que buildView). Fichiers masqués exclus. `parents` : tuiles grossières gardées
+  // d'un appel à l'autre. false : rien
+  using TileCache = std::map<std::tuple<int, int, int>, DepthTile>;
+  bool readDisplayed(int z, int x, int y, DepthTile& t, TileCache& parents);
   int maxMergedLevel(double lonMin, double lonMax, double latMin, double latMax);
   // quad : écran tourné (route ou cap en haut) ; seules les cellules dans ce
   // quadrilatère sont produites et comptées dans maxCells (l'emprise reste

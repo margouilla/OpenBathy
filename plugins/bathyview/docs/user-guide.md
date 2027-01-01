@@ -239,7 +239,7 @@ source analysis (*Data management*).
 | Z values | Direction: *Automatic*, *Depths positive down*, or *Heights* (bottom negative, e.g. Litto3D); unit: metres or feet (the database always stores metres) |
 | Data type | *Automatic*, **grid** (regular step, already processed: never interpolated), *single-beam echosounder* (tracks, profiles), *dense cloud* (multibeam, lidar), *chart soundings*, *lead-line soundings*, *point cloud (other)*. Forces the result of the survey analysis and sets the maximum interpolation distance (see below) |
 | Interpolate between soundings | Point clouds only: surface computed between the soundings at import, with the method chosen next to it: *automatic method* (natural neighbour for a line survey, otherwise TIN), *TIN (linear)*, *natural neighbour (Sibson)* or *IDW (inverse distance)* (see below). *Max distance*: sets D by hand, in metres |
-| Fixed resolution | Horizontal step of the database for this survey (soundings and interpolated surface). Unticked: given by the survey analysis, usually the best choice. A resolution coarser than the sounding spacing merges several soundings per cell and gives a blocky look |
+| Fixed resolution | Horizontal step of the database for this survey (soundings and interpolated surface). Unticked: given by the survey analysis, usually the best choice. A resolution coarser than the sounding spacing merges several soundings per pixel and gives a blocky look |
 
 **Collapsible sections**
 
@@ -254,7 +254,7 @@ At the bottom: *Fixed survey date* and *Class*.
 
 **Grid or point cloud** — each file is analysed at import (the result is
 shown in *Data management*, line *Analysis*, with the distance D used and
-the number of interpolated cells):
+the number of interpolated pixels):
 - a **grid** (regular nodes, already processed: Litto3D, NONNA, EMODnet,
   `.asc`…) is recognised even in projected coordinates with rounding noise or
   written in degrees; it is stored at its own step, **without
@@ -265,13 +265,13 @@ the number of interpolated cells):
   lines.
 
 **Interpolation** — for a point cloud, a surface is triangulated (TIN)
-between the soundings, filling the cells without a sounding, but **never
+between the soundings, filling the pixels without a sounding, but **never
 across a gap wider than the maximum distance D**: for a line survey, D covers
 the large gaps between lines (1.25 × the gap exceeded by only 5 % of the
 intervals between lines); otherwise twice the sounding spacing (three times
 for multibeam and lidar; for chart soundings and lead line, at least the
 usual large gaps between soundings, capped at 1,000 m / 500 m). Interpolated
-cells are marked as such in the database: a **measured** cell always wins,
+pixels are marked as such in the database: a **measured** pixel always wins,
 whatever the source and the priority rule; the *Display* panel can hide or
 lighten them (§ 7); soundings are never taken from them and the cursor shows
 *(interpolated)*. Set *Data type* to the real kind of survey if the
@@ -458,7 +458,7 @@ in km² and NM²; for several sources, the sum).
 | **Edit…** (or double-click) | Survey date and class (instant); Z unit, coordinate system, vertical reference (the original files are re-read) |
 | **Remove** | Removes the sources from the database (original files untouched) |
 | **Clean…** | Deletes the soundings outside Z1 – Z2 (e.g. fill values) |
-| **Export…** | Writes the selected survey as a GeoTIFF or XYZ (see below) |
+| **Export…** | Writes the selected surveys (one file per survey), or the surface shown on the chart, as a GeoTIFF or XYZ (see below) |
 | **Centre** | Centres the chart on the selection |
 | **Classify selection** | Gives a class to the selected sources |
 | **Re-split…** | Changes the size of the geographic cells of the `.pdb` files (smaller cells = smaller files) |
@@ -472,15 +472,15 @@ Select **one** survey, then **Export…**: the file opens in QGIS and other mapp
 
 | Setting | Effect |
 |---|---|
-| **Format** | *GeoTIFF*: image, the most compact. *XYZ*: text, one point per cell (not the original soundings), much larger: about 350 MB for 10 million points |
+| **Format** | *GeoTIFF*: image, the most compact. *XYZ*: text, one point per pixel (not the original soundings), much larger: about 350 MB for 10 million points |
 | **Coordinates** | XYZ: WGS84 in degrees (longitude, latitude), Web Mercator or UTM in metres. The UTM zone is that of the middle of the survey; it is not offered for a survey that is too wide. GeoTIFF: always Web Mercator |
 | **Area** | Whole survey, or the area shown on the chart; always at the resolution of the survey |
-| **Vertical reference** | That of the survey (original values, within 1 or 2 mm on small cells), or another one: the export is then refused if the link is missing in part of the area. A lake only has its own. A survey converted at import (IGN69…) is at chart datum |
+| **Vertical reference** | That of the survey (original values, within 1 or 2 mm on small pixels), or another one: the export is then refused if the link is missing in part of the area. A lake only has its own. A survey converted at import (IGN69…) is at chart datum |
 | **Values** | Elevations (seabed negative, like GEBCO) or depths positive down; always in metres |
-| **Include interpolated cells** | Unticked: only measured cells are written. Ticked: a second band (GeoTIFF) or a fourth column (XYZ) marks each cell (0 measured, 1 interpolated) |
+| **Include interpolated pixels** | Unticked: only measured pixels are written. Ticked: a second band (GeoTIFF) or a fourth column (XYZ) marks each pixel (0 measured, 1 interpolated) |
 
-Each cell holds the shoalest sounding (the mean for a live source), placed at the cell centre. The GeoTIFF is in Web Mercator
-(EPSG:3857), not resampled; QGIS shows cells larger than on the ground (1.5 times at 48° latitude). The file gives the name and
+Each pixel holds the shoalest sounding (the mean for a live source), placed at the pixel centre. The GeoTIFF is in Web Mercator
+(EPSG:3857), not resampled; QGIS shows pixels larger than on the ground (1.5 times at 48° latitude). The file gives the name and
 date of the survey, the direction of the values and the reference, never the path of the original files: in QGIS, *Layer
 properties › Information*. The date can be that of the imported file, if nothing else was known.
 An XYZ starts with `#` lines giving the same information; their number is written on the first one, for software that asks how many
@@ -492,6 +492,29 @@ automatic direction follows the majority of the values.
 
 > 🧪 **Testers — check:** in QGIS, the survey is in the right place, with the values read at the cursor in BathyView
 > (same reference, opposite sign for elevations).
+
+### Export several surveys
+
+With several surveys selected (Shift or Ctrl + click, or a whole class), **Selected surveys** writes one file per survey in the chosen
+folder, named after the survey; two surveys with the same name give "name" and "name (2)". The settings apply to all; in UTM, each file
+has its own zone. A survey outside the area shown is left out. A survey with no link to the chosen reference is not exported; the others
+are, and the reason is given at the end. If the export is stopped, the files already written are kept.
+
+### Export the merged surface
+
+In the same window, **Merged surface (chart)** writes what the chart shows: in each pixel, the value of the priority survey among the
+visible ones, according to the priority rule. It is the only choice when no survey is selected. A hidden survey or file is
+not exported.
+
+| Setting | Effect |
+|---|---|
+| **Surveys of the area** | Those that can enter the file. **Before sharing**, check the licence of each one |
+| **Area** | Area shown, or whole database; a warning is given if the file can exceed 1 GB |
+| **Pixel size** | By default, that of the finest survey of the area. A coarser survey is repeated on these small pixels: the file grows without gaining accuracy |
+| **Vertical reference** | The same for the whole file: chart datum by default. A pixel with no link to it stays empty, and their number is given at the end. Lakes are not exported |
+| **Write which survey each pixel comes from** | Adds the survey number, in the last band (GeoTIFF) or the last column (XYZ), and the list of surveys with their name, date and number of pixels. Unticked: neither numbers nor names |
+
+> 🧪 **Testers — check:** in QGIS, the file shows the same surface as the chart, with no gap at the limit between two surveys.
 
 ### Vertical datum of the database
 
@@ -948,7 +971,7 @@ tied, no tide** (like a lake): its name ends with "(no tide)". With a tide gauge
 published measurement wait for the next one ("soundings waiting for the tide").
 
 **Gridding.** Every 30 s and at the end of the session, the new soundings are added to the source: mean of the
-soundings of each cell, **no interpolation** (measured cells only). The chart shows previous sessions as
+soundings of each pixel, **no interpolation** (measured pixels only). The chart shows previous sessions as
 surfaces (palette, hillshade, contours) and the current session as its points over its surface. A new session
 clears nothing.
 

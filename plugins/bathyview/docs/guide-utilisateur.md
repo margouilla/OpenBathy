@@ -252,7 +252,7 @@ décalage utilisé figure dans l'analyse de la source (*Gestion des données*).
 | Valeurs Z | Sens : *Automatique*, *Profondeurs positives vers le bas*, ou *Altitudes* (fond négatif, ex. Litto3D) ; unité : mètres ou pieds (la base est toujours en mètres) |
 | Type de données | *Automatique*, **grille** (pas régulier, déjà traitée : jamais interpolée), *sondeur monofaisceau* (routes, profils), *nuage dense* (multifaisceau, lidar), *sondes de carte*, *sondes au plomb*, *nuage de points (autre)*. Impose le résultat de l'analyse du levé et règle la distance maximale d'interpolation (voir plus bas) |
 | Interpoler entre les sondes | Nuages de points seulement : surface calculée entre les sondes à l'import, avec la méthode choisie à côté : *méthode automatique* (voisin naturel pour un levé en lignes, sinon TIN), *TIN (linéaire)*, *voisin naturel (Sibson)* ou *IDW (inverse de la distance)* (voir plus bas). *Distance max* : fixe D à la main, en mètres |
-| Résolution imposée | Pas horizontal de la base pour ce levé (sondes et surface interpolée). Décoché : donné par l'analyse du levé, à conseiller en général. Une résolution plus grossière que l'espacement des sondes regroupe plusieurs sondes par case et donne un aspect en blocs |
+| Résolution imposée | Pas horizontal de la base pour ce levé (sondes et surface interpolée). Décoché : donné par l'analyse du levé, à conseiller en général. Une résolution plus grossière que l'espacement des sondes regroupe plusieurs sondes par pixel et donne un aspect en blocs |
 
 **Sections repliables**
 
@@ -267,7 +267,7 @@ En bas : *Date du levé imposée* et *Classe*.
 
 **Grille ou nuage de points** — chaque fichier est analysé à l'import (le
 résultat s'affiche dans *Gestion des données*, ligne *Analyse*, avec la
-distance D utilisée et le nombre de cases interpolées) :
+distance D utilisée et le nombre de pixels interpolés) :
 - une **grille** (nœuds réguliers, donnée déjà traitée : Litto3D, NONNA,
   EMODnet, `.asc`…) est reconnue même en coordonnées projetées avec un bruit
   d'arrondi ou écrite en degrés ; elle est stockée à son pas, **sans
@@ -278,14 +278,14 @@ distance D utilisée et le nombre de cases interpolées) :
   les lignes.
 
 **Interpolation** — pour un nuage, une surface est triangulée (TIN) entre
-les sondes et remplit les cases sans sonde, mais **sans jamais franchir un
+les sondes et remplit les pixels sans sonde, mais **sans jamais franchir un
 vide plus large que la distance maximale D** : pour un levé en lignes, D
 couvre les grands écarts entre lignes (1,25 × l'écart que dépassent seulement
 5 % des intervalles entre lignes) ; sinon deux fois l'espacement des sondes
 (trois fois en multifaisceaux et lidar ; pour les sondes de carte et au
 plomb, au moins les grands écarts courants entre sondes, plafond 1 000 m /
-500 m). Les cases interpolées sont marquées comme telles dans la base : une
-case **mesurée** l'emporte toujours, quelles que soient la source et la
+500 m). Les pixels interpolés sont marqués comme tels dans la base : un
+pixel **mesuré** l'emporte toujours, quelles que soient la source et la
 règle de priorité ; le panneau *Affichage* peut les masquer ou les
 éclaircir (§ 7) ; les sondes affichées n'en viennent jamais et le curseur
 indique *(interpolé)*. Choisir le *Type de données* réel si le résultat
@@ -478,7 +478,7 @@ NM² ; pour plusieurs sources, la somme).
 | ▲ ▼ | Ordre des rangs, pour la règle *rang manuel* |
 | **Modifier…** (ou double-clic) | Date du levé et classe (immédiat) ; unité de Z, système de coordonnées, référence verticale (relecture des fichiers d'origine) |
 | **Retirer** | Retire les sources de la base (fichiers d'origine non touchés) |
-| **Exporter…** | Écrit le levé sélectionné en GeoTIFF ou en XYZ (voir ci-dessous) |
+| **Exporter…** | Écrit les levés sélectionnés (un fichier par levé), ou la surface que montre la carte, en GeoTIFF ou en XYZ (voir ci-dessous) |
 | **Nettoyer…** | Supprime les sondes hors des bornes Z1 – Z2 (ex. remplissages) |
 | **Centrer** | Centre la carte sur la sélection |
 | **Classer la sélection** | Donne une classe aux sources sélectionnées |
@@ -494,15 +494,15 @@ Sélectionner **un seul** levé, puis **Exporter…** : le fichier s'ouvre dans 
 
 | Réglage | Effet |
 |---|---|
-| **Format** | *GeoTIFF* : image, le plus compact. *XYZ* : texte, un point par case (et non les sondes d'origine), bien plus gros : environ 350 Mo pour 10 millions de points |
+| **Format** | *GeoTIFF* : image, le plus compact. *XYZ* : texte, un point par pixel (et non les sondes d'origine), bien plus gros : environ 350 Mo pour 10 millions de points |
 | **Coordonnées** | XYZ : WGS84 en degrés (longitude, latitude), Web Mercator ou UTM en mètres. Le fuseau UTM est celui du milieu du levé ; il n'est pas proposé pour un levé trop étendu. GeoTIFF : toujours Web Mercator |
 | **Zone** | Levé entier, ou zone affichée sur la carte ; toujours à la résolution du levé |
-| **Référence verticale** | Celle du levé (valeurs d'origine, à 1 ou 2 mm près sur de petites cases), ou une autre : l'export est alors refusé si le lien manque sur une partie de la zone. Un lac n'a que la sienne. Un levé converti à l'import (IGN69…) est au zéro des cartes |
+| **Référence verticale** | Celle du levé (valeurs d'origine, à 1 ou 2 mm près sur de petits pixels), ou une autre : l'export est alors refusé si le lien manque sur une partie de la zone. Un lac n'a que la sienne. Un levé converti à l'import (IGN69…) est au zéro des cartes |
 | **Valeurs** | Altitudes (fond négatif, comme GEBCO) ou profondeurs positives vers le bas ; toujours en mètres |
-| **Inclure les cases interpolées** | Décoché : seules les cases mesurées sont écrites. Coché : une deuxième bande (GeoTIFF) ou une quatrième colonne (XYZ) marque chaque case (0 mesurée, 1 interpolée) |
+| **Inclure les pixels interpolés** | Décoché : seuls les pixels mesurés sont écrits. Coché : une deuxième bande (GeoTIFF) ou une quatrième colonne (XYZ) marque chaque pixel (0 mesuré, 1 interpolé) |
 
-Chaque case contient la plus faible sonde (la moyenne pour une source du direct), placée au centre de la case. Le GeoTIFF est en
-Web Mercator (EPSG:3857), sans recalcul ; QGIS y affiche des cases plus grandes qu'au sol (1,5 fois à 48° de latitude).
+Chaque pixel contient la plus faible sonde (la moyenne pour une source du direct), placée au centre du pixel. Le GeoTIFF est en
+Web Mercator (EPSG:3857), sans recalcul ; QGIS y affiche des pixels plus grands qu'au sol (1,5 fois à 48° de latitude).
 Le fichier donne le nom et la date du levé, le sens des valeurs et la référence, jamais le chemin des fichiers d'origine : dans
 QGIS, *Propriétés de la couche › Information*. La date peut être celle du fichier importé, si rien d'autre n'était connu.
 Un XYZ commence par des lignes `#` qui donnent les mêmes renseignements ; leur nombre est écrit sur la première, pour les
@@ -515,6 +515,29 @@ automatique se fie à la majorité des valeurs.
 
 > 🧪 **Testeurs — à vérifier :** dans QGIS, le levé est au bon endroit, avec les valeurs lues au curseur dans BathyView
 > (même référence, signe inversé pour les altitudes).
+
+### Exporter plusieurs levés
+
+Avec plusieurs levés sélectionnés (Maj ou Ctrl + clic, ou une classe entière), **Levés sélectionnés** écrit un fichier par levé dans le
+dossier choisi, au nom du levé ; deux levés de même nom donnent « nom » et « nom (2) ». Les réglages valent pour tous ; en UTM, chaque
+fichier a son propre fuseau. Un levé hors de la zone affichée est laissé de côté. Un levé sans lien avec la référence choisie n'est pas
+exporté ; les autres le sont, et la raison est donnée à la fin. Si l'export est arrêté, les fichiers déjà écrits sont gardés.
+
+### Exporter la surface fusionnée
+
+Dans la même fenêtre, **Surface fusionnée (carte)** écrit ce que montre la carte : dans chaque pixel, la valeur du levé prioritaire parmi
+les levés visibles, selon la règle de priorité. C'est le seul choix possible si aucun levé n'est sélectionné. Un levé ou un
+fichier masqué n'est pas exporté.
+
+| Réglage | Effet |
+|---|---|
+| **Levés de la zone** | Ceux qui peuvent entrer dans le fichier. **Avant de partager**, vérifier la licence de chacun |
+| **Zone** | Zone affichée, ou base entière ; un avertissement est donné si le fichier peut dépasser 1 Go |
+| **Taille des pixels** | Par défaut, celle du levé le plus fin de la zone. Un levé plus grossier est répété sur ces petits pixels : le fichier grossit sans gagner en précision |
+| **Référence verticale** | La même pour tout le fichier : zéro des cartes par défaut. Un pixel sans lien avec elle reste vide, et leur nombre est donné à la fin. Les lacs ne sont pas exportés |
+| **Écrire de quel levé vient chaque pixel** | Ajoute le numéro du levé, dans la dernière bande (GeoTIFF) ou la dernière colonne (XYZ), et la liste des levés avec leur nom, leur date et leur nombre de pixels. Décoché : ni numéro, ni noms |
+
+> 🧪 **Testeurs — à vérifier :** dans QGIS, le fichier montre la même surface que la carte, sans trou à la limite entre deux levés.
 
 ### Référence verticale de la base
 
@@ -986,7 +1009,7 @@ marégraphe, les sondes plus récentes que la dernière mesure diffusée attende
 de marée »).
 
 **Mise en grille.** Toutes les 30 s et à la fin de la session, les nouvelles sondes sont ajoutées à la source :
-moyenne des sondes de chaque case, **sans interpolation** (seules les cases mesurées). La carte montre les
+moyenne des sondes de chaque pixel, **sans interpolation** (seuls les pixels mesurés). La carte montre les
 sessions précédentes par leur surface (palette, ombrage, isobathes) et la session en cours par ses points
 par-dessus sa surface. Une nouvelle session n'efface rien.
 

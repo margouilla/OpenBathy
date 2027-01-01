@@ -1467,8 +1467,8 @@ wxSizer* BathyDialog::BuildDisplayBox(wxWindow* p) {
   m_smooth->SetToolTip(U8("Lissage (interpolation) : couleurs fondues entre les mailles"));
   m_interpShow = new wxCheckBox(sb, wxID_ANY, U8("Zones interpolées de la base"));
   m_interpShow->SetToolTip(U8("Surface calculée entre les sondes d'un nuage de points à l'import "
-                              "(levés en lignes, sondes de carte…). Décoché : seules les cases "
-                              "mesurées sont affichées."));
+                              "(levés en lignes, sondes de carte…). Décoché : seuls les pixels "
+                              "mesurés sont affichés."));
   m_interpDistinct = new wxCheckBox(sb, wxID_ANY, U8("plus claires"));
   m_interpDistinct->SetToolTip(U8("Couleur des zones interpolées éclaircie pour les distinguer des "
                                   "zones mesurées. Les sondes affichées ne sont jamais interpolées."));
